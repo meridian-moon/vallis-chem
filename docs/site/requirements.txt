@@ -1,0 +1,15 @@
+# Documentation build dependencies.
+# Install with: uv pip install -r docs/site/requirements.txt
+
+# Core Sphinx
+sphinx>=7.0
+
+# Theme
+sphinx-rtd-theme>=2.0
+
+# C++ documentation (Doxygen integration)
+breathe>=4.35
+exhale>=0.3
+
+# Python documentation
+sphinx-autodoc-typehints>=2.0

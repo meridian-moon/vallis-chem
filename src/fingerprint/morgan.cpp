@@ -1056,6 +1056,17 @@ fingerprint::Spec MorganGenerator::CountSpec() const {
     return morgan_spec(options_, ValueType::COUNTED);
 }
 
+CountFingerprint MorganGenerator::SparseCount(const OEChem::OEMolBase& mol) const {
+    return morgan_sparse_count(mol, options_);
+}
+
+fingerprint::Spec MorganGenerator::SparseCountSpec() const {
+    if (options_.count_simulation) {
+        throw std::invalid_argument(COUNT_SIMULATION_BINARY_ONLY);
+    }
+    return morgan_sparse_count_spec(options_);
+}
+
 const MorganOptions& MorganGenerator::Options() const { return options_; }
 
 fingerprint::Fingerprint morgan(const OEChem::OEMolBase& mol, const MorganOptions& options) {

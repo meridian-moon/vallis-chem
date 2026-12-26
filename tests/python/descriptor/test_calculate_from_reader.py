@@ -96,7 +96,7 @@ def bad_block_cif(tmp_path):
     return str(path)
 
 
-class _WarningCapture(oechem.OEErrorHandlerImplBase):
+class _WarningCapture(oechem.OEErrorHandlerImplBase):  # type: ignore[name-defined]
     """A Python OEThrow handler that keeps every warning."""
 
     def __init__(self):

@@ -4,11 +4,11 @@
 #include "vallis/chem/build.h"
 #include "vallis/chem/detail/identity.h"
 #include "vallis/chem/fingerprint/count.h"
+#include "vallis/chem/fingerprint/detail/count_rows.h"
 #include "vallis/chem/io/arrow_stream.h"
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,6 +20,15 @@ class Reader;
 namespace vallis::chem::fingerprint {
 
 class Generator;
+
+/// \brief Which count fingerprint of a \c Generator a batch build computes.
+enum class CountForm {
+    /// \c Generator::Count, folded to the generator's size.
+    FOLDED,
+    /// \c Generator::SparseCount, with the method's own 32-bit feature identifiers as
+    /// indices. \c CountBatch64 holds the 64-bit ones.
+    UNFOLDED,
+};
 
 /// \brief Contiguous sparse counted fingerprint batch.
 ///
@@ -49,11 +58,13 @@ public:
 
     /// \brief Build a batch from every molecule \p reader reads, in parallel.
     ///
-    /// Each row is \c generator.Count(mol), titled with the molecule's title and
-    /// indexed with the reader's record index, so the indices of a reader that has
-    /// already read some records continue from there. Rows are in input order whatever
-    /// the thread count. An empty input gives an empty batch with
-    /// \c generator.CountSpec().
+    /// Each row is \c generator.Count(mol), or \c generator.SparseCount(mol) when \p form
+    /// is \c CountForm::UNFOLDED, titled with the molecule's title and indexed with the
+    /// reader's record index, so the indices of a reader that has already read some
+    /// records continue from there. Rows are in input order whatever the thread count.
+    /// The batch's spec is \c generator.CountSpec() or \c generator.SparseCountSpec(),
+    /// taken before the first record is read, and an empty input gives an empty batch
+    /// with it.
     ///
     /// Under \c OnError::SKIP a record whose fingerprint throws, or that fails to parse
     /// in a source that can skip past it, is left out and leaves a gap in the record
@@ -62,9 +73,14 @@ public:
     ///
     /// \throws BuildError: Under \c OnError::RAISE, for the failing record with the lowest
     ///     index.
-    /// \throws std::invalid_argument: When \c options.chunk_size is 0.
+    /// \throws std::invalid_argument: When \c options.chunk_size is 0, or the generator's
+    ///     options rule out the count form, before anything is read.
+    /// \throws std::logic_error: When \p form is \c CountForm::UNFOLDED and the generator
+    ///     has no 32-bit unfolded count form, before anything is read.
+    ///     \c CountBatch64::FromReader builds the 64-bit one.
     static CountBatch FromReader(io::Reader&& reader, const Generator& generator,
-                                 const BuildOptions& options = {});
+                                 const BuildOptions& options = {},
+                                 CountForm form = CountForm::FOLDED);
 
     /// \brief Append one counted fingerprint row.
     ///
@@ -181,37 +197,21 @@ public:
     /// sizes to check against (see io/arrow_stream.h).
     ///
     /// \throws std::invalid_argument: When the stream is invalid, its schema has no
-    ///     \c vallis.fingerprint_spec_json metadata ("missing vallis.fingerprint_spec_json
-    ///     metadata"), another \c vallis.format_version, a spec that does not parse or
-    ///     does not suit this batch type, a column missing, repeated, dictionary-encoded
-    ///     or of another type (at any level of a list), a null value, a malformed array
-    ///     (a missing buffer, child or validity bitmap, a buffer or child count, in the
-    ///     array or its schema, that does not suit its type, or a length or offset that
-    ///     is negative or out of range), or a row the batch rejects.
+    ///     \c vallis.fingerprint_spec_json metadata
+    ///     ("missing vallis.fingerprint_spec_json metadata"), another \c vallis.format_version, a
+    ///     spec that does not parse or does not suit this batch type, a column missing, repeated,
+    ///     dictionary-encoded or of another type (at any level of a list), a null value, a
+    ///     malformed array (a missing buffer, child or validity bitmap, a buffer or child count, in
+    ///     the array or its schema, that does not suit its type, or a length or offset that is
+    ///     negative or out of range), or a row the batch rejects.
     /// \throws std::runtime_error: When the stream's producer reports an error.
     static CountBatch FromArrow(io::ArrowStream&& stream);
 
 private:
-    /// \brief The row data, shared copy-on-write between copies of a batch, its numpy
-    /// views and its Arrow exports.
-    struct Storage {
-        std::vector<std::uint32_t> indices;
-        std::vector<std::uint32_t> counts;
-        std::vector<std::uint64_t> row_offsets{0u};
-    };
+    friend bool operator==(const CountBatch& lhs, const CountBatch& rhs);
 
-    fingerprint::Spec spec_;
-    // Never changed in place while another owner holds them (see detach in
-    // src/detail/copy_on_write.h); null only in a moved-from batch, which reads as empty.
-    std::shared_ptr<Storage> storage_ = std::make_shared<Storage>();
-    std::shared_ptr<chem::detail::IdentityColumns> identity_ =
-        std::make_shared<chem::detail::IdentityColumns>();
-
-    const Storage& Data() const;
-
-    void ValidateFingerprint(const CountFingerprint& fp) const;
-    void CheckRowIndex(std::size_t row) const;
-    void CheckOffsetIndex(std::size_t row) const;
+    // Every method forwards to it, so the two count batch types share one implementation.
+    detail::CountRows<std::uint32_t> rows_;
 };
 
 bool operator==(const CountBatch& lhs, const CountBatch& rhs);

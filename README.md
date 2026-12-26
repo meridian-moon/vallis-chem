@@ -49,7 +49,8 @@ vallis-chem provides eleven modules in the `vallis.chem` package:
 Fingerprint and descriptor batches are built from io readers on worker
 threads, keep each molecule's title and record index, and export to Arrow
 without copying their numeric storage (descriptor validity, bool and string
-columns are packed per export); io reads and writes them as Parquet and Arrow IPC files.
+columns are packed on the first export and kept); io reads and writes them as
+Parquet and Arrow IPC files.
 
 The `mol_doctor` command runs the assessments on structure files. The package
 also ships a build SDK, so that other libraries (vallis-bio, which adds the
@@ -98,7 +99,11 @@ neither is a dependency.
 - Network access for the first build in a new build directory, which
   downloads Apache Arrow C++ 26.0.1 and compiles it as a static library (this
   takes several minutes). Set `VALLIS_ARROW_PREFIX` to a directory that
-  already holds that build (for example `build/arrow-prefix`) to reuse it.
+  already holds that build (for example `build/arrow-prefix`) to reuse it. The
+  build is reused only when the `vallis-arrow-options.txt` it left there matches
+  what this configure would build (Arrow release, options, compiler versions,
+  macOS deployment target); otherwise Arrow is rebuilt into that directory, and
+  the configure output says why.
 
 ## Install and build
 
@@ -192,7 +197,7 @@ vallis-chem's headers or `.i` files change.
 | `VALLIS_CHEM_BUILD_BENCHMARKS` | OFF | Build the benchmarks |
 | `VALLIS_CHEM_UNIVERSAL2` | OFF | Build a macOS universal2 binary |
 | `VALLIS_CHEM_USE_STABLE_ABI` | ON | Use the Python stable ABI (abi3) |
-| `VALLIS_ARROW_PREFIX` | `<build>/_deps/arrow-install` | Install prefix of the private static Arrow; an existing build of the pinned version there is reused |
+| `VALLIS_ARROW_PREFIX` | `<build>/_deps/arrow-install` | Install prefix of the private static Arrow; a build there is reused when its `vallis-arrow-options.txt` matches, and otherwise replaced |
 
 The `tsan` preset builds the C++ tests with ThreadSanitizer into `build/tsan`
 (`-fsanitize=thread -g`, no Python bindings). Like `debug`, it needs a user
@@ -521,7 +526,7 @@ Every finding says what it refers to and why each atom is listed.
 `AtomRole_SUBJECT` for an atom at fault, `AtomRole_CONTEXT` for an atom that
 locates the problem without being at fault, and `AtomRole_PARTNER` for the
 nearest candidate partner of an atom. Atom references also carry `alt_loc`.
-The JSON report (schema version 2) has the same fields.
+The JSON report (schema version 3) has the same fields.
 
 `FindingIndex` collects the findings of a result tree and looks them up by
 location:
@@ -554,8 +559,8 @@ written file by severity. The generic data tags are visible to
 libraries, as it always is here.
 
 The optional `vallis.chem.health.view` module draws findings in cnotebook's
-3D viewer and in OEDepict depictions. It needs cnotebook, which the `view`
-extra installs:
+3D viewer and in OEDepict depictions. It needs cnotebook 5.3 or newer, which
+the `view` extra installs:
 
 ```bash
 uv pip install "vallis-chem[view]"
@@ -568,6 +573,10 @@ view.show_3d(mol, result)                  # C3D viewer, coloured by severity
 view.depict_2d(ligand, ligand_result)      # OE2DMolDisplay with highlights
 view.depict_2d(complex_mol, result, residue=("A", 201))
 ```
+
+`show_3d` shows every alternate location the molecule holds. Unless the input
+flavor includes `OEIFlavor_PDB_ALTLOC`, OEChem's PDB reader drops every atom
+whose alternate location is not blank, `A` or `1`.
 
 ## fingerprint
 
@@ -607,14 +616,25 @@ distances = similarity.pdist(batch, similarity.Metric.jaccard())
 ```
 
 `Batch`, `SparseBatch` and `CountBatch` hold dense binary, sparse binary and
-folded count fingerprints. Each has `from_fingerprints`, `from_molecules` and
-`from_reader` (see "Fingerprints and descriptors from files"), `titles()` and
-`record_indices()`, and read-only numpy views of its storage (`Batch.words`,
-`SparseBatch.indices`, `CountBatch.indices` and `counts`). A view is a
-snapshot: appending to the batch afterwards copies the storage once and leaves
-the view as it was. The generators are `MorganGenerator`, `AtomPairGenerator`
-and `TopologicalTorsionGenerator`; in C++ they derive from
-`fingerprint::Generator`, which batch builds take.
+count fingerprints, and `CountBatch64` counts with 64-bit indices. Each has
+`from_fingerprints`, `from_molecules` and `from_reader` (see "Fingerprints and
+descriptors from files"), `titles()` and `record_indices()`, and read-only
+numpy views of its storage (`Batch.words`, `SparseBatch.indices`,
+`CountBatch.indices` and `counts`). A view is a snapshot: appending to the batch
+afterwards copies the storage once and leaves the view as it was. The generators
+are `MorganGenerator`, `AtomPairGenerator` and `TopologicalTorsionGenerator`; in
+C++ they derive from `fingerprint::Generator`, which batch builds take.
+
+A `CountBatch` built from molecules or a reader holds folded counts, or with
+`unfolded=True` the counts of `morgan_sparse_count` or `atom_pair_sparse_count`.
+The unfolded identifiers of topological torsions need 64 bits, so their counts
+(`topological_torsion_sparse_count`) have a batch type of their own:
+
+```python
+torsions = fingerprint.CountBatch64.from_molecules(
+    mols, fingerprint.TopologicalTorsionGenerator()
+)
+```
 
 Sparse and counted fingerprints:
 
@@ -909,7 +929,9 @@ print(similarity.pdist(rdkit, similarity.Metric.euclidean(), columns=["MolLogP",
 `Metric` has binary set metrics (Tanimoto, Jaccard, Dice, Tversky and others)
 and numeric distances (Euclidean, Manhattan, Minkowski, standardized
 Euclidean, Mahalanobis, Canberra and others). `pdist` and `cdist` take any
-fingerprint or descriptor batch, whichever extension built it.
+fingerprint or descriptor batch, whichever extension built it. Both batches of
+a `cdist` must be of the same type, so a `CountBatch64` does not compare with a
+`CountBatch`; `compare` takes a `CountFingerprint64` with a `CountBatch64`.
 
 ## Fingerprints and descriptors from files
 
@@ -970,9 +992,9 @@ record's position in the file.
 ## Tables
 
 Every batch type (`fingerprint.Batch`, `SparseBatch`, `CountBatch`,
-`descriptor.Batch`, `AtomBatch`, `BondBatch`) is an Arrow stream: it
-implements `__arrow_c_stream__`, and `from_arrow` rebuilds it from any object
-that does. `io.write_table` and `io.read_table` write and read Parquet
+`CountBatch64`, `descriptor.Batch`, `AtomBatch`, `BondBatch`) is an Arrow
+stream: it implements `__arrow_c_stream__`, and `from_arrow` rebuilds it from
+any object that does. `io.write_table` and `io.read_table` write and read Parquet
 (`.parquet`) and Arrow IPC (`.arrow`, `.feather`) files in C++, with the GIL
 released, so tables need no pyarrow:
 
@@ -1017,8 +1039,11 @@ rows cannot be exported.
 
 Export does not copy fingerprint storage, titles, record indices, float64 and
 int64 descriptor columns or kallisto lists: the Arrow buffers point at the
-batch's memory and keep it alive. Descriptor validity bitmaps and bool and
-string columns are packed into new buffers on every export. `from_arrow`
+batch's memory and keep it alive. A descriptor or kallisto batch packs its
+validity bitmaps, and its bool and string columns, on the first export and
+keeps them for later exports until a row is appended: one bit per row (per atom
+or bond in a kallisto batch) for each column with missing values and each bool
+column, and the text plus 8 bytes per row for each string column. `from_arrow`
 copies.
 
 Tables written by oefp 0.3 read as plain tables, but `from_arrow` raises on
@@ -2070,27 +2095,66 @@ NO_DEFAULT_PATH)` and links the imported target `VallisChem::vallis_chem`. The
 match is exact: a library built against one vallis-chem version works only with
 that version.
 
+Headers under a `detail/` directory are internal: they are in a `detail`
+namespace and can change in any release. The SDK holds only those that a
+consumer needs in order to compile:
+
+| `detail/` headers in the SDK | Why |
+|------------------------------|-----|
+| `detail/{identity,lazy_cache,record_producer}.h`, `descriptor/detail/{batch_columns,build,mordred_intermediates}.h`, `fingerprint/detail/{build,count_rows}.h`, `io/detail/{arrow_abi,parse_util}.h`, `select/detail/{context,parser}.h` | a public header or an `.i` file in the SDK includes them, directly or through another header |
+| `health/detail/{common,measure,row_span,sasa}.h` | vallis-bio's health assessments and tests include them |
+| `detail/sequence/{align,differences,fasta,identity,matrices,residue_codes}.h` | vallis-bio's sequence module publishes them |
+
+The build leaves the other `detail/` headers out.
+`cmake/sdk_withheld_headers.txt` lists them, and `tests/python/test_sdk.py`
+fails when a new `detail/` header is neither in that list nor included by
+anything the SDK holds.
+
 ## Project layout
 
 ```
 include/vallis/chem/<module>.h   Umbrella header of each module
 include/vallis/chem/<module>/    Public headers of io, health, select, annotation, fingerprint,
                                  descriptor, similarity, grid, desalt, geometry, hierarchy
-                                 (io/version.h holds the version macros)
+                                 (io/version.h holds the version macros);
+                                 detail/ directories hold internal headers
 include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
 src/<module>/, src/detail/       Library sources; detail/ holds the build pipeline,
                                  Arrow export and helpers shared by the modules
 swig/                            One .i file per module, and openeye_typemaps.i
 cmake/VallisArrow.cmake          The private static Arrow build
+cmake/sdk_withheld_headers.txt   The internal headers the SDK leaves out
 python/vallis/chem/              The Python package and its build outputs
 tests/cpp/, tests/python/        GoogleTest and pytest suites, one directory per module
 benchmarks/                      Benchmarks per module; results/ holds recorded runs
+docs/site/                       The Sphinx documentation site
 examples/                        Notebooks (examples/fingerprint/getting_started.ipynb)
 ```
 
 `src/detail/sequence/` and `include/vallis/chem/detail/sequence/` hold a
 sequence library that annotation uses. It is internal to vallis-chem, which has
 no public sequence module; vallis-bio publishes it.
+
+## Documentation
+
+`docs/site/` holds a Sphinx site with an installation page, a quickstart and
+the Python and C++ API references. The Python pages come from the built
+package, so build and install vallis-chem first (see
+[Install and build](#install-and-build)); without it the site build stops and
+says so. Install the site's requirements into the checkout's virtual
+environment, then build it:
+
+```bash
+uv pip install -r docs/site/requirements.txt
+make -C docs/site html
+```
+
+The pages are written to `docs/site/_build/html`. The C++ pages need
+[Doxygen](https://www.doxygen.nl/) on `PATH` and are skipped without it.
+`make -C docs/site check` builds the same pages and fails on any Sphinx
+warning, and `make -C docs/site clean` removes everything the build wrote. Set
+`VALLIS_DOCS_ONLINE=1` to link to the Python and NumPy documentation, which
+needs a network.
 
 ## Adding a module
 
@@ -2123,7 +2187,13 @@ in each of these places, all of which a new module must be added to:
   skips generated modules.
 - `.gitignore`: the generated `python/vallis/chem/_<module>.py`.
 - Tests: `add_subdirectory(<module>)` in `tests/cpp/CMakeLists.txt` with a
-  `tests/cpp/<module>/CMakeLists.txt`, and `tests/python/<module>/`.
+  `tests/cpp/<module>/CMakeLists.txt`, `tests/python/<module>/`, and the module
+  list in `tests/python/health/test_extension_layout.py`.
+- The wheel checks: the module list in `scripts/check_wheel.py` and the import
+  line in `.github/workflows/build-wheels.yml`.
+- The documentation site: `PYTHON_MODULES` in `docs/site/conf.py`, a page
+  `docs/site/python/<module>.rst`, and its entries in `docs/site/index.rst` and
+  `docs/site/python/index.rst`.
 - Optionally, `scripts/lint_cpp.sh`'s `lint_dirs` and the `.clang-tidy` `HeaderFilterRegex`, to lint its C++.
 
 ## License

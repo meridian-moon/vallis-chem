@@ -190,7 +190,7 @@ void AtomBatch::Append(const AtomRow& set, std::string_view title, std::uint64_t
     // the copy, as this once did, made building a batch one molecule at a time quadratic.
     // Every column holds one entry per atom, so the atom count before the append is each
     // column's size before it too.
-    Storage& storage = chem::detail::detach(storage_);
+    Storage& storage = MutableData();
     chem::detail::IdentityColumns& identity = chem::detail::detach(identity_);
     const std::size_t old_atoms = storage.atom_indices.size();
     const std::size_t old_offsets = storage.row_offsets.size();
@@ -242,6 +242,12 @@ const chem::detail::IdentityColumns& AtomBatch::Identity() const {
 const AtomBatch::Storage& AtomBatch::Data() const {
     static const Storage empty;
     return storage_ ? *storage_ : empty;
+}
+
+AtomBatch::Storage& AtomBatch::MutableData() {
+    Storage& storage = chem::detail::detach(storage_);
+    storage.export_cache.Clear();
+    return storage;
 }
 
 std::size_t AtomBatch::Size() const {
@@ -322,7 +328,7 @@ void BondBatch::Append(const BondRow& set, std::string_view title, std::uint64_t
     const auto& endpoints = set.BondEndpoints();
 
     // Detach, then the strong exception guarantee by rollback, as in AtomBatch::Append.
-    Storage& storage = chem::detail::detach(storage_);
+    Storage& storage = MutableData();
     chem::detail::IdentityColumns& identity = chem::detail::detach(identity_);
     const std::size_t old_bonds = storage.bond_begin.size();
     const std::size_t old_offsets = storage.row_offsets.size();
@@ -379,6 +385,12 @@ const chem::detail::IdentityColumns& BondBatch::Identity() const {
 const BondBatch::Storage& BondBatch::Data() const {
     static const Storage empty;
     return storage_ ? *storage_ : empty;
+}
+
+BondBatch::Storage& BondBatch::MutableData() {
+    Storage& storage = chem::detail::detach(storage_);
+    storage.export_cache.Clear();
+    return storage;
 }
 
 std::size_t BondBatch::Size() const {

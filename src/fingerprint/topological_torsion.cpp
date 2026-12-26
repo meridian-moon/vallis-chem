@@ -757,6 +757,14 @@ fingerprint::Spec TopologicalTorsionGenerator::CountSpec() const {
     return topological_torsions_count_spec(options_);
 }
 
+CountFingerprint64 TopologicalTorsionGenerator::SparseCount64(const OEChem::OEMolBase& mol) const {
+    return topological_torsion_sparse_count(mol, options_);
+}
+
+fingerprint::Spec TopologicalTorsionGenerator::SparseCount64Spec() const {
+    return topological_torsions_sparse_count_spec(options_);
+}
+
 const TopologicalTorsionOptions& TopologicalTorsionGenerator::Options() const { return options_; }
 
 fingerprint::Fingerprint topological_torsion(const OEChem::OEMolBase& mol,

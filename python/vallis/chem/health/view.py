@@ -16,8 +16,7 @@ try:
     from cnotebook.core.convert import convert_molecule
 except ImportError as error:
     raise ImportError(
-        'vallis.chem.health.view needs cnotebook; install it with: '
-        'pip install "vallis-chem[view]"'
+        'vallis.chem.health.view needs cnotebook; install it with: pip install "vallis-chem[view]"'
     ) from error
 
 from openeye import oechem, oedepict
@@ -171,12 +170,13 @@ def show_3d(
 ) -> C3D:
     """Draw the findings of a result on its molecule in a cnotebook 3D viewer.
 
-    The molecule is added as one entry, the residues holding any referenced atom
-    are shown as sticks and the rest of a protein as cartoon, and subject atoms
-    are coloured by severity (worst on top). Contacts and links are joined by a
-    dashed distance, as are buried atoms and their partners. Residue findings are
-    labelled, and named points (such as ``ideal_cb``) are added as a second
-    entry, ``<entry>_points``, of small spheres.
+    The molecule is added as one entry, with every alternate location it holds.
+    The residues holding any referenced atom are shown as sticks and the rest of
+    a protein as cartoon, and subject atoms are coloured by severity (worst on
+    top). Contacts and links are joined by a dashed distance, as are buried
+    atoms and their partners. Residue findings are labelled, and named points
+    (such as ``ideal_cb``) are added as a second entry, ``<entry>_points``, of
+    small spheres.
 
     :param mol: The molecule the result was computed on.
     :param result: An assessment or suite result.
@@ -209,7 +209,7 @@ def show_3d(
         )
 
     numbered = _numbered_copy(mol)
-    viewer.add_molecule(numbered, name=entry, generate_3d=False)
+    viewer.add_molecule(numbered, name=entry, generate_3d=False, all_alt_locs=True)
     # Reserved only now, so a failed add leaves the name free for a retry.
     used |= names
     findings = _findings(result, min_severity)
@@ -224,20 +224,14 @@ def show_3d(
         record = None if found is None else found[1]
         # A record that does not hold the referenced atom (name, residue number
         # and alternate location) means the result came from another molecule.
-        # 3Dmol.js reads only blank and "A" alternate locations from PDB text, so
-        # an atom of any other conformer is not in the viewer. OEChem writes an
-        # unnamed atom's element symbol as its PDB name, so the name of an unnamed
-        # reference is not compared.
-        if (
-            found is None
-            or (
-                record is not None
-                and (
-                    (ref.atom_name != "" and record[0] != ref.atom_name)
-                    or record[1:] != (ref.residue_number, ref.alt_loc)
-                )
+        # OEChem writes an unnamed atom's element symbol as its PDB name, so the
+        # name of an unnamed reference is not compared.
+        if found is None or (
+            record is not None
+            and (
+                (ref.atom_name != "" and record[0] != ref.atom_name)
+                or record[1:] != (ref.residue_number, ref.alt_loc)
             )
-            or (record is not None and ref.alt_loc not in ("", "A"))
         ):
             unmatched += 1
             return None

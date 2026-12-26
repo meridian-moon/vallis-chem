@@ -7,15 +7,18 @@ Run it with an interpreter that has a release build of vallis-chem installed::
 The build reads a prefix of the SDF file (the first ``--records`` records,
 copied byte for byte into a temporary file) through ``io.read`` and runs
 ``Calculator.calculate_batch`` on it. The default prefix is the 240 records of
-the oefp baseline: record index 244 hangs both calculators (see
-``benchmarks/fingerprint/dataset.md``). The default ``chunk_size`` of 8 splits
-240 records into 30 chunks, so 8 threads have work; at the library default
-of 256 the prefix is one chunk.
+the oefp baseline: record index 244 hangs both oefp calculators, and hung
+vallis-chem's before 0.5.0 (see ``benchmarks/fingerprint/dataset.md``). The
+default ``chunk_size`` of 8 splits 240 records into 30 chunks, so 8 threads have
+work; at the library default of 256 the prefix is one chunk.
 
 It prints one tab-separated line per measure, in the layout of
 ``oefp_baseline.py``: name, median wall seconds, median CPU seconds (user plus
 system, all threads), the number of rows built, and the number of runs.
 Lines starting with ``#`` carry the run's metadata and the speed-ups.
+
+Each measure runs once untimed before its timed runs. Results recorded before
+that warm-up run was added have none.
 """
 
 from __future__ import annotations
@@ -23,10 +26,8 @@ from __future__ import annotations
 import argparse
 import os
 import platform
-import resource
-import statistics
+import sys
 import tempfile
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -36,37 +37,24 @@ from openeye import oechem
 from vallis.chem import __version__ as vallis_version
 from vallis.chem import descriptor, io
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _timing import measure
+
 SOURCES = {
     "mordred": descriptor.MordredSource,
     "rdkit": descriptor.RDKitSource,
 }
 
 
-def cpu_seconds() -> float:
-    """Return user plus system CPU time of this process, all threads included."""
-    usage = resource.getrusage(resource.RUSAGE_SELF)
-    return usage.ru_utime + usage.ru_stime
-
-
-def measure(name: str, runs: int, func: Callable[[], int]) -> float:
-    """Run ``func`` several times and print the medians on one line.
+def report(name: str, runs: int, func: Callable[[], int]) -> float:
+    """Time ``func`` and print the medians on one line.
 
     :param name: Measure name printed in the first column.
-    :param runs: Number of timed runs.
+    :param runs: Number of timed runs, after one untimed warm-up run.
     :param func: Work to time; returns the number of rows it built.
     :returns: The median wall time in seconds.
     """
-    walls = []
-    cpus = []
-    count = 0
-    for _ in range(runs):
-        cpu_start = cpu_seconds()
-        start = time.perf_counter()
-        count = func()
-        walls.append(time.perf_counter() - start)
-        cpus.append(cpu_seconds() - cpu_start)
-    wall = statistics.median(walls)
-    cpu = statistics.median(cpus)
+    wall, cpu, count = measure(func, runs=runs)
     print(f"{name}\t{wall:.3f}\t{cpu:.3f}\t{count}\t{runs}", flush=True)
     return wall
 
@@ -133,7 +121,7 @@ def main() -> None:
                     return len(batch)
 
                 name = f"{label}_from_reader_t{threads}_chunk{args.chunk_size}"
-                walls[threads] = measure(name, args.runs, build)
+                walls[threads] = report(name, args.runs, build)
             if 1 in walls:
                 for threads, wall in walls.items():
                     if threads != 1:

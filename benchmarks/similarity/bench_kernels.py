@@ -19,8 +19,14 @@ with the recorded oefp row of the same name:
 default thread count. The batches are built once, untimed.
 
 It prints one tab-separated line per measure: name, median wall seconds,
-median CPU seconds (user plus system, all threads), the number of molecules,
-and the number of runs. Lines starting with ``#`` carry the run's metadata.
+median CPU seconds (user plus system, all threads), pairs or molecules, and
+the number of runs. A cdist row holds queries times library rows; a pdist row
+holds n molecules, which make n(n-1)/2 pairs. Lines starting with ``#`` carry
+the run's metadata.
+
+Each measure runs once untimed before its timed runs. Results recorded before
+that change have no warm-up run, and their cdist rows hold the query count in
+the ``pairs_or_molecules`` column, then headed ``molecules``.
 """
 
 from __future__ import annotations
@@ -28,8 +34,7 @@ from __future__ import annotations
 import argparse
 import os
 import platform
-import resource
-import statistics
+import sys
 import time
 from collections.abc import Callable
 from functools import partial
@@ -41,36 +46,22 @@ from openeye import oechem
 from vallis.chem import __version__ as vallis_version
 from vallis.chem import descriptor, fingerprint, similarity
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _timing import measure
+
 DEFAULT_SKIPS = Path(__file__).resolve().parents[1] / "fingerprint" / "descriptor_skip.tsv"
 
 
-def cpu_seconds() -> float:
-    """Return user plus system CPU time of this process, all threads included."""
-    usage = resource.getrusage(resource.RUSAGE_SELF)
-    return usage.ru_utime + usage.ru_stime
-
-
-def measure(name: str, runs: int, count: int, func: Callable[[], Any]) -> float:
-    """Run ``func`` several times and print the medians on one line.
+def report(name: str, runs: int, count: int, func: Callable[[], Any]) -> None:
+    """Time ``func`` and print the medians on one line.
 
     :param name: Measure name printed in the first column.
-    :param runs: Number of timed runs.
-    :param count: Number of molecules the measure covers, for the record.
+    :param runs: Number of timed runs, after one untimed warm-up run.
+    :param count: Pairs or molecules the measure covers, for the record.
     :param func: Work to time; its result is discarded.
-    :returns: The median wall time in seconds.
     """
-    walls = []
-    cpus = []
-    for _ in range(runs):
-        cpu_start = cpu_seconds()
-        start = time.perf_counter()
-        func()
-        walls.append(time.perf_counter() - start)
-        cpus.append(cpu_seconds() - cpu_start)
-    wall = statistics.median(walls)
-    cpu = statistics.median(cpus)
+    wall, cpu, count = measure(func, runs=runs, count=count)
     print(f"{name}\t{wall:.3f}\t{cpu:.3f}\t{count}\t{runs}", flush=True)
-    return wall
 
 
 def read_molecules(path: str, limit: int | None = None) -> list[Any]:
@@ -129,7 +120,11 @@ def main() -> None:
     print(f"# openeye {oechem.OEChemGetVersion()}")
     print(f"# sdf {args.sdf}, runs {runs}")
     print("# threads1 = num_threads=1; threads0 = num_threads=0 (vallis-chem default)")
-    print("# columns: measure, median wall s, median cpu s, molecules, runs")
+    print("# columns: measure, median wall s, median cpu s, pairs_or_molecules, runs")
+    print(
+        "# pairs_or_molecules: cdist rows hold queries times library rows; pdist rows "
+        "hold n molecules, which make n(n-1)/2 pairs"
+    )
 
     mols = read_molecules(args.sdf)
     total = len(mols)
@@ -143,16 +138,16 @@ def main() -> None:
         queries = fingerprint.Batch.from_molecules(mols[:n_query], generator)
         jaccard = similarity.Metric.jaccard()
         for threads in (1, 0):
-            measure(
+            report(
                 f"morgan2048_pdist_jaccard_threads{threads}",
                 runs,
                 n_pdist,
                 partial(similarity.pdist, small, jaccard, num_threads=threads),
             )
-            measure(
+            report(
                 f"morgan2048_cdist_jaccard_threads{threads}",
                 runs,
-                n_query,
+                n_query * total,
                 partial(similarity.cdist, queries, morgan, jaccard, num_threads=threads),
             )
 
@@ -179,7 +174,7 @@ def main() -> None:
         )
         euclidean = similarity.Metric.euclidean()
         for threads in (1, 0):
-            measure(
+            report(
                 f"rdkit_pdist_euclidean_threads{threads}",
                 runs,
                 n_batch,
@@ -192,10 +187,10 @@ def main() -> None:
                     num_threads=threads,
                 ),
             )
-            measure(
+            report(
                 f"rdkit_cdist_euclidean_threads{threads}",
                 runs,
-                n_queries,
+                n_queries * n_batch,
                 partial(
                     similarity.cdist,
                     query_batch,

@@ -27,11 +27,11 @@ std::pair<int, int> residue_order(int number, char insertion_code);
 /// The residue name is carried for validation and display only; it is not part
 /// of equality, ordering or hashing because index keys do not include it.
 struct ResidueKey {
-    std::string chain;
-    int number = 0;
-    char insertion_code = ' ';
-    std::string name;
-    std::string component; ///< Component tag for multi-component molecules.
+    std::string chain;         ///< Chain identifier.
+    int number = 0;            ///< Residue number.
+    char insertion_code = ' '; ///< Insertion code; a space when there is none.
+    std::string name;          ///< Residue name; empty when unknown.
+    std::string component;     ///< Component tag for multi-component molecules.
 
     bool operator==(const ResidueKey& other) const {
         return chain == other.chain && number == other.number &&

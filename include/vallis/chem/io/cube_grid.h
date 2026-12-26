@@ -83,7 +83,7 @@ bool is_axis_aligned_uniform(const CubeAxes& ax, double tol, double& spacing_out
 /// \param nx X voxel count of the (shared) grid geometry.
 /// \param ny Y voxel count.
 /// \param nz Z voxel count.
-/// \raises vallis::chem::io::FormatError When any scalar shape constraint is violated.
+/// \throws vallis::chem::io::FormatError When any scalar shape constraint is violated.
 void validate_cube_shape(unsigned long natom, std::size_t ngrid, int nx, int ny, int nz);
 
 /// \brief Convert a CUBE origin (corner) to an OEScalarGrid midpoint.

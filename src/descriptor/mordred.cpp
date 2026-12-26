@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <iomanip>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -19,6 +20,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -284,6 +286,11 @@ struct MordredDetourBlock {
 };
 
 struct MordredDetourSearchContext {
+    std::uint64_t max_operations = 0u;
+    std::uint64_t operations = 0u;
+};
+
+struct RingSearchContext {
     std::uint64_t max_operations = 0u;
     std::uint64_t operations = 0u;
 };
@@ -3011,35 +3018,6 @@ std::uint32_t ring_basis_count(const OEChem::OEMolBase& mol, bool aromatic_only)
     return rings;
 }
 
-bool has_graph_edge(const std::vector<std::unordered_set<std::size_t>>& adjacency_sets,
-                    std::size_t left, std::size_t right) {
-    return adjacency_sets[left].find(right) != adjacency_sets[left].end();
-}
-
-bool is_chordless_cycle(const std::vector<std::size_t>& cycle,
-                        const std::vector<std::unordered_set<std::size_t>>& adjacency_sets) {
-    for (std::size_t i = 0u; i < cycle.size(); ++i) {
-        for (std::size_t j = i + 2u; j < cycle.size(); ++j) {
-            if (i == 0u && j + 1u == cycle.size()) {
-                continue;
-            }
-            if (has_graph_edge(adjacency_sets, cycle[i], cycle[j])) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
-std::vector<std::size_t> canonical_cycle(std::vector<std::size_t> cycle) {
-    const auto smallest = std::min_element(cycle.begin(), cycle.end());
-    std::rotate(cycle.begin(), smallest, cycle.end());
-
-    std::vector<std::size_t> reversed{cycle.front()};
-    reversed.insert(reversed.end(), cycle.rbegin(), cycle.rend() - 1);
-    return reversed < cycle ? reversed : cycle;
-}
-
 std::uint64_t edge_key(std::size_t left, std::size_t right) {
     const auto low = std::min(left, right);
     const auto high = std::max(left, right);
@@ -3104,30 +3082,255 @@ bool contains_edge(const std::vector<std::size_t>& edges, std::size_t edge) {
     return std::find(edges.begin(), edges.end(), edge) != edges.end();
 }
 
-void enumerate_chordless_cycles(std::size_t start, std::size_t current,
-                                const std::vector<std::vector<std::size_t>>& adjacency,
-                                const std::vector<std::unordered_set<std::size_t>>& adjacency_sets,
-                                std::vector<std::size_t>& path, std::vector<bool>& in_path,
-                                std::set<std::vector<std::size_t>>& cycles) {
-    for (const auto neighbor : adjacency[current]) {
-        if (neighbor == start) {
-            if (path.size() >= 3u && is_chordless_cycle(path, adjacency_sets)) {
-                cycles.insert(canonical_cycle(path));
-            }
-            continue;
-        }
-        if (neighbor < start || in_path[neighbor]) {
+std::vector<std::vector<std::size_t>> connected_components(
+    const std::vector<std::vector<std::size_t>>& adjacency) {
+    std::vector<std::vector<std::size_t>> components;
+    std::vector<bool> visited(adjacency.size(), false);
+
+    for (std::size_t start = 0u; start < adjacency.size(); ++start) {
+        if (visited[start]) {
             continue;
         }
 
-        in_path[neighbor] = true;
-        path.push_back(neighbor);
-        enumerate_chordless_cycles(start, neighbor, adjacency, adjacency_sets, path, in_path,
-                                   cycles);
-        path.pop_back();
-        in_path[neighbor] = false;
+        std::vector<std::size_t> component;
+        std::vector<std::size_t> stack{start};
+        visited[start] = true;
+        while (!stack.empty()) {
+            const auto current = stack.back();
+            stack.pop_back();
+            component.push_back(current);
+            for (const auto neighbor : adjacency[current]) {
+                if (!visited[neighbor]) {
+                    visited[neighbor] = true;
+                    stack.push_back(neighbor);
+                }
+            }
+        }
+        std::sort(component.begin(), component.end());
+        components.push_back(std::move(component));
+    }
+    return components;
+}
+
+std::vector<std::vector<std::size_t>> component_adjacency(
+    const std::vector<std::vector<std::size_t>>& adjacency,
+    const std::vector<std::size_t>& component_atoms) {
+    std::vector<std::size_t> local_indices(adjacency.size(), adjacency.size());
+    for (std::size_t local = 0u; local < component_atoms.size(); ++local) {
+        local_indices[component_atoms[local]] = local;
+    }
+
+    std::vector<std::vector<std::size_t>> component(component_atoms.size());
+    for (std::size_t local = 0u; local < component_atoms.size(); ++local) {
+        const auto global = component_atoms[local];
+        for (const auto neighbor : adjacency[global]) {
+            const auto local_neighbor = local_indices[neighbor];
+            if (local_neighbor != adjacency.size()) {
+                component[local].push_back(local_neighbor);
+            }
+        }
+    }
+    return component;
+}
+
+std::pair<std::size_t, std::size_t> normalized_edge(std::size_t begin, std::size_t end) {
+    return begin < end ? std::make_pair(begin, end) : std::make_pair(end, begin);
+}
+
+void collect_biconnected_components(
+    const std::vector<std::vector<std::size_t>>& adjacency, std::size_t atom, std::size_t parent,
+    std::size_t& visit_order, std::vector<std::size_t>& discovery,
+    std::vector<std::size_t>& lowlink, std::vector<std::pair<std::size_t, std::size_t>>& edge_stack,
+    std::vector<std::vector<std::pair<std::size_t, std::size_t>>>& components) {
+    discovery[atom] = ++visit_order;
+    lowlink[atom] = discovery[atom];
+
+    for (const auto neighbor : adjacency[atom]) {
+        if (discovery[neighbor] == 0u) {
+            edge_stack.push_back(normalized_edge(atom, neighbor));
+            collect_biconnected_components(adjacency, neighbor, atom, visit_order, discovery,
+                                           lowlink, edge_stack, components);
+            lowlink[atom] = std::min(lowlink[atom], lowlink[neighbor]);
+
+            if (lowlink[neighbor] >= discovery[atom]) {
+                std::vector<std::pair<std::size_t, std::size_t>> component;
+                const auto stop_edge = normalized_edge(atom, neighbor);
+                while (!edge_stack.empty()) {
+                    const auto edge = edge_stack.back();
+                    edge_stack.pop_back();
+                    component.push_back(edge);
+                    if (edge == stop_edge) {
+                        break;
+                    }
+                }
+                components.push_back(std::move(component));
+            }
+        } else if (neighbor != parent && discovery[neighbor] < discovery[atom]) {
+            edge_stack.push_back(normalized_edge(atom, neighbor));
+            lowlink[atom] = std::min(lowlink[atom], discovery[neighbor]);
+        }
     }
 }
+
+std::vector<std::vector<std::pair<std::size_t, std::size_t>>> biconnected_edge_components(
+    const std::vector<std::vector<std::size_t>>& adjacency) {
+    std::vector<std::size_t> discovery(adjacency.size(), 0u);
+    std::vector<std::size_t> lowlink(adjacency.size(), 0u);
+    std::vector<std::pair<std::size_t, std::size_t>> edge_stack;
+    std::vector<std::vector<std::pair<std::size_t, std::size_t>>> components;
+    std::size_t visit_order = 0u;
+
+    for (std::size_t atom = 0u; atom < adjacency.size(); ++atom) {
+        if (discovery[atom] != 0u) {
+            continue;
+        }
+        collect_biconnected_components(adjacency, atom, adjacency.size(), visit_order, discovery,
+                                       lowlink, edge_stack, components);
+    }
+
+    return components;
+}
+
+// Atoms of each ring system, sorted. A ring system is a biconnected component with
+// a cycle: every cycle lies inside exactly one, and two systems share at most a
+// spiro atom.
+std::vector<std::vector<std::size_t>> ring_systems(
+    const std::vector<std::vector<std::size_t>>& adjacency) {
+    std::vector<std::vector<std::size_t>> systems;
+    for (const auto& edges : biconnected_edge_components(adjacency)) {
+        if (edges.size() < 3u) {
+            continue; // A bond in no cycle is a component of its own.
+        }
+        std::set<std::size_t> atoms;
+        for (const auto& [begin, end] : edges) {
+            atoms.insert(begin);
+            atoms.insert(end);
+        }
+        systems.emplace_back(atoms.begin(), atoms.end());
+    }
+    return systems;
+}
+
+// Number of atoms in the shortest cycle through the bond between two atoms, or 0 when
+// the bond is in no cycle: a breadth-first search between them that leaves the bond out.
+std::size_t shortest_cycle_through_bond(const std::vector<std::vector<std::size_t>>& adjacency,
+                                        std::size_t begin, std::size_t end) {
+    std::vector<std::size_t> path_atoms(adjacency.size(), 0u);
+    path_atoms[begin] = 1u;
+    std::vector<std::size_t> queue{begin};
+    for (std::size_t head = 0u; head < queue.size() && path_atoms[end] == 0u; ++head) {
+        const auto atom = queue[head];
+        for (const auto neighbor : adjacency[atom]) {
+            if (path_atoms[neighbor] != 0u || (atom == begin && neighbor == end)) {
+                continue;
+            }
+            path_atoms[neighbor] = path_atoms[atom] + 1u;
+            queue.push_back(neighbor);
+        }
+    }
+    return path_atoms[end];
+}
+
+// The longest cycle that rdkit_like_symmetrized_ring_indices can select from a ring
+// system: the largest, over its bonds, of the shortest cycle through the bond. The
+// selection takes cycles shortest first and keeps one only for a bond that is not
+// covered yet, and all bonds are covered once the cycles of this length are done. Its
+// symmetry extras have the size of a kept ring that they share a bond with.
+std::size_t longest_selectable_cycle(const std::vector<std::vector<std::size_t>>& system) {
+    std::size_t longest = 0u;
+    for (std::size_t atom = 0u; atom < system.size(); ++atom) {
+        for (const auto neighbor : system[atom]) {
+            if (atom < neighbor) {
+                longest = std::max(longest, shortest_cycle_through_bond(system, atom, neighbor));
+            }
+        }
+    }
+    return longest;
+}
+
+// Far above what a drug-like molecule needs. The search grows steeply with the longest
+// selectable cycle, so a cage whose bonds are also bridged by a long chain could
+// otherwise run without end.
+constexpr std::uint64_t kDefaultRingSearchOperations = 5'000'000u;
+
+void consume_ring_search_operation(RingSearchContext& context) {
+    if (context.operations >= context.max_operations) {
+        throw std::runtime_error("The ring search exceeded its limit of " +
+                                 std::to_string(context.max_operations) + " operations");
+    }
+    ++context.operations;
+}
+
+// Collects the chordless cycles of one ring system up to a length, each once. A path
+// starts at the smallest atom of its cycle and stays chordless: only its last atom may
+// have a bond to the next one.
+class ChordlessCycleSearch {
+public:
+    ChordlessCycleSearch(const std::vector<std::vector<std::size_t>>& system,
+                         std::size_t max_length, RingSearchContext& context)
+        : system_(system),
+          max_length_(max_length),
+          context_(context),
+          bonds_to_start_(system.size(), false),
+          bonds_to_interior_(system.size(), 0) {}
+
+    std::vector<std::vector<std::size_t>> Run() {
+        for (std::size_t start = 0u; start < system_.size(); ++start) {
+            path_.assign(1u, start);
+            for (const auto neighbor : system_[start]) {
+                bonds_to_start_[neighbor] = true;
+            }
+            for (const auto neighbor : system_[start]) {
+                if (neighbor > start) {
+                    Extend(neighbor);
+                }
+            }
+            for (const auto neighbor : system_[start]) {
+                bonds_to_start_[neighbor] = false;
+            }
+        }
+        return std::move(cycles_);
+    }
+
+private:
+    // Add an atom to the path, then every atom that can follow it.
+    void Extend(std::size_t atom) {
+        consume_ring_search_operation(context_);
+        path_.push_back(atom);
+        for (const auto next : system_[atom]) {
+            if (next <= path_.front() || next == path_[path_.size() - 2u] ||
+                bonds_to_interior_[next] != 0) {
+                continue;
+            }
+            if (bonds_to_start_[next]) {
+                // The other direction finds the same cycle with these two atoms swapped.
+                if (path_.size() < max_length_ && path_[1] < next) {
+                    cycles_.push_back(path_);
+                    cycles_.back().push_back(next);
+                }
+            } else if (path_.size() + 1u < max_length_) {
+                ChangeInteriorBonds(atom, 1);
+                Extend(next);
+                ChangeInteriorBonds(atom, -1);
+            }
+        }
+        path_.pop_back();
+    }
+
+    void ChangeInteriorBonds(std::size_t atom, int change) {
+        for (const auto neighbor : system_[atom]) {
+            bonds_to_interior_[neighbor] += change;
+        }
+    }
+
+    const std::vector<std::vector<std::size_t>>& system_;
+    std::size_t max_length_;
+    RingSearchContext& context_;
+    std::vector<std::size_t> path_;
+    std::vector<bool> bonds_to_start_;
+    std::vector<int> bonds_to_interior_; // Path atoms other than the first and the last.
+    std::vector<std::vector<std::size_t>> cycles_;
+};
 
 void fast_find_ring_cycles_dfs(std::size_t atom, std::optional<std::size_t> from_atom,
                                const std::vector<std::vector<std::size_t>>& adjacency,
@@ -3217,49 +3420,37 @@ std::vector<std::size_t> rdkit_like_symmetrized_ring_indices(
     std::vector<std::uint64_t> bond_union(word_count, 0u);
 
     for (std::size_t i = 0u; i < sorted_cycles.size(); ++i) {
-        if (bit_vector_is_subset(bit_cycles[i], bond_union)) {
-            available[i] = false;
-        }
-        if (!available[i]) {
+        if (!available[i] || bit_vector_is_subset(bit_cycles[i], bond_union)) {
             continue;
         }
 
-        bit_vector_or_into(bond_union, bit_cycles[i]);
-        keep[i] = true;
+        // Keep this cycle, then those of its size, always the one with the largest
+        // overlap next, until none of them covers a new bond. The overlaps change only
+        // when a cycle is kept, and at most one cycle per bond is, so the number of
+        // passes stays small however many cycles there are.
+        std::optional<std::size_t> next = i;
+        while (next.has_value()) {
+            keep[*next] = true;
+            available[*next] = false;
+            bit_vector_or_into(bond_union, bit_cycles[*next]);
 
-        std::vector<bool> consider(sorted_cycles.size(), false);
-        for (std::size_t j = i + 1u; j < sorted_cycles.size(); ++j) {
-            if (available[j] && sorted_cycles[j].size() == sorted_cycles[i].size()) {
-                consider[j] = true;
-            }
-        }
-
-        while (std::any_of(consider.begin(), consider.end(), [](bool value) { return value; })) {
-            std::size_t best_index = i + 1u;
+            next.reset();
             std::uint32_t best_overlap = 0u;
-            bool found = false;
-            for (std::size_t j = i + 1u; j < sorted_cycles.size(); ++j) {
-                if (!consider[j] || !available[j]) {
+            for (std::size_t j = i + 1u;
+                 j < sorted_cycles.size() && sorted_cycles[j].size() == sorted_cycles[i].size();
+                 ++j) {
+                if (!available[j]) {
+                    continue;
+                }
+                if (bit_vector_is_subset(bit_cycles[j], bond_union)) {
+                    available[j] = false;
                     continue;
                 }
                 const auto overlap = bit_vector_overlap_count(bit_cycles[j], bond_union);
-                if (!found || overlap > best_overlap) {
-                    found = true;
+                if (!next.has_value() || overlap > best_overlap) {
                     best_overlap = overlap;
-                    best_index = j;
+                    next = j;
                 }
-            }
-            if (!found) {
-                break;
-            }
-
-            consider[best_index] = false;
-            if (bit_vector_is_subset(bit_cycles[best_index], bond_union)) {
-                available[best_index] = false;
-            } else {
-                keep[best_index] = true;
-                available[best_index] = false;
-                bit_vector_or_into(bond_union, bit_cycles[best_index]);
             }
         }
     }
@@ -3281,13 +3472,13 @@ std::vector<std::size_t> rdkit_like_symmetrized_ring_indices(
         }
     }
 
+    const auto kept_indices = selected_indices;
     for (std::size_t extra_index = 0u; extra_index < sorted_cycles.size(); ++extra_index) {
         if (keep[extra_index]) {
             continue;
         }
-        for (std::size_t ring_index = 0u; ring_index < sorted_cycles.size(); ++ring_index) {
-            if (!keep[ring_index] ||
-                sorted_cycles[ring_index].size() != sorted_cycles[extra_index].size()) {
+        for (const auto ring_index : kept_indices) {
+            if (sorted_cycles[ring_index].size() != sorted_cycles[extra_index].size()) {
                 continue;
             }
 
@@ -3373,28 +3564,24 @@ MordredRingCountValues count_ring_values(
 }
 
 std::vector<std::vector<std::size_t>> compute_component_base_ring_cycles(
-    const std::vector<std::vector<std::size_t>>& adjacency) {
+    const std::vector<std::vector<std::size_t>>& adjacency, RingSearchContext& context) {
     if (needs_complete_graph_fast_find_fallback(adjacency)) {
         // RDKit falls back to FastFindRings for some highly connected graph
         // components where the SSSR search cannot find the expected cycle rank.
         return fast_find_ring_cycles(adjacency);
     }
 
-    std::vector<std::unordered_set<std::size_t>> adjacency_sets(adjacency.size());
-    for (std::size_t atom = 0u; atom < adjacency.size(); ++atom) {
-        for (const auto neighbor : adjacency[atom]) {
-            adjacency_sets[atom].insert(neighbor);
+    std::vector<std::vector<std::size_t>> sorted_cycles;
+    for (const auto& atoms : ring_systems(adjacency)) {
+        const auto system = component_adjacency(adjacency, atoms);
+        for (auto& cycle :
+             ChordlessCycleSearch(system, longest_selectable_cycle(system), context).Run()) {
+            for (auto& atom : cycle) {
+                atom = atoms[atom];
+            }
+            sorted_cycles.push_back(std::move(cycle));
         }
     }
-
-    std::set<std::vector<std::size_t>> cycles;
-    for (std::size_t start = 0u; start < adjacency.size(); ++start) {
-        std::vector<std::size_t> path{start};
-        std::vector<bool> in_path(adjacency.size(), false);
-        in_path[start] = true;
-        enumerate_chordless_cycles(start, start, adjacency, adjacency_sets, path, in_path, cycles);
-    }
-    std::vector<std::vector<std::size_t>> sorted_cycles(cycles.begin(), cycles.end());
     std::sort(sorted_cycles.begin(), sorted_cycles.end(), [](const auto& left, const auto& right) {
         if (left.size() != right.size()) {
             return left.size() < right.size();
@@ -3415,118 +3602,99 @@ std::vector<std::vector<std::size_t>> compute_component_base_ring_cycles(
     return selected_cycles;
 }
 
-std::size_t shared_atom_count(const std::vector<std::size_t>& left,
-                              const std::vector<std::size_t>& right) {
-    std::size_t count = 0u;
-    for (const auto atom : left) {
-        if (std::find(right.begin(), right.end(), atom) != right.end()) {
-            ++count;
-        }
-    }
-    return count;
-}
-
+// Atoms of each fused ring system, sorted, in the order of the systems' first rings. Two
+// rings are fused when they share two atoms or more, and a system is every ring reached
+// from another that way; a ring fused to none belongs to no system.
+//
+// Rings share two atoms exactly when some pair of atoms lies in both, so joining each ring
+// with the first ring at each of its pairs finds the systems without comparing rings with
+// each other. A macrocycle of n para-linked six-membered rings has 2^n + n rings.
 std::vector<std::vector<std::size_t>> fused_ring_systems(
     const std::vector<std::vector<std::size_t>>& rings) {
-    if (rings.size() < 2u) {
-        return {};
+    std::size_t atom_count = 0u;
+    for (const auto& ring : rings) {
+        for (const auto atom : ring) {
+            atom_count = std::max(atom_count, atom + 1u);
+        }
+    }
+    std::vector<std::vector<std::size_t>> rings_at(atom_count);
+    for (std::size_t ring = 0u; ring < rings.size(); ++ring) {
+        for (const auto atom : rings[ring]) {
+            rings_at[atom].push_back(ring);
+        }
     }
 
-    std::vector<std::vector<std::size_t>> ring_adjacency(rings.size());
-    for (std::size_t left = 0u; left < rings.size(); ++left) {
-        for (std::size_t right = left + 1u; right < rings.size(); ++right) {
-            if (shared_atom_count(rings[left], rings[right]) >= 2u) {
-                ring_adjacency[left].push_back(right);
-                ring_adjacency[right].push_back(left);
+    // Disjoint sets of rings. The root of a set is its lowest ring.
+    std::vector<std::size_t> parents(rings.size());
+    std::iota(parents.begin(), parents.end(), 0u);
+    const auto find_root = [&parents](std::size_t ring) {
+        while (parents[ring] != ring) {
+            parents[ring] = parents[parents[ring]];
+            ring = parents[ring];
+        }
+        return ring;
+    };
+    std::vector<std::size_t> first_ring_with(atom_count);
+    for (std::size_t atom = 0u; atom < atom_count; ++atom) {
+        std::fill(first_ring_with.begin(), first_ring_with.end(), rings.size());
+        for (const auto ring : rings_at[atom]) {
+            for (const auto other : rings[ring]) {
+                if (other <= atom) {
+                    continue;
+                }
+                if (first_ring_with[other] == rings.size()) {
+                    first_ring_with[other] = ring;
+                    continue;
+                }
+                const auto [low, high] =
+                    std::minmax({find_root(first_ring_with[other]), find_root(ring)});
+                parents[high] = low;
             }
+        }
+    }
+
+    std::vector<std::vector<bool>> atoms_in(rings.size());
+    for (std::size_t ring = 0u; ring < rings.size(); ++ring) {
+        const auto root = find_root(ring);
+        if (root == ring) {
+            continue;
+        }
+        if (atoms_in[root].empty()) {
+            atoms_in[root].resize(atom_count, false);
+            for (const auto atom : rings[root]) {
+                atoms_in[root][atom] = true;
+            }
+        }
+        for (const auto atom : rings[ring]) {
+            atoms_in[root][atom] = true;
         }
     }
 
     std::vector<std::vector<std::size_t>> systems;
-    std::vector<bool> visited(rings.size(), false);
-    for (std::size_t start = 0u; start < rings.size(); ++start) {
-        if (visited[start] || ring_adjacency[start].empty()) {
+    for (const auto& atoms : atoms_in) {
+        if (atoms.empty()) {
             continue;
         }
-
-        std::set<std::size_t> fused_atoms;
-        std::vector<std::size_t> stack{start};
-        visited[start] = true;
-        while (!stack.empty()) {
-            const auto ring_index = stack.back();
-            stack.pop_back();
-            fused_atoms.insert(rings[ring_index].begin(), rings[ring_index].end());
-
-            for (const auto neighbor : ring_adjacency[ring_index]) {
-                if (!visited[neighbor]) {
-                    visited[neighbor] = true;
-                    stack.push_back(neighbor);
-                }
+        auto& system = systems.emplace_back();
+        for (std::size_t atom = 0u; atom < atom_count; ++atom) {
+            if (atoms[atom]) {
+                system.push_back(atom);
             }
         }
-
-        systems.emplace_back(fused_atoms.begin(), fused_atoms.end());
     }
     return systems;
 }
 
-std::vector<std::vector<std::size_t>> connected_components(
-    const std::vector<std::vector<std::size_t>>& adjacency) {
-    std::vector<std::vector<std::size_t>> components;
-    std::vector<bool> visited(adjacency.size(), false);
-
-    for (std::size_t start = 0u; start < adjacency.size(); ++start) {
-        if (visited[start]) {
-            continue;
-        }
-
-        std::vector<std::size_t> component;
-        std::vector<std::size_t> stack{start};
-        visited[start] = true;
-        while (!stack.empty()) {
-            const auto current = stack.back();
-            stack.pop_back();
-            component.push_back(current);
-            for (const auto neighbor : adjacency[current]) {
-                if (!visited[neighbor]) {
-                    visited[neighbor] = true;
-                    stack.push_back(neighbor);
-                }
-            }
-        }
-        std::sort(component.begin(), component.end());
-        components.push_back(std::move(component));
-    }
-    return components;
-}
-
-std::vector<std::vector<std::size_t>> component_adjacency(
-    const std::vector<std::vector<std::size_t>>& adjacency,
-    const std::vector<std::size_t>& component_atoms) {
-    std::vector<std::size_t> local_indices(adjacency.size(), adjacency.size());
-    for (std::size_t local = 0u; local < component_atoms.size(); ++local) {
-        local_indices[component_atoms[local]] = local;
-    }
-
-    std::vector<std::vector<std::size_t>> component(component_atoms.size());
-    for (std::size_t local = 0u; local < component_atoms.size(); ++local) {
-        const auto global = component_atoms[local];
-        for (const auto neighbor : adjacency[global]) {
-            const auto local_neighbor = local_indices[neighbor];
-            if (local_neighbor != adjacency.size()) {
-                component[local].push_back(local_neighbor);
-            }
-        }
-    }
-    return component;
-}
-
 std::vector<std::vector<std::size_t>> compute_global_base_ring_cycles(
-    const std::vector<std::vector<std::size_t>>& adjacency) {
+    const std::vector<std::vector<std::size_t>>& adjacency,
+    std::uint64_t max_search_operations = kDefaultRingSearchOperations) {
+    // Mordred/RDKit makes ring-selection decisions per connected component.
+    RingSearchContext context{max_search_operations, 0u};
     std::vector<std::vector<std::size_t>> cycles;
     for (const auto& atoms : connected_components(adjacency)) {
         const auto component_adjacency_values = component_adjacency(adjacency, atoms);
-        const auto base_cycles = compute_component_base_ring_cycles(component_adjacency_values);
+        const auto base_cycles =
+            compute_component_base_ring_cycles(component_adjacency_values, context);
         for (const auto& cycle : base_cycles) {
             std::vector<std::size_t> global_cycle;
             global_cycle.reserve(cycle.size());
@@ -3539,84 +3707,19 @@ std::vector<std::vector<std::size_t>> compute_global_base_ring_cycles(
     return cycles;
 }
 
-std::vector<MordredRingAtomProperties> component_atom_properties(
-    const std::vector<MordredRingAtomProperties>& atom_properties,
-    const std::vector<std::size_t>& component_atoms) {
-    std::vector<MordredRingAtomProperties> component;
-    component.reserve(component_atoms.size());
-    for (const auto atom : component_atoms) {
-        component.push_back(atom_properties[atom]);
-    }
-    return component;
-}
-
-void add_ring_count_summary(MordredRingCountSummary& total,
-                            const MordredRingCountSummary& component) {
-    total.total += component.total;
-    for (std::size_t size = 0u; size < total.by_size.size(); ++size) {
-        total.by_size[size] += component.by_size[size];
-    }
-    total.greater_or_equal_12 += component.greater_or_equal_12;
-}
-
-void add_ring_count_values(MordredRingCountValues& total, const MordredRingCountValues& component) {
-    add_ring_count_summary(total.all, component.all);
-    add_ring_count_summary(total.hetero, component.hetero);
-    add_ring_count_summary(total.aromatic, component.aromatic);
-    add_ring_count_summary(total.aromatic_hetero, component.aromatic_hetero);
-    add_ring_count_summary(total.aliphatic, component.aliphatic);
-    add_ring_count_summary(total.aliphatic_hetero, component.aliphatic_hetero);
-}
-
-MordredRingCountValueSets compute_ring_count_value_sets(const OEChem::OEMolBase& mol) {
-    // Mordred/RDKit makes ring-selection decisions per connected component.
-    // Fused descriptors then group only the selected Rings() basis, matching
-    // Mordred's FusedRings dependency chain.
-    std::unordered_map<unsigned int, std::size_t> atom_indices;
+MordredRingCountValueSets compute_ring_count_value_sets(
+    const detail::MordredHeavyAtomGraph& graph,
+    const std::vector<std::vector<std::size_t>>& rings) {
+    // Fused descriptors group only the selected Rings() basis, matching Mordred's
+    // FusedRings dependency chain.
     std::vector<MordredRingAtomProperties> atom_properties;
-    for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        if (atom->GetAtomicNum() == 1) {
-            continue;
-        }
-        atom_indices.emplace(atom->GetIdx(), atom_indices.size());
+    atom_properties.reserve(graph.atoms.size());
+    for (const auto* atom : graph.atoms) {
         atom_properties.push_back(
             {static_cast<std::uint32_t>(atom->GetAtomicNum()), atom->IsAromatic()});
     }
-
-    std::vector<std::vector<std::size_t>> adjacency(atom_indices.size());
-    for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
-        const auto* begin = bond->GetBgn();
-        const auto* end = bond->GetEnd();
-        if (begin == nullptr || end == nullptr) {
-            continue;
-        }
-
-        const auto begin_index = atom_indices.find(begin->GetIdx());
-        const auto end_index = atom_indices.find(end->GetIdx());
-        if (begin_index == atom_indices.end() || end_index == atom_indices.end()) {
-            continue;
-        }
-
-        const auto left = begin_index->second;
-        const auto right = end_index->second;
-        adjacency[left].push_back(right);
-        adjacency[right].push_back(left);
-    }
-
-    for (auto& neighbors : adjacency) {
-        std::sort(neighbors.begin(), neighbors.end());
-    }
-
-    MordredRingCountValueSets values;
-    for (const auto& atoms : connected_components(adjacency)) {
-        const auto component_adjacency_values = component_adjacency(adjacency, atoms);
-        const auto component_properties = component_atom_properties(atom_properties, atoms);
-        const auto base_cycles = compute_component_base_ring_cycles(component_adjacency_values);
-        add_ring_count_values(values.base, count_ring_values(base_cycles, component_properties));
-        add_ring_count_values(
-            values.fused, count_ring_values(fused_ring_systems(base_cycles), component_properties));
-    }
-    return values;
+    return {count_ring_values(rings, atom_properties),
+            count_ring_values(fused_ring_systems(rings), atom_properties)};
 }
 
 std::optional<double> compute_vabc(const OEChem::OEMolBase& explicit_mol,
@@ -3819,47 +3922,37 @@ detail::MordredHeavyAtomGraph detail::build_mordred_heavy_atom_graph(const OEChe
     return graph;
 }
 
+namespace {
+
+std::vector<std::vector<std::size_t>> simple_heavy_atom_adjacency(
+    const detail::MordredHeavyAtomGraph& graph) {
+    std::vector<std::vector<std::size_t>> adjacency(graph.atoms.size());
+    for (std::size_t atom = 0u; atom < graph.adjacency.size(); ++atom) {
+        adjacency[atom].reserve(graph.adjacency[atom].size());
+        for (const auto& neighbor : graph.adjacency[atom]) {
+            adjacency[atom].push_back(neighbor.atom_index);
+        }
+        std::sort(adjacency[atom].begin(), adjacency[atom].end());
+    }
+    return adjacency;
+}
+
+} // namespace
+
+std::vector<std::vector<std::size_t>> detail::compute_symmetrized_sssr_ring_indices(
+    const detail::MordredHeavyAtomGraph& graph) {
+    return compute_global_base_ring_cycles(simple_heavy_atom_adjacency(graph));
+}
+
 std::vector<std::vector<const OEChem::OEAtomBase*>> detail::compute_symmetrized_sssr_rings(
     const OEChem::OEMolBase& mol) {
-    // Build the heavy-atom adjacency exactly as compute_ring_count_value_sets
-    // does, then delegate to the shared symmetrized-SSSR selection so the ring
-    // set matches RDKit's RingInfo (and Mordred's own ring counts) by
-    // construction. Hydrogens are excluded; ordering is topological.
-    std::vector<const OEChem::OEAtomBase*> heavy_atoms;
-    std::unordered_map<unsigned int, std::size_t> atom_indices;
-    for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        if (atom->GetAtomicNum() == 1) {
-            continue;
-        }
-        atom_indices.emplace(atom->GetIdx(), heavy_atoms.size());
-        heavy_atoms.push_back(&*atom);
-    }
-
-    std::vector<std::vector<std::size_t>> adjacency(heavy_atoms.size());
-    for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
-        const auto* begin = bond->GetBgn();
-        const auto* end = bond->GetEnd();
-        if (begin == nullptr || end == nullptr) {
-            continue;
-        }
-        const auto begin_index = atom_indices.find(begin->GetIdx());
-        const auto end_index = atom_indices.find(end->GetIdx());
-        if (begin_index == atom_indices.end() || end_index == atom_indices.end()) {
-            continue;
-        }
-        adjacency[begin_index->second].push_back(end_index->second);
-        adjacency[end_index->second].push_back(begin_index->second);
-    }
-    for (auto& neighbors : adjacency) {
-        std::sort(neighbors.begin(), neighbors.end());
-    }
-
+    const auto graph = detail::build_mordred_heavy_atom_graph(mol);
     std::vector<std::vector<const OEChem::OEAtomBase*>> rings;
-    for (const auto& cycle : compute_global_base_ring_cycles(adjacency)) {
+    for (const auto& cycle : detail::compute_symmetrized_sssr_ring_indices(graph)) {
         std::vector<const OEChem::OEAtomBase*> ring;
         ring.reserve(cycle.size());
         for (const auto atom : cycle) {
-            ring.push_back(heavy_atoms[atom]);
+            ring.push_back(graph.atoms[atom]);
         }
         rings.push_back(std::move(ring));
     }
@@ -4160,19 +4253,6 @@ bool is_connected_heavy_atom_graph(const detail::MordredHeavyAtomGraph& graph) {
     return std::all_of(visited.begin(), visited.end(), [](bool value) { return value; });
 }
 
-std::vector<std::vector<std::size_t>> simple_heavy_atom_adjacency(
-    const detail::MordredHeavyAtomGraph& graph) {
-    std::vector<std::vector<std::size_t>> adjacency(graph.atoms.size());
-    for (std::size_t atom = 0u; atom < graph.adjacency.size(); ++atom) {
-        adjacency[atom].reserve(graph.adjacency[atom].size());
-        for (const auto& neighbor : graph.adjacency[atom]) {
-            adjacency[atom].push_back(neighbor.atom_index);
-        }
-        std::sort(adjacency[atom].begin(), adjacency[atom].end());
-    }
-    return adjacency;
-}
-
 void add_collapsed_edge(std::vector<std::vector<std::size_t>>& adjacency, std::size_t left,
                         std::size_t right) {
     if (left == right) {
@@ -4182,79 +4262,107 @@ void add_collapsed_edge(std::vector<std::vector<std::size_t>>& adjacency, std::s
     adjacency[right].push_back(left);
 }
 
+// Marks the atoms on one shortest path from ring node `source` to each later ring node.
+// Nodes below `atom_count` are atoms, the others rings. Of equally short paths the search
+// takes the one it meets first, so the order of the neighbors matters.
 void collect_shortest_path_linkers(const std::vector<std::vector<std::size_t>>& collapsed_adjacency,
-                                   std::size_t atom_count, std::size_t source, std::size_t target,
+                                   std::size_t atom_count, std::size_t source,
                                    std::vector<bool>& linkers) {
-    std::vector<std::size_t> parent(collapsed_adjacency.size(), collapsed_adjacency.size());
+    const auto node_count = collapsed_adjacency.size();
+    std::vector<std::size_t> parent(node_count, node_count);
     std::vector<std::size_t> queue;
-    queue.reserve(collapsed_adjacency.size());
+    queue.reserve(node_count);
     parent[source] = source;
     queue.push_back(source);
 
-    for (std::size_t current_index = 0u;
-         current_index < queue.size() && parent[target] == collapsed_adjacency.size();
-         ++current_index) {
-        const auto current = queue[current_index];
+    for (std::size_t head = 0u; head < queue.size(); ++head) {
+        const auto current = queue[head];
         for (const auto neighbor : collapsed_adjacency[current]) {
-            if (parent[neighbor] != collapsed_adjacency.size()) {
-                continue;
-            }
-            parent[neighbor] = current;
-            queue.push_back(neighbor);
-            if (neighbor == target) {
-                break;
+            if (parent[neighbor] == node_count) {
+                parent[neighbor] = current;
+                queue.push_back(neighbor);
             }
         }
     }
 
-    if (parent[target] == collapsed_adjacency.size()) {
-        return;
-    }
-
-    for (auto node = target; node != source; node = parent[node]) {
+    // A node comes after its parent in the queue, so one backward pass follows all paths.
+    std::vector<bool> on_path(node_count, false);
+    for (auto position = queue.size() - 1u; position > 0u; --position) {
+        const auto node = queue[position];
+        if (!on_path[node] && node <= source) {
+            continue; // An atom or an earlier ring that no path uses.
+        }
+        on_path[parent[node]] = true;
         if (node < atom_count) {
             linkers[node] = true;
         }
     }
 }
 
+// Finds the atoms that link rings in Mordred's framework. Every ring is one node, and an
+// atom in several rings belongs to the last of them.
+std::vector<bool> find_framework_linkers(
+    std::size_t atom_count, const std::vector<std::pair<std::size_t, std::size_t>>& bonds,
+    const std::vector<std::vector<std::size_t>>& rings) {
+    std::vector<std::size_t> last_ring_with_atom(atom_count, rings.size());
+    for (std::size_t ring_index = 0u; ring_index < rings.size(); ++ring_index) {
+        for (const auto atom : rings[ring_index]) {
+            last_ring_with_atom[atom] = ring_index;
+        }
+    }
+
+    // A ring that is the last one of no atom has no bonds, so no path reaches it. Without
+    // those rings there are at most as many ring nodes as atoms, however many rings there are.
+    std::vector<std::size_t> node_rings;
+    std::copy_if(last_ring_with_atom.begin(), last_ring_with_atom.end(),
+                 std::back_inserter(node_rings),
+                 [&rings](std::size_t ring_index) { return ring_index != rings.size(); });
+    std::sort(node_rings.begin(), node_rings.end());
+    node_rings.erase(std::unique(node_rings.begin(), node_rings.end()), node_rings.end());
+
+    std::vector<std::size_t> collapsed_node_for_atom(atom_count);
+    for (std::size_t atom = 0u; atom < atom_count; ++atom) {
+        const auto ring_index = last_ring_with_atom[atom];
+        const auto position = std::lower_bound(node_rings.begin(), node_rings.end(), ring_index);
+        collapsed_node_for_atom[atom] =
+            ring_index == rings.size()
+                ? atom
+                : atom_count + static_cast<std::size_t>(position - node_rings.begin());
+    }
+
+    std::vector<std::vector<std::size_t>> collapsed_adjacency(atom_count + node_rings.size());
+    for (const auto& bond : bonds) {
+        add_collapsed_edge(collapsed_adjacency, collapsed_node_for_atom[bond.first],
+                           collapsed_node_for_atom[bond.second]);
+    }
+
+    std::vector<bool> linkers(atom_count, false);
+    for (auto source = atom_count; source < collapsed_adjacency.size(); ++source) {
+        collect_shortest_path_linkers(collapsed_adjacency, atom_count, source, linkers);
+    }
+    return linkers;
+}
+
 std::optional<double> compute_framework_ratio(const detail::MordredHeavyAtomGraph& graph,
+                                              const std::vector<std::vector<std::size_t>>& rings,
                                               std::uint32_t framework_atom_count) {
     const auto atom_count = graph.atoms.size();
     if (atom_count == 0u || framework_atom_count == 0u) {
         return std::nullopt;
     }
 
-    const auto rings = compute_global_base_ring_cycles(simple_heavy_atom_adjacency(graph));
     if (rings.empty()) {
         return 0.0;
     }
 
-    std::vector<std::size_t> collapsed_node_for_atom(atom_count);
-    std::iota(collapsed_node_for_atom.begin(), collapsed_node_for_atom.end(), 0u);
     std::vector<bool> ring_atoms(atom_count, false);
-    for (std::size_t ring_index = 0u; ring_index < rings.size(); ++ring_index) {
-        const auto ring_node = atom_count + ring_index;
-        for (const auto atom : rings[ring_index]) {
-            collapsed_node_for_atom[atom] = ring_node;
+    for (const auto& ring : rings) {
+        for (const auto atom : ring) {
             ring_atoms[atom] = true;
         }
     }
 
-    std::vector<std::vector<std::size_t>> collapsed_adjacency(atom_count + rings.size());
-    for (const auto& bond : graph.bonds) {
-        add_collapsed_edge(collapsed_adjacency, collapsed_node_for_atom[bond.first],
-                           collapsed_node_for_atom[bond.second]);
-    }
-
-    std::vector<bool> linkers(atom_count, false);
-    for (std::size_t left = 0u; left < rings.size(); ++left) {
-        for (std::size_t right = left + 1u; right < rings.size(); ++right) {
-            collect_shortest_path_linkers(collapsed_adjacency, atom_count, atom_count + left,
-                                          atom_count + right, linkers);
-        }
-    }
-
+    const auto linkers = find_framework_linkers(atom_count, graph.bonds, rings);
     const auto linker_count =
         static_cast<std::size_t>(std::count(linkers.begin(), linkers.end(), true));
     const auto ring_atom_count =
@@ -4846,10 +4954,6 @@ std::int64_t matrix_entry(const std::vector<std::int64_t>& matrix, std::size_t s
     return matrix[row * size + column];
 }
 
-std::pair<std::size_t, std::size_t> normalized_edge(std::size_t begin, std::size_t end) {
-    return begin < end ? std::make_pair(begin, end) : std::make_pair(end, begin);
-}
-
 // Mordred uses a wall-clock timeout here; this implementation uses a deterministic budget so
 // pathological cyclic blocks return missing without making tests timing-sensitive.
 constexpr std::uint64_t kDefaultMordredDetourSearchOperations = 5'000'000u;
@@ -4860,61 +4964,6 @@ bool consume_mordred_detour_search_operation(MordredDetourSearchContext& context
     }
     ++context.operations;
     return true;
-}
-
-void collect_mordred_biconnected_components(
-    const std::vector<std::vector<std::size_t>>& adjacency, std::size_t atom, std::size_t parent,
-    std::size_t& visit_order, std::vector<std::size_t>& discovery,
-    std::vector<std::size_t>& lowlink, std::vector<std::pair<std::size_t, std::size_t>>& edge_stack,
-    std::vector<std::vector<std::pair<std::size_t, std::size_t>>>& components) {
-    discovery[atom] = ++visit_order;
-    lowlink[atom] = discovery[atom];
-
-    for (const auto neighbor : adjacency[atom]) {
-        if (discovery[neighbor] == 0u) {
-            edge_stack.push_back(normalized_edge(atom, neighbor));
-            collect_mordred_biconnected_components(adjacency, neighbor, atom, visit_order,
-                                                   discovery, lowlink, edge_stack, components);
-            lowlink[atom] = std::min(lowlink[atom], lowlink[neighbor]);
-
-            if (lowlink[neighbor] >= discovery[atom]) {
-                std::vector<std::pair<std::size_t, std::size_t>> component;
-                const auto stop_edge = normalized_edge(atom, neighbor);
-                while (!edge_stack.empty()) {
-                    const auto edge = edge_stack.back();
-                    edge_stack.pop_back();
-                    component.push_back(edge);
-                    if (edge == stop_edge) {
-                        break;
-                    }
-                }
-                components.push_back(std::move(component));
-            }
-        } else if (neighbor != parent && discovery[neighbor] < discovery[atom]) {
-            edge_stack.push_back(normalized_edge(atom, neighbor));
-            lowlink[atom] = std::min(lowlink[atom], discovery[neighbor]);
-        }
-    }
-}
-
-std::vector<std::vector<std::pair<std::size_t, std::size_t>>> mordred_biconnected_edge_components(
-    const detail::MordredHeavyAtomGraph& graph) {
-    const auto adjacency = simple_heavy_atom_adjacency(graph);
-    std::vector<std::size_t> discovery(graph.atoms.size(), 0u);
-    std::vector<std::size_t> lowlink(graph.atoms.size(), 0u);
-    std::vector<std::pair<std::size_t, std::size_t>> edge_stack;
-    std::vector<std::vector<std::pair<std::size_t, std::size_t>>> components;
-    std::size_t visit_order = 0u;
-
-    for (std::size_t atom = 0u; atom < graph.atoms.size(); ++atom) {
-        if (discovery[atom] != 0u) {
-            continue;
-        }
-        collect_mordred_biconnected_components(adjacency, atom, graph.atoms.size(), visit_order,
-                                               discovery, lowlink, edge_stack, components);
-    }
-
-    return components;
 }
 
 bool accumulate_mordred_longest_simple_paths(const std::vector<std::vector<std::size_t>>& adjacency,
@@ -5002,7 +5051,7 @@ std::optional<std::vector<double>> compute_mordred_detour_matrix(
         return std::vector<double>{0.0};
     }
 
-    auto edge_components = mordred_biconnected_edge_components(graph);
+    auto edge_components = biconnected_edge_components(simple_heavy_atom_adjacency(graph));
     if (edge_components.empty()) {
         return std::nullopt;
     }
@@ -9104,9 +9153,10 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             MordredGroupId::RING_COUNT,
             mordred_schema_group_indices(s, "mordred:RingCount"),
             {},
-            [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts& artifacts,
+            [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
-                const auto ring_count_values = compute_ring_count_value_sets(mol);
+                const auto ring_count_values = compute_ring_count_value_sets(
+                    ctx.HeavyAtomGraph(), ctx.SymmetrizedSssrRingIndices());
                 set_ring_count_values(builder, ring_count_values.base);
                 set_fused_ring_count_values(builder, ring_count_values.fused);
                 artifacts.ring_count = ring_count_values;
@@ -9171,7 +9221,8 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                 const auto framework_atom_count = count_atoms(explicit_hydrogen_copy(mol));
                 set_optional_float(
                     builder, "fMF",
-                    compute_framework_ratio(ctx.HeavyAtomGraph(), framework_atom_count));
+                    compute_framework_ratio(ctx.HeavyAtomGraph(), ctx.SymmetrizedSssrRingIndices(),
+                                            framework_atom_count));
             }});
 
         groups.push_back(
@@ -9642,6 +9693,24 @@ Row MakeMordredDetourDescriptorsForTesting(const OEChem::OEMolBase& mol,
         set_detour_matrix_values(builder, *detour_matrix_values);
     }
     return raw_builder.Build();
+}
+
+std::vector<std::vector<std::size_t>> FindRingsForTesting(const OEChem::OEMolBase& mol,
+                                                          std::uint64_t max_search_operations) {
+    const auto graph = detail::build_mordred_heavy_atom_graph(mol);
+    return compute_global_base_ring_cycles(simple_heavy_atom_adjacency(graph),
+                                           max_search_operations);
+}
+
+std::vector<std::vector<std::size_t>> FindFusedRingSystemsForTesting(
+    const std::vector<std::vector<std::size_t>>& rings) {
+    return fused_ring_systems(rings);
+}
+
+std::vector<bool> FindFrameworkLinkersForTesting(
+    std::size_t atom_count, const std::vector<std::pair<std::size_t, std::size_t>>& bonds,
+    const std::vector<std::vector<std::size_t>>& rings) {
+    return find_framework_linkers(atom_count, bonds, rings);
 }
 
 } // namespace test

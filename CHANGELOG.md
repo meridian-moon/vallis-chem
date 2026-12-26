@@ -55,11 +55,12 @@ There are no breaking changes.
 
 vallis-chem 0.7.0 adds the `hierarchy` and `geometry` modules, Schrodinger
 Maestro files in `io`, imported from oemaestro 0.9.1 (commit 8410083) without
-its history, and wildcards in residue selectors, gives
-`vallis.chem.annotation`'s Python methods snake_case names, and fixes defects in
-annotation, io, select and the batch builders. Some changes break callers; they
-are listed under Breaking. What changes for oemaestro's users is listed under
-Changed for oemaestro users.
+its history, wildcards in residue selectors and batches of unfolded count
+fingerprints. It gives `vallis.chem.annotation`'s Python methods snake_case
+names, and fixes defects in annotation, io, select, the batch builders and the
+ring descriptors, which could hang on a large cage. Some changes break callers;
+they are listed under Breaking. What changes for oemaestro's users is listed
+under Changed for oemaestro users.
 
 ### Breaking
 
@@ -87,11 +88,13 @@ Changed for oemaestro users.
   Python still accepts `config.num_threads = 4` and ignores it, with no error.
 - The `iterator`, `begin`, `end`, `rbegin`, `rend`, `insert` and `erase`
   wrappers are gone from the SWIG vector classes of `_io`, `_health`,
-  `_annotation` and `_select` (such as `StringVector.iterator`), which held a
+  `_annotation`, `_select`, `_grid` and `_desalt` (such as
+  `StringVector.iterator` and `grid.DoubleVector.iterator`), which held a
   C++ iterator that a later append or resize left dangling. `for x in v` and
   `list(v)` still work, through `__getitem__`. The same suppression is
   module-wide, so the `std::set` wrappers `SelectorSet` and `StringSet` in
-  `_select` also lose `iterator`, `begin`, `end`, `rbegin`, `rend` and
+  `_select` and the `std::array` wrappers `Double3Array` and `Double9Array` in
+  `_grid` also lose `iterator`, `begin`, `end`, `rbegin`, `rend` and
   `__iter__`; `for x in s`, `in` and `len` still work.
 - Every `vallis.chem.select` entry point that takes a selection (`select`,
   `count`, `parse`, `Select`, `selector_set`, `parse_selector_set`,
@@ -100,6 +103,13 @@ Changed for oemaestro users.
   `atom_bond_set(mol, None)` used to return an empty set, because `str(None)`
   parses as the `none` keyword, and `Select(mol, None)` used to select every
   atom. `Select(mol)` without a selection still selects every atom.
+- The build SDK's typemap macros `OE_CROSS_RUNTIME_REF_TYPEMAPS` and
+  `OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS` (`swig/openeye_typemaps.i`) take the
+  `DEFINE_OE_TYPE_CHECKER` tag, such as `oemolbase`, where they took the
+  checker's name, `_vallis_is_oemolbase`. A downstream `.i` file that calls
+  them must change that argument.
+- An OpenEye object whose SWIG class is not one the typemaps know raises
+  `TypeError` where its pointer used to be taken unchecked.
 - `SegmentAnnotation::GetSourceBegin`, `GetSourceEnd` and `GetTaxonId` return
   `std::int64_t` instead of `int`, so a source position or taxon id above
   2**31 is no longer truncated (Python callers already receive an `int`).
@@ -155,9 +165,18 @@ Changed for oemaestro users.
   (` :1: :A`). `Selector::FromString` reads a name field of nothing but spaces
   the same way. In a list, spaces before a selector are dropped, so a blank name
   cannot be written there.
+- The SDK in the wheel (`vallis.chem.get_include()`) no longer holds 15 internal
+  headers that nothing else in it includes:
+  `descriptor/detail/{input_normalization,kallisto_data,rdkit_stereogenicity,stereo}.h`,
+  `grid/detail/map_io_helpers.h`, `select/detail/{glob_match,spatial_index}.h`
+  and the eight in `select/detail/predicates/`. C++ code that includes one of
+  them no longer compiles against the SDK. The `detail/` headers that public
+  headers, the `.i` files or vallis-bio include are still there.
 
 ### Added
 
+- A documentation site in `docs/site`, built with Sphinx, with the C++ API
+  reference and a page for each Python module. `make -C docs/site html` builds it.
 - `descriptor.Batch.column_names`, the column names in schema order (empty
   for a batch without a schema), as the kallisto classes have.
 - The C++ molecule-list overloads of `Calculator::CalculateBatch`,
@@ -190,6 +209,25 @@ Changed for oemaestro users.
   handling shared by the fingerprint, descriptor and similarity interfaces) and
   `std_optional.i`, which converts `std::optional` to a value or `None` in a
   SWIG interface.
+- Unfolded count batches: `fingerprint.CountBatch.from_reader` and
+  `from_molecules` take `unfolded=True`, and C++ `CountBatch::FromReader` a
+  `CountForm`, to build rows equal to `morgan_sparse_count` and
+  `atom_pair_sparse_count`. Folded counts stay the default. In C++, `Generator`
+  gains the virtual methods `SparseCount` and `SparseCountSpec`, which throw
+  `std::logic_error` unless a generator overrides them, so existing subclasses
+  still compile.
+- `fingerprint.CountBatch64`, a batch of `CountFingerprint64` rows, for the
+  unfolded counts of topological torsions, whose identifiers need 64 bits. Its
+  `from_reader` and `from_molecules` take a `TopologicalTorsionGenerator` and
+  build rows equal to `topological_torsion_sparse_count`. It has the numpy
+  views and Arrow layout of `CountBatch`, with uint64 `indices`. In C++,
+  `Generator` gains `SparseCount64` and `SparseCount64Spec`, with the same
+  default as `SparseCount`. A generator without the unfolded form a batch type
+  asks for (torsions in `CountBatch`, Morgan or atom pairs in `CountBatch64`)
+  raises a `TypeError` before anything is read. `similarity.compare`, `cdist`
+  and `pdist`, and their C++ counterparts, take `CountFingerprint64` and
+  `CountBatch64` with every metric they take for `CountFingerprint` and
+  `CountBatch`.
 - Schrodinger Maestro files in `io`, imported from oemaestro 0.9.1:
   - `io::read`, `io::write`, `io.read` and `io.write` handle `.mae`, `.mae.gz`
     and `.maegz` files.
@@ -215,6 +253,10 @@ Changed for oemaestro users.
   `align_to_reference` and `annotate_from_header` moved into an internal library
   and keeps about 2 bytes per (reference + 1) x (construct + 1) cell, where it
   kept 12.
+- `vallis.chem.health.view.show_3d` shows every alternate location the molecule
+  holds and draws findings on each, where it used to warn that atoms outside
+  conformer `A` were not drawn. The `view` extra now needs cnotebook 5.3 or
+  newer.
 - `AnnotationSet` queries that name only `tags_any` read the tag index instead
   of scanning every annotation, and residue-range and reference-range lookups
   group ranges by length, so one chain-wide region no longer makes every
@@ -228,6 +270,28 @@ Changed for oemaestro users.
 - A descriptor batch builds its column names once and reuses them until its
   schema changes, so a Python loop over `batch[i]` no longer copies the schema
   on every row (about 1.4 ms per row for the 1,826 Mordred columns).
+- Descriptor and kallisto batches keep the buffers their Arrow export packs
+  (validity bitmaps, bool bits, string offsets and characters) until a row is
+  appended, and a descriptor schema keeps its JSON, so later exports of an
+  unchanged batch no longer repeat that work. For a 100,000-row Mordred batch a
+  later export takes 0.07 ms where every export took 70 ms, and the first takes
+  18 ms. The batch keeps one more bit per value for each column with missing
+  values and each bool column, and a second copy of the text for each string
+  column.
+- `AtomBatch::ToArrow` and `BondBatch::ToArrow` throw `std::invalid_argument`
+  for a batch that was moved from, instead of dereferencing a null schema.
+- An Arrow build in `VALLIS_ARROW_PREFIX` is reused only when it was built with
+  the same Arrow release, options, compiler versions and macOS deployment target,
+  which each build now records there in `vallis-arrow-options.txt`. The version
+  alone used to decide, so a change of build options kept the old build. An
+  existing prefix has no such file, so the first build after this change rebuilds
+  Arrow into it once; the configure output says why a prefix is rebuilt.
+- The CMake option `VALLIS_CHEM_OECLUSTER_SOURCE_DIR` is gone, with the oecluster
+  parity benchmark it was for, which no longer compiled.
+  `VALLIS_CHEM_BUILD_BENCHMARKS` still builds the io benchmarks.
+- A project that adds vallis-chem with `add_subdirectory` keeps the values it
+  has set for `NANOFLANN_BUILD_TESTS` and `NANOFLANN_BUILD_EXAMPLES`. Both still
+  default to `OFF`.
 
 ### Changed for oemaestro users
 
@@ -317,9 +381,10 @@ Behavior and packaging:
   in that case. oemaestro's `Close` ignored the failure.
 - `read`, `write` and `close` of the Maestro readers and writer no longer
   release the GIL; oemaestro's bindings used `%threadallow`.
-- A corrupt or truncated `.mae.gz` or `.maegz` file raises `FormatError` after
-  the molecules before the damage (through `io::read`, a record error).
-  oemaestro read it as fewer molecules, or none, without an error.
+- A corrupt or truncated `.mae.gz` or `.maegz` file raises `FormatError` once
+  the molecules decompressed before the damage was found have been read; for a
+  small file that can be none (through `io::read`, a record error). oemaestro
+  read it as fewer molecules, or none, without an error.
 - The writer gives a data tag without an owner the `WriterConfig`'s default
   owner, so `foo` written with owner `owner` becomes `s_owner_foo`. oemaestro
   ignored the config's owner and always wrote `s_user_foo`.
@@ -333,6 +398,23 @@ Behavior and packaging:
 
 - `parse_selector_set` keeps a blank chain (`ALA:1: : `) wherever the selector
   stands in the list. It used to trim the space away and raise an error.
+- `descriptor.RDKitSource` and `descriptor.MordredSource` no longer hang on a
+  large cage such as a fullerene (CHEMBL439119, for example, stalled every batch
+  that reached it). The ring search behind the
+  ring counts, five of the RDKit fragment counts, the extended topochemical
+  atom columns and `fMF` walked every simple path through the molecule. It now
+  follows only paths that can still close a ring RDKit's ring set can use, and
+  runs once per molecule for both sources. No value changes. A molecule that
+  would still need more than 5,000,000 search steps (the most among the first
+  10,000 ChEMBL records is 124,037) fails with a `RuntimeError` that names the
+  ring search, so a batch build with `on_error="skip"` leaves out only that
+  record.
+- The ring counts of `descriptor.RDKitSource` and `descriptor.MordredSource` stay
+  fast on a molecule with tens of thousands of equal rings, such as a macrocycle
+  of para-linked benzene rings, and so does Mordred's `fMF`. The fused-ring counts
+  compared every pair of rings, which took minutes for a macrocycle of 15
+  benzenes, and `fMF` searched a path between every pair, which took about a
+  minute for 13 benzenes and far longer for more. No value changes.
 - Annotation residue keys treat a lower-case insertion code as its upper-case
   letter: `A:10a` and `A:10A` compare equal, hash equal and are one residue in
   every index and range. Keys read from a molecule or from JSON store the code
@@ -341,7 +423,10 @@ Behavior and packaging:
   `residue_order` (blank, then letters, then other characters), which ranks
   every insertion code in 0 to 154, where a non-letter code used to rank
   negative. An atom key's null alternate location (`'\0'`) is the same as a
-  blank one for comparison, hashing and queries.
+  blank one for comparison, hashing and queries. A chain that holds both `10A`
+  and `10a` can have no sequence map: `annotate_from_header` adds its other
+  annotations without one, `align_to_reference` raises `ValueError`
+  (`std::invalid_argument`), and `from_json` refuses a saved set with such a map.
 - `AnnotationSet::AddSequenceMap` throws `std::invalid_argument`, leaving the set
   unchanged, for a map with a run that reaches past the reference's length or an
   observed residue whose key is on a chain other than the map's. A JSON map
@@ -429,6 +514,8 @@ Behavior and packaging:
   `OverflowError`, a call with missing arguments names the public method in its
   `TypeError`, and the build docstrings say that an `OEMol` in an iterable is
   copied as its active conformer only.
+- A `chunk_size` far above the input's size, such as `sys.maxsize` to ask for one
+  chunk, no longer fails with `RuntimeError: vector` or `MemoryError`.
 - A Morgan generator with `count_simulation` set now fails when a sparse or
   count batch build starts, with one `ValueError` (`std::invalid_argument` in
   C++), instead of skipping every record as "N of N records skipped". Count
@@ -599,7 +686,7 @@ is no compatibility shim for the old names or for `import oefp`.
 - C++ follows one convention in every module: classes and methods PascalCase,
   free functions snake_case, constants and enumerators CAPITAL_SNAKE_CASE.
   Python methods are snake_case, except in `annotation`, whose Python methods
-  keep their C++ names in this release and become snake_case in the release after 0.5.0.
+  keep their C++ names in this release and become snake_case in 0.7.0.
 - The library is compiled as C++20 (Arrow 23 and later need it).
 
 ### Breaking: oefp names

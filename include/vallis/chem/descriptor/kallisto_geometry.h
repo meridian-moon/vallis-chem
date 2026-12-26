@@ -84,13 +84,11 @@ public:
     /// Covalent coordination numbers (cached, computed on first access).
     ///
     /// :returns: Vector of covalent CN for each atom (cntype "cov").
-    /// :raises std::logic_error: Stub in Task 4; kernel lands in Task 5.
     const std::vector<double>& CovalentCoordinationNumbers() const;
 
     /// EEQ atomic charges (cached, computed on first access).
     ///
     /// :returns: Vector of EEQ charges for each atom.
-    /// :raises std::logic_error: Stub in Task 4; kernel lands in Task 6.
     const std::vector<double>& EeqCharges() const;
 
     /// OpenEye atom indices (GetIdx()) for each atom.

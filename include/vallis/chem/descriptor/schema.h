@@ -1,6 +1,8 @@
 #ifndef VALLIS_DESCRIPTOR_SCHEMA_H
 #define VALLIS_DESCRIPTOR_SCHEMA_H
 
+#include "vallis/chem/detail/lazy_cache.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -11,6 +13,10 @@
 #include <vector>
 
 namespace vallis::chem::descriptor {
+
+namespace detail {
+struct SchemaExport;
+} // namespace detail
 
 enum class ValueKind {
     BOOL = 0,
@@ -103,6 +109,14 @@ private:
     std::unordered_map<std::string, std::size_t> index_by_name_;
     std::unordered_map<std::string, std::vector<std::size_t>> indices_by_group_;
     std::string schema_id_;
+    // The definitions as JSON, for the metadata of Arrow exports. Made by the first export
+    // and not at construction: it takes milliseconds for the 1,826 Mordred definitions,
+    // which a schema that is never exported need not pay, and it throws for text that is
+    // not UTF-8, which only an export must refuse.
+    chem::detail::LazyCache<std::string> export_json_;
+
+    // Fills and reads export_json_; defined in src/descriptor/arrow.cpp.
+    friend struct detail::SchemaExport;
 };
 
 class SchemaBuilder {

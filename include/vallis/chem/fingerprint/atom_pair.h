@@ -14,9 +14,13 @@ namespace vallis::chem::fingerprint {
 
 /// \brief Public options for RDKit-compatible topological Atom Pair fingerprints.
 struct AtomPairOptions {
+    /// Shortest pair distance, in bonds.
     std::uint32_t min_distance = 1;
+    /// Longest pair distance, in bonds.
     std::uint32_t max_distance = 30;
+    /// Size of the folded fingerprint in bits.
     std::uint32_t num_bits = 2048;
+    /// Whether stereochemistry distinguishes features.
     bool use_chirality = false;
     /// \brief RDKit compatibility flag.
     ///
@@ -24,7 +28,9 @@ struct AtomPairOptions {
     /// RDKit's 3D coordinate-distance Atom Pair model, which is represented as
     /// a separate Distance Atom Pair concept and is not implemented yet.
     bool use_2d = true;
+    /// Whether a binary fingerprint also encodes how often a feature occurs.
     bool count_simulation = true;
+    /// Counts at which a feature sets one more bit, when count_simulation is on.
     std::vector<std::uint32_t> count_bounds{1u, 2u, 4u, 8u};
 };
 
@@ -76,6 +82,12 @@ public:
     fingerprint::Spec BinarySpec() const override;
     fingerprint::Spec SparseSpec() const override;
     fingerprint::Spec CountSpec() const override;
+
+    /// \brief Generate an unfolded count Atom Pair fingerprint, as \c atom_pair_sparse_count
+    /// does, which ignores the count-simulation options.
+    CountFingerprint SparseCount(const OEChem::OEMolBase& mol) const override;
+
+    fingerprint::Spec SparseCountSpec() const override;
 
     /// \brief Return the normalized generator options.
     const AtomPairOptions& Options() const;

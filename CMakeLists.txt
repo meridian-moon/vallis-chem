@@ -33,8 +33,6 @@ option(VALLIS_CHEM_BUILD_PYTHON "Build Python bindings" ON)
 option(VALLIS_CHEM_UNIVERSAL2 "Build universal2 binary for macOS" OFF)
 option(VALLIS_CHEM_USE_STABLE_ABI "Use Python stable ABI" ON)
 option(VALLIS_CHEM_BUILD_BENCHMARKS "Build benchmarks" OFF)
-set(VALLIS_CHEM_OECLUSTER_SOURCE_DIR "" CACHE PATH
-    "oecluster source tree for the fingerprint parity benchmark (benchmarks/fingerprint)")
 
 if(APPLE AND VALLIS_CHEM_UNIVERSAL2)
     set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Build architectures" FORCE)
@@ -101,9 +99,10 @@ if(NOT pegtl_POPULATED)
 endif()
 
 # nanoflann builds its examples and unit tests by default, which would add
-# its tests to this project's ctest run.
-set(NANOFLANN_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(NANOFLANN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# its tests to this project's ctest run. No FORCE: a parent project that has
+# already set either keeps its choice.
+set(NANOFLANN_BUILD_EXAMPLES OFF CACHE BOOL "Build nanoflann's examples")
+set(NANOFLANN_BUILD_TESTS OFF CACHE BOOL "Build nanoflann's unit tests")
 FetchContent_Declare(
     nanoflann
     GIT_REPOSITORY https://github.com/jlblancoc/nanoflann.git
@@ -122,9 +121,11 @@ endif()
 # maeparser installs its library, headers and CMake package unconditionally,
 # so it is added EXCLUDE_FROM_ALL like PEGTL and nanoflann above, which keeps
 # those files out of this project's install prefix and the wheel.
-set(MAEPARSER_USE_BOOST_IOSTREAMS OFF CACHE BOOL "" FORCE)
-set(MAEPARSER_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-set(MAEPARSER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# The first two options are forced because this build depends on them; a parent
+# project keeps its choice of building maeparser's tests, as for nanoflann.
+set(MAEPARSER_USE_BOOST_IOSTREAMS OFF CACHE BOOL "Build maeparser with boost::iostreams" FORCE)
+set(MAEPARSER_BUILD_SHARED_LIBS OFF CACHE BOOL "Build maeparser as a shared library" FORCE)
+set(MAEPARSER_BUILD_TESTS OFF CACHE BOOL "Build maeparser's unit tests")
 FetchContent_Declare(
     maeparser
     GIT_REPOSITORY https://github.com/schrodinger/maeparser.git
@@ -382,6 +383,8 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     src/fingerprint/bit_mapping.cpp
     src/fingerprint/count.cpp
     src/fingerprint/count_batch.cpp
+    src/fingerprint/count_batch64.cpp
+    src/fingerprint/count_rows.cpp
     src/fingerprint/fingerprint.cpp
     src/fingerprint/morgan.cpp
     src/fingerprint/openeye.cpp
@@ -734,7 +737,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # keeps its timestamp until its source changes and vallis-bio rebuilds
     # only when vallis-chem's headers or interfaces do. The prune steps drop
     # staged headers, header directories and interfaces deleted from include/
-    # and swig/.
+    # and swig/, and the detail/ headers that cmake/sdk_withheld_headers.txt
+    # keeps out of the SDK.
     #
     # scikit-build-core reuses build/{wheel_tag} between local wheel builds,
     # so a wheel build clears its staging directory first; nothing consumes
@@ -751,6 +755,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         COMMAND ${CMAKE_COMMAND}
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/include"
             "-DSTAGED_DIR=${VALLIS_CHEM_SDK_DIR}/include"
+            "-DWITHHELD_LIST=${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdk_withheld_headers.txt"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VallisChemPruneSdk.cmake"
         COMMAND ${CMAKE_COMMAND}
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/swig"
@@ -802,7 +807,6 @@ endif()
 # Benchmarks
 if(VALLIS_CHEM_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks/io)
-    add_subdirectory(benchmarks/fingerprint)
 endif()
 
 # Install

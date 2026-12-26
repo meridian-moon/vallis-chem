@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-view = ["cnotebook>=4.0"]
+view = ["cnotebook>=5.3"]
 
 [project.scripts]
 mol_doctor = "vallis.chem.health.cli:main"
