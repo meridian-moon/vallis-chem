@@ -685,7 +685,7 @@ Python	oemmpa	oemmpa.Analyzer.active_desalter	vallis.chem.mmpa.Analyzer.get_desa
 Python	oemmpa	oemmpa.Analyzer.add_molecule	vallis.chem.mmpa.Analyzer.add_molecule	renamed	returns the external ID, as before
 Python	oemmpa	oemmpa.Analyzer.add_molecules	vallis.chem.mmpa.Analyzer.add_molecules	renamed	returns the SWIG LoadReport
 Python	oemmpa	oemmpa.Analyzer.add_molecules_from_dataframe	vallis.chem.mmpa.Analyzer.add_molecules_from_dataframe	renamed	returns the SWIG LoadReport
-Python	oemmpa	oemmpa.Analyzer.add_molecules_from_file	vallis.chem.mmpa.Analyzer.add_molecules_from_smiles_file	renamed	named as on DuckDBStore; shared C++ reader; returns the SWIG LoadReport
+Python	oemmpa	oemmpa.Analyzer.add_molecules_from_file	vallis.chem.mmpa.Analyzer.add_molecules_from_smiles_file	renamed	named as on DuckDBStore; shared C++ reader; returns the SWIG LoadReport; the default whitespace mode follows the store's rules: a line starting with # is a comment, a line of only vertical tab is a row, and \x1c-\x1f do not split tokens
 Python	oemmpa	oemmpa.Analyzer.add_property	vallis.chem.mmpa.Analyzer.add_property	renamed	
 Python	oemmpa	oemmpa.Analyzer.analyze	vallis.chem.mmpa.Analyzer.analyze	renamed	threads=None reads VALLIS_MMPA_ANALYZE_THREADS
 Python	oemmpa	oemmpa.Analyzer.configure_desalting	vallis.chem.mmpa.Analyzer.configure_desalting	renamed	

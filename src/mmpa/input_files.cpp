@@ -164,6 +164,9 @@ SmilesFields split_delimited_line(std::string_view line, SmilesDelimiter delimit
         case SmilesDelimiter::WHITESPACE:
             throw std::logic_error("the whitespace format is not a delimited format");
     }
+    if (message == nullptr) {
+        throw std::invalid_argument("unsupported SMILES file delimiter");
+    }
     if (!fields) {
         throw StorageError(message);
     }

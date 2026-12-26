@@ -185,14 +185,14 @@ public:
     /// \brief Store one molecule row.
     void AddMolecule(const MoleculeRecord& molecule);
 
-    /// \brief Store molecule rows from a whitespace SMILES file.
+    /// \brief Store molecule rows from a whitespace SMILES file, plain or gzipped.
     ///
     /// The file is read by read_smiles_file (input_files.h) with its default
     /// options: blank lines and comment lines beginning with ``#`` are
     /// skipped, the first token is the SMILES and the optional second token
-    /// the external molecule identifier. A ``.gz`` path is decompressed. Rows without identifiers
-    /// receive stable
-    /// ``molecule_<internal_id>`` identifiers.
+    /// the external molecule identifier. A ``.gz`` path is decompressed.
+    /// Rows without identifiers receive stable ``molecule_<internal_id>``
+    /// identifiers.
     ///
     /// \param smiles_path Path to the SMILES file.
     /// \param desalter Optional desalter to strip salts before storing.
