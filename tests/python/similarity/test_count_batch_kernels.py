@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -128,3 +130,167 @@ def test_count_batch_from_molecules_rejects_wrong_element_type(panel_mols):
     mols = panel_mols
     with pytest.raises(TypeError, match="generator must be a MorganGenerator"):
         fingerprint.CountBatch.from_molecules(mols, fingerprint.morgan_count)
+
+
+# ============================================================================
+# CountBatch64
+# ============================================================================
+
+NUM_BITS = 8
+ROWS = [([0, 1, 5], [2, 1, 4]), ([1, 5, 7], [3, 4, 1]), ([], []), ([6], [5])]
+WEIGHTS = [0.5 + index for index in range(NUM_BITS)]
+
+# Every metric the count kernels accept, with the parameters it needs.
+COUNT_METRICS: dict[str, tuple[Any, ...]] = {
+    "euclidean": (),
+    "manhattan": (),
+    "chebyshev": (),
+    "minkowski": (3.0, WEIGHTS),
+    "standardized_euclidean": (WEIGHTS,),
+    "mahalanobis": (np.diag(WEIGHTS).ravel().tolist(),),
+    "haversine": (),
+    "hamming": (),
+    "canberra": (),
+    "bray_curtis": (),
+    "jaccard": (),
+    "matching": (),
+    "dice": (),
+    "kulsinski": (),
+    "rogers_tanimoto": (),
+    "russell_rao": (),
+    "sokal_michener": (),
+    "sokal_sneath": (),
+    "tanimoto": (),
+    "tversky": (0.5, 0.5),
+}
+
+
+def _count_spec(num_bits: int) -> Any:
+    from vallis.chem import fingerprint
+
+    spec = fingerprint.Spec()
+    spec.size_bits = num_bits
+    spec.value_type = fingerprint.ValueType_COUNTED
+    return spec
+
+
+def _both_widths(num_bits: int, rows: list[tuple[list[int], list[int]]]) -> tuple[Any, ...]:
+    """Return the rows as 32-bit fingerprints and batch, then as 64-bit ones."""
+    from vallis.chem import fingerprint
+
+    spec = _count_spec(num_bits)
+    narrow = [fingerprint.CountFingerprint(spec, *row) for row in rows]
+    wide = [fingerprint.CountFingerprint64(spec, *row) for row in rows]
+    return (
+        narrow,
+        fingerprint.CountBatch.from_fingerprints(narrow),
+        wide,
+        fingerprint.CountBatch64.from_fingerprints(wide),
+    )
+
+
+def test_count_metrics_cover_every_metric():
+    from vallis.chem import similarity
+
+    factories = {
+        name
+        for name, member in vars(similarity.Metric).items()
+        if isinstance(member, staticmethod) and not name.startswith("_")
+    }
+
+    # seuclidean is another name for standardized_euclidean.
+    assert set(COUNT_METRICS) == factories - {"seuclidean"}
+
+
+@pytest.mark.parametrize("name", COUNT_METRICS)
+def test_count_batch64_kernels_match_count_batch(name):
+    from vallis.chem import similarity
+
+    metric = getattr(similarity.Metric, name)(*COUNT_METRICS[name])
+    if name == "haversine":
+        fps, batch, fps64, batch64 = _both_widths(2, [([0, 1], [1, 2]), ([1], [1]), ([0], [3])])
+    else:
+        fps, batch, fps64, batch64 = _both_widths(NUM_BITS, ROWS)
+
+    np.testing.assert_array_equal(
+        similarity.pdist(batch64, metric), similarity.pdist(batch, metric)
+    )
+    np.testing.assert_array_equal(
+        similarity.cdist(batch64, batch64, metric), similarity.cdist(batch, batch, metric)
+    )
+    np.testing.assert_array_equal(
+        similarity.compare(fps64[0], batch64, metric), similarity.compare(fps[0], batch, metric)
+    )
+    assert similarity.compare(fps64[0], fps64[1], metric) == similarity.compare(
+        fps[0], fps[1], metric
+    )
+
+
+def test_count_batch64_kernels_reject_what_count_batch_kernels_reject():
+    from vallis.chem import similarity
+
+    _, batch, _, batch64 = _both_widths(NUM_BITS, ROWS)
+    for metric in (
+        similarity.Metric.haversine(),
+        similarity.Metric.tversky(0.25, 0.75),
+        similarity.Metric.minkowski(3.0, [1.0]),
+        similarity.Metric.standardized_euclidean([1.0]),
+        similarity.Metric.mahalanobis([1.0]),
+    ):
+        with pytest.raises(ValueError) as narrow:
+            similarity.pdist(batch, metric)
+        with pytest.raises(ValueError) as wide:
+            similarity.pdist(batch64, metric)
+        assert str(wide.value) == str(narrow.value)
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "expected"),
+    [("tanimoto", (), 0.0), ("manhattan", (), 7.0), ("minkowski", (3.0,), 133 ** (1 / 3))],
+)
+def test_indices_with_equal_low_bits_stay_distinct(name, args, expected):
+    from vallis.chem import fingerprint, similarity
+
+    spec = _count_spec(2**64 - 1)
+    a = fingerprint.CountFingerprint64(spec, [2**32 + 5], [2])
+    b = fingerprint.CountFingerprint64(spec, [2**33 + 5], [5])
+    batch = fingerprint.CountBatch64.from_fingerprints([a, b])
+    metric = getattr(similarity.Metric, name)(*args)
+
+    assert similarity.compare(a, b, metric) == pytest.approx(expected)
+    assert similarity.compare(a, batch, metric)[1] == pytest.approx(expected)
+    assert similarity.cdist(batch, batch, metric)[0, 1] == pytest.approx(expected)
+    assert similarity.pdist(batch, metric)[0] == pytest.approx(expected)
+
+
+def test_mixing_count_batch64_with_count_batch_raises():
+    from vallis.chem import similarity
+
+    fps, batch, fps64, batch64 = _both_widths(NUM_BITS, ROWS)
+    metric = similarity.Metric.tanimoto()
+
+    with pytest.raises(TypeError, match=r"cdist expects .*CountBatch64/CountBatch64"):
+        similarity.cdist(batch64, batch, metric)
+    with pytest.raises(TypeError, match="cdist expects"):
+        similarity.cdist(batch, batch64, metric)
+    with pytest.raises(TypeError, match=r"compare expects .*CountFingerprint64/CountBatch64"):
+        similarity.compare(fps[0], batch64, metric)
+    with pytest.raises(TypeError, match="compare expects"):
+        similarity.compare(fps64[0], batch, metric)
+    with pytest.raises(TypeError, match="compare expects"):
+        similarity.compare(fps64[0], fps[0], metric)
+
+
+def test_count_batch64_with_mismatched_specs_raises():
+    from vallis.chem import similarity
+
+    _, _, fps64, batch64 = _both_widths(NUM_BITS, ROWS)
+    _, _, other_fps64, other_batch64 = _both_widths(2 * NUM_BITS, ROWS)
+    metric = similarity.Metric.tanimoto()
+
+    with pytest.raises(ValueError, match="specifications must match"):
+        similarity.cdist(batch64, other_batch64, metric)
+    with pytest.raises(ValueError, match="specification must match"):
+        similarity.compare(other_fps64[0], batch64, metric)
+    with pytest.raises(ValueError, match="specifications must match"):
+        similarity.compare(fps64[0], other_fps64[0], metric)

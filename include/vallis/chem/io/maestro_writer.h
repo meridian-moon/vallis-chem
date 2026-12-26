@@ -37,7 +37,7 @@ public:
     /// Constructs a writer for a file with a configuration.
     ///
     /// :param filename: Output file path.
-    /// :param config: Tag format and write mode.
+    /// :param config: Write mode and default owner.
     /// :raises io::Error: If the mode is WRITE_APPEND and the name is a gzip name.
     /// :raises io::FileError: If the file cannot be opened.
     MaestroWriter(const std::string& filename, const maestro::WriterConfig& config);
@@ -54,7 +54,7 @@ public:
     /// Constructs a writer for an OpenEye output stream with a configuration.
     ///
     /// :param ofs: An open OpenEye output file stream.
-    /// :param config: Tag format and write mode.
+    /// :param config: Write mode and default owner.
     /// :raises io::FileError: If the stream is not open.
     MaestroWriter(OEPlatform::oeofstream& ofs, const maestro::WriterConfig& config);
 
@@ -96,7 +96,7 @@ bool write_maestro(const std::string& filename, const OEChem::OEMolBase& mol);
 ///
 /// :param filename: Output file path; a .mae.gz or .maegz name writes gzip.
 /// :param mol: The molecule to write.
-/// :param config: Tag format and write mode.
+/// :param config: Write mode and default owner.
 /// :returns: True on success, false if writing or closing the file failed.
 /// :raises io::Error: If the mode is WRITE_APPEND and the name is a gzip name.
 /// :raises io::FileError: If the file cannot be opened.
@@ -115,7 +115,7 @@ bool write_maestro(OEPlatform::oeofstream& ofs, const OEChem::OEMolBase& mol);
 ///
 /// :param ofs: An open OpenEye output file stream.
 /// :param mol: The molecule to write.
-/// :param config: Tag format and write mode.
+/// :param config: Write mode and default owner.
 /// :returns: True on success, false if writing or flushing failed.
 /// :raises io::FileError: If the stream is not open.
 bool write_maestro(OEPlatform::oeofstream& ofs, const OEChem::OEMolBase& mol,

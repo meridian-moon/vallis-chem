@@ -51,9 +51,10 @@ std::string prosite_to_regex(const std::string& pattern);
 /// is kept). A match with neither an observed residue nor an entity range is not added. Matches may
 /// overlap (one is tried at each start position) and zero-length matches are skipped. REGEX
 /// patterns may use ``^`` and ``$`` (start and end of the whole sequence) but not the word-boundary
-/// assertions ``\b`` and ``\B`` (``[\b]`` inside a class is a backspace and is allowed): every
-/// search starts at an interior offset without the preceding residue, so they cannot be evaluated
-/// correctly, and protein sequences are all word characters anyway.
+/// assertions, a backslash followed by b or B (a backslash and b inside a character class is a
+/// backspace and is allowed): every search starts at an interior offset without the preceding
+/// residue, so they cannot be evaluated correctly, and protein sequences are all word characters
+/// anyway.
 /// \throws std::invalid_argument for an invalid pattern, a REGEX pattern with a word-boundary
 /// assertion, or a chain with no sequence map; the set is unchanged when it throws.
 std::vector<std::string> find_motifs(AnnotationSet& set, const std::string& pattern,

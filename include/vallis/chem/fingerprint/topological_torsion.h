@@ -14,10 +14,15 @@ namespace vallis::chem::fingerprint {
 
 /// \brief Public options for RDKit-compatible Topological Torsions fingerprints.
 struct TopologicalTorsionOptions {
+    /// Number of atoms in each path.
     std::uint32_t torsion_atom_count = 4;
+    /// Size of the folded fingerprint in bits.
     std::uint32_t num_bits = 2048;
+    /// Whether stereochemistry distinguishes features.
     bool use_chirality = false;
+    /// Whether a binary fingerprint also encodes how often a feature occurs.
     bool count_simulation = true;
+    /// Counts at which a feature sets one more bit, when count_simulation is on.
     std::vector<std::uint32_t> count_bounds{1u, 2u, 4u, 8u};
 };
 
@@ -53,6 +58,13 @@ public:
     fingerprint::Spec BinarySpec() const override;
     fingerprint::Spec SparseSpec() const override;
     fingerprint::Spec CountSpec() const override;
+
+    /// \brief Generate an unfolded count Topological Torsions fingerprint, as
+    /// \c topological_torsion_sparse_count does, which ignores \c num_bits and the
+    /// count-simulation options.
+    CountFingerprint64 SparseCount64(const OEChem::OEMolBase& mol) const override;
+
+    fingerprint::Spec SparseCount64Spec() const override;
 
     /// \brief Return the normalized generator options.
     const TopologicalTorsionOptions& Options() const;

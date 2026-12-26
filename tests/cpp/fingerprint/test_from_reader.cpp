@@ -3,12 +3,15 @@
 #include "build_pipeline.h"
 #include "vallis/chem/build.h"
 #include "vallis/chem/detail/record_producer.h"
+#include "vallis/chem/fingerprint/atom_pair.h"
 #include "vallis/chem/fingerprint/batch.h"
 #include "vallis/chem/fingerprint/count_batch.h"
+#include "vallis/chem/fingerprint/count_batch64.h"
 #include "vallis/chem/fingerprint/detail/build.h"
 #include "vallis/chem/fingerprint/generator.h"
 #include "vallis/chem/fingerprint/morgan.h"
 #include "vallis/chem/fingerprint/sparse_batch.h"
+#include "vallis/chem/fingerprint/topological_torsion.h"
 #include "vallis/chem/io/format_handler.h"
 #include "vallis/chem/io/mol_range.h"
 #include "vallis/chem/io/read.h"
@@ -31,6 +34,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -154,6 +158,26 @@ private:
     MorganGenerator inner_;
     std::set<std::string> bad_titles_;
     std::string slow_title_;
+};
+
+/// A generator whose specs name no method, and which has neither unfolded count form.
+class UnnamedGenerator final : public Generator {
+public:
+    fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const override {
+        return inner_.Fingerprint(mol);
+    }
+    SparseFingerprint Sparse(const OEChem::OEMolBase& mol) const override {
+        return inner_.Sparse(mol);
+    }
+    CountFingerprint Count(const OEChem::OEMolBase& mol) const override {
+        return inner_.Count(mol);
+    }
+    fingerprint::Spec BinarySpec() const override { return {}; }
+    fingerprint::Spec SparseSpec() const override { return inner_.SparseSpec(); }
+    fingerprint::Spec CountSpec() const override { return inner_.CountSpec(); }
+
+private:
+    MorganGenerator inner_;
 };
 
 /// Records which threads compute fingerprints.
@@ -306,6 +330,73 @@ std::vector<std::uint64_t> iota_indices(std::uint64_t first, std::uint64_t count
     return indices;
 }
 
+/// Check an unfolded build of the file at \p path against \p compute, the generator's
+/// free function, one molecule at a time.
+void expect_unfolded_rows(
+    const std::string& path, const Generator& generator,
+    const std::function<CountFingerprint(const OEChem::OEMolBase&)>& compute) {
+    CountBatch expected(generator.SparseCountSpec());
+    std::uint64_t index = 0;
+    for (auto& mol : io::read(path)) {
+        const CountFingerprint fp = compute(mol);
+        EXPECT_EQ(fp.Spec(), generator.SparseCountSpec());
+        EXPECT_EQ(generator.SparseCount(mol), fp);
+        expected.Append(fp, mol.GetTitle(), index);
+        ++index;
+    }
+    ASSERT_EQ(index, 30u);
+
+    const auto build = options(4, 7, OnError::SKIP);
+    EXPECT_EQ(CountBatch::FromReader(io::read(path), generator, build, CountForm::UNFOLDED),
+              expected);
+    EXPECT_EQ(CountBatch::FromReader(io::read(path), generator, build, CountForm::FOLDED),
+              CountBatch::FromReader(io::read(path), generator, build));
+
+    const CountBatch empty =
+        CountBatch::FromReader(scripted_reader({}), generator, {}, CountForm::UNFOLDED);
+    EXPECT_EQ(empty.Size(), 0u);
+    EXPECT_EQ(empty.Spec(), generator.SparseCountSpec());
+}
+
+/// Run \p build on a reader, which must throw an \p Error exactly, with \p message, and
+/// leave the reader unread.
+template <typename Error, typename Build>
+void expect_fails_before_reading(const Build& build, const std::string& message) {
+    io::Reader reader = scripted_reader({io::read_ok(), io::read_ok()});
+    try {
+        build(std::move(reader));
+        FAIL() << "expected an exception: " << message;
+    } catch (const std::logic_error& error) {
+        EXPECT_EQ(typeid(error), typeid(Error));
+        EXPECT_EQ(std::string(error.what()), message);
+    }
+    // FromReader reads through the reference it is given and never moves the reader.
+    // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    EXPECT_EQ(reader.RecordsReported(), 0u);
+}
+
+/// Ask \p generator for an unfolded \c CountBatch, which must fail before reading.
+template <typename Error>
+void expect_unfolded_fails_before_reading(const Generator& generator, const std::string& message) {
+    expect_fails_before_reading<Error>(
+        [&generator](io::Reader&& reader) {
+            (void)CountBatch::FromReader(std::move(reader), generator, {}, CountForm::UNFOLDED);
+        },
+        message);
+}
+
+/// Ask \p generator for a \c CountBatch64, which must fail before reading.
+void expect_no_64_bit_form(const Generator& generator, const std::string& message) {
+    expect_fails_before_reading<std::logic_error>(
+        [&generator](io::Reader&& reader) {
+            (void)CountBatch64::FromReader(std::move(reader), generator);
+        },
+        message);
+    OEChem::OEGraphMol mol;
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO"));
+    EXPECT_THROW(static_cast<void>(generator.SparseCount64(mol)), std::logic_error);
+}
+
 } // namespace
 
 TEST(FromReader, MatchesFromMoleculesOnTheSameFile) {
@@ -331,6 +422,90 @@ TEST(FromReader, MatchesFromMoleculesOnTheSameFile) {
     EXPECT_EQ(dense.RecordIndices(), iota_indices(0, 30));
     EXPECT_EQ(SparseBatch::FromReader(io::read(path), generator, build), expected_sparse);
     EXPECT_EQ(CountBatch::FromReader(io::read(path), generator, build), expected_count);
+}
+
+TEST(CountBatchFromReader, UnfoldedMorganRowsMatchTheFreeFunction) {
+    const std::string path = write_smiles("unfolded_morgan", numbered_records(30));
+    expect_unfolded_rows(path, MorganGenerator{},
+                         [](const auto& mol) { return morgan_sparse_count(mol); });
+
+    MorganOptions chiral;
+    chiral.radius = 3;
+    chiral.use_chirality = true;
+    expect_unfolded_rows(path, MorganGenerator{chiral},
+                         [&chiral](const auto& mol) { return morgan_sparse_count(mol, chiral); });
+}
+
+TEST(CountBatchFromReader, UnfoldedAtomPairRowsMatchTheFreeFunction) {
+    const std::string path = write_smiles("unfolded_atom_pair", numbered_records(30));
+    // Unfolded atom-pair counts ignore count simulation, which is on by default.
+    ASSERT_TRUE(AtomPairOptions{}.count_simulation);
+    expect_unfolded_rows(path, AtomPairGenerator{},
+                         [](const auto& mol) { return atom_pair_sparse_count(mol); });
+
+    AtomPairOptions chiral;
+    chiral.max_distance = 5;
+    chiral.use_chirality = true;
+    expect_unfolded_rows(path, AtomPairGenerator{chiral}, [&chiral](const auto& mol) {
+        return atom_pair_sparse_count(mol, chiral);
+    });
+}
+
+TEST(CountBatchFromReader, GeneratorWithoutUnfoldedFormFailsBeforeReading) {
+    const TopologicalTorsionGenerator generator;
+    expect_unfolded_fails_before_reading<std::logic_error>(
+        generator, "TopologicalTorsions has no 32-bit unfolded count form");
+
+    OEChem::OEGraphMol mol;
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO"));
+    EXPECT_THROW(static_cast<void>(generator.SparseCount(mol)), std::logic_error);
+}
+
+TEST(CountBatchFromReader, UnfoldedMorganCountSimulationFailsBeforeReading) {
+    MorganOptions simulated;
+    simulated.count_simulation = true;
+    expect_unfolded_fails_before_reading<std::invalid_argument>(
+        MorganGenerator{simulated},
+        "Morgan count simulation is only supported for binary fingerprints.");
+}
+
+TEST(CountBatchFromReader, GeneratorWithoutTheOverridesStillBuildsFoldedRows) {
+    const std::string path = write_smiles("no_overrides", numbered_records(12));
+    const UnnamedGenerator unnamed;
+    EXPECT_EQ(CountBatch::FromReader(io::read(path), unnamed),
+              CountBatch::FromReader(io::read(path), MorganGenerator{}));
+    expect_unfolded_fails_before_reading<std::logic_error>(
+        unnamed, "generator has no 32-bit unfolded count form");
+    expect_no_64_bit_form(unnamed, "generator has no 64-bit unfolded count form");
+}
+
+TEST(CountBatch64FromReader, GeneratorWithoutTheFormFailsBeforeReading) {
+    expect_no_64_bit_form(MorganGenerator{}, "Morgan has no 64-bit unfolded count form");
+    expect_no_64_bit_form(AtomPairGenerator{},
+                          "TopologicalAtomPair has no 64-bit unfolded count form");
+    // The missing form is reported whatever the options.
+    MorganOptions simulated;
+    simulated.count_simulation = true;
+    expect_no_64_bit_form(MorganGenerator{simulated}, "Morgan has no 64-bit unfolded count form");
+}
+
+TEST(CountBatch64FromReader, EmptyInputKeepsTheSpec) {
+    const TopologicalTorsionGenerator generator;
+    const auto batch = CountBatch64::FromReader(scripted_reader({}), generator);
+    EXPECT_EQ(batch, CountBatch64(generator.SparseCount64Spec()));
+}
+
+TEST(CountBatch64FromReader, SkippedRecordsLeaveGapsInTheRecordIndices) {
+    const TopologicalTorsionGenerator generator;
+    const std::vector<io::ReadResult> script{io::read_ok(), io::read_error("broken", true),
+                                             io::read_ok()};
+    const ScopedWarningCapture capture;
+    const auto batch = CountBatch64::FromReader(scripted_reader(script), generator);
+    EXPECT_EQ(batch.RecordIndices(), std::vector<std::uint64_t>({0u, 2u}));
+    EXPECT_EQ(batch.Titles(), std::vector<std::string>({"scripted0", "scripted2"}));
+    EXPECT_THROW(
+        CountBatch64::FromReader(scripted_reader(script), generator, options(1, 1, OnError::RAISE)),
+        BuildError);
 }
 
 TEST(FromReader, IdenticalAtOneAndEightThreads) {

@@ -1,17 +1,26 @@
-"""SWIG vector and set classes in io, health, annotation and select export no iterator methods.
+"""No SWIG vector or set class of any vallis.chem extension exports iterator methods.
 
 SWIG_NO_EXPORT_ITERATOR_METHODS is module-wide, so it also strips the std::set
-wrappers (``SelectorSet``, ``StringSet``) of ``_select``.
+wrappers (``SelectorSet``, ``StringSet``) of ``_select`` and the std::array
+wrappers (``Double3Array``, ``Double9Array``) of ``_grid``.
 """
 
 import importlib
+import pkgutil
 
 import pytest
 
-from vallis.chem import _select
+import vallis.chem
+from vallis.chem import _grid, _select
 from vallis.chem.select import parse_selector_set
 
-MODULES = ["_io", "_health", "_annotation", "_select"]
+# SWIG's proxy module of each extension, found by listing the package so that a new module is
+# covered without being named here.
+MODULES = sorted(
+    module.name.removesuffix("_ext")
+    for module in pkgutil.iter_modules(vallis.chem.__path__)
+    if module.name.endswith("_ext")
+)
 ITERATOR_METHODS = ["begin", "end", "rbegin", "rend", "iterator", "insert", "erase"]
 # Sets never had the insert/erase iterator overloads, and erase(x) is still a
 # supported key-based removal on them.
@@ -40,6 +49,20 @@ def _set_cases():
             yield pytest.param(cls, id=f"{module_name}.{name}")
 
 
+def test_vector_wrappers_are_collected():
+    names = {param.id for param in _vector_cases()}
+    assert {
+        "_annotation.StringVector",
+        "_desalt.StringVector",
+        "_grid.DoubleVector",
+        "_grid.SymOpVector",
+        "_grid.UnsignedIntVector",
+        "_health.StringVector",
+        "_io.StringVector",
+        "_select.UnsignedIntVector",
+    } <= names
+
+
 @pytest.mark.parametrize("cls", list(_vector_cases()))
 def test_no_extension_vector_exports_iterator_methods(cls):
     assert [method for method in ITERATOR_METHODS if hasattr(cls, method)] == []
@@ -55,6 +78,13 @@ def test_set_wrappers_are_collected():
 @pytest.mark.parametrize("cls", list(_set_cases()))
 def test_no_extension_set_exports_iterator_methods(cls):
     assert [method for method in SET_ITERATOR_METHODS if hasattr(cls, method)] == []
+
+
+@pytest.mark.parametrize("cls, size", [(_grid.Double3Array, 3), (_grid.Double9Array, 9)])
+def test_array_wrappers_iterate_without_iterator_methods(cls, size):
+    values = [float(i) for i in range(size)]
+    assert [method for method in SET_ITERATOR_METHODS if hasattr(cls, method)] == []
+    assert list(cls(values)) == values
 
 
 def _round_trip(cls, first, second):

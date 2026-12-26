@@ -82,6 +82,15 @@ bool contains_ignoring_case(std::string_view text, std::string_view upper) {
     return false;
 }
 
+/// True when two observed residues have equal keys. A structure can hold such a pair: residues
+/// ``10A`` and ``10a`` of one chain are two residues to the reader and one key.
+bool shares_residue_key(const std::vector<ConstructResidue>& residues) {
+    std::set<ResidueKey> keys;
+    return std::any_of(residues.begin(), residues.end(), [&keys](const ConstructResidue& residue) {
+        return residue.observed && !keys.insert(residue.key).second;
+    });
+}
+
 /// What one header implies, collected before anything touches the set.
 struct Staged {
     std::vector<ReferenceSequence> references;
@@ -240,10 +249,12 @@ private:
         }
     }
 
-    /// Stage a map of one MATCH run over the whole construct, unless the strand has one.
+    /// Stage a map of one MATCH run over the whole construct, unless the strand has one or two
+    /// of its residues share a key, which SequenceMap refuses. Such a strand goes without a map
+    /// rather than costing the entry its other annotations.
     void StageMap(const std::string& reference_id, const std::string& strand,
                   std::vector<ConstructResidue> residues) {
-        if (staged_.map_of_chain.count(strand) > 0) {
+        if (staged_.map_of_chain.count(strand) > 0 || shares_residue_key(residues)) {
             return;
         }
         Run run;

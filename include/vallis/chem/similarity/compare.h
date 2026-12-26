@@ -6,6 +6,7 @@
 #include "vallis/chem/fingerprint/batch.h"
 #include "vallis/chem/fingerprint/count.h"
 #include "vallis/chem/fingerprint/count_batch.h"
+#include "vallis/chem/fingerprint/count_batch64.h"
 #include "vallis/chem/fingerprint/fingerprint.h"
 #include "vallis/chem/fingerprint/sparse.h"
 #include "vallis/chem/fingerprint/sparse_batch.h"
@@ -46,6 +47,14 @@ double compare(const fingerprint::Fingerprint& a, const fingerprint::Fingerprint
 /// \returns Similarity or distance according to metric.Type().
 /// \throws std::invalid_argument: When fingerprint specifications differ.
 double compare(const fingerprint::CountFingerprint& a, const fingerprint::CountFingerprint& b,
+               const Metric& metric);
+
+/// \brief Compare two sparse counted fingerprints with 64-bit indices.
+///
+/// The metrics and their semantics are those of the \c CountFingerprint overload.
+///
+/// \throws std::invalid_argument: When fingerprint specifications differ.
+double compare(const fingerprint::CountFingerprint64& a, const fingerprint::CountFingerprint64& b,
                const Metric& metric);
 
 /// \brief Compare two sparse binary fingerprints with the requested metric.
@@ -94,6 +103,11 @@ std::vector<double> compare(const fingerprint::CountFingerprint& query,
                             const fingerprint::CountBatch& library, const Metric& metric,
                             const KernelOptions& options = {});
 
+/// \brief Compare one 64-bit counted query fingerprint against each row in a 64-bit counted batch.
+std::vector<double> compare(const fingerprint::CountFingerprint64& query,
+                            const fingerprint::CountBatch64& library, const Metric& metric,
+                            const KernelOptions& options = {});
+
 /// \brief Compare one query fingerprint against each row in a dense batch.
 std::vector<double> compare(const fingerprint::Fingerprint& query,
                             const fingerprint::Batch& library, const Metric& metric,
@@ -105,6 +119,10 @@ std::vector<double> cdist(const fingerprint::Batch& a, const fingerprint::Batch&
 
 /// \brief Compute row-major cross-distance/comparison values for counted batches.
 std::vector<double> cdist(const fingerprint::CountBatch& a, const fingerprint::CountBatch& b,
+                          const Metric& metric, const KernelOptions& options = {});
+
+/// \brief Compute row-major cross-distance/comparison values for 64-bit counted batches.
+std::vector<double> cdist(const fingerprint::CountBatch64& a, const fingerprint::CountBatch64& b,
                           const Metric& metric, const KernelOptions& options = {});
 
 /// \brief Compute row-major cross-distance/comparison values for sparse binary batches.
@@ -123,6 +141,10 @@ std::vector<double> pdist(const fingerprint::Batch& batch, const Metric& metric,
 
 /// \brief Compute SciPy-compatible condensed pairwise values for one counted batch.
 std::vector<double> pdist(const fingerprint::CountBatch& batch, const Metric& metric,
+                          const KernelOptions& options = {});
+
+/// \brief Compute SciPy-compatible condensed pairwise values for one 64-bit counted batch.
+std::vector<double> pdist(const fingerprint::CountBatch64& batch, const Metric& metric,
                           const KernelOptions& options = {});
 
 /// \brief Compute SciPy-compatible condensed pairwise values for one sparse binary batch.
@@ -152,6 +174,11 @@ void compare_into(const fingerprint::CountFingerprint& query,
                   const fingerprint::CountBatch& library, const Metric& metric, double* output,
                   std::size_t output_length, const KernelOptions& options = {});
 
+/// \brief Fill output with one 64-bit counted query-to-batch comparison per row.
+void compare_into(const fingerprint::CountFingerprint64& query,
+                  const fingerprint::CountBatch64& library, const Metric& metric, double* output,
+                  std::size_t output_length, const KernelOptions& options = {});
+
 /// \brief Fill output with one query-to-batch comparison value per batch row.
 ///
 /// \throws std::invalid_argument: When output_length is not library.Size(), or
@@ -166,6 +193,11 @@ void cdist_into(const fingerprint::Batch& a, const fingerprint::Batch& b, const 
 
 /// \brief Fill output with row-major counted cross-distance/comparison values.
 void cdist_into(const fingerprint::CountBatch& a, const fingerprint::CountBatch& b,
+                const Metric& metric, double* output, std::size_t output_length,
+                const KernelOptions& options = {});
+
+/// \brief Fill output with row-major 64-bit counted cross-distance/comparison values.
+void cdist_into(const fingerprint::CountBatch64& a, const fingerprint::CountBatch64& b,
                 const Metric& metric, double* output, std::size_t output_length,
                 const KernelOptions& options = {});
 
@@ -187,6 +219,10 @@ void pdist_into(const fingerprint::Batch& batch, const Metric& metric, double* o
 void pdist_into(const fingerprint::CountBatch& batch, const Metric& metric, double* output,
                 std::size_t output_length, const KernelOptions& options = {});
 
+/// \brief Fill output with SciPy-compatible 64-bit counted pairwise values.
+void pdist_into(const fingerprint::CountBatch64& batch, const Metric& metric, double* output,
+                std::size_t output_length, const KernelOptions& options = {});
+
 /// \brief Fill output with SciPy-compatible sparse binary pairwise values.
 void pdist_into(const fingerprint::SparseBatch& batch, const Metric& metric, double* output,
                 std::size_t output_length, const KernelOptions& options = {});
@@ -205,6 +241,12 @@ void compare_into_address(const fingerprint::Fingerprint& query, const fingerpri
 /// \brief Address-based counted query-to-batch output helper for Python bindings.
 void compare_into_address(const fingerprint::CountFingerprint& query,
                           const fingerprint::CountBatch& library, const Metric& metric,
+                          std::uint64_t output_address, std::size_t output_length,
+                          const KernelOptions& options = {});
+
+/// \brief Address-based 64-bit counted query-to-batch output helper for Python bindings.
+void compare_into_address(const fingerprint::CountFingerprint64& query,
+                          const fingerprint::CountBatch64& library, const Metric& metric,
                           std::uint64_t output_address, std::size_t output_length,
                           const KernelOptions& options = {});
 
@@ -230,6 +272,11 @@ void cdist_into_address(const fingerprint::CountBatch& a, const fingerprint::Cou
                         const Metric& metric, std::uint64_t output_address,
                         std::size_t output_length, const KernelOptions& options = {});
 
+/// \brief Address-based 64-bit counted cdist output helper for Python bindings.
+void cdist_into_address(const fingerprint::CountBatch64& a, const fingerprint::CountBatch64& b,
+                        const Metric& metric, std::uint64_t output_address,
+                        std::size_t output_length, const KernelOptions& options = {});
+
 /// \brief Address-based sparse binary cdist output helper for Python bindings.
 void cdist_into_address(const fingerprint::SparseBatch& a, const fingerprint::SparseBatch& b,
                         const Metric& metric, std::uint64_t output_address,
@@ -248,6 +295,11 @@ void pdist_into_address(const fingerprint::Batch& batch, const Metric& metric,
 
 /// \brief Address-based counted pdist output helper for Python bindings.
 void pdist_into_address(const fingerprint::CountBatch& batch, const Metric& metric,
+                        std::uint64_t output_address, std::size_t output_length,
+                        const KernelOptions& options = {});
+
+/// \brief Address-based 64-bit counted pdist output helper for Python bindings.
+void pdist_into_address(const fingerprint::CountBatch64& batch, const Metric& metric,
                         std::uint64_t output_address, std::size_t output_length,
                         const KernelOptions& options = {});
 

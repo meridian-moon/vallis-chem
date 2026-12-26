@@ -923,6 +923,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 
 ### Task 33: Make the descriptors finish on CHEMBL439119
 
+Finding (2026-12-23): `enumerate_chordless_cycles`, `src/descriptor/mordred.cpp:3107-3130` (recursing at 3125), called from `compute_component_base_ring_cycles` (3395). RDKit reaches it from `rdkit` (`rdkit.cpp:2933`) → the RingCounts group (2417) → `classify_ring_counts` (1441) → `detail::compute_symmetrized_sssr_rings` (`mordred.cpp:3858`) → `compute_global_base_ring_cycles` (3529). Mordred reaches it from `mordred` (9620) → the RingCount group (9109) → `compute_ring_count_value_sets` (3614), which does not go through `compute_symmetrized_sssr_rings`. Chord pruning alone (Step 2a) is not enough in the Debug build; also stopping at the longest cycle the ring selection can use (6 atoms here) is.
+
 **Risk tier:** standard — descriptor algorithms whose values tests compare against references
 
 **Depends on:** Task 32
@@ -939,6 +941,16 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 3: Run**: `ctest --test-dir build/debug -R 'SlowMolecule|Mordred|RDKit|RingSearch' --output-on-failure` (including the `slow` label for `SlowMolecule`); expect PASS with every existing descriptor value test unchanged.
 - [ ] **Step 4: Re-check the other 13 slow records**: run `benchmarks/fingerprint/build_skip_list.py` (its 30 s per-molecule timeout) over the records listed in `descriptor_skip.tsv` against this build; remove the rows that now finish, and update `dataset.md`'s note on the 240-record prefix to say what remains.
 - [ ] **Step 5: Commit** — `fix: stop the ring search from enumerating every simple path`
+
+Correction (2026-12-23), decision 33 (A descriptor that cannot finish fails its record), Task 33, from Task 32's diagnosis and review:
+- Step 2 combines three parts instead of stopping at the first that passes. (a) Prune extensions that create a chord. (b) Stop at cycle length L, where L is the largest, over the ring bonds of one ring system, of the shortest cycle through that bond (one BFS per bond that leaves the bond itself out). This keeps every value: shortest cycles have no chord, once every ring bond is covered the selection accepts no longer cycle, and symmetry extras must match the size of a kept ring. A constant, a per-atom value or a value for the whole component is wrong or slower. (c) Keep the 5,000,000-operation budget for ring systems whose L is itself large, counted over the pruned and capped search. Pruning alone needs 75.8 million calls on this molecule, so (a) with (c) would reject it.
+- The complete-graph fallback in `compute_component_base_ring_cycles` stays ahead of the cap and is not capped.
+- The cache in `ComputeContext` serves every caller: `compute_symmetrized_sssr_rings`, Mordred's `compute_ring_count_value_sets` and `compute_framework_ratio`, and RDKit's `sssr_membership_by_atom` for the Fragments columns.
+- `test_slow_molecule.cpp` keeps the 10 s limit in optimized builds (`NDEBUG`) and allows 30 s in Debug builds, where the Mordred row takes 6 to 7 s after the fix and a loaded machine could pass 10 s. It also asserts that RDKit's `RingCount` is 34.
+- Step 3's regex gains `slow_molecule`, because the new executable is one ctest entry named `vallis_chem_descriptor_slow_molecule_tests`.
+- Step 4 leaves `descriptor_skip.tsv` as it is. `oefp_baseline.py` and `bench_kernels.py` share it, oefp still hangs on these records, and removing rows would change the batch that recorded results compare. `dataset.md` instead lists which of the 14 records finish in vallis-chem now, with their times. `build_skip_list.py` runs oefp, so the check uses a scratch script on a Release build of vallis-chem.
+- The steps after the ring search change too, because the budget does not cover them and they were quadratic in the number of rings: a macrocycle of 15 para-linked benzenes passes the budget with 32,783 rings and took minutes. The ring selection, Mordred's fused ring systems and `fMF`'s linker search now give the same results without comparing every pair of rings.
+- The budget throws `std::runtime_error`, and the ring tests are in a new file, `tests/cpp/descriptor/test_ring_search.cpp`.
 
 ### Task 34: Cache descriptor Arrow export buffers
 
@@ -1021,6 +1033,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 4: Run** `ctest --test-dir build/debug -R 'CountBatch64|FingerprintArrow' --output-on-failure && .venv/bin/python -m pytest tests/python/fingerprint tests/python/test_check_wheel.py tests/python/test_sdk.py -q`; expect PASS.
 - [ ] **Step 5: Commit** — `feat: add CountBatch64 for unfolded topological-torsion counts`
 
+Correction (2026-12-23), decision 32 (Unfolded counts), Task 36: `CountBatch` and `CountBatch64` hold their rows in one private template, `detail::CountRows<Index>` (`include/vallis/chem/fingerprint/detail/count_rows.h`, `src/fingerprint/count_rows.cpp`), instead of a second copy of `count_batch.cpp`; the user chose this after the task review. The public API is as written above. The errors for a missing form name the index width, because each generator has one width and not the other: `<generator name> has no 32-bit unfolded count form` from `SparseCount`/`SparseCountSpec`, and `... no 64-bit ...` from the `SparseCount64` pair. The generator name is the spec's `source_type`.
+
 ### Task 37: Similarity kernels for `CountBatch64`
 
 **Risk tier:** standard — new kernel overloads in C++, SWIG and Python dispatch
@@ -1043,6 +1057,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 4: Run** `ctest --test-dir build/debug -R 'Compare|CountBatch64' --output-on-failure && .venv/bin/python -m pytest tests/python/similarity -q`; expect PASS.
 - [ ] **Step 5: Commit** — `feat: compare CountBatch64 rows with the count metrics`
 
+Correction (2026-12-23), decision 32 (Unfolded counts), Task 37: `compare` also takes two `CountFingerprint64` objects, as it takes two of every other fingerprint type. The kernel bodies are templates private to `compare.cpp`, shared by both index widths.
+
 ## Stage 8: Build, CI, packaging and benchmarks
 
 ### Task 38: CMake hygiene and the oecluster benchmark
@@ -1063,6 +1079,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 4: Arrow local reuse**: when VallisArrow builds Arrow, write `vallis-arrow-options.txt` into the prefix holding the configure options it passed (a single sorted list, including compiler id and version and `CMAKE_OSX_DEPLOYMENT_TARGET`); reuse a prefix only when that file exists and equals the current list; otherwise rebuild and say why in a `message(STATUS ...)`.
 - [ ] **Step 5: Verify**: (a) a scratch parent project (`$TMPDIR/parent/CMakeLists.txt` that sets `NANOFLANN_BUILD_TESTS ON` in the cache and adds this repository with `add_subdirectory`) configures with `NANOFLANN_BUILD_TESTS` still `ON` in its cache; (b) `cmake --preset local` after changing nothing but `VALLIS_CHEM_EXPECTED_LIB_VARS` order leaves `python/vallis/chem/_build_info.py` identical to the build-tree copy (`cmp` exits 0); (c) configuring with a different `VALLIS_ARROW_PREFIX` stamp content prints the rebuild message. Then `cmake --build --preset local && ctest --test-dir build/debug -LE slow --output-on-failure`; expect PASS.
 - [ ] **Step 6: Commit** — `build: respect a parent's nanoflann options, refresh _build_info at configure, and stamp Arrow builds`
+
+Correction (2026-12-24), Task 38 step 4: the options list leaves out paths (install prefix, compilers, build tree) and the CMake-dependent Boost.Locale hook, so build trees that share a prefix agree on it; the Arrow tag, system processor and OSX architectures are in it. Each install attempt removes the file, installs, and writes the file only when that install succeeded, all in ExternalProject's install step. A rejected prefix is rebuilt even when ExternalProject's own stamps in the build tree say it is done.
 
 ### Task 39: CI workflow fixes
 
@@ -1087,6 +1105,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 5: Validate**: `.venv/bin/python -m pytest tests/python/test_check_openeye_version.py -q` passes; `actionlint .github/workflows/build-wheels.yml` reports nothing if `actionlint` is on `PATH`, otherwise `python -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" .github/workflows/build-wheels.yml` succeeds and the lack of actionlint is reported. A real CI run happens at Task 51's gate.
 - [ ] **Step 6: Commit** — `ci: compare OpenEye versions by release, salt the Arrow cache, cache Arrow on Windows, check exported symbols`
 
+Correction (2026-12-24), Task 39 step 4: the Arrow cache keys hold the compiler's full version, not the gcc-toolset major, because the options file `VallisArrow.cmake` compares records the full version; `MACOSX_DEPLOYMENT_TARGET` is in the macOS key only, because the options file records it only on Apple.
+
 ### Task 40: Packaging: SDK headers, expected libraries, the PEGTL lint check
 
 **Risk tier:** high — changes the lint gate (`lint_cpp.sh`) and the wheel's SDK contents that downstream builds trust
@@ -1106,6 +1126,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 3: Implement**: the prune script removes the 12 headers from the staged SDK; add `liboeszybki`, `liboemmff`, `liboeff`, `liboesmirnoff`, `liboeamber`, `liboeam1bcc`, `liboeam1`, `liboemolpotential`, `liboeopt`; `lint_cpp.sh` also fails when `nm -C` of the parser object shows no `vallis_select_pegtl` symbol, with a message saying the object has no symbols to check; README lists which `detail/` headers ship and why.
 - [ ] **Step 4: Run** `cmake --build --preset local && .venv/bin/python -m pytest tests/python/test_sdk.py tests/python/test_check_wheel.py tests/python/test_build_python.py -q && bash scripts/lint_cpp.sh`; expect PASS.
 - [ ] **Step 5: Commit** — `build: withhold unreachable detail headers and list every expected OpenEye library`
+
+Correction (2026-12-24), decision 34 (SDK withholds unreachable detail headers), Task 40: the headers the decision names are 14, not 12; the names were right. The list lives in one file that the prune script and `check_wheel.py` both read, and a test holds it to what the shipped headers, the `.i` files and vallis-bio reach.
 
 ### Task 41: Benchmark methodology
 
@@ -1127,6 +1149,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 3: Notes**: `dataset.md` says the per-molecule descriptor table was measured with the RDKit and Mordred runs at the same time and that RDKit's threading ceiling is about 8x; the notebook reads `VALLIS_NB_RDKIT_SMI` (no default path; a clear error naming the variable when unset) and its markdown says the file is `Data/NCI/first_5K.smi` from an RDKit source checkout.
 - [ ] **Step 4: Smoke-run** each script with `--help` and `bench_kernels.py --runs 1` on the 1k SDF (`/Users/johnss51/Data/benchmarks/chembl/chembl_37_first1k.sdf`); expect TSV output with the new column name. `ruff check benchmarks` passes.
 - [ ] **Step 5: Commit** — `bench: share the timing helper with a warm-up run and count cdist pairs`
+
+Correction (2026-12-24), Task 41: `measure` returns a named tuple of the median wall seconds, the median CPU seconds and the item count, because four of the scripts print a CPU column that a wall time and a count alone would have dropped. It also takes an optional `setup` callable that runs untimed before each call. `oefp_baseline.py` gets the same cdist count and column name as `bench_kernels.py`, since rows of the same name are meant to be compared. `cpu_seconds` returns `time.process_time()`, the same user plus system time, instead of the four copies' `getrusage` body: the `resource` module does not exist on Windows, where `bench_tables.py` and `bench_predicates.py` ran before they shared this helper.
 
 ## Stage 9: Documentation site
 
@@ -1152,6 +1176,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 3: Build**: `make -C docs/site check`; expect exit 0 with no warnings, and `docs/site/_build/html/cpp-api/library_root.html` present when doxygen is available.
 - [ ] **Step 4: Commit** — `docs: add a Sphinx site with the C++ API reference`
 
+Correction (2026-12-24), decision 37 (Docs site lives in `docs/site/`), Task 42: the C++ pages leave out `detail/` headers, `detail` namespaces and private nested types, which are internal. A Doxygen input filter (`docs/site/doxygen_filter.py`, tested by `tests/python/test_docs_filter.py`) turns the headers' `:param:` fields into Doxygen commands, so that both comment styles render, and `conf.py` repairs two faults in the pages exhale writes. Six headers get comment corrections.
+
 ### Task 43: Python API pages for every module
 
 **Risk tier:** low — documentation pages
@@ -1168,6 +1194,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 2: Build** `make -C docs/site check`; expect exit 0. Fix docstring markup that Sphinx warns about in the docstring itself (reStructuredText), not by suppressing the warning.
 - [ ] **Step 3: Render check**: `grep -c 'class="py class"' docs/site/_build/html/python/*.html` shows at least one documented class on every module page whose module defines classes.
 - [ ] **Step 4: Commit** — `docs: add Python API pages for every vallis.chem module`
+
+Correction (2026-12-24), Task 43: with `:undoc-members:` off, a class without a docstring would be missing from its page, and 28 public classes had none, `descriptor.Batch` and `descriptor.Calculator` among them. The task gives them class docstrings in `swig/*.i`. Annotation's `*Vector` containers stay off the pages, and so do methods without a docstring. It also rewraps the quoted error messages in six headers that rendered as broken paragraphs in the C++ pages.
 
 ## Stage 10: Every alternate location in 3D
 
@@ -1193,6 +1221,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 2: Implement**; **Step 3: run** `npm test` and `npm run build`; expect PASS and a build.
 - [ ] **Step 4: Bump** with vrzn (`vrzn bump minor -y`, 0.4.0 → 0.5.0) and commit — `feat: load every alternate location when allAltLocs is set`
 
+Correction (2026-12-24), Task 44: the precondition fails. 2bb887b is on `feat/host-api`, 16 commits ahead of where `master` left it, and `master` has neither the `frames` option nor version 0.4.0. The human partner chose to branch `alt-loc-option` from 2bb887b, not from `master`; `feat/host-api` and `master` stay as they are.
+
 ### Task 45: cnotebook passes the alternate-location option
 
 **Risk tier:** standard — viewer payload in another repository
@@ -1216,6 +1246,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 3: Implement**; **Step 4: run** `invoke test` (pytest and `npm test`); expect PASS.
 - [ ] **Step 5: Bump** `vrzn bump minor -y` (5.2.0 → 5.3.0), commit — `feat: draw every alternate location on request`
 
+Correction (2026-12-24), Task 45: `add_conformers` does not get the keyword. It always writes SDF, which has no alternate locations, so the option would do nothing there. The payload key is written for every entry all the same. The repository's virtual environment is `venv/`, not `.venv`, which its `.gitignore` does not cover.
+
 ### Task 46: Gate: publish 3dmol-js-gui 0.5.0 and cnotebook 5.3.0
 
 **Risk tier:** high — publishing to GitHub and PyPI
@@ -1227,6 +1259,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 1: Stop and ask** your human partner for approval, showing both branches' `git log --oneline master..` and the version numbers, and asking how cnotebook is published. Do nothing further without an explicit yes.
 - [ ] **Step 2: With approval**: in 3dmol-js-gui merge `alt-loc-option` into `master` locally, push `master` and a `v0.5.0` tag; remove the `3dmol-js-gui-alt-loc` worktree. In cnotebook, merge `all-alt-locs` into `master` locally and push.
 - [ ] **Step 3: Publish** cnotebook 5.3.0 the way your human partner said; confirm with `pip index versions cnotebook` (or the PyPI JSON API) that 5.3.0 is listed.
+
+Correction (2026-12-24), Task 46: `alt-loc-option` starts from 2bb887b on `feat/host-api` (Task 44), so merging it into `master` also brings the 16 host API commits. Step 1 asks how to publish the viewer commit: merge everything into `master`, or push only the branch that cnotebook's submodule pins. `master` also has e555cb9, which the branch lacks. The changelog heading of 0.5.0 gets the publishing date. cnotebook's `master` holds other unreleased changes, which 5.3.0 would publish too; Step 1 says so.
 
 ### Task 47: Draw findings on every alternate location in `show_3d`
 
@@ -1265,6 +1299,16 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 3: Confirm** `BACKLOG.md` holds only B4, B5 and B62 (removed by Tasks 49 and 56).
 - [ ] **Step 4: Commit** — `chore: bump version to 0.5.0`
 
+Correction (2026-12-24), decision 4 (Breaking renames ship as 0.5.0), Task 48: the release is 0.7.0. While this plan ran, vallis-chem 0.5.0 was published from other work, `main` moved to 0.7.0 (bcc9f9b, 56 commits ahead of this branch, neither tagged nor published), and `main` merged this branch through Task 31 (705a6be; merge base 1678db5). The human partner chose to put the rest of this branch into 0.7.0. The task's steps are now:
+
+- Step 0: merge `main` into `backlog-sweep` with a merge commit. `git merge-tree` reports conflicts in nine files: `.github/workflows/build-wheels.yml`, `BACKLOG.md`, `CHANGELOG.md`, `README.md`, `THIRD_PARTY_NOTICES.txt`, `include/vallis/chem/annotation/target.h`, `pyproject.toml`, `scripts/lint_cpp.sh`, `swig/CMakeLists.txt`. Both sides' changes are kept. Where `main` moved code that this branch changed after 1678db5 (`ResidueKey` and `residue_order` to `hierarchy/residue_key.h`, the aligner and residue codes to `detail/sequence/`), the branch's change is made in the new place.
+- `CHANGELOG.md`: this branch's entries from Tasks 32 to 47 go into the 0.7.0 section, under its headings and its introduction; `main`'s wording stands for the entries of Tasks 1 to 31; there is no 0.5.0 (unreleased) section left.
+- `BACKLOG.md`: every entry this plan resolved is gone, every entry `main` added since 1678db5 stays (they are for a later plan), and B12 is deleted. Step 3 therefore checks for B4, B5, B62, the entries this branch added, and `main`'s newer entries.
+- No version bump: every file `vrzn.toml` lists says 0.7.0.
+- Decision 34 (SDK withholds unreachable detail headers): the withheld list is computed again for the merged tree and for the headers vallis-bio's `main` (bf263cf) includes, which now cover `detail/sequence/*.h` and `geometry/neighbor_grid.h`. It holds 15 headers, `grid/detail/map_io_helpers.h` being the new one.
+- Decision 37 (Docs site lives in `docs/site/`): the site gets Python pages for `desalt`, `geometry`, `grid` and `hierarchy`, like those of the other modules, and the new C++ headers are in the C++ API.
+- Step 4 commits: the merge, then the follow-up changes. No `chore: bump version` commit.
+
 ### Task 49: vallis-bio's wheel check message and the cross-package alias cache
 
 **Risk tier:** standard — tests and a script in another repository
@@ -1288,6 +1332,10 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 3: Run** on this machine (macOS); record pass or fail in the task report.
 - [ ] **Step 4: Commit** (vallis-bio) — `test: cover a cached libvallis_bio whose cache key differs from vallis-chem's`; (vallis-chem worktree) `docs: close the vallis-bio wheel-check and alias-cache entries`
 
+Correction (2026-12-24), Task 49: vallis-bio's `main` is at bf263cf, version 0.5.0, and requires `vallis-chem==0.7.0`; another session works in its `.worktrees/protein-toolkit`. The branch is `backlog-sweep`, in a worktree `.worktrees/backlog-sweep` from `main`, built against the vallis-chem worktree. The malformed-entry-point message is at `scripts/check_wheel.py:169-170` and its test at `tests/python/test_check_wheel.py:155`.
+
+Correction (2026-12-24), Task 49: Step 2's test fails with unmodified code when only vallis-bio's OpenEye names have drifted: its cached extensions need a `libvallis_chem` that is already loaded, and `import vallis.chem` loads none unless vallis-chem uses its own cache. The human partner chose the fix in vallis-bio: `vallis/bio/__init__.py` imports `vallis.chem._health_ext` before it calls `prepare`, so vallis-chem's own library is in the process first. vallis-chem's `_openeye_runtime.py` does not change. vallis-bio's `CHANGELOG.md` gets a line under 0.5.0.
+
 ### Task 50: vallis-bio builds against vallis-chem 0.5.0
 
 **Risk tier:** standard — dependency pin and API adaptation in another repository
@@ -1303,6 +1351,12 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 2: Adapt**: vallis-bio's `annotation.i` `%import`s vallis-chem's, so the undercase rename may now apply to vallis-bio's own annotation classes; keep vallis-bio's Python names whatever its own convention says (its `health.i` shows it) and fix every call to a renamed vallis-chem name. `git grep -nE "\.(Find|ForResidue|ForAtom|OfKind|WithTag|Annotations)\("` in `python/` and `tests/python/` returns nothing.
 - [ ] **Step 3: Run** vallis-bio's full C++ and Python suites (its README's commands); expect PASS.
 - [ ] **Step 4: Bump** `vrzn bump minor -y` (0.3.0 → 0.4.0), CHANGELOG entry, commit — `build: build against vallis-chem 0.5.0`
+
+Correction (2026-12-24), Task 50: vallis-bio's `main` already requires `vallis-chem==0.7.0`, has adapted to the renamed annotation methods and is at 0.5.0, which is not published. Steps 1, 2 and 4 are dropped: no new requirement, no version bump. The task is to build vallis-bio `backlog-sweep` against the merged vallis-chem 0.7.0 with its withheld headers left out of the SDK, run both of vallis-bio's suites, check the SWIG output for warnings 302 and 314 (a renamed name that clashes is dropped), and commit only what a failure makes necessary, with a line under 0.5.0 in vallis-bio's `CHANGELOG.md` when users see it.
+
+Correction (2026-12-24), Task 50: `main` moved again after Task 48: 72d4be5 merges `maestro-port` (the Maestro reader and writer in `io`), still at 0.7.0. The task starts with Step 0 in the vallis-chem worktree: merge `main` into `backlog-sweep` again and bring what Task 48 covered up to date for the new files: the withheld header list, the docs site (a page or section for `vallis.chem.io.maestro`), and the lists that name modules, headers or `.i` files. vallis-bio is then built against that tree. vallis-bio's `README.md` table of moved maptitude headers says that `vallis/chem/grid/detail/map_io_helpers.h` is not in the SDK.
+
+Correction (2026-12-24), Task 50: the review and the Codex gate found defects in the Maestro code that `main` brought in: damaged gzip input read without an error, `WriterConfig`'s default owner ignored, partial charges lost on a round trip. `maestro-port` fixes these three in commits `main` lacks. The human partner chose to merge that branch (e458927) into `backlog-sweep` for 0.7.0, and to leave three others in `BACKLOG.md`: the writer ignores the tag flags, a sink's `Close` only warns when the final flush fails, and an allocation failure in a reader thread ends the process.
 
 ## Stage 12: Release gate
 
@@ -1320,9 +1374,15 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 - [ ] **Step 4: Publish vallis-chem 0.5.0** as your human partner said; confirm with the PyPI JSON API that `vallis-chem` 0.5.0 is listed and `pip download vallis-chem==0.5.0 --no-deps` succeeds.
 - [ ] **Step 5: vallis-bio**: only after Step 4 is confirmed, merge `vallis-chem-0.5` into its `main` locally, push `main` (which also pushes the three unpushed health-rename commits), tag `v0.4.0`, push the tag, watch its wheel run, publish as your human partner said, and confirm `vallis-bio` 0.4.0 on PyPI.
 
+Correction (2026-12-24), decision 6 (Downstream stage and release gate), Task 51: the releases are vallis-chem 0.7.0 (tag `v0.7.0`) and vallis-bio 0.5.0 (tag `v0.5.0`, branch `backlog-sweep`). Pushing vallis-chem's `main` also pushes the commits other sessions merged into it, and pushing vallis-bio's `main` pushes 35 of theirs; Step 1 says so. Before Step 3, look again whether either `main` moved or its version was published.
+
+Correction (2026-12-24), Task 51: the human partner approved releasing both packages once everything passes, with the wheels of each tag's workflow run uploaded by twine. The final whole-branch review and the Codex final gate over both repositories run before Step 2, not after Task 56, so that nothing is published before they pass. Stop and ask if either `main` moves again or the workflow shows a problem that cannot be fixed on the branch.
+
 ## Stage 13: oeselect consumers
 
 Each task replaces oeselect with `vallis.chem.select` (Python) or `vallis::chem::select` (C++) using the rename tables in vallis-chem's `docs/hyperpowers/specs/2026-12-17-select-port-design.md` (C++ `:127-147`, Python `:155-204`), depends on `vallis-chem>=0.5.0` from PyPI, and commits on a new branch `vallis-chem-select` in its repository. Pushing is offered at the end of each task, not done.
+
+Correction (2026-12-24), Tasks 52 to 55: read `0.5.0` as `0.7.0` in every requirement and in `find_package(VallisChem ...)`, for the reason given at Task 48.
 
 ### Task 52: chimerax-oeselect
 

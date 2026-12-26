@@ -157,6 +157,19 @@ MordredBCUTEigenvalues compute_rdkit_bcut_eigenvalues(
     const MordredHeavyAtomGraph& graph, const MordredGasteigerAtomCharges& gasteiger_charges,
     const MordredCrippenAtomContributions& crippen_contributions);
 
+/// \brief Find the symmetrized SSSR rings of a heavy-atom graph.
+///
+/// The ring set of :cpp:func:`compute_symmetrized_sssr_rings`, as positions in
+/// ``graph.atoms``. A copy of the molecule keeps the order of its heavy atoms,
+/// with or without its hydrogens, so the positions also hold for the copies that
+/// descriptor groups work on.
+///
+/// \param graph Heavy-atom graph produced by :cpp:func:`build_mordred_heavy_atom_graph`.
+/// \returns Symmetrized SSSR rings as ordered cycles of heavy-atom positions.
+/// \throws std::runtime_error When the ring search exceeds its operation limit.
+std::vector<std::vector<std::size_t>> compute_symmetrized_sssr_ring_indices(
+    const MordredHeavyAtomGraph& graph);
+
 /// \brief Enumerate the symmetrized smallest-set-of-smallest-rings (SSSR).
 ///
 /// Returns the ring set RDKit's ``RingInfo`` reports (``symmetrizeSSSR``), which
@@ -172,6 +185,7 @@ MordredBCUTEigenvalues compute_rdkit_bcut_eigenvalues(
 ///
 /// \param mol Molecule to perceive rings for.
 /// \returns Symmetrized SSSR rings as ordered heavy-atom pointer cycles.
+/// \throws std::runtime_error When the ring search exceeds its operation limit.
 std::vector<std::vector<const OEChem::OEAtomBase*>> compute_symmetrized_sssr_rings(
     const OEChem::OEMolBase& mol);
 

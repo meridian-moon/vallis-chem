@@ -26,7 +26,9 @@ class AnnotationSet;
 ///   ``DT`` and ``A``, ``C``, ``G``, ``U`` from RNA; an unknown residue is ``X``. Each polypeptide
 ///   strand whose construct comes from that entity gets a sequence map of one MATCH run. Each
 ///   nucleic-acid strand gets one only from the residues' ``label_seq_id`` in the first model, so a
-///   PDB-format record, whose label ids are derived, gives it none;
+///   PDB-format record, whose label ids are derived, gives it none. A strand with two residues
+///   whose keys are equal, such as ``10A`` and ``10a`` (keys ignore the case of an insertion
+///   code), gets no map; its other annotations are added;
 /// - each DBREF becomes a SegmentAnnotation over the author residue range, with source
 ///   reference ``<database>:<accession>`` (``UNP`` written ``UniProtKB``) and the database
 ///   range. When a chain's DBREFs name two or more distinct references, its segments have type

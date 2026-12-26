@@ -5,18 +5,25 @@
 #include "vallis/chem/descriptor/batch.h"
 #include "vallis/chem/descriptor/detail/batch_columns.h"
 #include "vallis/chem/descriptor/row.h"
+#include "vallis/chem/detail/lazy_cache.h"
 #include "vallis/chem/io/arrow_stream.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <latch>
 #include <map>
 #include <memory>
+#include <new>
+#include <numeric>
 #include <optional>
+#include <random>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -558,6 +565,369 @@ TEST(DescriptorBondArrow, ExportLayoutSharingAndRoundTrip) {
 }
 
 // ============================================================================
+// The export cache
+// ============================================================================
+
+namespace {
+
+/// The validity bitmap of a top-level column's values: the list's child in a segment batch.
+const void* bitmap_of(const ExportedTable& table, std::int64_t column) {
+    const ArrowArray* array = table.array.array.children[column];
+    return (array->n_children > 0 ? array->children[0] : array)->buffers[0];
+}
+
+/// Append the bytes of every buffer of \p array and its children to \p out, each
+/// preceded by whether it is there.
+void append_buffer_bytes(const ArrowSchema& schema, const ArrowArray& array, std::string& out) {
+    const auto add = [&out](const void* buffer, std::int64_t bytes) {
+        out += buffer != nullptr ? 'b' : '-';
+        if (buffer != nullptr) {
+            out.append(static_cast<const char*>(buffer), static_cast<std::size_t>(bytes));
+        }
+    };
+    const std::string format = schema.format;
+    const std::int64_t bitmap_bytes = (array.length + 7) / 8;
+    add(array.buffers[0], bitmap_bytes);
+    if (format == "b") {
+        add(array.buffers[1], bitmap_bytes);
+    } else if (format == "I") {
+        add(array.buffers[1], array.length * 4);
+    } else if (format == "U" || format == "+L") {
+        add(array.buffers[1], (array.length + 1) * 8);
+        if (format == "U") {
+            add(array.buffers[2], static_cast<const std::int64_t*>(array.buffers[1])[array.length]);
+        }
+    } else if (format != "+s") {
+        add(array.buffers[1], array.length * 8);
+    }
+    for (std::int64_t child = 0; child < array.n_children; ++child) {
+        append_buffer_bytes(*schema.children[child], *array.children[child], out);
+    }
+}
+
+std::string buffer_bytes(const ExportedTable& table) {
+    std::string bytes;
+    append_buffer_bytes(table.schema.schema, table.array.array, bytes);
+    return bytes;
+}
+
+/// The bytes a first export of \p batch hands out.
+template <typename BatchType>
+std::string exported_bytes(const BatchType& batch) {
+    io::ArrowStream stream = batch.ToArrow();
+    ExportedTable table;
+    read_export(stream, table);
+    return buffer_bytes(table);
+}
+
+template <typename BatchType>
+void expect_repeated_exports_share(const BatchType& batch, std::int64_t column) {
+    io::ArrowStream first_stream = batch.ToArrow();
+    io::ArrowStream second_stream = batch.ToArrow();
+    ExportedTable first;
+    ExportedTable second;
+    read_export(first_stream, first);
+    read_export(second_stream, second);
+    ASSERT_NE(bitmap_of(first, column), nullptr);
+    EXPECT_EQ(bitmap_of(first, column), bitmap_of(second, column));
+}
+
+/// Export \p batch, which nothing has exported yet, from 8 threads at once.
+template <typename BatchType>
+void expect_concurrent_exports_share(const BatchType& batch, const std::string& expected,
+                                     std::int64_t column) {
+    constexpr std::size_t THREADS = 8;
+    std::array<ExportedTable, THREADS> tables;
+    std::latch start(THREADS);
+    std::vector<std::thread> threads;
+    threads.reserve(THREADS);
+    for (ExportedTable& table : tables) {
+        threads.emplace_back([&batch, &start, &table] {
+            start.arrive_and_wait();
+            io::ArrowStream stream = batch.ToArrow();
+            read_export(stream, table);
+        });
+    }
+    for (std::thread& thread : threads) {
+        thread.join();
+    }
+    ASSERT_NE(bitmap_of(tables[0], column), nullptr);
+    for (const ExportedTable& table : tables) {
+        EXPECT_EQ(bitmap_of(table, column), bitmap_of(tables[0], column));
+        EXPECT_EQ(buffer_bytes(table), expected);
+    }
+}
+
+/// Export \p batch, append to it with \p append, and export it again.
+///
+/// Done with the first stream still held, when the append copies the storage, and with it
+/// released, when the append changes the storage in place. \p expected is the bytes of an
+/// equal batch that was never exported before the append.
+template <typename BatchType, typename Append>
+void expect_append_rebuilds_the_cache(const BatchType& batch, Append append,
+                                      const std::string& expected, std::int64_t column) {
+    const std::string before = exported_bytes(BatchType::FromArrow(batch.ToArrow()));
+    for (const bool hold_first : {true, false}) {
+        SCOPED_TRACE(hold_first ? "first stream held" : "first stream released");
+        BatchType changed = BatchType::FromArrow(batch.ToArrow());
+        std::optional<io::ArrowStream> first_stream = changed.ToArrow();
+        std::optional<ExportedTable> first(std::in_place);
+        read_export(*first_stream, *first);
+        const void* first_bitmap = bitmap_of(*first, column);
+        if (!hold_first) {
+            first.reset();
+            first_stream.reset();
+        }
+
+        append(changed);
+        EXPECT_EQ(exported_bytes(changed), expected);
+
+        if (hold_first) {
+            EXPECT_EQ(first->array.array.length, static_cast<std::int64_t>(batch.Size()));
+            EXPECT_EQ(bitmap_of(*first, column), first_bitmap);
+            EXPECT_EQ(buffer_bytes(*first), before);
+        }
+    }
+
+    // A copy that is appended to has its own cache, and the batch it came from keeps its
+    // own.
+    BatchType original = BatchType::FromArrow(batch.ToArrow());
+    EXPECT_EQ(exported_bytes(original), before);
+    BatchType copy = original;
+    append(copy);
+    EXPECT_EQ(exported_bytes(copy), expected);
+    EXPECT_EQ(exported_bytes(original), before);
+}
+
+/// Export \p batch on one thread while another appends to copies of it and exports them.
+template <typename BatchType, typename Append>
+void expect_exports_beside_changed_copies(const BatchType& batch, Append append,
+                                          const std::string& expected,
+                                          const std::string& expected_after_append) {
+    constexpr int ROUNDS = 50;
+    for (int round = 0; round < ROUNDS; ++round) {
+        // A fresh batch each round, so that its first export races with the copy.
+        const BatchType shared = BatchType::FromArrow(batch.ToArrow());
+        std::latch start(2);
+        std::string exported;
+        std::thread exporter([&] {
+            start.arrive_and_wait();
+            exported = exported_bytes(shared);
+        });
+        start.arrive_and_wait();
+        BatchType copy = shared;
+        append(copy);
+        EXPECT_EQ(exported_bytes(copy), expected_after_append);
+        exporter.join();
+        EXPECT_EQ(exported, expected);
+    }
+}
+
+/// Append a row that has only MW, so nAtom, Lipinski and Class gain a missing value.
+void append_scalar_row(Batch& batch) {
+    const auto schema = scalar_schema();
+    RowBuilder row(schema);
+    row.Set("MW", Value::Float(1.0));
+    batch.Append(row.Build(), "late", 99);
+}
+
+void append_atoms(AtomBatch& batch) {
+    batch.Append(AtomRow(segment_schema(), {5u, 6u}, {{0.5, std::nullopt}, {std::nullopt, 2.5}}),
+                 "late", 99);
+}
+
+void append_bonds(BondBatch& batch) {
+    batch.Append(BondRow(segment_schema(), {{5u, 6u}}, {{std::nullopt}, {std::nullopt}}), "late",
+                 99);
+}
+
+/// A batch that \p append has changed before any export.
+template <typename BatchType, typename Append>
+BatchType appended(BatchType batch, Append append) {
+    append(batch);
+    return batch;
+}
+
+/// \p flags as a bitmap, packed one flag at a time.
+std::vector<std::uint8_t> bytewise_bitmap(const std::vector<std::uint8_t>& flags) {
+    std::vector<std::uint8_t> bitmap((flags.size() + 7u) / 8u, 0u);
+    for (std::size_t index = 0; index < flags.size(); ++index) {
+        if (flags[index] != 0u) {
+            bitmap[index / 8u] =
+                static_cast<std::uint8_t>(bitmap[index / 8u] | (1U << (index % 8U)));
+        }
+    }
+    return bitmap;
+}
+
+std::vector<std::uint8_t> copied_bitmap(const void* bitmap, std::size_t rows) {
+    const auto* bytes = static_cast<const std::uint8_t*>(bitmap);
+    return {bytes, bytes + ((rows + 7u) / 8u)};
+}
+
+} // namespace
+
+TEST(DescriptorArrowCache, AFailedFillLeavesTheCacheEmptyAndUsable) {
+    const chem::detail::LazyCache<int> cache;
+    EXPECT_THROW((void)cache.Get([]() -> int { throw std::bad_alloc(); }), std::bad_alloc);
+    int fills = 0;
+    const auto fill = [&fills] { return ++fills; };
+    EXPECT_EQ(*cache.Get(fill), 1);
+    EXPECT_EQ(cache.Get(fill), cache.Get(fill));
+    EXPECT_EQ(fills, 1);
+}
+
+TEST(DescriptorArrowCache, ACopyStartsEmptyAndClearKeepsWhatIsHeld) {
+    chem::detail::LazyCache<int> cache;
+    const std::shared_ptr<const int> held = cache.Get([] { return 1; });
+    const chem::detail::LazyCache<int> copy(
+        cache); // NOLINT(performance-unnecessary-copy-initialization)
+    EXPECT_EQ(*copy.Get([] { return 2; }), 2);
+    EXPECT_EQ(cache.Get([] { return 3; }), held);
+
+    const chem::detail::LazyCache<int> moved(std::move(cache));
+    EXPECT_EQ(moved.Get([] { return 4; }), held);
+
+    // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    EXPECT_EQ(*cache.Get([] { return 5; }), 5);
+    cache.Clear();
+    EXPECT_EQ(*cache.Get([] { return 6; }), 6);
+    EXPECT_EQ(*held, 1);
+}
+
+TEST(DescriptorArrow, RepeatedExportsShareTheirBitmaps) {
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"x", ValueKind::FLOAT, ""});
+    const auto schema = builder.Build();
+    auto batch = Batch::Empty(schema);
+    batch.Append(RowBuilder(schema).Build());
+    RowBuilder present(schema);
+    present.Set("x", Value::Float(1.0));
+    batch.Append(present.Build());
+    expect_repeated_exports_share(batch, MW);
+
+    // The packed bools and strings are shared as well.
+    const Batch scalars = scalar_batch();
+    io::ArrowStream first_stream = scalars.ToArrow();
+    io::ArrowStream second_stream = scalars.ToArrow();
+    ExportedTable first;
+    ExportedTable second;
+    read_export(first_stream, first);
+    read_export(second_stream, second);
+    const ArrowArray* const* first_columns = first.array.array.children;
+    const ArrowArray* const* second_columns = second.array.array.children;
+    EXPECT_EQ(first_columns[LIPINSKI]->buffers[1], second_columns[LIPINSKI]->buffers[1]);
+    EXPECT_EQ(first_columns[CLASS]->buffers[1], second_columns[CLASS]->buffers[1]);
+    EXPECT_EQ(first_columns[CLASS]->buffers[2], second_columns[CLASS]->buffers[2]);
+}
+
+TEST(DescriptorArrow, ConcurrentExportsShareOneCache) {
+    expect_concurrent_exports_share(scalar_batch(), exported_bytes(scalar_batch()), N_ATOM);
+}
+
+TEST(DescriptorArrow, AppendAfterExportRebuildsTheCache) {
+    expect_append_rebuilds_the_cache(scalar_batch(), append_scalar_row,
+                                     exported_bytes(appended(scalar_batch(), append_scalar_row)),
+                                     N_ATOM);
+
+    // The new row's missing values are in the second export's bitmap.
+    Batch batch = scalar_batch();
+    {
+        const io::ArrowStream released = batch.ToArrow();
+    }
+    append_scalar_row(batch);
+    io::ArrowStream stream = batch.ToArrow();
+    ExportedTable table;
+    read_export(stream, table);
+    ASSERT_EQ(table.array.array.length, 10);
+    EXPECT_EQ(table.array.array.children[N_ATOM]->null_count, 2);
+    EXPECT_FALSE(bit(bitmap_of(table, N_ATOM), 1));
+    EXPECT_TRUE(bit(bitmap_of(table, N_ATOM), 8));
+    EXPECT_FALSE(bit(bitmap_of(table, N_ATOM), 9));
+}
+
+TEST(DescriptorArrow, ARejectedRowAfterAnExportLeavesTheExportUnchanged) {
+    Batch batch = scalar_batch();
+    const std::string expected = exported_bytes(batch);
+    EXPECT_THROW(batch.Append(RowBuilder(segment_schema()).Build()), std::invalid_argument);
+    EXPECT_EQ(exported_bytes(batch), expected);
+}
+
+TEST(DescriptorArrow, ExportsRunBesideAppendsToACopy) {
+    expect_exports_beside_changed_copies(
+        scalar_batch(), append_scalar_row, exported_bytes(scalar_batch()),
+        exported_bytes(appended(scalar_batch(), append_scalar_row)));
+}
+
+TEST(DescriptorArrow, PackedValidityMatchesBytewisePacking) {
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"flag", ValueKind::BOOL, ""});
+    const auto schema = builder.Build();
+    std::vector<std::size_t> lengths(18);
+    std::iota(lengths.begin(), lengths.end(), std::size_t{0});
+    lengths.push_back(1000);
+    std::mt19937 random(20261222); // NOLINT(bugprone-random-generator-seed): repeatable
+    for (const std::size_t length : lengths) {
+        SCOPED_TRACE(length);
+        auto batch = Batch::Empty(schema);
+        std::vector<std::uint8_t> validity;
+        std::vector<std::uint8_t> values;
+        for (std::size_t row = 0; row < length; ++row) {
+            validity.push_back(random() % 2u == 0u ? 1u : 0u);
+            values.push_back(validity.back() != 0u && random() % 2u == 0u ? 1u : 0u);
+            RowBuilder builder_row(schema);
+            if (validity.back() != 0u) {
+                builder_row.Set("flag", Value::Bool(values.back() != 0u));
+            }
+            batch.Append(builder_row.Build());
+        }
+        io::ArrowStream stream = batch.ToArrow();
+        ExportedTable table;
+        read_export(stream, table);
+        const ArrowArray& column = *table.array.array.children[2];
+        const auto nulls = std::count(validity.begin(), validity.end(), std::uint8_t{0});
+        EXPECT_EQ(column.null_count, nulls);
+        if (nulls == 0) {
+            EXPECT_EQ(column.buffers[0], nullptr);
+        } else {
+            EXPECT_EQ(copied_bitmap(column.buffers[0], length), bytewise_bitmap(validity));
+        }
+        EXPECT_EQ(copied_bitmap(column.buffers[1], length), bytewise_bitmap(values));
+    }
+}
+
+TEST(DescriptorAtomArrow, RepeatedExportsShareTheirBitmaps) {
+    expect_repeated_exports_share(atom_batch(), 3);
+}
+
+TEST(DescriptorAtomArrow, ConcurrentExportsShareOneCache) {
+    expect_concurrent_exports_share(atom_batch(), exported_bytes(atom_batch()), 3);
+}
+
+TEST(DescriptorAtomArrow, AppendAfterExportRebuildsTheCache) {
+    expect_append_rebuilds_the_cache(atom_batch(), append_atoms,
+                                     exported_bytes(appended(atom_batch(), append_atoms)), 3);
+}
+
+TEST(DescriptorAtomArrow, ExportsRunBesideAppendsToACopy) {
+    expect_exports_beside_changed_copies(atom_batch(), append_atoms, exported_bytes(atom_batch()),
+                                         exported_bytes(appended(atom_batch(), append_atoms)));
+}
+
+TEST(DescriptorBondArrow, RepeatedExportsShareTheirBitmaps) {
+    expect_repeated_exports_share(bond_batch(), 5);
+}
+
+TEST(DescriptorBondArrow, ConcurrentExportsShareOneCache) {
+    expect_concurrent_exports_share(bond_batch(), exported_bytes(bond_batch()), 5);
+}
+
+TEST(DescriptorBondArrow, AppendAfterExportRebuildsTheCache) {
+    expect_append_rebuilds_the_cache(bond_batch(), append_bonds,
+                                     exported_bytes(appended(bond_batch(), append_bonds)), 5);
+}
+
+// ============================================================================
 // Streams with no record batch
 // ============================================================================
 
@@ -839,6 +1209,31 @@ TEST(DescriptorBatchStorage, MovedFromBatchesStayUsable) {
     EXPECT_EQ(moved_bonds.Size(), 3u);
     // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
     EXPECT_EQ(bonds.Size(), 0u);
+}
+
+TEST(DescriptorBatchStorage, MovedFromBatchesExportNothingUntilTheyAreAppendedTo) {
+    Batch batch = scalar_batch();
+    const std::string expected = exported_bytes(batch);
+    const Batch moved = std::move(batch);
+    // The cache moved with the storage.
+    EXPECT_EQ(exported_bytes(moved), expected);
+    // A moved-from batch has no schema, so nothing to export.
+    // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    EXPECT_THROW((void)batch.ToArrow(), std::invalid_argument);
+    append_scalar_row(batch);
+    EXPECT_EQ(Batch::FromArrow(batch.ToArrow()).Size(), 1u);
+    append_scalar_row(batch);
+    EXPECT_EQ(Batch::FromArrow(batch.ToArrow()).Size(), 2u);
+    EXPECT_EQ(exported_bytes(moved), expected);
+
+    AtomBatch atoms = atom_batch();
+    const AtomBatch moved_atoms = std::move(atoms);
+    // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    EXPECT_THROW((void)atoms.ToArrow(), std::invalid_argument);
+    BondBatch bonds = bond_batch();
+    const BondBatch moved_bonds = std::move(bonds);
+    // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    EXPECT_THROW((void)bonds.ToArrow(), std::invalid_argument);
 }
 
 } // namespace vallis::chem::descriptor::test

@@ -5,6 +5,7 @@ add_executable(vallis_chem_fingerprint_tests
     test_batch.cpp
     test_count.cpp
     test_count_batch.cpp
+    test_count_batch64.cpp
     test_fingerprint.cpp
     test_from_reader.cpp
     test_identity.cpp

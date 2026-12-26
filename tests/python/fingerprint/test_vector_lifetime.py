@@ -15,7 +15,12 @@ import pytest
 
 from vallis.chem import _fingerprint, _fingerprint_ext, fingerprint
 
-FINGERPRINT_VECTORS = ["FingerprintVector", "CountFingerprintVector", "SparseFingerprintVector"]
+FINGERPRINT_VECTORS = [
+    "FingerprintVector",
+    "CountFingerprintVector",
+    "CountFingerprint64Vector",
+    "SparseFingerprintVector",
+]
 NUMERIC_VECTORS = ["UInt32Vector", "Int64Vector", "UInt64Vector", "DoubleVector", "UInt8Vector"]
 ITERATOR_METHODS = ["begin", "end", "rbegin", "rend", "iterator", "__iter__", "insert", "erase"]
 
@@ -27,6 +32,12 @@ BATCH_CASES = [
         fingerprint.morgan_count,
         ["indices", "counts", "row_offsets"],
         id="CountBatch",
+    ),
+    pytest.param(
+        fingerprint.CountBatch64,
+        fingerprint.topological_torsion_sparse_count,
+        ["indices", "counts", "row_offsets"],
+        id="CountBatch64",
     ),
     pytest.param(
         fingerprint.SparseBatch,

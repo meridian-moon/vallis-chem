@@ -1422,6 +1422,20 @@ struct RDKitRingCounts {
     std::int64_t heterocycle = 0;
 };
 
+/// \brief Heavy atoms of a molecule in atom order.
+///
+/// The positions :cpp:func:`ComputeContext::SymmetrizedSssrRingIndices` counts in, for a
+/// copy of the context's molecule.
+std::vector<const OEChem::OEAtomBase*> heavy_atoms_in_order(const OEChem::OEMolBase& mol) {
+    std::vector<const OEChem::OEAtomBase*> heavy_atoms;
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+        if (!detail::is_hydrogen(*atom)) {
+            heavy_atoms.push_back(&*atom);
+        }
+    }
+    return heavy_atoms;
+}
+
 /// \brief Classify the symmetrized SSSR rings into RDKit's 11 ring counts.
 ///
 /// Mirrors RDKit's ring-count definitions exactly (verified against the oracle
@@ -1434,11 +1448,12 @@ struct RDKitRingCounts {
 ///     bond. An exocyclic multiple bond (e.g. a cyclohexanone C=O) does NOT
 ///     unsaturate the ring, so only in-ring bonds are inspected.
 ///   * heterocycle — at least one ring atom is not carbon; carbocycle otherwise.
-/// The ring set comes from :cpp:func:`detail::compute_symmetrized_sssr_rings`, whose
+/// The ring set comes from :cpp:func:`ComputeContext::SymmetrizedSssrRingIndices`, whose
 /// ``RingCount`` equals RDKit's symmetrized count on fused and caged systems.
-RDKitRingCounts classify_ring_counts(const OEChem::OEMolBase& mol) {
+RDKitRingCounts classify_ring_counts(const OEChem::OEMolBase& mol,
+                                     const std::vector<std::vector<std::size_t>>& rings) {
     RDKitRingCounts counts;
-    const auto rings = detail::compute_symmetrized_sssr_rings(mol);
+    const auto heavy_atoms = heavy_atoms_in_order(mol);
     counts.ring_count = static_cast<std::int64_t>(rings.size());
     for (const auto& ring : rings) {
         const auto ring_size = ring.size();
@@ -1446,11 +1461,11 @@ RDKitRingCounts classify_ring_counts(const OEChem::OEMolBase& mol) {
         bool any_multiple_or_aromatic_bond = false;
         bool has_heteroatom = false;
         for (std::size_t i = 0u; i < ring_size; ++i) {
-            const auto* atom = ring[i];
+            const auto* atom = heavy_atoms.at(ring[i]);
             if (atom->GetAtomicNum() != 6) {
                 has_heteroatom = true;
             }
-            const auto* next = ring[(i + 1u) % ring_size];
+            const auto* next = heavy_atoms.at(ring[(i + 1u) % ring_size]);
             const OEChem::OEBondBase* bond = atom->GetBond(next);
             if (bond == nullptr) {
                 continue;
@@ -1753,8 +1768,8 @@ std::int64_t count_unique_smarts_matches_of(const OEChem::OESubSearch& search,
 // pattern — stripping the `R<n>` ring-membership token from each constrained atom
 // — matching the relaxed pattern with OpenEye, then POST-FILTERING each match on
 // our own RDKit-faithful SSSR ring-membership count (from
-// detail::compute_symmetrized_sssr_rings, the same ring set the RingCounts family uses
-// and which equals RDKit's RingInfo). This is possible only because we own that
+// ComputeContext::SymmetrizedSssrRingIndices, the same ring set the RingCounts family
+// uses and which equals RDKit's RingInfo). This is possible only because we own that
 // ring engine; the `R<n>`-to-ring-bond mismatch itself is unfixable in the SMARTS
 // dialect alone.
 
@@ -1862,16 +1877,16 @@ const std::vector<std::vector<OEChem::OESubSearch>>& ring_constrained_searchers(
 /// \brief Per-atom SSSR ring-membership counts, keyed by atom index.
 ///
 /// Reproduces RDKit's ``RingInfo::NumAtomRings``: the number of symmetrized-SSSR
-/// rings each atom belongs to, from :cpp:func:`detail::compute_symmetrized_sssr_rings`.
+/// rings each atom belongs to, from :cpp:func:`ComputeContext::SymmetrizedSssrRingIndices`.
 /// Computed per molecule (a local, never shared) so it is race-free under the
 /// batch worker threads. Atoms in no ring are simply absent (membership 0).
-std::unordered_map<unsigned int, int> sssr_membership_by_atom(const OEChem::OEMolBase& mol) {
+std::unordered_map<unsigned int, int> sssr_membership_by_atom(
+    const OEChem::OEMolBase& mol, const std::vector<std::vector<std::size_t>>& rings) {
     std::unordered_map<unsigned int, int> membership;
-    for (const auto& ring : detail::compute_symmetrized_sssr_rings(mol)) {
-        for (const auto* atom : ring) {
-            if (atom != nullptr) {
-                ++membership[atom->GetIdx()];
-            }
+    const auto heavy_atoms = heavy_atoms_in_order(mol);
+    for (const auto& ring : rings) {
+        for (const auto atom : ring) {
+            ++membership[heavy_atoms.at(atom)->GetIdx()];
         }
     }
     return membership;
@@ -2392,7 +2407,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // RDKit exactly; the tier label is moot for integers (the conformance
         // test compares them for exact equality regardless of tier). RingCount
         // is RDKit's symmetrized SSSR count, not the plain cyclomatic ring
-        // number, so it is computed from detail::compute_symmetrized_sssr_rings rather
+        // number, so it is computed from ctx.SymmetrizedSssrRingIndices() rather
         // than an OpenEye ring-system count (which would diverge on caged and
         // fused systems such as cubane and propellanes).
         groups.push_back(RDKitGroup{
@@ -2414,7 +2429,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                 OEChem::OEGraphMol mol(ctx.RingPerceivedMol());
                 OEChem::OEAssignAromaticFlags(mol);
 
-                const auto counts = classify_ring_counts(mol);
+                const auto counts = classify_ring_counts(mol, ctx.SymmetrizedSssrRingIndices());
                 set_int(builder, "RingCount", counts.ring_count);
                 set_int(builder, "NumAromaticRings", counts.aromatic);
                 set_int(builder, "NumAliphaticRings", counts.aliphatic);
@@ -2706,7 +2721,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // which OpenEye's OESubSearch reads as a ring-BOND count, so they are
         // computed by matching a relaxed pattern (the `R<n>` token stripped) and
         // post-filtering each match on our own RDKit-faithful SSSR membership from
-        // detail::compute_symmetrized_sssr_rings (see ring_constrained_fragments). All
+        // ctx.SymmetrizedSssrRingIndices() (see ring_constrained_fragments). All
         // patterns are molecule-independent and compiled once per thread
         // (fragment_searchers / ring_constrained_searchers, thread_local caches),
         // so nothing is recompiled per molecule and no OESubSearch is shared across
@@ -2780,7 +2795,8 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                     std::any_of(ring_fragment_indices.begin(), ring_fragment_indices.end(),
                                 [&request](std::size_t index) { return request.Wants(index); });
                 if (wants_any_ring_fragment) {
-                    const auto membership = sssr_membership_by_atom(mol);
+                    const auto membership =
+                        sssr_membership_by_atom(mol, ctx.SymmetrizedSssrRingIndices());
                     for (std::size_t i = 0u; i < ring_fragments.size(); ++i) {
                         if (!request.Wants(ring_fragment_indices[i])) {
                             continue;

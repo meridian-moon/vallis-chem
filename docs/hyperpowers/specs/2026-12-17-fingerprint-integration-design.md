@@ -414,17 +414,16 @@ segment), including molecules with zero atoms or bonds.
 - What export does per batch type: fingerprint batches, titles, record
   indices, descriptor float64 and int64 value columns and atom/bond lists are
   exported without copying, so their export time does not grow with the row
-  count. Descriptor bool and string columns are not: they are packed into new
-  buffers (bit-packed bools, string offsets and characters) on every export.
-  Descriptor validity stays one byte per entry inside the batch and is packed
-  into an Arrow bitmap for every column on every export, a linear pass over
-  the validity bytes (one bit written per byte read). The benchmarks show
-  that these passes matter: a 100,000-row Mordred batch exports in 68.1 ms,
-  22.1 times a `memcpy` of its validity bytes against a target of 2 times, and
-  16 bool and string columns take 5.4 ms at 100,000 rows against 1.0 ms for 16
-  float and int columns (`benchmarks/results/2026-12-fingerprint-integration.md`).
-  The `BACKLOG.md` item on descriptor `ToArrow` records the fix: store
-  validity as Arrow bitmaps, or cache the packed buffers between exports.
+  count. Descriptor bool and string columns are not: they are packed into
+  new buffers (bit-packed bools, string offsets and characters), and
+  descriptor validity, one byte per entry inside the batch, is packed into an
+  Arrow bitmap for every column with a missing value. The first export packs
+  them and the batch keeps them until a row is appended, so later exports of an
+  unchanged batch share them. Packing on every export, as phase 1 did, missed
+  the target: a 100,000-row Mordred batch took 68.1 ms, 22.1 times a `memcpy`
+  of its validity bytes against a target of 2 times. A repeated export now
+  takes 0.07 ms and the first 18 ms
+  (`benchmarks/results/2026-12-fingerprint-integration.md`).
 - `FromArrow` copies into batch storage, because Arrow's layout and the
   batch's differ (validity in particular) and import is not the hot path.
 

@@ -28,6 +28,10 @@ def test_one_library_copy():
         "fingerprint",
         "descriptor",
         "similarity",
+        "grid",
+        "desalt",
+        "geometry",
+        "hierarchy",
     ):
         assert list((package_dir / subpackage).glob(LIBRARY_GLOB)) == []
 

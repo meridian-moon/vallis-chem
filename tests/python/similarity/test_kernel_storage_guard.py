@@ -35,6 +35,13 @@ def _fingerprint_kind(
     return build
 
 
+def _wide_count(mol: Any) -> Any:
+    # The panel molecules are too small to have torsions in common, or any at all, so
+    # these rows are Morgan counts stored with 64-bit indices.
+    count = fingerprint.morgan_count(mol)
+    return fingerprint.CountFingerprint64(count.spec, count.indices.tolist(), count.counts.tolist())
+
+
 def _descriptor_kind(mols: list[Any]) -> tuple[Any, Any]:
     rows = [descriptor.Row.from_strings(["C"] * (index + 1)) for index in range(len(mols))]
     return rows[0], descriptor.Batch.from_descriptors(rows)
@@ -43,6 +50,7 @@ def _descriptor_kind(mols: list[Any]) -> tuple[Any, Any]:
 FINGERPRINT_KINDS = {
     "Batch": _fingerprint_kind(fingerprint.morgan, fingerprint.Batch),
     "CountBatch": _fingerprint_kind(fingerprint.morgan_count, fingerprint.CountBatch),
+    "CountBatch64": _fingerprint_kind(_wide_count, fingerprint.CountBatch64),
     "SparseBatch": _fingerprint_kind(fingerprint.morgan_sparse, fingerprint.SparseBatch),
 }
 KINDS = {**FINGERPRINT_KINDS, "descriptor Batch": _descriptor_kind}

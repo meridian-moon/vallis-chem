@@ -30,9 +30,11 @@ def read(file_name, flavor=None):
     return mol
 
 
-def read_pdb_text(text):
+def read_pdb_text(text, flavor=None):
     stream = oechem.oemolistream()
     stream.SetFormat(oechem.OEFormat_PDB)
+    if flavor is not None:
+        stream.SetFlavor(oechem.OEFormat_PDB, flavor)
     assert stream.openstring(text)
     mol = oechem.OEGraphMol()
     assert oechem.OEReadMolecule(stream, mol)
@@ -62,6 +64,41 @@ def records(viewer, entry):
                 float(line[30:38]),
             )
     return table
+
+
+ALTLOC_FLAVOR = (
+    oechem.OEIFlavor_Generic_Default | oechem.OEIFlavor_PDB_Default | oechem.OEIFlavor_PDB_ALTLOC
+)
+
+
+def glu4_refs(mol, *names_and_locations):
+    """Return references to atoms of 1A6M GLU A 4, each given as (name, alt loc)."""
+    atoms = {
+        (atom.GetName().strip(), oechem.OEAtomGetResidue(atom).GetAlternateLocation()): atom
+        for atom in mol.GetAtoms()
+        if oechem.OEAtomGetResidue(atom).GetResidueNumber() == 4
+    }
+    refs = []
+    for name, location in names_and_locations:
+        ref = health.AtomRef()
+        ref.atom_idx = atoms[name, location].GetIdx()
+        ref.atom_name = name
+        ref.residue_name = "GLU"
+        ref.chain_id = "A"
+        ref.residue_number = 4
+        ref.alt_loc = location
+        refs.append(ref)
+    return refs
+
+
+def one_finding(kind, refs):
+    finding = health.Finding()
+    finding.code = "test"
+    finding.kind = kind
+    finding.atoms = refs
+    result = health.Result()
+    result.findings = [finding]
+    return result
 
 
 def operations(viewer, op):
@@ -175,50 +212,48 @@ class TestShow3d:
         viewer = view.show_3d(crambin_with_hydrogens, result)
         assert [mol.name for mol in viewer._molecules] == ["CRAMBIN"]
 
-    def test_alternate_locations(self):
-        flavor = (
-            oechem.OEIFlavor_Generic_Default
-            | oechem.OEIFlavor_PDB_Default
-            | oechem.OEIFlavor_PDB_ALTLOC
+    @pytest.mark.parametrize("locations", [("A", "B"), ("1", "2")])
+    def test_alternate_locations(self, locations):
+        text = (DATA_DIR / "1A6M.pdb").read_text()
+        renamed = dict(zip("AB", locations, strict=True))
+        # Column 17 of an atom record holds its alternate location.
+        text = "".join(
+            line[:16] + renamed.get(line[16], line[16]) + line[17:]
+            if line.startswith(("ATOM  ", "HETATM"))
+            else line
+            for line in text.splitlines(keepends=True)
         )
-        mol = read("1A6M.pdb", flavor)
-        # GLU 4 has CB in conformers A and B; a finding names both.
-        betas = [
-            atom
-            for atom in mol.GetAtoms()
-            if oechem.OEAtomGetResidue(atom).GetResidueNumber() == 4
-            and atom.GetName().strip() == "CB"
-        ]
-        finding = health.Finding()
-        finding.code = "test"
-        finding.kind = health.FindingKind_GROUP
-        refs = []
-        for atom in betas:
-            ref = health.AtomRef()
-            ref.atom_idx = atom.GetIdx()
-            ref.atom_name = "CB"
-            ref.residue_name = "GLU"
-            ref.chain_id = "A"
-            ref.residue_number = 4
-            ref.alt_loc = oechem.OEAtomGetResidue(atom).GetAlternateLocation().strip()
-            refs.append(ref)
-        finding.atoms = refs
-        result = health.Result()
-        result.findings = [finding]
-        # 3Dmol.js loads conformer A only, so the B atom is reported as not drawn.
-        with pytest.warns(UserWarning, match="1 atom reference"):
+        mol = read_pdb_text(text, ALTLOC_FLAVOR)
+        # GLU 4 has CB in two conformers; a finding names both.
+        refs = glu4_refs(mol, *(("CB", location) for location in locations))
+        result = one_finding(health.FindingKind_GROUP, refs)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             viewer = view.show_3d(mol, result, name="myoglobin")
+        # Without this option the viewer loads only blank and "A" records.
+        assert viewer._molecules[0].all_alt_locs
         table = records(viewer, "myoglobin")
         colored = serials(operations(viewer, "color")[0]["selection"])
-        assert [table[serial][3:5] for serial in colored] == [("CB", "A")]
+        assert sorted(table[serial][3:5] for serial in colored) == [
+            ("CB", location) for location in locations
+        ]
+
+    def test_finding_within_conformer_b_is_drawn(self):
+        mol = read("1A6M.pdb", ALTLOC_FLAVOR)
+        refs = glu4_refs(mol, ("CB", "B"), ("OE1", "B"))
+        result = one_finding(health.FindingKind_CONTACT, refs)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            viewer = view.show_3d(mol, result, name="b")
+        table = records(viewer, "b")
+        colored = serials(operations(viewer, "color")[0]["selection"])
+        assert sorted(table[serial][3:5] for serial in colored) == [("CB", "B"), ("OE1", "B")]
+        distance = operations(viewer, "distance")[0]
+        ends = [table[serials(distance[end]).pop()][3:5] for end in ("a", "b")]
+        assert ends == [("CB", "B"), ("OE1", "B")]
 
     def test_alternate_location_mismatch_is_not_drawn(self):
-        flavor = (
-            oechem.OEIFlavor_Generic_Default
-            | oechem.OEIFlavor_PDB_Default
-            | oechem.OEIFlavor_PDB_ALTLOC
-        )
-        mol = read("1A6M.pdb", flavor)
+        mol = read("1A6M.pdb", ALTLOC_FLAVOR)
         # GLU 4 CB of conformer A, referenced with a blank alternate location: the
         # index, name and residue number match its record but the conformer does not.
         beta = next(

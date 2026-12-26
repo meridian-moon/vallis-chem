@@ -54,6 +54,10 @@ constexpr std::size_t LIST_CHUNKS_PER_WORKER = 4;
 /// chunks waiting for their turn hold rows, not molecules.
 constexpr std::size_t CHUNKS_AHEAD_PER_THREAD = 3;
 
+/// The most records a chunk reserves room for before it is read. BuildOptions::chunk_size may be
+/// far larger than the input, as in a request for one chunk; past this the vector grows.
+constexpr std::size_t MAX_RESERVED_RECORDS = 1024;
+
 /// A failed record, as the summary and BuildError report it.
 struct Failure {
     std::uint64_t record_index = 0;
@@ -184,7 +188,7 @@ private:
                 }
                 chunk = std::make_unique<Chunk>();
                 chunk->number = number++;
-                chunk->records.reserve(chunk_size_);
+                chunk->records.reserve(std::min(chunk_size_, MAX_RESERVED_RECORDS));
                 while (chunk->records.size() < chunk_size_) {
                     // A slow input (a Python iterable, say) should not hold up a stop
                     // for a whole chunk.

@@ -86,6 +86,14 @@ static int vallis_grid_add_exception(PyObject* module, const char* qualified_nam
 // ============================================================================
 // Include STL typemaps
 // ============================================================================
+// SWIG_NO_EXPORT_ITERATOR_METHODS drops the begin/end/rbegin/rend, iterator
+// insert/erase and __iter__ wrappers of every container in the module, the
+// std::array wrappers (Double3Array, Double9Array) included; it cannot be scoped
+// to one template. Each holds a C++ iterator into the container, which a later
+// append, resize or erase invalidates. Python then iterates through
+// __getitem__, which bounds-checks every step and returns elements by value.
+// It must precede the first container include.
+#define SWIG_NO_EXPORT_ITERATOR_METHODS
 %include "std_string.i"
 %include "std_vector.i"
 %include "std_array.i"
@@ -244,6 +252,13 @@ SymOpError = _grid_ext.SymOpError
 // exists when SymOp::ParseAll is wrapped.
 namespace vallis::chem::grid {
 struct SymOp;
+}
+
+// SymOpVector element access yields a const reference into the vector, which a
+// later append can free. Return a copy; this must precede the %template line.
+%typemap(out) const vallis::chem::grid::SymOp& {
+    $result = SWIG_NewPointerObj(new vallis::chem::grid::SymOp(*$1),
+                                 $descriptor(vallis::chem::grid::SymOp*), SWIG_POINTER_OWN);
 }
 
 %template(DoubleVector) std::vector<double>;

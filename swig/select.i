@@ -132,6 +132,36 @@ struct Selector;
 %template(SelectorSet) std::set<vallis::chem::select::Selector>;
 %template(StringSet) std::set<std::string>;
 
+// The headers document these two classes with C++ examples.
+%feature("docstring") vallis::chem::select::Selection "
+Parsed selection, which does not change once made.
+
+A selection holds no molecule, so one selection can be used with many.
+:func:`parse` makes one; :class:`Select` binds it to a molecule.
+
+Example::
+
+    sele = parse('protein and chain A')
+    sele.contains_predicate(PredicateType.AROUND)  # False
+    sele.to_canonical()  # normalized form, for comparison
+"
+%feature("docstring") vallis::chem::select::Selector "
+Identifies a residue by name, number, chain and insertion code, or every
+residue that fits a pattern.
+
+As text it reads ``NAME:NUMBER:ICODE:CHAIN``. An empty field is a wildcard in
+``matches`` and :class:`ResidueSelector`: ``:300::`` is residue 300 of every
+chain. One space stands for a blank name, insertion code or chain. Equality,
+order and hashing compare the fields as they are.
+
+Example::
+
+    selector = Selector.from_string('ALA:123: :A')
+    selector.residue_number  # 123
+    selector.to_string()  # 'ALA:123: :A'
+    Selector.from_string(':::A').matches(selector)  # True
+"
+
 %include "vallis/chem/select/predicate.h"
 %include "vallis/chem/select/selection.h"
 %include "vallis/chem/select/select.h"
