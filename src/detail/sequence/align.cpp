@@ -33,7 +33,7 @@ constexpr double UNREACHABLE = -std::numeric_limits<double>::infinity();
 void check_cost(const GapCost& cost) {
     for (const double value : {cost.open, cost.extend}) {
         if (!std::isfinite(value) || value < 0.0) {
-            throw std::invalid_argument("align: a gap cost must be finite and not negative");
+            throw std::invalid_argument("a gap cost must be finite and not negative");
         }
     }
 }
@@ -41,7 +41,7 @@ void check_cost(const GapCost& cost) {
 /// Check every option but max_alignments.
 void check_scoring(const AlignOptions& options) {
     if (!std::isfinite(options.match) || !std::isfinite(options.mismatch)) {
-        throw std::invalid_argument("align: match and mismatch must be finite");
+        throw std::invalid_argument("match and mismatch must be finite");
     }
     check_cost(options.internal);
     if (options.end_gaps) {

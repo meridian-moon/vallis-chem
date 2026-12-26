@@ -199,11 +199,12 @@ struct ChainBreaks {
 /// most breaks have a gap of exactly ChainBreak::missing residues, then the one in which the
 /// most breaks have a gap, then the first in align's order. So `missing` decides only between
 /// places that the letters and the links leave open, and a wrong value cannot cost score.
-/// Scores are compared exactly, as in align, and the two counts as integers.
+/// Scores are compared exactly, as in align, and the two counts as integers. With costs that a
+/// double does not hold exactly, such as 0.1, rounding can decide before the counts do.
 ///
 /// **Cost.** Time is O(len(a) * len(b)), whatever the number of breaks. The traceback takes 2
-/// bytes per cell, as in align. Each break of `b` adds memory for `missing` residues, at most
-/// len(a) of them.
+/// bytes per cell, as in align. Each break of `b` adds 24 bytes for each of its
+/// `missing` residues, at most len(a) of them.
 ///
 /// \param a The first sequence.
 /// \param b The second sequence.
