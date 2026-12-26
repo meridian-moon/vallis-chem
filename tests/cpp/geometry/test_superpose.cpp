@@ -83,6 +83,19 @@ void expect_proper_rotation(const RigidTransform& transform) {
     EXPECT_NEAR(determinant, 1.0, 1e-12);
 }
 
+// Four points with no symmetry, of about the given size.
+std::vector<Point> tetrahedron(double size) {
+    return {{0.0, 0.0, 0.0}, {size, 0.0, 0.0}, {0.0, 2.0 * size, 0.0}, {0.0, 0.0, 3.0 * size}};
+}
+
+void expect_same_rotation(const RigidTransform& transform, const RigidTransform& expected) {
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            EXPECT_NEAR(transform.rotation[i][j], expected.rotation[i][j], 1e-12);
+        }
+    }
+}
+
 } // namespace
 
 TEST(SuperposePoints, RecoversAKnownTransform) {
@@ -317,7 +330,87 @@ TEST(SuperposePoints, RefusesBadInput) {
     EXPECT_THROW(superpose_points(two, two, {1.0, 1.0, 1.0}), std::invalid_argument);
 }
 
-// Finite coordinates whose differences or squares are not.
+// The squares of these sizes are 0 or infinite in a double.
+TEST(SuperposePoints, PointsOfAnySize) {
+    const auto known = transform_about({1.0, -2.0, 0.5}, 2.1, {0.0, 0.0, 0.0});
+    const auto mirrored_rmsd = [](double size) {
+        const auto reference = tetrahedron(size);
+        auto mirrored = reference;
+        mirrored[1][0] = -size;
+        return superpose_points(reference, mirrored).rmsd;
+    };
+    for (const double size : {1e-300, 1e-200, 1e-162, 1e-150, 1.0, 1e150, 1e200, 1e300}) {
+        SCOPED_TRACE(size);
+        const auto mobile = tetrahedron(size);
+        const auto reference = moved(mobile, known);
+        const PointSuperposition fit = superpose_points(reference, mobile);
+        expect_same_rotation(fit.transform, known);
+        EXPECT_LT(fit.rmsd, 1e-12 * size);
+        EXPECT_LT(worst_distance(reference, mobile, fit.transform), 1e-12 * size);
+        // What cannot fit is as far off as the size says.
+        EXPECT_NEAR(mirrored_rmsd(size) / size, mirrored_rmsd(1.0), 1e-12);
+    }
+}
+
+TEST(SuperposePoints, SetsOfVeryDifferentSizes) {
+    const auto known = transform_about({0.3, 1.0, -1.0}, 0.8, {0.0, 0.0, 0.0});
+    // The root mean square distance of tetrahedron(1.0) from its center.
+    const double radius = std::sqrt(2.625);
+    for (const double size : {1e-200, 1e-162, 1.0, 1e200}) {
+        for (const double other : {1e-300, 1e-162, 1e160, 1e300}) {
+            if (size == other) {
+                continue;
+            }
+            SCOPED_TRACE(testing::Message() << size << " and " << other);
+            const PointSuperposition fit =
+                superpose_points(moved(tetrahedron(size), known), tetrahedron(other));
+            expect_same_rotation(fit.transform, known);
+            // The smaller set is a point beside the larger one.
+            const double larger = std::max(size, other);
+            EXPECT_NEAR(fit.rmsd / larger, radius, 1e-12);
+        }
+    }
+    // Points in one place leave the size of the other set.
+    const std::vector<Point> same(4, Point{0.0, 0.0, 0.0});
+    EXPECT_NEAR(superpose_points(tetrahedron(1e-200), same).rmsd / 1e-200, radius, 1e-12);
+    EXPECT_NEAR(superpose_points(same, tetrahedron(1e-200)).rmsd / 1e-200, radius, 1e-12);
+}
+
+// Neither the smallest numbers a double can hold nor weights as far apart as
+// they can be may cost the rotation.
+TEST(SuperposePoints, SmallestCoordinatesAndWeights) {
+    // A quarter turn about z moves these points without rounding.
+    const RigidTransform known{{{{0.0, -1.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 0.0, 1.0}}},
+                               {0.0, 0.0, 0.0}};
+    constexpr double SMALLEST = std::numeric_limits<double>::denorm_min();
+    for (const double size : {SMALLEST, 1.0, 1e300}) {
+        for (const double light : {1.0, 1e-10, 1e-200, SMALLEST}) {
+            SCOPED_TRACE(testing::Message() << size << " with weight " << light);
+            const auto mobile = tetrahedron(size);
+            const auto reference = moved(mobile, known);
+            const PointSuperposition fit =
+                superpose_points(reference, mobile, {1.0, light, light, light});
+            expect_same_rotation(fit.transform, known);
+            EXPECT_LE(fit.rmsd, 1e-12 * size);
+        }
+    }
+}
+
+// A point too light to count must not make the others vanish beside it, however
+// far away it is.
+TEST(SuperposePoints, AFarPointOfTinyWeight) {
+    const auto known = transform_about({1.0, 2.0, 3.0}, 1.3, {0.0, 0.0, 0.0});
+    auto mobile = tetrahedron(1.0);
+    auto reference = moved(mobile, known);
+    // These two do not fit the rest, but add only 1e-13 to the covariance.
+    mobile.push_back({1e155, 0.0, 0.0});
+    reference.push_back({0.0, 1e155, 0.0});
+    const PointSuperposition fit =
+        superpose_points(reference, mobile, {1.0, 1.0, 1.0, 1.0, 1e-323});
+    expect_same_rotation(fit.transform, known);
+}
+
+// Finite coordinates whose differences are not.
 TEST(SuperposePoints, RefusesCoordinatesItCannotCompute) {
     const std::vector<Point> huge{{1.5e308, 0.0, 0.0}, {-1.5e308, 0.0, 0.0}, {0.0, 1.5e308, 0.0}};
     EXPECT_THROW(superpose_points(huge, huge), std::invalid_argument);

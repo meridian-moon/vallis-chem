@@ -44,8 +44,8 @@ struct PointSuperposition {
 /// \param weights One weight for each pair of points; empty for all 1.
 /// \throws std::invalid_argument if there are no points, the lists differ in
 ///     length, a coordinate or a weight is not finite, a weight is negative, all
-///     weights are 0, or the coordinates are so large that the result is not
-///     finite.
+///     weights are 0, or the coordinates are so near the largest double that a
+///     difference between them or the result is not finite.
 PointSuperposition superpose_points(const std::vector<std::array<double, 3>>& reference,
                                     const std::vector<std::array<double, 3>>& mobile,
                                     const std::vector<double>& weights = {});

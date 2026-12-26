@@ -5,7 +5,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
+#include <numeric>
 #include <stdexcept>
+#include <utility>
 
 namespace vallis::chem::geometry {
 
@@ -14,11 +17,17 @@ namespace {
 using detail::Matrix3;
 using Point = std::array<double, 3>;
 
-/// A pair of points relative to the weighted centers of their sets.
-struct CenteredPair {
-    Point reference;
-    Point mobile;
-    double weight;
+constexpr const char* TOO_LARGE = "superpose_points needs coordinates of a smaller magnitude";
+
+/// One of the two sets, moved to its weighted center and brought to a size of
+/// about 1, so that products of its coordinates neither overflow nor underflow.
+struct CenteredSet {
+    /// Relative to the center, times the square root of the weight, times
+    /// 2^-exponent. Sums of products over the points need no other weight.
+    std::vector<Point> points;
+    /// The center as an offset from the origin given, times 2^-exponent.
+    Point center;
+    int exponent;
 };
 
 double dot(const Point& a, const Point& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -28,6 +37,12 @@ Point cross(const Point& a, const Point& b) {
 }
 
 Point difference(const Point& a, const Point& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+
+/// The point times 2^exponent, which is exact short of overflow and underflow.
+Point scaled(const Point& point, int exponent) {
+    return {std::scalbn(point[0], exponent), std::scalbn(point[1], exponent),
+            std::scalbn(point[2], exponent)};
+}
 
 Point rotated(const Matrix3& rotation, const Point& point) {
     return {dot(rotation[0], point), dot(rotation[1], point), dot(rotation[2], point)};
@@ -73,34 +88,63 @@ std::vector<double> relative_weights(const std::vector<double>& weights, std::si
     return relative;
 }
 
-/// The weighted center of points, as an offset from origin. The differences
-/// from a point of the set are exact or nearly so, where a sum of coordinates
-/// far from zero would round.
-Point center_offset(const std::vector<Point>& points, const std::vector<double>& weights,
-                    const Point& origin) {
-    Point sum{0.0, 0.0, 0.0};
-    double total = 0.0;
+/// Center the points. The differences from origin, a point of the set, are exact
+/// or nearly so, where a sum of coordinates far from zero would round.
+CenteredSet centered(const std::vector<Point>& points, const std::vector<double>& weights,
+                     const Point& origin) {
+    // A point of weight 0 may lie anywhere; it stays at the origin and is
+    // multiplied by 0 below.
+    std::vector<Point> offsets(points.size(), Point{0.0, 0.0, 0.0});
+    // The size is that of the largest offset times the root of its weight, since
+    // light points may lie far out and may also be all that settles the rotation.
+    // Exponents hold it where the product would underflow. The start is below
+    // that of any offset, so that points in one place never set a shared scale.
+    int exponent = 2 * std::ilogb(std::numeric_limits<double>::denorm_min());
     for (std::size_t i = 0; i < points.size(); ++i) {
         if (weights[i] == 0.0) {
             continue;
         }
-        const Point offset = difference(points[i], origin);
+        offsets[i] = difference(points[i], origin);
+        if (!is_finite(offsets[i])) {
+            throw std::invalid_argument(TOO_LARGE);
+        }
+        const double length = std::max(
+            {std::fabs(offsets[i][0]), std::fabs(offsets[i][1]), std::fabs(offsets[i][2])});
+        if (length > 0.0) {
+            exponent = std::max(exponent, std::ilogb(length) + std::ilogb(weights[i]) / 2);
+        }
+    }
+
+    CenteredSet set{std::move(offsets), {0.0, 0.0, 0.0}, exponent};
+    double total = 0.0;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        set.points[i] = scaled(set.points[i], -exponent);
         for (std::size_t k = 0; k < 3; ++k) {
-            sum[k] += weights[i] * offset[k];
+            set.center[k] += weights[i] * set.points[i][k];
         }
         total += weights[i];
     }
-    return {sum[0] / total, sum[1] / total, sum[2] / total};
+    for (double& value : set.center) {
+        value /= total;
+    }
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const double root = std::sqrt(weights[i]);
+        for (std::size_t k = 0; k < 3; ++k) {
+            set.points[i][k] = root * (set.points[i][k] - set.center[k]);
+        }
+    }
+    return set;
 }
 
 /// The proper rotation that takes the mobile points closest to the reference:
 /// Kabsch's, with its last step taken from the points rather than the matrix.
-Matrix3 best_rotation(const std::vector<CenteredPair>& pairs) {
+/// It does not depend on the scale of either set.
+Matrix3 best_rotation(const std::vector<Point>& reference, const std::vector<Point>& mobile) {
     Matrix3 covariance{};
-    for (const CenteredPair& pair : pairs) {
+    for (std::size_t p = 0; p < reference.size(); ++p) {
         for (std::size_t i = 0; i < 3; ++i) {
             for (std::size_t j = 0; j < 3; ++j) {
-                covariance[i][j] += pair.weight * pair.reference[i] * pair.mobile[j];
+                covariance[i][j] += reference[p][i] * mobile[p][j];
             }
         }
     }
@@ -135,13 +179,13 @@ Matrix3 best_rotation(const std::vector<CenteredPair>& pairs) {
     // light ones say: the heavy ones lie on the axis and add almost nothing.
     double along = 0.0;
     double across = 0.0;
-    for (const CenteredPair& pair : pairs) {
-        const double y1 = dot(u[1], pair.reference);
-        const double y2 = dot(u[2], pair.reference);
-        const double x1 = dot(v[1], pair.mobile);
-        const double x2 = dot(v[2], pair.mobile);
-        along += pair.weight * (x1 * y1 + x2 * y2);
-        across += pair.weight * (x1 * y2 - x2 * y1);
+    for (std::size_t p = 0; p < reference.size(); ++p) {
+        const double y1 = dot(u[1], reference[p]);
+        const double y2 = dot(u[2], reference[p]);
+        const double x1 = dot(v[1], mobile[p]);
+        const double x2 = dot(v[2], mobile[p]);
+        along += x1 * y1 + x2 * y2;
+        across += x1 * y2 - x2 * y1;
     }
     const double angle = std::atan2(across, along);
     const double c = std::cos(angle);
@@ -191,39 +235,34 @@ PointSuperposition superpose_points(const std::vector<Point>& reference,
         std::max_element(relative.begin(), relative.end()) - relative.begin());
     const Point& reference_origin = reference[heaviest];
     const Point& mobile_origin = mobile[heaviest];
-    const Point reference_offset = center_offset(reference, relative, reference_origin);
-    const Point mobile_offset = center_offset(mobile, relative, mobile_origin);
-    std::vector<CenteredPair> pairs;
-    pairs.reserve(reference.size());
-    for (std::size_t i = 0; i < reference.size(); ++i) {
-        if (relative[i] > 0.0) {
-            pairs.push_back(
-                {difference(difference(reference[i], reference_origin), reference_offset),
-                 difference(difference(mobile[i], mobile_origin), mobile_offset), relative[i]});
-        }
-    }
+    const CenteredSet to = centered(reference, relative, reference_origin);
+    const CenteredSet from = centered(mobile, relative, mobile_origin);
 
     PointSuperposition result;
-    result.transform.rotation = best_rotation(pairs);
+    result.transform.rotation = best_rotation(to.points, from.points);
+    // The distances need one scale for both sets, that of the larger one.
+    const int exponent = std::max(to.exponent, from.exponent);
     double sum = 0.0;
-    double total = 0.0;
-    for (const CenteredPair& pair : pairs) {
-        const Point left =
-            difference(pair.reference, rotated(result.transform.rotation, pair.mobile));
-        sum += pair.weight * dot(left, left);
-        total += pair.weight;
+    for (std::size_t i = 0; i < reference.size(); ++i) {
+        const Point left = difference(
+            scaled(to.points[i], to.exponent - exponent),
+            scaled(rotated(result.transform.rotation, from.points[i]), from.exponent - exponent));
+        sum += dot(left, left);
     }
-    result.rmsd = std::sqrt(sum / total);
+    const double total = std::accumulate(relative.begin(), relative.end(), 0.0);
+    result.rmsd = std::scalbn(std::sqrt(sum / total), exponent);
 
     Point& translation = result.transform.translation;
     const Point turned_origin = rotated(result.transform.rotation, mobile_origin);
-    const Point turned_offset = rotated(result.transform.rotation, mobile_offset);
+    const Point reference_center = scaled(to.center, to.exponent);
+    const Point turned_center =
+        scaled(rotated(result.transform.rotation, from.center), from.exponent);
     for (std::size_t k = 0; k < 3; ++k) {
         translation[k] =
-            (reference_origin[k] - turned_origin[k]) + (reference_offset[k] - turned_offset[k]);
+            (reference_origin[k] - turned_origin[k]) + (reference_center[k] - turned_center[k]);
     }
     if (!std::isfinite(result.rmsd) || !is_finite(translation)) {
-        throw std::invalid_argument("superpose_points needs coordinates of a smaller magnitude");
+        throw std::invalid_argument(TOO_LARGE);
     }
     return result;
 }
