@@ -16,6 +16,7 @@ add_executable(vallis_chem_annotation_tests
     test_motifs.cpp
     test_query.cpp
     test_registry.cpp
+    test_renumber.cpp
     test_resolve.cpp
     test_sequence_map.cpp
     test_target.cpp

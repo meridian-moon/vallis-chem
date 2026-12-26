@@ -27,6 +27,7 @@ add_executable(vallis_chem_io_tests
     structure/test_oemol_to.cpp
     structure/test_reader_parity.cpp
     structure/test_oemol_from.cpp
+    structure/test_renumber.cpp
     structure/test_roundtrip.cpp
     support/fixtures.cpp
     maestro/test_mol.cpp

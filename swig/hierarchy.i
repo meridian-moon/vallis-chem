@@ -160,6 +160,20 @@ PyObject* vallis_hierarchy_list(const std::vector<T>& values, Convert convert) {
     }
 }
 
+%typemap(out, fragment="VallisHierarchyLists")
+    const std::vector<vallis::chem::hierarchy::RenumberedResidue>&
+        vallis::chem::hierarchy::ResidueRenumbering::Residues {
+    $result = vallis_hierarchy_list(
+        *$1, [](const vallis::chem::hierarchy::RenumberedResidue& residue) {
+            return SWIG_NewPointerObj(new vallis::chem::hierarchy::RenumberedResidue(residue),
+                                      $descriptor(vallis::chem::hierarchy::RenumberedResidue*),
+                                      SWIG_POINTER_OWN);
+        });
+    if ($result == nullptr) {
+        SWIG_fail;
+    }
+}
+
 %typemap(out) const vallis::chem::hierarchy::ResidueKey& {
     $result = SWIG_NewPointerObj(new vallis::chem::hierarchy::ResidueKey(*$1),
                                  $descriptor(vallis::chem::hierarchy::ResidueKey*),
@@ -172,6 +186,7 @@ PyObject* vallis_hierarchy_list(const std::vector<T>& values, Convert convert) {
 }
 
 VALLIS_OPTIONAL_VALUE(std::size_t)
+VALLIS_OPTIONAL_OBJECT(vallis::chem::hierarchy::ResidueKey)
 
 // ============================================================================
 // Wrapped API
@@ -259,3 +274,57 @@ bool vallis_atom_index_from(PyObject* item, std::size_t& out) {
 
 // An interface that %imports this one lacks the helpers above.
 %clear const std::vector<std::size_t>& atom_indices;
+
+// ============================================================================
+// Renumbering
+// ============================================================================
+// from is a Python keyword.
+%rename(from_) vallis::chem::hierarchy::RenumberedResidue::from;
+
+// The natural form returns the keys as copies, so residue.to.number = 5 changes
+// the copy only; assign a whole key.
+%naturalvar vallis::chem::hierarchy::RenumberedResidue::from;
+%naturalvar vallis::chem::hierarchy::RenumberedResidue::to;
+
+// Python has no aggregate initialization, so a constructor takes the fields, by
+// position or by keyword. SWIG supports keywords for one signature only, so the
+// defaults must not become overloads.
+%feature("kwargs") vallis::chem::hierarchy::RenumberedResidue::RenumberedResidue;
+%feature("compactdefaultargs") vallis::chem::hierarchy::RenumberedResidue::RenumberedResidue;
+%extend vallis::chem::hierarchy::RenumberedResidue {
+    RenumberedResidue(const vallis::chem::hierarchy::ResidueKey& from_ =
+                          vallis::chem::hierarchy::ResidueKey(),
+                      const vallis::chem::hierarchy::ResidueKey& to =
+                          vallis::chem::hierarchy::ResidueKey(),
+                      bool polymer = true) {
+        return new vallis::chem::hierarchy::RenumberedResidue{from_, to, polymer};
+    }
+}
+
+%typemap(in) std::vector<vallis::chem::hierarchy::RenumberedResidue> residues {
+    std::vector<vallis::chem::hierarchy::RenumberedResidue> items;
+    if (!vallis_sequence_in($input, "$symname", $argnum, "RenumberedResidue", [&](PyObject* item) {
+            void* residue = nullptr;
+            if (!SWIG_IsOK(SWIG_ConvertPtr(
+                    item, &residue, $descriptor(vallis::chem::hierarchy::RenumberedResidue*), 0)) ||
+                residue == nullptr) {
+                return false;
+            }
+            items.push_back(*static_cast<vallis::chem::hierarchy::RenumberedResidue*>(residue));
+            return true;
+        })) {
+        SWIG_fail;
+    }
+    $1 = std::move(items);
+}
+// The other constructor takes no argument, so the check passes everything and the
+// conversion reports what is wrong.
+%typemap(typecheck, precedence=SWIG_TYPECHECK_VECTOR)
+    std::vector<vallis::chem::hierarchy::RenumberedResidue> residues {
+    $1 = 1;
+}
+
+%include "vallis/chem/hierarchy/residue_renumbering.h"
+
+// An interface that %imports this one lacks the helper above.
+%clear std::vector<vallis::chem::hierarchy::RenumberedResidue> residues;

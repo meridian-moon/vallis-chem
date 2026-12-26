@@ -5,6 +5,7 @@
 /// text, block layout, patched and private categories) and
 /// mmcif_write_meta.cpp (rows of the owned and regenerated categories).
 
+#include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -97,8 +98,8 @@ OutTable plain_table(const std::string& category, const std::vector<Row>& rows);
 /// \brief `_vallis_entity_atom_chains` for the OEChem MMCIF block (spec 10.3):
 /// one row for every polymer entity with no COMPND tokens and no sequence,
 /// listing the author chains of models[0] holding its residues. Nothing but
-/// the block names such an entity's atomless strands, and the block omits
-/// the atoms, so from_oemol needs this to tell an unedited strand list from
+/// the block names such an entity's atomless strands, and from_oemol reads
+/// no atoms from the block, so it needs this to tell an unedited strand list from
 /// one whose atoms moved.
 OutTable entity_atom_chains_table(const Structure& s);
 
@@ -111,6 +112,21 @@ OutTable entity_atom_chains_table(const Structure& s);
 /// unmapped ones included, so a block with the category never falls back to
 /// inferring names from the residues.
 OutTable seqres_names_table(const Structure& s);
+
+/// \brief What write_block writes beside the categories every block has.
+enum class BlockContent {
+    /// `_atom_type`, `_atom_site`, `_vallis_segment` and `_vallis_bond`.
+    FILE,
+    /// entity_atom_chains_table and seqres_names_table, no atoms: an OEChem MMCIF block.
+    HEADER,
+    /// HEADER with `_atom_type` and `_atom_site`, as in a block from OEChem's mmCIF reader, but
+    /// with the atoms of the first model only: OEChem's PDB writer writes NUMMDL with the number of
+    /// models in the table, also for one conformer, and every conformer can have such a block.
+    HEADER_WITH_ATOMS,
+};
+
+/// \brief write_mmcif_block with the choice of \p content.
+void write_block(const Structure& s, std::ostream& out, BlockContent content);
 
 /// \brief True when the reader finds PDB pairs (to_pdb_records non-empty) in
 /// the block write_mmcif_block writes for \p s.

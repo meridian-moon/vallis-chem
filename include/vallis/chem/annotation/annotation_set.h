@@ -38,8 +38,8 @@ struct MappedPosition {
 /// \brief Grants library code and its tests access to AnnotationSet's private members.
 ///
 /// The JSON reader restores saved ids through AddRestoring, the ``annotate_*`` producers add
-/// their results through AddAll, the atom mirror reads Annotations, and the tests read
-/// CandidatesVisited.
+/// their results through AddAll, the atom mirror reads Annotations, renumber_residues builds its
+/// result through CopyWith, and the tests read CandidatesVisited.
 class AnnotationSetAccess {
 public:
     static std::string AddRestoring(AnnotationSet& set, Annotation annotation);
@@ -51,6 +51,10 @@ public:
     /// \brief The stored annotations in insertion order, without the copies
     /// AnnotationSet::Annotations makes. Valid until the set changes.
     static const std::vector<Annotation>& Annotations(const AnnotationSet& set);
+    /// \brief A copy of the set with these annotations and maps in place of its own; see
+    /// AnnotationSet::CopyWith.
+    static AnnotationSet CopyWith(const AnnotationSet& set, std::vector<Annotation> annotations,
+                                  std::vector<SequenceMap> maps);
     /// \brief How many annotations Find tests against the query, for checking the indexes.
     static std::size_t CandidatesVisited(const AnnotationSet& set, const Query& query);
 };
@@ -197,6 +201,13 @@ private:
     /// \brief Drop the references and maps stored after the first ``reference_count`` and
     /// ``map_count``, undoing AddReference and AddSequenceMap calls.
     void TruncateReferencesAndMaps(std::size_t reference_count, std::size_t map_count) noexcept;
+    /// \brief A copy with other annotations and maps, the references and the id counter kept.
+    ///
+    /// ``annotations`` must hold the ids of this set and ``maps`` the reference ids, components
+    /// and chains of its maps, both in the order of this set. Throws std::invalid_argument for an
+    /// invalid annotation.
+    AnnotationSet CopyWith(std::vector<Annotation> annotations,
+                           std::vector<SequenceMap> maps) const;
     /// \brief Find, also counting into ``candidates_visited`` (when not null) the annotations
     /// it tests.
     std::vector<Annotation> Search(const Query& query, std::size_t* candidates_visited) const;
@@ -247,6 +258,12 @@ inline std::vector<std::string> AnnotationSetAccess::AddAll(
 
 inline const std::vector<Annotation>& AnnotationSetAccess::Annotations(const AnnotationSet& set) {
     return set.annotations_;
+}
+
+inline AnnotationSet AnnotationSetAccess::CopyWith(const AnnotationSet& set,
+                                                   std::vector<Annotation> annotations,
+                                                   std::vector<SequenceMap> maps) {
+    return set.CopyWith(std::move(annotations), std::move(maps));
 }
 
 inline std::size_t AnnotationSetAccess::CandidatesVisited(const AnnotationSet& set,

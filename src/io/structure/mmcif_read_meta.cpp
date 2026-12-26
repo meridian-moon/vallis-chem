@@ -1809,6 +1809,11 @@ std::map<std::string, std::string> ParsedMetadata::SeqresNames() const {
     return out;
 }
 
+bool ParsedMetadata::HasAtomTable() const {
+    return !impl_->doc.blocks.empty() &&
+           !find_table(impl_->doc.blocks[0], "_atom_site").columns.empty();
+}
+
 void read_metadata(const gemmi::cif::Block& block, Structure& s) {
     const ModelIndex index(s, find_table(block, "_struct_conn").Rows() > 0);
     const std::vector<CategoryItems> cats = categories_in_order(block);

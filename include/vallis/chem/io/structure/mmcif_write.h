@@ -30,8 +30,8 @@ std::string cif_quote(const std::string& value, const std::string& item);
 /// The block is built in memory and copied to \p out only when complete, so
 /// a FormatError leaves \p out untouched.
 /// \param include_atoms false omits the coordinate categories _atom_site and
-/// _atom_type; used for the OEChem MMCIF block (spec 5.5: every
-/// non-coordinate category).
+/// _atom_type; used for the OEChem MMCIF block of to_oemol (spec 5.5: every
+/// non-coordinate category). write_header can add them to such a block.
 void write_mmcif_block(const Structure& s, std::ostream& out, bool include_atoms = true);
 
 /// \brief The block names a writer has handed out (make_block_name).

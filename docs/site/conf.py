@@ -161,6 +161,7 @@ OVERLOADED_CONSTRUCTORS = {
     "select.Selector": ["()", "(name, residue_number, chain, insert_code=' ', /)"],
     "grid.SymOp": ["()", "(rotation, translation, /)"],
     "grid.UnitCell": ["()", "(a, b, c, alpha, beta, gamma, /)"],
+    "hierarchy.ResidueRenumbering": ["()", "(residues, /)"],
     "annotation.Annotation": ["()", "(kind, /)", "(other, /)"],
     "annotation.AnnotationSet": ["()", "(other, /)"],
     "annotation.SequenceMap": ["()", "(reference_id, chain, component, runs, residues, /)"],
