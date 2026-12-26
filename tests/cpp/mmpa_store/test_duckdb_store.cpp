@@ -4,6 +4,8 @@
 #include "vallis/chem/mmpa/analyzer.h"
 #include "vallis/chem/mmpa/duckdb_store.h"
 #include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/input_files.h"
+#include "vallis/chem/mmpa/load_report.h"
 #include "vallis/chem/mmpa/matched_pair.h"
 #include "vallis/chem/mmpa/molecule_record.h"
 #include "vallis/chem/mmpa/query_options.h"
@@ -17,10 +19,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <ostream>
 #include <set>
 #include <stdexcept>
@@ -720,6 +724,117 @@ TEST(DuckDBStoreTest, PropertyCsvLoaderInfersColumnsAndSkipsMissingStars) {
     EXPECT_THROW(store.GetMoleculeProperty(1, "pIC50"), StorageError);
 
     std::filesystem::remove(properties_path);
+}
+
+TEST(DuckDBStoreTest, PropertyCsvLoaderNumbersPropertiesInColumnOrder) {
+    // The header is not in alphabetical order: property_name and
+    // compound_property ids follow the file's columns, not the names.
+    const std::filesystem::path database_path = TemporaryDatabasePath();
+    const std::filesystem::path properties_path = TemporarySmilesPath();
+    std::filesystem::remove(database_path);
+    WriteTextFile(properties_path,
+                  "id,pIC50,logD\n"
+                  "tol,6.5,2.1\n"
+                  "phenol,8.0,0.9\n");
+    {
+        DuckDBStore store(database_path.string());
+        store.InitializeSchema();
+        AddToluenePhenolMolecules(store);
+        EXPECT_EQ(store.AddPropertiesFromCsvFile(properties_path.string()).GetAcceptedCount(), 2U);
+    }
+
+    std::vector<std::string> rows;
+    {
+        duckdb::DuckDB database(database_path.string());
+        duckdb::Connection connection(database);
+        const std::unique_ptr<duckdb::QueryResult> result = connection.Query(
+            "select cp.id, cp.compound_id, pn.id, pn.name from compound_property cp "
+            "join property_name pn on pn.id = cp.property_name_id order by cp.id");
+        ASSERT_TRUE(result);
+        ASSERT_FALSE(result->HasError()) << result->GetError();
+        for (const auto& row : *result) {
+            rows.push_back(row.GetValue<std::string>(0) + " " + row.GetValue<std::string>(1) + " " +
+                           row.GetValue<std::string>(2) + " " + row.GetValue<std::string>(3));
+        }
+    }
+    EXPECT_EQ(rows,
+              (std::vector<std::string>{"1 1 1 pIC50", "2 1 2 logD", "3 2 1 pIC50", "4 2 2 logD"}));
+
+    std::filesystem::remove(database_path);
+    std::filesystem::remove(properties_path);
+}
+
+TEST(DuckDBStoreTest, PropertyCsvRowWithUnknownIdAndBadValueReportsTheValue) {
+    // The shared reader parses values before the store looks the ID up, as
+    // oemmpa's CLI did; oemmpa's store reported the unknown ID instead.
+    const std::filesystem::path properties_path = TemporarySmilesPath();
+    WriteTextFile(properties_path,
+                  "id,pIC50\n"
+                  "ghost,oops\n"
+                  "nobody,1.0\n");
+
+    DuckDBStore store;
+    store.InitializeSchema();
+    AddToluenePhenolMolecules(store);
+
+    const LoadReport report = store.AddPropertiesFromCsvFile(properties_path.string());
+
+    ASSERT_EQ(report.GetErrors().size(), 2U);
+    EXPECT_EQ(report.GetErrors()[0].row, 2U);
+    EXPECT_EQ(report.GetErrors()[0].message,
+              "property pIC50 value oops cannot be converted to a number");
+    EXPECT_EQ(report.GetErrors()[1].row, 3U);
+    EXPECT_EQ(report.GetErrors()[1].message, "unknown molecule id in property CSV: nobody");
+
+    std::filesystem::remove(properties_path);
+}
+
+TEST(InputFiles, SmilesMatchesStoreLoader) {
+    std::vector<std::filesystem::path> paths;
+    for (const std::filesystem::directory_entry& entry :
+         std::filesystem::recursive_directory_iterator(VALLIS_MMPA_TEST_DATA_DIR)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".smi") {
+            paths.push_back(entry.path());
+        }
+    }
+    std::sort(paths.begin(), paths.end());
+    ASSERT_FALSE(paths.empty());
+
+    for (const std::filesystem::path& path : paths) {
+        SCOPED_TRACE(path.string());
+        LoadReport reader_report;
+        const std::vector<SmilesRecord> records = read_smiles_file(path.string(), reader_report);
+        DuckDBStore store;
+        const LoadReport store_report = store.AddMoleculesFromSmilesFile(path.string());
+
+        // The reader's errors are among the store's, at the same lines.
+        std::map<std::size_t, std::string> store_errors;
+        for (const LoadError& error : store_report.GetErrors()) {
+            store_errors.emplace(error.row, error.message);
+        }
+        for (const LoadError& error : reader_report.GetErrors()) {
+            const auto found = store_errors.find(error.row);
+            ASSERT_NE(found, store_errors.end()) << "row " << error.row;
+            EXPECT_EQ(found->second, error.message);
+        }
+
+        // Every other row the reader returned is one the store accepted, under
+        // the row's ID or, without one, under the ID the store generated.
+        std::vector<std::string> expected_ids;
+        std::size_t rejected_rows = 0;
+        for (const SmilesRecord& record : records) {
+            if (store_errors.count(record.line) != 0) {
+                ++rejected_rows;
+                continue;
+            }
+            expected_ids.push_back(record.id.empty()
+                                       ? "molecule_" + std::to_string(expected_ids.size() + 1)
+                                       : record.id);
+        }
+        EXPECT_EQ(store_report.GetAcceptedIds(), expected_ids);
+        EXPECT_EQ(store_errors.size(), rejected_rows + reader_report.GetErrors().size());
+        EXPECT_EQ(store.GetRowCount("compound"), expected_ids.size());
+    }
 }
 
 TEST(DuckDBStoreTest, StoresMoleculePropertiesAndUpdatesExistingValues) {

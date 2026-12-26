@@ -5,6 +5,7 @@
 #include "vallis/chem/mmpa/analysis_method.h"
 #include "vallis/chem/mmpa/fragmentation_settings.h"
 #include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/load_report.h"
 #include "vallis/chem/mmpa/matched_pair.h"
 #include "vallis/chem/mmpa/molecule_record.h"
 #include "vallis/chem/mmpa/query_options.h"
@@ -172,6 +173,35 @@ public:
     /// ID must already be known. Adding or replacing a property invalidates
     /// prior analysis results until Analyze() is called again.
     void AddProperty(const std::string& external_id, const std::string& name, double value);
+
+    /// \brief Add the molecules of a whitespace SMILES file.
+    ///
+    /// The file is read by read_smiles_file, as the DuckDB store reads it,
+    /// and each row is added with AddMolecule. A row that cannot be added is
+    /// recorded at its line and the load continues. A row without an ID is
+    /// accepted under an empty ID.
+    ///
+    /// \param path SMILES file to read.
+    /// \returns The accepted IDs and the rejected rows, in file order.
+    /// \throws StorageError When the file cannot be opened.
+    LoadReport AddMoleculesFromSmilesFile(const std::string& path);
+
+    /// \brief Add numeric properties from a CSV file, as the DuckDB store does.
+    ///
+    /// The file is read by read_property_csv. Each row's ID must name a
+    /// molecule already added, or the row is rejected whole; blank and ``*``
+    /// values are skipped.
+    ///
+    /// \param path CSV file to read.
+    /// \param id_column Header of the ID column.
+    /// \param properties Property columns to read; empty for every column
+    ///   except the ID.
+    /// \returns The accepted IDs and the rejected rows, in file order.
+    /// \throws StorageError When the file cannot be opened or its header or the
+    ///   requested columns are invalid.
+    LoadReport AddPropertiesFromCsvFile(const std::string& path,
+                                        const std::string& id_column = "id",
+                                        const std::vector<std::string>& properties = {});
 
     /// \brief Run matched-pair analysis for the current molecule set.
     ///

@@ -2,6 +2,7 @@ add_executable(vallis_chem_mmpa_tests
     test_errors.cpp
     test_molecule_record.cpp
     test_load_report.cpp
+    test_input_files.cpp
     test_mmpa.cpp
     test_data_objects.cpp
     test_pair_scoring.cpp

@@ -111,6 +111,42 @@ TEST(AnalyzerTest, AnalyzeFindsPairsForToluenePhenol) {
     EXPECT_TRUE(std::any_of(pairs.begin(), pairs.end(), IsTolueneToPhenol));
 }
 
+TEST(Analyzer, AddMoleculesFromSmilesFileMatchesPythonLoader) {
+    Analyzer analyzer;
+
+    const LoadReport report = analyzer.AddMoleculesFromSmilesFile(
+        std::string(VALLIS_MMPA_TEST_DATA_DIR) + "/mmpa_smiles.smi");
+
+    // oemmpa 6.0.0's Analyzer.add_molecules_from_file accepted these IDs, in
+    // this order, with no errors and no stripped salts.
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "phenol", "aniline"}));
+    EXPECT_TRUE(report.GetErrors().empty());
+    for (const AcceptedMolecule& accepted : report.GetAcceptedMolecules()) {
+        EXPECT_TRUE(accepted.stripped_names.empty());
+    }
+    EXPECT_EQ(analyzer.GetMolecules().size(), 3U);
+}
+
+TEST(Analyzer, AddPropertiesFromCsvFileStoresRowsAndReportsUnknownIds) {
+    Analyzer analyzer;
+    analyzer.AddMolecule("Cc1ccccc1", "toluene");
+    analyzer.AddMolecule("Oc1ccccc1", "phenol");
+
+    // The file's smiles column is not numeric, so the properties are named.
+    const LoadReport report = analyzer.AddPropertiesFromCsvFile(
+        std::string(VALLIS_MMPA_TEST_DATA_DIR) + "/mmpa_properties.csv", "id", {"pIC50", "logD"});
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "phenol"}));
+    ASSERT_EQ(report.GetErrors().size(), 1U);
+    EXPECT_EQ(report.GetErrors()[0].row, 4U);
+    EXPECT_NE(report.GetErrors()[0].message.find("aniline"), std::string::npos);
+    const Analyzer::PropertyMap& properties = analyzer.GetProperties();
+    EXPECT_DOUBLE_EQ(properties.at("toluene").at("pIC50"), 6.0);
+    EXPECT_DOUBLE_EQ(properties.at("toluene").at("logD"), 2.7);
+    EXPECT_DOUBLE_EQ(properties.at("phenol").at("pIC50"), 7.0);
+    EXPECT_EQ(properties.count("aniline"), 0U);
+}
+
 TEST(AnalyzerTest, DefaultMethodIsFragmentation) {
     Analyzer analyzer;
 

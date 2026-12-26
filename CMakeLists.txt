@@ -466,6 +466,7 @@ set(VALLIS_CHEM_mmpa_SOURCES
     src/mmpa/fragmentation_settings.cpp
     src/mmpa/fragmentation_strategy.cpp
     src/mmpa/fragmenter.cpp
+    src/mmpa/input_files.cpp
     src/mmpa/kramer.cpp
     src/mmpa/load_report.cpp
     src/mmpa/matched_pair.cpp

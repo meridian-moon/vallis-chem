@@ -46,6 +46,7 @@
 #include "vallis/chem/mmpa/fragmentation_settings.h"
 #include "vallis/chem/mmpa/fragmentation_strategy.h"
 #include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/input_files.h"
 #include "vallis/chem/mmpa/kramer.h"
 #include "vallis/chem/mmpa/load_report.h"
 #include "vallis/chem/mmpa/matched_pair.h"

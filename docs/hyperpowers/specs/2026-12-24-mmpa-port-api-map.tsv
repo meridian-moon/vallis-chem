@@ -71,10 +71,10 @@ C++	oemmpa/DMCSSMethod.h	OEMMPA::DMCSSMethod::SetRingPerceptionPolicy	mmpa::DMCS
 C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore	mmpa::DuckDBStore	renamed	store library
 C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddMolecule	mmpa::DuckDBStore::AddMolecule	renamed	store library
 C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddMoleculeProperty	mmpa::DuckDBStore::AddMoleculeProperty	renamed	store library
-C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddMoleculesFromSmilesFile	mmpa::DuckDBStore::AddMoleculesFromSmilesFile	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddMoleculesFromSmilesFile	mmpa::DuckDBStore::AddMoleculesFromSmilesFile	renamed	store library; reads through read_smiles_file, which drops a UTF-8 BOM that oemmpa left on the first SMILES
 C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddPair	mmpa::DuckDBStore::AddPair	renamed	store library
 C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddPairs	mmpa::DuckDBStore::AddPairs	renamed	store library
-C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddPropertiesFromCsvFile	mmpa::DuckDBStore::AddPropertiesFromCsvFile	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddPropertiesFromCsvFile	mmpa::DuckDBStore::AddPropertiesFromCsvFile	renamed	store library; reads through read_property_csv, which accepts a UTF-8 BOM before the header (oemmpa failed to find the id column) and parses values before the store checks IDs, so a row with an unknown ID and a non-numeric value reports the value, as oemmpa's CLI did (DuckDBStoreTest.PropertyCsvRowWithUnknownIdAndBadValueReportsTheValue)
 C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::BuildSeriesNetwork	mmpa::DuckDBStore::BuildSeriesNetwork	renamed	store library
 C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::DuckDBStore	mmpa::DuckDBStore::DuckDBStore	renamed	store library
 C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::Execute	mmpa::DuckDBStore::Execute	renamed	store library

@@ -187,10 +187,11 @@ public:
 
     /// \brief Store molecule rows from a whitespace SMILES file.
     ///
-    /// Blank lines and comment lines beginning with ``#`` are skipped. The
-    /// first token is interpreted as SMILES and the optional second token is
-    /// used as the external molecule identifier. Rows without identifiers
-    /// receive stable ``molecule_<internal_id>`` identifiers.
+    /// The file is read by read_smiles_file (input_files.h): blank lines and
+    /// comment lines beginning with ``#`` are skipped, the first token is
+    /// the SMILES and the optional second token the external molecule
+    /// identifier. Rows without identifiers receive stable
+    /// ``molecule_<internal_id>`` identifiers.
     ///
     /// \param smiles_path Path to the SMILES file.
     /// \param desalter Optional desalter to strip salts before storing.
@@ -199,10 +200,12 @@ public:
 
     /// \brief Store numeric molecule properties from a CSV file.
     ///
-    /// The ``id`` column is matched against molecule external IDs. When
+    /// The file is read by read_property_csv (input_files.h). The ``id``
+    /// column is matched against molecule external IDs. When
     /// ``property_columns`` is empty, every non-ID header is interpreted as a
     /// numeric property. Values of ``*`` or blank strings are treated as
-    /// missing values and skipped.
+    /// missing values and skipped. New property names are numbered in column
+    /// order.
     LoadReport AddPropertiesFromCsvFile(const std::string& csv_path, const std::string& id_column,
                                         const std::vector<std::string>& property_columns);
 

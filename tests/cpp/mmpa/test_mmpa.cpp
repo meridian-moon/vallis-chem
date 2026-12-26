@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "vallis/chem/mmpa.h"
@@ -34,5 +35,11 @@ static_assert(
     std::is_same_v<decltype(annotate_kramer_statistics(std::vector<RuleEnvironmentStatistics>{},
                                                        ExperimentalUncertainty{})),
                    std::vector<RuleEnvironmentStatistics>>);
+
+// And the input file readers the store and the Analyzer share.
+static_assert(std::is_same_v<decltype(read_smiles_file("", std::declval<LoadReport&>())),
+                             std::vector<SmilesRecord>>);
+static_assert(std::is_same_v<decltype(read_property_csv("", "", {}, std::declval<LoadReport&>())),
+                             PropertyTable>);
 
 } // namespace vallis::chem::mmpa::test

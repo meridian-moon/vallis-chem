@@ -14,6 +14,8 @@
 #include "vallis/chem/mmpa/environment_fingerprint.h"
 #include "vallis/chem/mmpa/error.h"
 #include "vallis/chem/mmpa/fragmentation_settings.h"
+#include "vallis/chem/mmpa/input_files.h"
+#include "vallis/chem/mmpa/load_report.h"
 #include "vallis/chem/mmpa/molecule_record.h"
 #include "vallis/chem/mmpa/pair_scoring.h"
 #include "vallis/chem/mmpa/series_network.h"
@@ -30,7 +32,6 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
-#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -172,48 +173,8 @@ struct NewSeriesMember {
     Fragmentation::EnumerationLabel enumeration_label;
 };
 
-std::string trim_copy(const std::string& text) {
-    const std::string whitespace = " \t\r\n";
-    const std::string::size_type first = text.find_first_not_of(whitespace);
-    if (first == std::string::npos) {
-        return "";
-    }
-    const std::string::size_type last = text.find_last_not_of(whitespace);
-    return text.substr(first, last - first + 1);
-}
-
 std::string make_generated_external_id(std::uint64_t internal_id) {
     return "molecule_" + std::to_string(internal_id);
-}
-
-std::vector<std::string> parse_csv_line(const std::string& line) {
-    std::vector<std::string> fields;
-    std::string field;
-    bool in_quotes = false;
-
-    for (std::size_t index = 0; index < line.size(); ++index) {
-        const char ch = line[index];
-        if (ch == '"') {
-            if (in_quotes && index + 1 < line.size() && line[index + 1] == '"') {
-                field.push_back('"');
-                ++index;
-            } else {
-                in_quotes = !in_quotes;
-            }
-        } else if (ch == ',' && !in_quotes) {
-            fields.push_back(trim_copy(field));
-            field.clear();
-        } else {
-            field.push_back(ch);
-        }
-    }
-
-    if (in_quotes) {
-        throw StorageError("unterminated quoted CSV field");
-    }
-
-    fields.push_back(trim_copy(field));
-    return fields;
 }
 
 void require_success(const duckdb::QueryResult& result, const std::string& sql) {
@@ -977,97 +938,6 @@ std::uint64_t find_molecule_internal_id_by_external_id(
         return row.GetValue<std::uint64_t>(0);
     }
     return 0;
-}
-
-std::unordered_map<std::string, std::size_t> build_header_index(
-    const std::vector<std::string>& header) {
-    if (header.empty()) {
-        throw StorageError("CSV file must contain a header row");
-    }
-
-    std::unordered_map<std::string, std::size_t> index_by_name;
-    for (std::size_t index = 0; index < header.size(); ++index) {
-        const std::string& name = header[index];
-        if (name.empty()) {
-            throw StorageError("CSV header names must not be blank");
-        }
-        if (!index_by_name.emplace(name, index).second) {
-            throw StorageError("duplicate CSV header: " + name);
-        }
-    }
-    return index_by_name;
-}
-
-std::string resolve_id_column(const std::unordered_map<std::string, std::size_t>& header_index,
-                              const std::string& requested_id_column) {
-    if (requested_id_column.empty()) {
-        throw StorageError("CSV id column must not be blank");
-    }
-
-    if (header_index.find(requested_id_column) != header_index.end()) {
-        return requested_id_column;
-    }
-
-    if (requested_id_column == "id") {
-        for (const std::string& candidate : {"ID", "Name", "name"}) {
-            if (header_index.find(candidate) != header_index.end()) {
-                return candidate;
-            }
-        }
-    }
-
-    throw StorageError("CSV id column not found: " + requested_id_column);
-}
-
-std::vector<std::string> resolve_property_columns(
-    const std::vector<std::string>& header,
-    const std::unordered_map<std::string, std::size_t>& header_index, const std::string& id_column,
-    const std::vector<std::string>& requested_property_columns) {
-    std::vector<std::string> property_columns;
-    if (requested_property_columns.empty()) {
-        for (const std::string& name : header) {
-            if (name != id_column) {
-                property_columns.push_back(name);
-            }
-        }
-    } else {
-        property_columns = requested_property_columns;
-    }
-
-    if (property_columns.empty()) {
-        throw StorageError("CSV file must contain at least one property column");
-    }
-
-    std::set<std::string> seen;
-    for (const std::string& name : property_columns) {
-        if (name.empty()) {
-            throw StorageError("CSV property column names must not be blank");
-        }
-        if (name == id_column) {
-            throw StorageError("CSV id column cannot also be a property column: " + name);
-        }
-        if (header_index.find(name) == header_index.end()) {
-            throw StorageError("CSV property column not found: " + name);
-        }
-        if (!seen.insert(name).second) {
-            throw StorageError("duplicate CSV property column: " + name);
-        }
-    }
-    return property_columns;
-}
-
-double parse_property_value(const std::string& property_name, const std::string& text) {
-    std::size_t consumed = 0;
-    try {
-        const double value = std::stod(text, &consumed);
-        if (consumed != text.size()) {
-            throw std::invalid_argument("trailing characters");
-        }
-        return value;
-    } catch (const std::exception&) {
-        throw StorageError("property " + property_name + " value " + text +
-                           " cannot be converted to a number");
-    }
 }
 
 std::uint64_t get_or_create_named_row_id(const std::unique_ptr<duckdb::Connection>& connection,
@@ -2583,47 +2453,31 @@ LoadReport DuckDBStore::AddMoleculesFromSmilesFile(const std::string& smiles_pat
                                                    const desalt::Desalter* desalter) {
     InitializeSchema();
 
-    std::ifstream input(smiles_path);
-    if (!input) {
-        throw StorageError("failed to open SMILES file: " + smiles_path);
-    }
+    LoadReport reader_report;
+    const std::vector<SmilesRecord> records = read_smiles_file(smiles_path, reader_report);
 
     LoadReport report;
     std::uint64_t next_id = get_next_id(connection_, "compound", "id");
-    std::string line;
-    unsigned int row_number = 0;
     // Wrap the row inserts in a single transaction: per-row failures are
     // absorbed into the report, so a rollback only happens on an unexpected
     // error, and the bulk insert avoids a commit per accepted row.
     Execute("begin transaction");
     try {
-        while (std::getline(input, line)) {
-            ++row_number;
-            const std::string stripped = trim_copy(line);
-            if (stripped.empty() || stripped[0] == '#') {
-                continue;
-            }
-
-            std::istringstream row_stream(stripped);
-            std::string smiles;
-            std::string external_id;
-            row_stream >> smiles;
-            if (!(row_stream >> external_id)) {
-                external_id = make_generated_external_id(next_id);
-            }
-
+        for_each_row_in_file_order(records, reader_report, report, [&](const SmilesRecord& record) {
+            const std::string external_id =
+                record.id.empty() ? make_generated_external_id(next_id) : record.id;
             MoleculeRecord molecule;
             try {
-                molecule = MoleculeRecord::FromSmiles(static_cast<unsigned int>(next_id), smiles,
-                                                      external_id, desalter);
+                molecule = MoleculeRecord::FromSmiles(static_cast<unsigned int>(next_id),
+                                                      record.smiles, external_id, desalter);
                 AddMolecule(molecule);
             } catch (const std::exception& exc) {
-                report.RecordRejected(row_number, exc.what());
-                continue;
+                report.RecordRejected(static_cast<unsigned int>(record.line), exc.what());
+                return;
             }
             report.RecordAccepted(external_id, molecule.GetStrippedNames());
             ++next_id;
-        }
+        });
         Execute("commit");
     } catch (...) {
         rollback_after_failure(*this);
@@ -2638,75 +2492,37 @@ LoadReport DuckDBStore::AddPropertiesFromCsvFile(const std::string& csv_path,
                                                  const std::vector<std::string>& property_columns) {
     InitializeSchema();
 
-    std::ifstream input(csv_path);
-    if (!input) {
-        throw StorageError("failed to open property CSV file: " + csv_path);
-    }
-
-    std::string line;
-    if (!std::getline(input, line)) {
-        throw StorageError("property CSV file must contain a header row: " + csv_path);
-    }
-
-    const std::vector<std::string> header = parse_csv_line(line);
-    const std::unordered_map<std::string, std::size_t> header_index = build_header_index(header);
-    const std::string resolved_id_column = resolve_id_column(header_index, id_column);
-    const std::vector<std::string> resolved_property_columns =
-        resolve_property_columns(header, header_index, resolved_id_column, property_columns);
-    const std::size_t id_index = header_index.at(resolved_id_column);
+    LoadReport reader_report;
+    const PropertyTable table =
+        read_property_csv(csv_path, id_column, property_columns, reader_report);
 
     LoadReport report;
-    unsigned int row_number = 1;
     // Insert all property rows in one transaction; per-row failures are
     // recorded in the report rather than aborting the load. The statistics
     // refresh below manages its own transaction, so commit before it runs.
     Execute("begin transaction");
     try {
-        while (std::getline(input, line)) {
-            ++row_number;
-            if (trim_copy(line).empty()) {
-                continue;
-            }
-
+        for_each_row_in_file_order(table.rows, reader_report, report, [&](const PropertyRow& row) {
             try {
-                const std::vector<std::string> fields = parse_csv_line(line);
-                if (fields.size() != header.size()) {
-                    throw StorageError("CSV row has " + std::to_string(fields.size()) +
-                                       " fields but header has " + std::to_string(header.size()));
-                }
-
-                const std::string& external_id = fields[id_index];
-                if (external_id.empty()) {
-                    throw StorageError("CSV id value must not be blank");
-                }
-
                 const std::uint64_t molecule_id =
-                    find_molecule_internal_id_by_external_id(connection_, external_id);
+                    find_molecule_internal_id_by_external_id(connection_, row.id);
                 if (molecule_id == 0) {
-                    throw StorageError("unknown molecule id in property CSV: " + external_id);
+                    throw StorageError("unknown molecule id in property CSV: " + row.id);
                 }
-
-                std::vector<std::pair<std::string, double>> parsed_values;
-                for (const std::string& property_name : resolved_property_columns) {
-                    const std::string& value_text = fields[header_index.at(property_name)];
-                    if (value_text.empty() || value_text == "*") {
-                        continue;
+                // In column order: a property name gets its id when it is
+                // first stored, so this order numbers property_name.
+                for (std::size_t k = 0; k < row.values.size(); ++k) {
+                    if (row.values[k]) {
+                        AddMoleculeProperty(static_cast<unsigned int>(molecule_id),
+                                            table.properties[k], *row.values[k]);
                     }
-                    parsed_values.push_back({
-                        property_name,
-                        parse_property_value(property_name, value_text),
-                    });
                 }
-
-                for (const auto& property_value : parsed_values) {
-                    AddMoleculeProperty(static_cast<unsigned int>(molecule_id),
-                                        property_value.first, property_value.second);
-                }
-                report.RecordAccepted(external_id);
             } catch (const std::exception& exc) {
-                report.RecordRejected(row_number, exc.what());
+                report.RecordRejected(static_cast<unsigned int>(row.line), exc.what());
+                return;
             }
-        }
+            report.RecordAccepted(row.id);
+        });
         Execute("commit");
     } catch (...) {
         rollback_after_failure(*this);

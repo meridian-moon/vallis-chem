@@ -3,6 +3,7 @@
 #include "vallis/chem/mmpa/dmcss_method.h"
 #include "vallis/chem/mmpa/error.h"
 #include "vallis/chem/mmpa/fragmentation_method.h"
+#include "vallis/chem/mmpa/input_files.h"
 #include "vallis/chem/mmpa/molecule_record.h"
 #include "vallis/chem/mmpa/oe_med_chem_method.h"
 #include "vallis/chem/mmpa/wize_pair_z_method.h"
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
+#include <exception>
 #include <limits>
 #include <optional>
 #include <thread>
@@ -336,6 +338,49 @@ void Analyzer::AddProperty(const std::string& external_id, const std::string& na
 
     properties_[external_id][name] = value;
     analyzed_ = false;
+}
+
+LoadReport Analyzer::AddMoleculesFromSmilesFile(const std::string& path) {
+    LoadReport reader_report;
+    const std::vector<SmilesRecord> records = read_smiles_file(path, reader_report);
+
+    LoadReport report;
+    for_each_row_in_file_order(records, reader_report, report, [&](const SmilesRecord& record) {
+        unsigned int internal_id = 0;
+        try {
+            internal_id = AddMolecule(record.smiles, record.id);
+        } catch (const std::exception& exc) {
+            report.RecordRejected(static_cast<unsigned int>(record.line), exc.what());
+            return;
+        }
+        report.RecordAccepted(record.id, GetStrippedNames(internal_id));
+    });
+    return report;
+}
+
+LoadReport Analyzer::AddPropertiesFromCsvFile(const std::string& path, const std::string& id_column,
+                                              const std::vector<std::string>& properties) {
+    LoadReport reader_report;
+    const PropertyTable table = read_property_csv(path, id_column, properties, reader_report);
+
+    LoadReport report;
+    for_each_row_in_file_order(table.rows, reader_report, report, [&](const PropertyRow& row) {
+        try {
+            // Checked first, so that a row whose values are all missing is
+            // still rejected for an unknown ID, as in the store.
+            RequireKnownExternalId(row.id);
+            for (std::size_t k = 0; k < row.values.size(); ++k) {
+                if (row.values[k]) {
+                    AddProperty(row.id, table.properties[k], *row.values[k]);
+                }
+            }
+        } catch (const std::exception& exc) {
+            report.RecordRejected(static_cast<unsigned int>(row.line), exc.what());
+            return;
+        }
+        report.RecordAccepted(row.id);
+    });
+    return report;
 }
 
 void Analyzer::Analyze() { RunAnalysis(resolve_analyze_threads(std::nullopt)); }
