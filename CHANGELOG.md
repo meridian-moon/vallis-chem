@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The internal sequence library has `align_with_breaks` (C++), a global alignment
+  that is told where a chain is broken. A gap at a break costs nothing, and of the
+  alignments with the best score it takes the one that agrees best with the
+  numbers of missing residues.
+
 ## 0.8.0
 
 vallis-chem 0.8.0 adds residue renumbering: a map from old residue keys to new

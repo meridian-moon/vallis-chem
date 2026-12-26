@@ -38,10 +38,8 @@ void check_cost(const GapCost& cost) {
     }
 }
 
-void check_options(const AlignOptions& options) {
-    if (options.max_alignments == 0) {
-        throw std::invalid_argument("align: max_alignments must be at least 1");
-    }
+/// Check every option but max_alignments.
+void check_scoring(const AlignOptions& options) {
     if (!std::isfinite(options.match) || !std::isfinite(options.mismatch)) {
         throw std::invalid_argument("align: match and mismatch must be finite");
     }
@@ -52,6 +50,13 @@ void check_options(const AlignOptions& options) {
         check_cost(options.end_gaps->b_leading);
         check_cost(options.end_gaps->b_trailing);
     }
+}
+
+void check_options(const AlignOptions& options) {
+    if (options.max_alignments == 0) {
+        throw std::invalid_argument("align: max_alignments must be at least 1");
+    }
+    check_scoring(options);
 }
 
 double letter_score(char a, char b, const AlignOptions& options) {
@@ -229,14 +234,13 @@ struct Ends {
     }
 };
 
-/// The recurrence over one pair of sequences.
-class Programme {
+/// What a gap costs by its place, and where a traceback may start.
+class GapRules {
 public:
-    Programme(std::string_view a, std::string_view b, const AlignOptions& options)
-        : n_(a.size()),
-          m_(b.size()),
+    GapRules(std::size_t n, std::size_t m, const AlignOptions& options)
+        : n_(n),
+          m_(m),
           local_(options.mode == AlignMode::LOCAL),
-          pairs_(a, b, options),
           internal_(options.internal),
           ends_{internal_, internal_, internal_, internal_} {
         if (!local_ && options.end_gaps) {
@@ -246,48 +250,6 @@ public:
             b_end_free_ = ends_.b_trailing == free;
         }
     }
-
-    /// Fill the traceback and return where the best alignments end. Only two rows of scores
-    /// are kept at a time.
-    Ends Fill(Directions& directions) const {
-        Ends ends;
-        std::vector<Scores> above(m_ + 1);
-        std::vector<Scores> here(m_ + 1);
-        for (std::size_t i = 0; i <= n_; ++i) {
-            for (std::size_t j = 0; j <= m_; ++j) {
-                Scores& scores = here[j];
-                scores = Scores{};
-                Choice match;
-                if (i > 0 && j > 0) {
-                    match = best_of(above[j - 1]);
-                    match.score += pairs_.At(i - 1, j - 1);
-                }
-                if ((i == 0 && j == 0) || (local_ && match.score <= 0.0)) {
-                    match = {0.0, 0};
-                    directions.SetStart(i, j);
-                }
-                scores.match = match.score;
-                directions.SetBefore(RunKind::MATCH, i, j, match.kinds);
-                if (i > 0) {
-                    const Choice gap = Kept(extend_gap(above[j], RunKind::A_ONLY, CostOfA(j)));
-                    scores.a_only = gap.score;
-                    directions.SetBefore(RunKind::A_ONLY, i, j, gap.kinds);
-                }
-                if (j > 0) {
-                    const Choice gap = Kept(extend_gap(here[j - 1], RunKind::B_ONLY, CostOfB(i)));
-                    scores.b_only = gap.score;
-                    directions.SetBefore(RunKind::B_ONLY, i, j, gap.kinds);
-                }
-                ends.Offer(scores, i, j, LastKinds(i, j));
-            }
-            std::swap(above, here);
-        }
-        return ends;
-    }
-
-private:
-    /// A local alignment never continues from a gap that brings its score to 0 or below.
-    Choice Kept(const Choice& gap) const { return local_ && gap.score <= 0.0 ? Choice{} : gap; }
 
     /// The cost of an A_ONLY step after the first j residues of b.
     const GapCost& CostOfA(std::size_t j) const {
@@ -326,14 +288,75 @@ private:
         return kinds;
     }
 
+private:
     std::size_t n_;
     std::size_t m_;
     bool local_;
-    PairScores pairs_;
     GapCost internal_;
     EndGapCosts ends_;
     bool a_end_free_ = false;
     bool b_end_free_ = false;
+};
+
+/// The recurrence over one pair of sequences.
+class Programme {
+public:
+    Programme(std::string_view a, std::string_view b, const AlignOptions& options)
+        : n_(a.size()),
+          m_(b.size()),
+          local_(options.mode == AlignMode::LOCAL),
+          pairs_(a, b, options),
+          rules_(n_, m_, options) {}
+
+    /// Fill the traceback and return where the best alignments end. Only two rows of scores
+    /// are kept at a time.
+    Ends Fill(Directions& directions) const {
+        Ends ends;
+        std::vector<Scores> above(m_ + 1);
+        std::vector<Scores> here(m_ + 1);
+        for (std::size_t i = 0; i <= n_; ++i) {
+            for (std::size_t j = 0; j <= m_; ++j) {
+                Scores& scores = here[j];
+                scores = Scores{};
+                Choice match;
+                if (i > 0 && j > 0) {
+                    match = best_of(above[j - 1]);
+                    match.score += pairs_.At(i - 1, j - 1);
+                }
+                if ((i == 0 && j == 0) || (local_ && match.score <= 0.0)) {
+                    match = {0.0, 0};
+                    directions.SetStart(i, j);
+                }
+                scores.match = match.score;
+                directions.SetBefore(RunKind::MATCH, i, j, match.kinds);
+                if (i > 0) {
+                    const Choice gap =
+                        Kept(extend_gap(above[j], RunKind::A_ONLY, rules_.CostOfA(j)));
+                    scores.a_only = gap.score;
+                    directions.SetBefore(RunKind::A_ONLY, i, j, gap.kinds);
+                }
+                if (j > 0) {
+                    const Choice gap =
+                        Kept(extend_gap(here[j - 1], RunKind::B_ONLY, rules_.CostOfB(i)));
+                    scores.b_only = gap.score;
+                    directions.SetBefore(RunKind::B_ONLY, i, j, gap.kinds);
+                }
+                ends.Offer(scores, i, j, rules_.LastKinds(i, j));
+            }
+            std::swap(above, here);
+        }
+        return ends;
+    }
+
+private:
+    /// A local alignment never continues from a gap that brings its score to 0 or below.
+    Choice Kept(const Choice& gap) const { return local_ && gap.score <= 0.0 ? Choice{} : gap; }
+
+    std::size_t n_;
+    std::size_t m_;
+    bool local_;
+    PairScores pairs_;
+    GapRules rules_;
 };
 
 /// Remove from a local traceback every path that runs through one end cell to another.
@@ -426,6 +449,307 @@ void trace_back(const Directions& directions, const EndCell& end, double score, 
     }
 }
 
+// align_with_breaks has the same three states as align, but keeps one best alignment for each,
+// so its traceback holds a single kind of step where align's holds a mask.
+
+void check_breaks(const std::vector<ChainBreak>& breaks, std::size_t length) {
+    std::size_t last = 0;
+    for (const ChainBreak& chain_break : breaks) {
+        if (chain_break.before == 0 || chain_break.before >= length) {
+            throw std::invalid_argument(
+                "align_with_breaks: a break must lie between two residues of its sequence");
+        }
+        if (chain_break.before <= last) {
+            throw std::invalid_argument(
+                "align_with_breaks: breaks must be in order and each given once");
+        }
+        last = chain_break.before;
+    }
+}
+
+/// What align_with_breaks compares, member by member in this order. The counts stay out of the
+/// score, so that no difference in score is too small to come first.
+struct Merit {
+    double score = UNREACHABLE;
+    std::uint32_t agreeing = 0; ///< Breaks with a gap of the length ChainBreak::missing.
+    std::uint32_t with_gap = 0; ///< Breaks with a gap.
+
+    bool operator>(const Merit& other) const {
+        if (score != other.score) {
+            return score > other.score;
+        }
+        return agreeing != other.agreeing ? agreeing > other.agreeing : with_gap > other.with_gap;
+    }
+
+    bool operator==(const Merit& other) const {
+        return score == other.score && agreeing == other.agreeing && with_gap == other.with_gap;
+    }
+};
+
+constexpr std::size_t index_of(RunKind kind) { return static_cast<std::size_t>(kind); }
+
+/// The best merits of a cell's three states, by index_of their kind.
+using Merits = std::array<Merit, 3>;
+
+/// The best merit of three, and the first kind in the order of KINDS that has it.
+struct Best {
+    Merit merit;
+    RunKind kind = RunKind::MATCH;
+};
+
+Best best_of(const Merits& merits) {
+    Best best{merits[index_of(RunKind::MATCH)], RunKind::MATCH};
+    for (const RunKind kind : {RunKind::A_ONLY, RunKind::B_ONLY}) {
+        if (merits[index_of(kind)] > best.merit) {
+            best = {merits[index_of(kind)], kind};
+        }
+    }
+    return best;
+}
+
+/// The best gap of one kind that ends at a cell.
+struct BestGap {
+    Merit merit;
+    /// The kind of step before the last one, for the best gap of any length.
+    RunKind before_step = RunKind::MATCH;
+    /// The kind of step before the whole gap, when the best gap is the one at a break with
+    /// exactly `missing` residues.
+    std::optional<RunKind> before_agreeing_gap;
+};
+
+/// The best gap that costs what the options say.
+BestGap linked_gap(const Merits& from, RunKind kind, const GapCost& cost) {
+    Merits charged = from;
+    for (const RunKind previous : KINDS) {
+        charged[index_of(previous)].score -= previous == kind ? cost.extend : cost.open;
+    }
+    const Best best = best_of(charged);
+    return {best.merit, best.kind, std::nullopt};
+}
+
+/// The free gaps at one break, followed along the line of cells between its two residues.
+///
+/// All steps of one kind on this line belong to one gap, so a break has at most one. Two gaps
+/// compete at each cell: the best one of any length, which grows by a residue per cell and
+/// counts as a gap only, and the one of exactly `missing` residues, which counts as agreeing
+/// too. The first may have that length as well; it then has the lower count and loses.
+class BreakLine {
+public:
+    /// \param kind B_ONLY at a break of a, A_ONLY at a break of b.
+    /// \param missing ChainBreak::missing.
+    /// \param length The number of residues along the line, the most that a gap can have.
+    BreakLine(RunKind kind, const std::optional<std::size_t>& missing, std::size_t length)
+        : kind_(kind), entries_(missing && *missing <= length ? *missing : 0) {}
+
+    /// The best gap at the next cell of the line, from the merits of the cell before it.
+    BestGap Advance(const Merits& previous) {
+        Merits from = previous;
+        from[index_of(kind_)] = Merit{};
+        const Best entry = best_of(from);
+        for (Merit& merit : from) {
+            ++merit.with_gap;
+        }
+        from[index_of(kind_)] = open_;
+        const Best grown = best_of(from);
+        open_ = grown.merit;
+        if (grown.kind == kind_) {
+            ++open_length_;
+        } else {
+            open_length_ = 1;
+            before_open_ = grown.kind;
+        }
+
+        BestGap gap{grown.merit, grown.kind, std::nullopt};
+        if (entries_.empty()) {
+            return gap;
+        }
+        // A ring of the entries at the last `missing` cells: the next slot holds the oldest.
+        entries_[next_entry_] = entry;
+        next_entry_ = (next_entry_ + 1) % entries_.size();
+        const Best& exact = entries_[next_entry_];
+        const Merit merit{exact.merit.score, exact.merit.agreeing + 1, exact.merit.with_gap + 1};
+        if (merit > grown.merit || (merit == grown.merit && ExactComesFirst(exact.kind))) {
+            gap.merit = merit;
+            gap.before_agreeing_gap = exact.kind;
+        }
+        return gap;
+    }
+
+private:
+    /// Whether align's step order puts the gap of `missing` residues before an equal one of
+    /// another length. Read backwards, the two part where the shorter one is used up: there the
+    /// longer one takes another step of the gap's own kind.
+    bool ExactComesFirst(RunKind before_exact) const {
+        return entries_.size() < open_length_ ? before_exact < kind_ : kind_ < before_open_;
+    }
+
+    RunKind kind_;
+    std::vector<Best> entries_;
+    std::size_t next_entry_ = 0;
+    Merit open_;
+    std::size_t open_length_ = 0;
+    RunKind before_open_ = RunKind::MATCH;
+};
+
+/// The traceback of align_with_breaks, 12 bits for each cell: the kind of step before each of
+/// the three states, and for each kind of gap BestGap::before_agreeing_gap.
+class Steps {
+public:
+    Steps(std::size_t a_length, std::size_t b_length)
+        : columns_(b_length + 1), cells_((a_length + 1) * columns_, 0) {}
+
+    /// The step before the last one, `kind`, of an alignment that ends at (i, j).
+    RunKind Before(RunKind kind, std::size_t i, std::size_t j) const {
+        return KINDS[(Cell(i, j) >> StepShift(kind)) & KIND_BITS];
+    }
+
+    void SetBefore(RunKind kind, std::size_t i, std::size_t j, RunKind before) {
+        Add(i, j, index_of(before) << StepShift(kind));
+    }
+
+    /// The step before the whole gap that ends at (i, j), when that gap agrees with its break.
+    std::optional<RunKind> BeforeAgreeingGap(RunKind kind, std::size_t i, std::size_t j) const {
+        const std::size_t bits = Cell(i, j) >> GapShift(kind);
+        return (bits & AGREES) != 0 ? std::optional(KINDS[bits & KIND_BITS]) : std::nullopt;
+    }
+
+    void SetGap(RunKind kind, std::size_t i, std::size_t j, const BestGap& gap) {
+        SetBefore(kind, i, j, gap.before_step);
+        if (gap.before_agreeing_gap) {
+            Add(i, j, (AGREES | index_of(*gap.before_agreeing_gap)) << GapShift(kind));
+        }
+    }
+
+private:
+    static constexpr std::size_t KIND_BITS = 3;
+    static constexpr std::size_t AGREES = 4;
+
+    static std::size_t StepShift(RunKind kind) { return 2 * index_of(kind); }
+    static std::size_t GapShift(RunKind kind) { return kind == RunKind::A_ONLY ? 6 : 9; }
+
+    std::size_t Cell(std::size_t i, std::size_t j) const { return cells_[i * columns_ + j]; }
+
+    void Add(std::size_t i, std::size_t j, std::size_t bits) {
+        std::uint16_t& cell = cells_[i * columns_ + j];
+        cell = static_cast<std::uint16_t>(cell | bits);
+    }
+
+    std::size_t columns_;
+    std::vector<std::uint16_t> cells_;
+};
+
+/// The cell where the best alignment ends, before any free trailing residues, and the kind of
+/// its last step.
+struct BestEnd {
+    double score = UNREACHABLE;
+    std::size_t i = 0;
+    std::size_t j = 0;
+    RunKind kind = RunKind::MATCH;
+};
+
+/// Fill the traceback of align_with_breaks. Two rows of merits are kept at a time, and one
+/// BreakLine for each break of b.
+BestEnd fill_with_breaks(std::string_view a, std::string_view b, const AlignOptions& options,
+                         const ChainBreaks& breaks, Steps& steps) {
+    const std::size_t n = a.size();
+    const std::size_t m = b.size();
+    const PairScores pairs(a, b, options);
+    const GapRules rules(n, m, options);
+    std::vector<BreakLine> columns;
+    columns.reserve(breaks.b.size());
+    for (const ChainBreak& chain_break : breaks.b) {
+        columns.emplace_back(RunKind::A_ONLY, chain_break.missing, n);
+    }
+
+    BestEnd end;
+    Merit best;
+    std::vector<Merits> above(m + 1);
+    std::vector<Merits> here(m + 1);
+    std::size_t a_break = 0; // The first break of a at or after row i.
+    for (std::size_t i = 0; i <= n; ++i) {
+        std::optional<BreakLine> row;
+        if (a_break < breaks.a.size() && breaks.a[a_break].before == i) {
+            row.emplace(RunKind::B_ONLY, breaks.a[a_break].missing, m);
+            ++a_break;
+        }
+        std::size_t b_break = 0; // The first break of b at or after column j.
+        for (std::size_t j = 0; j <= m; ++j) {
+            Merits& merits = here[j];
+            merits = Merits{};
+            if (i == 0 && j == 0) {
+                merits[index_of(RunKind::MATCH)].score = 0.0;
+            }
+            if (i > 0 && j > 0) {
+                Best match = best_of(above[j - 1]);
+                match.merit.score += pairs.At(i - 1, j - 1);
+                merits[index_of(RunKind::MATCH)] = match.merit;
+                steps.SetBefore(RunKind::MATCH, i, j, match.kind);
+            }
+            const bool at_b_break = b_break < columns.size() && breaks.b[b_break].before == j;
+            if (i > 0) {
+                const BestGap gap = at_b_break
+                                        ? columns[b_break].Advance(above[j])
+                                        : linked_gap(above[j], RunKind::A_ONLY, rules.CostOfA(j));
+                merits[index_of(RunKind::A_ONLY)] = gap.merit;
+                steps.SetGap(RunKind::A_ONLY, i, j, gap);
+            }
+            b_break += at_b_break ? 1 : 0;
+            if (j > 0) {
+                const BestGap gap =
+                    row ? row->Advance(here[j - 1])
+                        : linked_gap(here[j - 1], RunKind::B_ONLY, rules.CostOfB(i));
+                merits[index_of(RunKind::B_ONLY)] = gap.merit;
+                steps.SetGap(RunKind::B_ONLY, i, j, gap);
+            }
+            const KindMask last_kinds = rules.LastKinds(i, j);
+            for (const RunKind kind : KINDS) {
+                // Only a better one: the first of equal ends is the one to take.
+                if ((last_kinds & mask_of(kind)) != 0 && merits[index_of(kind)] > best) {
+                    best = merits[index_of(kind)];
+                    end = {best.score, i, j, kind};
+                }
+            }
+        }
+        std::swap(above, here);
+    }
+    return end;
+}
+
+/// ChainBreak::missing of the break before a position, 0 when it has none.
+std::size_t missing_at(const std::vector<ChainBreak>& breaks, std::size_t position) {
+    const auto found =
+        std::lower_bound(breaks.begin(), breaks.end(), position,
+                         [](const ChainBreak& b, std::size_t before) { return b.before < before; });
+    return found->missing.value_or(0);
+}
+
+/// The runs of the alignment that ends at `end`, from the last to the first.
+std::vector<Run> runs_backwards(const Steps& steps, const BestEnd& end, const ChainBreaks& breaks) {
+    std::vector<Run> runs;
+    std::size_t i = end.i;
+    std::size_t j = end.j;
+    RunKind kind = end.kind;
+    while (i > 0 || j > 0) {
+        // An agreeing gap is taken whole, and only where a gap ends: a cell inside a longer gap
+        // may be the end of an agreeing one that this alignment does not have.
+        std::optional<RunKind> before;
+        if (kind != RunKind::MATCH && (runs.empty() || runs.back().kind != kind)) {
+            before = steps.BeforeAgreeingGap(kind, i, j);
+        }
+        std::size_t length = 1;
+        if (before) {
+            length = kind == RunKind::A_ONLY ? missing_at(breaks.b, j) : missing_at(breaks.a, i);
+        } else {
+            before = steps.Before(kind, i, j);
+        }
+        append(runs, kind, length);
+        i -= kind != RunKind::B_ONLY ? length : 0;
+        j -= kind != RunKind::A_ONLY ? length : 0;
+        kind = *before;
+    }
+    return runs;
+}
+
 } // namespace
 
 std::vector<Alignment> align(std::string_view a, std::string_view b, const AlignOptions& options) {
@@ -467,6 +791,32 @@ std::vector<Alignment> align(std::string_view a, std::string_view b, const Align
         }
     }
     return found;
+}
+
+Alignment align_with_breaks(std::string_view a, std::string_view b, const AlignOptions& options,
+                            const ChainBreaks& breaks) {
+    if (options.mode != AlignMode::GLOBAL) {
+        throw std::invalid_argument("align_with_breaks: the mode must be GLOBAL");
+    }
+    check_scoring(options);
+    check_breaks(breaks.a, a.size());
+    check_breaks(breaks.b, b.size());
+    if (a.empty() || b.empty()) {
+        return {};
+    }
+    Steps steps(a.size(), b.size());
+    const BestEnd end = fill_with_breaks(a, b, options, breaks, steps);
+    if (!std::isfinite(end.score)) {
+        throw std::invalid_argument(
+            "align_with_breaks: the scores add up beyond the range of a double");
+    }
+    Alignment alignment{end.score, 0, a.size(), 0, b.size(), {}};
+    const std::vector<Run> backwards = runs_backwards(steps, end, breaks);
+    alignment.runs.assign(backwards.rbegin(), backwards.rend());
+    // The free trailing residues after the end cell; at most one kind has any.
+    append(alignment.runs, RunKind::A_ONLY, a.size() - end.i);
+    append(alignment.runs, RunKind::B_ONLY, b.size() - end.j);
+    return alignment;
 }
 
 } // namespace vallis::chem::detail::sequence

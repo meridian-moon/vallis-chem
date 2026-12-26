@@ -1,5 +1,6 @@
 /// \file align.h
-/// \brief Pairwise sequence alignment with affine gaps: global, semi-global and local.
+/// \brief Pairwise sequence alignment with affine gaps: global, semi-global, local, and global
+/// with free gaps where a chain is broken.
 #pragma once
 
 #include "vallis/chem/detail/sequence/matrices.h"
@@ -155,5 +156,65 @@ struct Alignment {
 /// score that is not finite, or scores that add up beyond the range of a double. Options are
 /// checked even when a sequence is empty.
 std::vector<Alignment> align(std::string_view a, std::string_view b, const AlignOptions& options);
+
+/// \brief A place where two neighbors in a sequence are not linked in the chain, as beside a
+/// loop that a structure does not show.
+struct ChainBreak {
+    /// The chain is broken before this 0-based position, from 1 to the length less 1.
+    std::size_t before = 0;
+    /// How many residues are missing there, when something tells, as residue numbers can. It is
+    /// a preference only (see align_with_breaks); 0 prefers nothing, like no value.
+    std::optional<std::size_t> missing;
+
+    bool operator==(const ChainBreak& other) const {
+        return before == other.before && missing == other.missing;
+    }
+};
+
+/// \brief The breaks of two sequences, each list in order of position.
+struct ChainBreaks {
+    std::vector<ChainBreak> a;
+    std::vector<ChainBreak> b;
+
+    bool operator==(const ChainBreaks& other) const { return a == other.a && b == other.b; }
+};
+
+/// \brief Align two sequences from end to end with free gaps where a chain is broken.
+///
+/// This is align in `AlignMode::GLOBAL` with one change: residues of `b` without a partner that
+/// lie at a break of `a` cost nothing, and the other way round. Without breaks the result is
+/// the first alignment that align returns.
+///
+/// **Gaps at a break.** A run of residues of `b` without a partner is at the break of `a` before
+/// position p when its place in the alignment is between the columns of `a[p - 1]` and `a[p]`.
+/// Only the place counts, not whether `a[p - 1]` and `a[p]` have partners: of the runs A_ONLY 1,
+/// B_ONLY 2, A_ONLY 1 the middle one is at a break before position 1 of `a`, and in A_ONLY 2,
+/// B_ONLY 2 the second one is not. The same holds for `b`. A gap between linked residues costs
+/// `internal`.
+///
+/// **End gaps.** They cost what `options` says, also at no cost. A break inside residues that
+/// hang over an end has a gap only when residues of the other sequence lie between them.
+///
+/// **Which alignment.** Of the alignments with the best score it takes the one in which the
+/// most breaks have a gap of exactly ChainBreak::missing residues, then the one in which the
+/// most breaks have a gap, then the first in align's order. So `missing` decides only between
+/// places that the letters and the links leave open, and a wrong value cannot cost score.
+/// Scores are compared exactly, as in align, and the two counts as integers.
+///
+/// **Cost.** Time is O(len(a) * len(b)), whatever the number of breaks. The traceback takes 2
+/// bytes per cell, as in align. Each break of `b` adds memory for `missing` residues, at most
+/// len(a) of them.
+///
+/// \param a The first sequence.
+/// \param b The second sequence.
+/// \param options Scoring. The mode must be `AlignMode::GLOBAL`; `max_alignments` is ignored.
+/// \param breaks Where `a` and `b` are broken.
+/// \returns The alignment. Its score is the sum of the pair scores less the costs of the gaps
+/// that are not free. When a sequence is empty, an `Alignment` without runs.
+/// \throws std::invalid_argument for `AlignMode::LOCAL`; for a break that is not between two
+/// residues of its sequence, out of order or given twice; and for the gap costs and scores that
+/// align refuses. Options and breaks are checked even when a sequence is empty.
+Alignment align_with_breaks(std::string_view a, std::string_view b, const AlignOptions& options,
+                            const ChainBreaks& breaks);
 
 } // namespace vallis::chem::detail::sequence
