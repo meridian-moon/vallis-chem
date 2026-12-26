@@ -5,6 +5,7 @@
 #include "vallis/chem/mmpa/analysis_method.h"
 #include "vallis/chem/mmpa/fragmentation_settings.h"
 #include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/input_files.h"
 #include "vallis/chem/mmpa/load_report.h"
 #include "vallis/chem/mmpa/matched_pair.h"
 #include "vallis/chem/mmpa/molecule_record.h"
@@ -174,23 +175,25 @@ public:
     /// prior analysis results until Analyze() is called again.
     void AddProperty(const std::string& external_id, const std::string& name, double value);
 
-    /// \brief Add the molecules of a whitespace SMILES file.
+    /// \brief Add the molecules of a SMILES file.
     ///
-    /// The file is read by read_smiles_file, as the DuckDB store reads it,
-    /// and each row is added with AddMolecule. A row that cannot be added is
-    /// recorded at its line and the load continues. A row without an ID is
-    /// accepted under an empty ID.
+    /// The file is read by read_smiles_file, which the DuckDB store also
+    /// uses, and each row is added with AddMolecule. A row that cannot be
+    /// read or added is recorded at its line and the load continues. A row
+    /// without an ID is accepted under an empty ID.
     ///
-    /// \param path SMILES file to read.
+    /// \param path SMILES file to read; a ``.gz`` path is decompressed.
+    /// \param options Delimiter and header row.
     /// \returns The accepted IDs and the rejected rows, in file order.
-    /// \throws StorageError When the file cannot be opened.
-    LoadReport AddMoleculesFromSmilesFile(const std::string& path);
+    /// \throws StorageError When the file cannot be opened or decompressed.
+    LoadReport AddMoleculesFromSmilesFile(const std::string& path,
+                                          const SmilesFileOptions& options = {});
 
     /// \brief Add numeric properties from a CSV file, as the DuckDB store does.
     ///
     /// The file is read by read_property_csv. Each row's ID must name a
-    /// molecule already added, or the row is rejected whole; blank and ``*``
-    /// values are skipped.
+    /// molecule already added, or the row is rejected whole with the store's
+    /// message; blank and ``*`` values are skipped.
     ///
     /// \param path CSV file to read.
     /// \param id_column Header of the ID column.

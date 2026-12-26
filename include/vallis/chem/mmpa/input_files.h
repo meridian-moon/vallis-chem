@@ -10,6 +10,32 @@
 
 namespace vallis::chem::mmpa {
 
+/// \brief How read_smiles_file splits a line into its SMILES and ID.
+///
+/// WHITESPACE is the DuckDB store's format. The others are the delimited
+/// formats oemmpa's Python loader also read, with its rules and messages.
+enum class SmilesDelimiter {
+    /// Runs of whitespace separate the columns; ``#`` lines are comments.
+    WHITESPACE,
+    /// The SMILES up to the first space, then the ID up to the next one,
+    /// each trimmed of whitespace.
+    SPACE,
+    /// As SPACE, with tabs, so an ID may contain spaces.
+    TAB,
+    /// As SPACE, with commas.
+    COMMA,
+    /// The text up to the first whitespace is the SMILES and the rest of the
+    /// line, spaces trimmed, is the ID.
+    TO_EOL,
+};
+
+/// \brief Options for read_smiles_file.
+struct SmilesFileOptions {
+    SmilesDelimiter delimiter = SmilesDelimiter::WHITESPACE;
+    /// Skip the first physical line. Line numbers still count it.
+    bool has_header = false;
+};
+
 /// \brief One molecule row of a SMILES file.
 struct SmilesRecord {
     std::string smiles;
@@ -39,21 +65,35 @@ struct PropertyTable {
     std::vector<PropertyRow> rows;
 };
 
-/// \brief Read a whitespace-delimited SMILES file, the DuckDB store's format.
+/// \brief Read a SMILES file with one molecule per line.
 ///
-/// Each line is trimmed of spaces, tabs, CRs and LFs. A line that is then
-/// empty or starts with ``#`` is skipped but still counted. The first
-/// whitespace-separated token is the SMILES and the optional second one the
-/// ID; further columns are ignored. A UTF-8 byte order mark before the first
-/// line is dropped. A row's SMILES is not parsed here, so an invalid one is
-/// left for the caller to reject at the row's line.
+/// A path ending in ``.gz``, in any case, is gzip-decompressed first. A
+/// UTF-8 byte order mark before the first line is dropped, and line numbers
+/// count every physical line, blank, comment and header lines included.
+///
+/// With SmilesDelimiter::WHITESPACE, the store's rules apply: each line is
+/// trimmed of spaces, tabs, CRs and LFs, a line that is then empty or starts
+/// with ``#`` is skipped, the first whitespace-separated token is the SMILES
+/// and the optional second one the ID, and further columns are ignored.
+///
+/// The other delimiters follow oemmpa's Python reader: a line of only
+/// whitespace is skipped, ``#`` starts no comment, the fields are split as
+/// each SmilesDelimiter says, and a line without the delimiter or without a
+/// SMILES before it is recorded in ``report`` with
+/// oemmpa's message (such as ``row must contain at least two tab-delimited
+/// fields``) and left out.
+///
+/// A row's SMILES is not parsed here, so an invalid one is left for the
+/// caller to reject at the row's line.
 ///
 /// \param path File to read.
-/// \param report Receives the rows the reader itself rejects, by line. This
-///   format has none, but the delimited formats oemmpa also read will.
+/// \param report Receives the rows the reader itself rejects, by line.
+/// \param options Delimiter and header row.
 /// \returns The rows in file order.
-/// \throws StorageError When the file cannot be opened.
-std::vector<SmilesRecord> read_smiles_file(const std::string& path, LoadReport& report);
+/// \throws StorageError When the file cannot be opened or a ``.gz`` file is
+///   not valid gzip data.
+std::vector<SmilesRecord> read_smiles_file(const std::string& path, LoadReport& report,
+                                           const SmilesFileOptions& options = {});
 
 /// \brief Read numeric molecule properties from a comma-separated file.
 ///
@@ -78,6 +118,14 @@ std::vector<SmilesRecord> read_smiles_file(const std::string& path, LoadReport& 
 ///   header or the requested columns are invalid.
 PropertyTable read_property_csv(const std::string& path, const std::string& id_column,
                                 const std::vector<std::string>& properties, LoadReport& report);
+
+namespace detail {
+
+/// \brief The row error both property CSV loaders record for an ID that
+/// names no molecule, so the store and the Analyzer report it alike.
+inline std::string unknown_property_csv_id_message(const std::string& id) {
+    return "unknown molecule id in property CSV: " + id;
+}
 
 /// \brief Visit a reader's rows with its rejected rows merged in, in file order.
 ///
@@ -107,6 +155,8 @@ void for_each_row_in_file_order(const std::vector<Row>& rows, const LoadReport& 
         report.RecordRejected(next_error->row, next_error->message);
     }
 }
+
+} // namespace detail
 
 } // namespace vallis::chem::mmpa
 

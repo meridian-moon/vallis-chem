@@ -1,7 +1,11 @@
 #include "vallis/chem/mmpa/input_files.h"
 
+#include "../io/gz_suffix.h"
+#include "../io/structure/gunzip.h"
+#include "vallis/chem/io/exceptions.h"
 #include "vallis/chem/mmpa/error.h"
 
+#include <array>
 #include <exception>
 #include <fstream>
 #include <set>
@@ -15,6 +19,8 @@ namespace {
 
 constexpr std::string_view UTF8_BOM = "\xEF\xBB\xBF";
 
+constexpr std::size_t READ_BLOCK_SIZE = std::size_t{1} << 16U;
+
 // Trimmed from lines and CSV fields, as oemmpa's store trimmed them. A
 // vertical tab or form feed is not in it, so a line holding only one is a row.
 constexpr std::string_view LINE_PADDING = " \t\r\n";
@@ -22,12 +28,16 @@ constexpr std::string_view LINE_PADDING = " \t\r\n";
 // What std::istream's >> skipped between SMILES columns in the classic locale.
 constexpr std::string_view TOKEN_SEPARATORS = " \t\n\v\f\r";
 
-std::string_view trim(std::string_view text) {
-    const std::string_view::size_type first = text.find_first_not_of(LINE_PADDING);
+// The ASCII characters Python's str.isspace() accepts, which oemmpa's
+// delimited SMILES reader stripped and split on.
+constexpr std::string_view PYTHON_WHITESPACE = " \t\n\v\f\r\x1c\x1d\x1e\x1f";
+
+std::string_view trim(std::string_view text, std::string_view padding = LINE_PADDING) {
+    const std::string_view::size_type first = text.find_first_not_of(padding);
     if (first == std::string_view::npos) {
         return {};
     }
-    const std::string_view::size_type last = text.find_last_not_of(LINE_PADDING);
+    const std::string_view::size_type last = text.find_last_not_of(padding);
     return text.substr(first, last - first + 1);
 }
 
@@ -51,6 +61,113 @@ std::string_view without_bom(std::string_view text) {
         text.remove_prefix(UTF8_BOM.size());
     }
     return text;
+}
+
+/// \brief Call ``visit(line, line_number)`` for each line of ``text``.
+///
+/// Lines end at LF, as std::getline splits them: a final line without one
+/// still counts, and a final LF starts no further line.
+template <typename Visitor>
+void for_each_line(std::string_view text, Visitor&& visit) {
+    std::size_t line_number = 0;
+    while (!text.empty()) {
+        const std::string_view::size_type end = text.find('\n');
+        visit(text.substr(0, end), ++line_number);
+        text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
+    }
+}
+
+/// \brief Return the bytes of a SMILES file, gzip-decompressed for a ``.gz`` path.
+std::string read_smiles_bytes(const std::string& path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        throw StorageError("failed to open SMILES file: " + path);
+    }
+    // Read in 64 KiB blocks: streaming the file into an ostringstream doubled
+    // this reader's time on a 200,000-row file.
+    std::string bytes;
+    std::array<char, READ_BLOCK_SIZE> block{};
+    while (input.read(block.data(), block.size()) || input.gcount() > 0) {
+        bytes.append(block.data(), static_cast<std::size_t>(input.gcount()));
+    }
+    if (!io::detail::has_gz_suffix(path)) {
+        return bytes;
+    }
+    try {
+        return io::structure::gunzip(bytes, path);
+    } catch (const io::Error& exc) {
+        // The mmpa readers report every file-level fault as a StorageError.
+        throw StorageError(std::string("failed to read SMILES file: ") + exc.what());
+    }
+}
+
+/// \brief The SMILES and ID columns of one SMILES file line.
+struct SmilesFields {
+    std::string_view smiles;
+    std::string_view id;
+};
+
+/// \brief Split a line at the first two ``delimiter`` characters, as
+/// oemmpa's ``line.split(delimiter, 2)`` did, trimming each field.
+///
+/// \returns std::nullopt when the line has no delimiter or no SMILES.
+std::optional<SmilesFields> split_at_delimiter(std::string_view line, char delimiter) {
+    const std::string_view::size_type first = line.find(delimiter);
+    if (first == std::string_view::npos) {
+        return std::nullopt;
+    }
+    std::string_view rest = line.substr(first + 1);
+    rest = rest.substr(0, rest.find(delimiter));
+    const SmilesFields fields{trim(line.substr(0, first), PYTHON_WHITESPACE),
+                              trim(rest, PYTHON_WHITESPACE)};
+    if (fields.smiles.empty()) {
+        return std::nullopt;
+    }
+    return fields;
+}
+
+/// \brief Split a line at its first whitespace character; the rest of the
+/// line, trimmed of spaces only, is the ID.
+///
+/// \returns std::nullopt when the line has no whitespace or starts with it.
+std::optional<SmilesFields> split_to_eol(std::string_view line) {
+    const std::string_view::size_type end = line.find_first_of(PYTHON_WHITESPACE);
+    if (end == 0 || end == std::string_view::npos) {
+        return std::nullopt;
+    }
+    return SmilesFields{line.substr(0, end), trim(line.substr(end + 1), " ")};
+}
+
+/// \brief Split one line of a delimited SMILES file.
+///
+/// \throws StorageError With oemmpa's message when the line lacks the fields.
+SmilesFields split_delimited_line(std::string_view line, SmilesDelimiter delimiter) {
+    std::optional<SmilesFields> fields;
+    const char* message = nullptr;
+    switch (delimiter) {
+        case SmilesDelimiter::SPACE:
+            fields = split_at_delimiter(line, ' ');
+            message = "row must contain at least two space-delimited fields";
+            break;
+        case SmilesDelimiter::TAB:
+            fields = split_at_delimiter(line, '\t');
+            message = "row must contain at least two tab-delimited fields";
+            break;
+        case SmilesDelimiter::COMMA:
+            fields = split_at_delimiter(line, ',');
+            message = "row must contain at least two comma-delimited fields";
+            break;
+        case SmilesDelimiter::TO_EOL:
+            fields = split_to_eol(line);
+            message = "row must contain a whitespace to delimit the to-eol fields";
+            break;
+        case SmilesDelimiter::WHITESPACE:
+            throw std::logic_error("the whitespace format is not a delimited format");
+    }
+    if (!fields) {
+        throw StorageError(message);
+    }
+    return *fields;
 }
 
 std::vector<std::string> parse_csv_line(std::string_view line) {
@@ -208,33 +325,42 @@ PropertyRow parse_property_row(std::string_view line, std::size_t line_number,
 
 } // namespace
 
-// The whitespace format rejects no row itself, so report stays untouched.
-std::vector<SmilesRecord> read_smiles_file(const std::string& path, LoadReport& /*report*/) {
-    std::ifstream input(path);
-    if (!input) {
-        throw StorageError("failed to open SMILES file: " + path);
-    }
+std::vector<SmilesRecord> read_smiles_file(const std::string& path, LoadReport& report,
+                                           const SmilesFileOptions& options) {
+    const std::string bytes = read_smiles_bytes(path);
 
     std::vector<SmilesRecord> records;
-    std::string line;
-    std::size_t line_number = 0;
-    while (std::getline(input, line)) {
-        ++line_number;
-        std::string_view text = line;
-        if (line_number == 1) {
-            text = without_bom(text);
-        }
-        text = trim(text);
-        if (text.empty() || text.front() == '#') {
-            continue;
+    for_each_line(without_bom(bytes), [&](std::string_view line, std::size_t line_number) {
+        if (options.has_header && line_number == 1) {
+            return;
         }
 
-        // A line of only vertical tabs or form feeds gives an empty SMILES,
-        // which the caller's SMILES parser rejects at this line.
-        const std::string_view smiles = take_token(text);
-        const std::string_view id = take_token(text);
-        records.push_back({std::string(smiles), std::string(id), line_number});
-    }
+        if (options.delimiter == SmilesDelimiter::WHITESPACE) {
+            line = trim(line);
+            if (line.empty() || line.front() == '#') {
+                return;
+            }
+            // A line of only vertical tabs or form feeds gives an empty
+            // SMILES, which the caller's SMILES parser rejects at this line.
+            const std::string_view smiles = take_token(line);
+            const std::string_view id = take_token(line);
+            records.push_back({std::string(smiles), std::string(id), line_number});
+            return;
+        }
+
+        if (trim(line, PYTHON_WHITESPACE).empty()) {
+            return;
+        }
+        // oemmpa removed only the line ending, so leading and trailing
+        // spaces decide whether a field is there.
+        line = line.substr(0, line.find_last_not_of('\r') + 1);
+        try {
+            const SmilesFields fields = split_delimited_line(line, options.delimiter);
+            records.push_back({std::string(fields.smiles), std::string(fields.id), line_number});
+        } catch (const StorageError& exc) {
+            report.RecordRejected(static_cast<unsigned int>(line_number), exc.what());
+        }
+    });
     return records;
 }
 

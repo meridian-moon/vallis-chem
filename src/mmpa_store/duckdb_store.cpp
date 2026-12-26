@@ -2463,21 +2463,22 @@ LoadReport DuckDBStore::AddMoleculesFromSmilesFile(const std::string& smiles_pat
     // error, and the bulk insert avoids a commit per accepted row.
     Execute("begin transaction");
     try {
-        for_each_row_in_file_order(records, reader_report, report, [&](const SmilesRecord& record) {
-            const std::string external_id =
-                record.id.empty() ? make_generated_external_id(next_id) : record.id;
-            MoleculeRecord molecule;
-            try {
-                molecule = MoleculeRecord::FromSmiles(static_cast<unsigned int>(next_id),
-                                                      record.smiles, external_id, desalter);
-                AddMolecule(molecule);
-            } catch (const std::exception& exc) {
-                report.RecordRejected(static_cast<unsigned int>(record.line), exc.what());
-                return;
-            }
-            report.RecordAccepted(external_id, molecule.GetStrippedNames());
-            ++next_id;
-        });
+        detail::for_each_row_in_file_order(
+            records, reader_report, report, [&](const SmilesRecord& record) {
+                const std::string external_id =
+                    record.id.empty() ? make_generated_external_id(next_id) : record.id;
+                MoleculeRecord molecule;
+                try {
+                    molecule = MoleculeRecord::FromSmiles(static_cast<unsigned int>(next_id),
+                                                          record.smiles, external_id, desalter);
+                    AddMolecule(molecule);
+                } catch (const std::exception& exc) {
+                    report.RecordRejected(static_cast<unsigned int>(record.line), exc.what());
+                    return;
+                }
+                report.RecordAccepted(external_id, molecule.GetStrippedNames());
+                ++next_id;
+            });
         Execute("commit");
     } catch (...) {
         rollback_after_failure(*this);
@@ -2502,27 +2503,28 @@ LoadReport DuckDBStore::AddPropertiesFromCsvFile(const std::string& csv_path,
     // refresh below manages its own transaction, so commit before it runs.
     Execute("begin transaction");
     try {
-        for_each_row_in_file_order(table.rows, reader_report, report, [&](const PropertyRow& row) {
-            try {
-                const std::uint64_t molecule_id =
-                    find_molecule_internal_id_by_external_id(connection_, row.id);
-                if (molecule_id == 0) {
-                    throw StorageError("unknown molecule id in property CSV: " + row.id);
-                }
-                // In column order: a property name gets its id when it is
-                // first stored, so this order numbers property_name.
-                for (std::size_t k = 0; k < row.values.size(); ++k) {
-                    if (row.values[k]) {
-                        AddMoleculeProperty(static_cast<unsigned int>(molecule_id),
-                                            table.properties[k], *row.values[k]);
+        detail::for_each_row_in_file_order(
+            table.rows, reader_report, report, [&](const PropertyRow& row) {
+                try {
+                    const std::uint64_t molecule_id =
+                        find_molecule_internal_id_by_external_id(connection_, row.id);
+                    if (molecule_id == 0) {
+                        throw StorageError(detail::unknown_property_csv_id_message(row.id));
                     }
+                    // In column order: a property name gets its id when it is
+                    // first stored, so this order numbers property_name.
+                    for (std::size_t k = 0; k < row.values.size(); ++k) {
+                        if (row.values[k]) {
+                            AddMoleculeProperty(static_cast<unsigned int>(molecule_id),
+                                                table.properties[k], *row.values[k]);
+                        }
+                    }
+                } catch (const std::exception& exc) {
+                    report.RecordRejected(static_cast<unsigned int>(row.line), exc.what());
+                    return;
                 }
-            } catch (const std::exception& exc) {
-                report.RecordRejected(static_cast<unsigned int>(row.line), exc.what());
-                return;
-            }
-            report.RecordAccepted(row.id);
-        });
+                report.RecordAccepted(row.id);
+            });
         Execute("commit");
     } catch (...) {
         rollback_after_failure(*this);

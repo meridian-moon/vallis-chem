@@ -340,21 +340,23 @@ void Analyzer::AddProperty(const std::string& external_id, const std::string& na
     analyzed_ = false;
 }
 
-LoadReport Analyzer::AddMoleculesFromSmilesFile(const std::string& path) {
+LoadReport Analyzer::AddMoleculesFromSmilesFile(const std::string& path,
+                                                const SmilesFileOptions& options) {
     LoadReport reader_report;
-    const std::vector<SmilesRecord> records = read_smiles_file(path, reader_report);
+    const std::vector<SmilesRecord> records = read_smiles_file(path, reader_report, options);
 
     LoadReport report;
-    for_each_row_in_file_order(records, reader_report, report, [&](const SmilesRecord& record) {
-        unsigned int internal_id = 0;
-        try {
-            internal_id = AddMolecule(record.smiles, record.id);
-        } catch (const std::exception& exc) {
-            report.RecordRejected(static_cast<unsigned int>(record.line), exc.what());
-            return;
-        }
-        report.RecordAccepted(record.id, GetStrippedNames(internal_id));
-    });
+    detail::for_each_row_in_file_order(
+        records, reader_report, report, [&](const SmilesRecord& record) {
+            unsigned int internal_id = 0;
+            try {
+                internal_id = AddMolecule(record.smiles, record.id);
+            } catch (const std::exception& exc) {
+                report.RecordRejected(static_cast<unsigned int>(record.line), exc.what());
+                return;
+            }
+            report.RecordAccepted(record.id, GetStrippedNames(internal_id));
+        });
     return report;
 }
 
@@ -363,23 +365,32 @@ LoadReport Analyzer::AddPropertiesFromCsvFile(const std::string& path, const std
     LoadReport reader_report;
     const PropertyTable table = read_property_csv(path, id_column, properties, reader_report);
 
+    // The reader has rejected blank IDs and checked the property names, so
+    // each row needs one ID lookup and no per-value checks. The molecule's
+    // values are looked up once per row, and only when the row has a value,
+    // so a row of missing values leaves no empty entry.
     LoadReport report;
-    for_each_row_in_file_order(table.rows, reader_report, report, [&](const PropertyRow& row) {
-        try {
-            // Checked first, so that a row whose values are all missing is
-            // still rejected for an unknown ID, as in the store.
-            RequireKnownExternalId(row.id);
+    detail::for_each_row_in_file_order(
+        table.rows, reader_report, report, [&](const PropertyRow& row) {
+            if (external_ids_.find(row.id) == external_ids_.end()) {
+                report.RecordRejected(static_cast<unsigned int>(row.line),
+                                      detail::unknown_property_csv_id_message(row.id));
+                return;
+            }
+            PropertyValues* values = nullptr;
             for (std::size_t k = 0; k < row.values.size(); ++k) {
                 if (row.values[k]) {
-                    AddProperty(row.id, table.properties[k], *row.values[k]);
+                    if (values == nullptr) {
+                        values = &properties_[row.id];
+                    }
+                    (*values)[table.properties[k]] = *row.values[k];
                 }
             }
-        } catch (const std::exception& exc) {
-            report.RecordRejected(static_cast<unsigned int>(row.line), exc.what());
-            return;
-        }
-        report.RecordAccepted(row.id);
-    });
+            if (values != nullptr) {
+                analyzed_ = false;
+            }
+            report.RecordAccepted(row.id);
+        });
     return report;
 }
 

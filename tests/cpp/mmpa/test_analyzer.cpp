@@ -3,6 +3,7 @@
 #include "concurrent_reader_support.h"
 #include "ring_search_bound_guard.h"
 #include "series_fixture_support.h"
+#include "temporary_file_support.h"
 #include "vallis/chem/mmpa.h"
 #include "vallis/chem/mmpa/analyzer.h"
 #include "vallis/chem/mmpa/dmcss_method.h"
@@ -139,12 +140,209 @@ TEST(Analyzer, AddPropertiesFromCsvFileStoresRowsAndReportsUnknownIds) {
     EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "phenol"}));
     ASSERT_EQ(report.GetErrors().size(), 1U);
     EXPECT_EQ(report.GetErrors()[0].row, 4U);
-    EXPECT_NE(report.GetErrors()[0].message.find("aniline"), std::string::npos);
+    // The store's message, so both file loaders report the fault alike.
+    EXPECT_EQ(report.GetErrors()[0].message, "unknown molecule id in property CSV: aniline");
     const Analyzer::PropertyMap& properties = analyzer.GetProperties();
     EXPECT_DOUBLE_EQ(properties.at("toluene").at("pIC50"), 6.0);
     EXPECT_DOUBLE_EQ(properties.at("toluene").at("logD"), 2.7);
     EXPECT_DOUBLE_EQ(properties.at("phenol").at("pIC50"), 7.0);
     EXPECT_EQ(properties.count("aniline"), 0U);
+}
+
+TEST(Analyzer, AddPropertiesFromCsvFileMergesReaderAndAnalyzerErrorsInFileOrder) {
+    Analyzer analyzer;
+    analyzer.AddMolecule("Cc1ccccc1", "toluene");
+    analyzer.AddMolecule("Oc1ccccc1", "phenol");
+    // Lines 3 and 5 are the reader's errors, line 4 the Analyzer's, and
+    // line 6 has only missing values, so it adds no property entry.
+    const TemporaryFile file(".csv",
+                             "id,pIC50\n"
+                             "toluene,6.0\n"
+                             "phenol,oops\n"
+                             "ghost,7.0\n"
+                             "phenol,7.0,extra\n"
+                             "phenol,*\n");
+
+    const LoadReport report = analyzer.AddPropertiesFromCsvFile(file.Path());
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "phenol"}));
+    ASSERT_EQ(report.GetErrors().size(), 3U);
+    EXPECT_EQ(report.GetErrors()[0].row, 3U);
+    EXPECT_EQ(report.GetErrors()[0].message,
+              "property pIC50 value oops cannot be converted to a number");
+    EXPECT_EQ(report.GetErrors()[1].row, 4U);
+    EXPECT_EQ(report.GetErrors()[1].message, "unknown molecule id in property CSV: ghost");
+    EXPECT_EQ(report.GetErrors()[2].row, 5U);
+    EXPECT_EQ(report.GetErrors()[2].message, "CSV row has 3 fields but header has 2");
+    EXPECT_EQ(analyzer.GetProperties().count("phenol"), 0U);
+    EXPECT_DOUBLE_EQ(analyzer.GetProperties().at("toluene").at("pIC50"), 6.0);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileAcceptsARowWithoutAnIdUnderAnEmptyId) {
+    // Until the Analyzer generates IDs, an ID-less row keeps the empty one.
+    const TemporaryFile file(".smi", "Cc1ccccc1 toluene\nOc1ccccc1\n");
+    Analyzer analyzer;
+
+    const LoadReport report = analyzer.AddMoleculesFromSmilesFile(file.Path());
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", ""}));
+    EXPECT_TRUE(report.GetErrors().empty());
+    EXPECT_EQ(analyzer.GetMolecules().size(), 2U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileMergesReaderAndAnalyzerErrorsInFileOrder) {
+    // Lines 2 and 5 lack a tab (the reader's errors); line 3 is not a
+    // SMILES and line 4 repeats an ID (the Analyzer's errors).
+    const TemporaryFile file(".smi",
+                             "Cc1ccccc1\ttoluene\n"
+                             "Oc1ccccc1 phenol\n"
+                             "not-a-smiles\tbad\n"
+                             "Nc1ccccc1\ttoluene\n"
+                             "Clc1ccccc1\n"
+                             "Nc1ccccc1\taniline\n");
+    Analyzer analyzer;
+
+    const LoadReport report =
+        analyzer.AddMoleculesFromSmilesFile(file.Path(), {SmilesDelimiter::TAB, false});
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "aniline"}));
+    std::vector<unsigned int> rows;
+    for (const LoadError& error : report.GetErrors()) {
+        rows.push_back(error.row);
+    }
+    EXPECT_EQ(rows, (std::vector<unsigned int>{2, 3, 4, 5}));
+    EXPECT_EQ(report.GetErrors()[0].message, "row must contain at least two tab-delimited fields");
+    EXPECT_EQ(report.GetErrors()[2].message, "duplicate external id: toluene");
+}
+
+// oemmpa's test_loading.py tests of add_molecules_from_file's delimiters,
+// header row and gzip input, with the same files and expected IDs.
+namespace {
+
+std::string mmpdb_fragment_file(const std::string& name) {
+    return std::string(VALLIS_MMPA_TEST_DATA_DIR) + "/mmpdb/fragment/" + name;
+}
+
+LoadReport load_fragment_file(const std::string& name, const SmilesFileOptions& options = {}) {
+    Analyzer analyzer;
+    return analyzer.AddMoleculesFromSmilesFile(mmpdb_fragment_file(name), options);
+}
+
+} // namespace
+
+TEST(Analyzer, AddMoleculesFromSmilesFileMatchesMmpdbWhitespaceDelimiter) {
+    const LoadReport report = load_fragment_file("space.smi");
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"record", "entry", "item"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileDefaultWhitespaceMatchesMmpdbTabFile) {
+    const LoadReport report = load_fragment_file("tab.smi");
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"record", "entry"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileDefaultWhitespaceMatchesMmpdbTwoTabFile) {
+    const LoadReport report = load_fragment_file("two_tabs.smi");
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"record", "vinyl"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileSkipsWhitespaceOnlyRowsForAllDelimiters) {
+    const std::vector<std::pair<SmilesDelimiter, std::string>> cases = {
+        {SmilesDelimiter::WHITESPACE, "Cc1ccccc1 toluene"},
+        {SmilesDelimiter::SPACE, "Cc1ccccc1 toluene"},
+        {SmilesDelimiter::TAB, "Cc1ccccc1\ttoluene"},
+        {SmilesDelimiter::COMMA, "Cc1ccccc1,toluene"},
+        {SmilesDelimiter::TO_EOL, "Cc1ccccc1 toluene"},
+    };
+    for (const auto& [delimiter, molecule_row] : cases) {
+        SCOPED_TRACE(molecule_row);
+        const TemporaryFile file(".smi", "\n   \n\t  \t\n" + molecule_row + "\n");
+        Analyzer analyzer;
+
+        const LoadReport report = analyzer.AddMoleculesFromSmilesFile(file.Path(), {delimiter});
+
+        EXPECT_EQ(report.GetAcceptedIds(), std::vector<std::string>{"toluene"});
+        EXPECT_EQ(report.GetRejectedCount(), 0U);
+    }
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileReadsGzipSmilesFiles) {
+    const LoadReport report = load_fragment_file("space.smi.gz");
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"record", "entry", "item"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileSupportsSpaceDelimiter) {
+    const LoadReport report = load_fragment_file("space.smi", {SmilesDelimiter::SPACE});
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"record", "entry", "item"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileSupportsTabDelimiter) {
+    const LoadReport report = load_fragment_file("tab.smi", {SmilesDelimiter::TAB});
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"record 1", "entry 2"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileSupportsToEolDelimiter) {
+    const LoadReport report = load_fragment_file("two_tabs.smi", {SmilesDelimiter::TO_EOL});
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"record\t1", "vinyl\t2"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileSupportsCommaDelimiter) {
+    const LoadReport report = load_fragment_file("comma.smi", {SmilesDelimiter::COMMA});
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"record 1", "entry", "item 3"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileCanSkipHeaderRow) {
+    const LoadReport report = load_fragment_file("space.smi", {SmilesDelimiter::WHITESPACE, true});
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"entry", "item"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileCanSkipGzipHeaderRow) {
+    const LoadReport report =
+        load_fragment_file("space.smi.gz", {SmilesDelimiter::WHITESPACE, true});
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"entry", "item"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileCanSkipTabHeaderRow) {
+    const LoadReport report = load_fragment_file("tab.smi", {SmilesDelimiter::TAB, true});
+
+    EXPECT_EQ(report.GetAcceptedIds(), std::vector<std::string>{"entry 2"});
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileCanSkipCommaHeaderRow) {
+    const LoadReport report = load_fragment_file("comma.smi", {SmilesDelimiter::COMMA, true});
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"entry", "item 3"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(Analyzer, AddMoleculesFromSmilesFileReportsDelimiterErrorsAndContinues) {
+    const LoadReport report = load_fragment_file("space.smi", {SmilesDelimiter::TAB});
+
+    EXPECT_EQ(report.GetAcceptedCount(), 0U);
+    EXPECT_EQ(report.GetRejectedCount(), 3U);
+    ASSERT_FALSE(report.GetErrors().empty());
+    EXPECT_EQ(report.GetErrors()[0].row, 1U);
+    EXPECT_NE(report.GetErrors()[0].message.find("tab-delimited"), std::string::npos);
 }
 
 TEST(AnalyzerTest, DefaultMethodIsFragmentation) {
