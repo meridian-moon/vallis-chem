@@ -233,9 +233,10 @@ into C++, so the SWIG class can be the public one:
   one Python class per C++ error type, reused if the block runs again, as in
   `grid.i` and `desalt.i`, reporting the module `vallis.chem.mmpa`. `MMPAError`
   derives from `Exception` and the others follow the C++ hierarchy.
-  `std::invalid_argument` becomes `ValueError`; any other exception becomes
-  `RuntimeError`. Every place oemmpa's Python turned a `RuntimeError` into a
-  `ValueError` by matching its message gets the typed error from C++ instead;
+  `std::invalid_argument` becomes `ValueError`, `std::out_of_range` becomes
+  `KeyError`, and any other exception becomes `RuntimeError`. Every place
+  oemmpa's Python turned a `RuntimeError` into a `ValueError` by matching its
+  message gets the typed error from C++ instead;
   the API map lists those that change type.
 
 ## Query and workflow API
@@ -621,3 +622,10 @@ oemmpa repository; publishing waits for vallis-chem 0.7.0 to be installable.
 - **The CLI is `mol_mmpa`.** It sits beside `mol_doctor`. Rejected: keeping
   `oemmpa`, which would clash with the retiring package's own script.
 - **oemmpa retires through a release that warns**, as oedesalt does.
+- **A lookup that finds nothing raises `KeyError`, as in oemmpa.** The user
+  chose this on 2026-12-26. C++ throws `std::out_of_range` for an unknown key
+  (an unknown transform in `predict_transform_delta`, a property
+  `ExperimentalUncertainty` does not cover), and the extension maps
+  `std::out_of_range` to `KeyError`. Rejected: letting it become
+  `RuntimeError` and noting the type change in the API map, which breaks
+  callers that catch `KeyError`.
