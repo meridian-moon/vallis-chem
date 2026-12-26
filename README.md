@@ -40,7 +40,8 @@ vallis-chem provides eleven modules in the `vallis.chem` package:
 - **desalt** removes salt and solvent components from molecules, using
   patterns compiled into the library. It is imported from oedesalt 0.1.3.
 - **geometry** finds the points near a position with a uniform grid
-  (`NeighborGrid`).
+  (`NeighborGrid`) and superposes one set of points on another
+  (`superpose_points`).
 - **hierarchy** groups a molecule's atoms into residues (`ResidueTable`) and
   looks them up by residue key, chain, atom name, residue selector and distance;
   `ResidueRenumbering` maps old residue keys to new ones.

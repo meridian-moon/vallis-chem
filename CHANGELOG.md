@@ -8,6 +8,11 @@
   that is told where a chain is broken. A gap at a break costs nothing, and of the
   alignments with the best score it takes the one that agrees best with the
   numbers of missing residues.
+- `geometry::superpose_points` (`vallis.chem.geometry.superpose_points`) gives the
+  rotation and translation that bring one set of points closest to another, with
+  optional weights and never with a reflection, and the weighted RMSD that is
+  left. The result is a `PointSuperposition` whose `RigidTransform` moves a point
+  with `Apply` and is undone by `Inverse`.
 
 ## 0.8.0
 

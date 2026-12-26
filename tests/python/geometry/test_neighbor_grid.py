@@ -14,7 +14,12 @@ ORIGIN = (0.0, 0.0, 0.0)
 
 
 def test_namespace():
-    assert geometry.__all__ == ["NeighborGrid"]
+    assert geometry.__all__ == [
+        "NeighborGrid",
+        "PointSuperposition",
+        "RigidTransform",
+        "superpose_points",
+    ]
 
 
 def test_accepts_numpy_array():

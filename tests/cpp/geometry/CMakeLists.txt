@@ -1,5 +1,7 @@
 add_executable(vallis_chem_geometry_tests
     test_neighbor_grid.cpp
+    test_superpose.cpp
+    test_svd3.cpp
 )
 
 target_link_libraries(vallis_chem_geometry_tests
