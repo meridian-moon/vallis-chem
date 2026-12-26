@@ -38,7 +38,8 @@ struct PointSuperposition {
 ///
 /// One point, two points and points on a line are superposed too. They leave a
 /// rotation free, and the one returned is the same for the same input; for one
-/// point it is none at all.
+/// point it is none at all. For the others it is arbitrary, also where the lists
+/// are equal, and can change with the last digits of the input.
 ///
 /// \param weights One weight for each pair of points; empty for all 1.
 /// \throws std::invalid_argument if there are no points, the lists differ in

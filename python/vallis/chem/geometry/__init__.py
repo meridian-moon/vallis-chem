@@ -16,7 +16,9 @@ of points closest to another, with a weight for each pair of points if given. It
 returns a :class:`PointSuperposition` with the :class:`RigidTransform` as
 ``transform`` and the weighted ``rmsd``. :meth:`RigidTransform.apply` moves a
 point and :meth:`RigidTransform.inverse` gives the transform back. ``rotation``
-and ``translation`` read as lists; to change one, assign it whole.
+and ``translation`` read as lists; to change one, assign it whole. ``transform``
+is a copy, so keep it in a variable before changing it. A rotation you assign is
+not checked, and :meth:`RigidTransform.inverse` needs a true rotation.
 
 Example::
 

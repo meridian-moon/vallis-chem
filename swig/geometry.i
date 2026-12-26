@@ -318,7 +318,8 @@ def superpose_points(reference, mobile, weights=None):
     It minimizes the weighted sum of the squared distances between each
     reference point and its moved partner in ``mobile``, and never reflects. One
     point, two points and points on a line are superposed too; the rotation they
-    leave free is the same for the same input.
+    leave free is the same for the same input, but arbitrary, and can change with
+    the last digits of the input.
 
     :param reference: A sequence of 3-sequences or an ``(n, 3)`` array.
     :param mobile: As many points, in the same order.
