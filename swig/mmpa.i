@@ -251,6 +251,28 @@ VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::ScoringOptions)
 VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::MoleculeRecord)
 VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::MatchedPair)
 VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::Transform)
+// Every element type of a vector %template below, so that __getitem__, front
+// and back copy too: a view into a vector dangles once Python clears, refills
+// or appends to it (tests/python/mmpa/test_mmpa_list_returns.py).
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::LoadError)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::AcceptedMolecule)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::CutBond)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::Fragmentation)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::EnvironmentFingerprint)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::QueryEnvironment)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::PairEnvironmentSmirks)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::RuleEnvironmentStatistics)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::TransformProduct)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::GeneratedProduct)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::TransformStatistics)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesMember)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::Series)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SubstituentRanking)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SubstituentRankingEvidence)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesSimilarity)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesSimilarityEvidence)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesNetworkNode)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesNetworkEdge)
 
 // ============================================================================
 // Template instantiations for container types
@@ -323,7 +345,8 @@ VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::QueryEnvironment)
 //
 // Two Python-owned arguments are not copied. The Analyzer DuckDBStore::
 // SaveAnalyzer reads is the subject of the call, as `self` is for the other
-// wrappers (oemmpa's Analyzer::SaveTo had it as `self`). A Desalter has no
+// wrappers (oemmpa's Analyzer::SaveTo had it as `self`); the Analyzer class
+// comment states the threading contract that covers it. A Desalter has no
 // Python mutator, so a concurrent read cannot see it change.
 //
 // The option structs are small, so their copy applies wherever they are passed.

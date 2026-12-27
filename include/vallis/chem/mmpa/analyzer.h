@@ -42,6 +42,12 @@ namespace vallis::chem::mmpa {
 unsigned int resolve_analyze_threads(std::optional<unsigned int> explicit_threads);
 
 /// \brief User-facing matched-pair analyzer.
+///
+/// Const methods may run concurrently with each other on several threads. A
+/// mutating method must not run while any other method of the same analyzer
+/// runs on another thread, including DuckDBStore::SaveAnalyzer reading it;
+/// the Python bindings release the GIL for the long const calls, so this holds
+/// for Python threads too.
 class Analyzer {
 public:
     /// \brief Property values of one molecule, keyed by property name.
