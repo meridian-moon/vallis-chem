@@ -171,7 +171,8 @@ public:
     /// \brief Names of the salt patterns that stripped a component from a molecule.
     ///
     /// \param external_id The ID AddMolecule returned.
-    /// \returns The pattern names, empty when nothing was stripped.
+    /// \returns The pattern names, empty when nothing was stripped. The
+    ///          reference is valid until the next molecule is added.
     /// \throws std::out_of_range When no molecule has the ID; the message is
     ///         the ID. Python sees KeyError, as oemmpa's dict lookup raised.
     const std::vector<std::string>& GetStrippedNames(const std::string& external_id) const;
