@@ -184,7 +184,9 @@ public:
     /// from 1 and skips any ID already in use. The number is drawn before the
     /// molecule is parsed, so a molecule that is refused still uses it up.
     /// Given IDs must be unique. Adding a molecule invalidates prior analysis
-    /// results until Analyze() is called again.
+    /// results until Analyze() is called again. The molecule is recorded as
+    /// accepted in GetLoadReport(); a refused one records nothing, as the
+    /// exception is the caller's signal.
     ///
     /// \param smiles The molecule; kept as given in GetInputSmiles().
     /// \param external_id The molecule's ID, or empty to generate one.
@@ -196,8 +198,9 @@ public:
 
     /// \brief Add a molecule object and return its external ID.
     ///
-    /// IDs are assigned as for the SMILES overload. GetInputSmiles() keeps
-    /// the molecule's SMILES before desalting, as oemmpa's Python wrote it.
+    /// IDs are assigned and GetLoadReport() is kept as for the SMILES
+    /// overload. GetInputSmiles() keeps the molecule's SMILES before
+    /// desalting, as oemmpa's Python wrote it.
     std::string AddMolecule(const OEChem::OEMolBase& mol, const std::string& external_id = "");
 
     /// \brief Store a numeric property for a molecule external ID.
@@ -212,8 +215,8 @@ public:
     /// The file is read by read_smiles_file, which the DuckDB store also
     /// uses, and each row is added with AddMolecule, so a row without an ID
     /// gets a generated one. A row that cannot be read or added is recorded at
-    /// its line and the load continues. The report is also appended to
-    /// GetLoadReport().
+    /// its line and the load continues. GetLoadReport() gets each accepted
+    /// row once, through AddMolecule, and then the file's errors.
     ///
     /// \param path SMILES file to read; a ``.gz`` path is decompressed.
     /// \param options Delimiter and header row.
@@ -359,14 +362,16 @@ public:
     /// \brief Each molecule's SMILES before desalting, keyed by external ID.
     const std::map<std::string, std::string>& GetInputSmiles() const;
 
-    /// \brief The rows of every molecule file load since construction or Clear().
+    /// \brief Every molecule load since construction or Clear().
     ///
-    /// Each AddMoleculesFromSmilesFile report is appended in call order: its
-    /// accepted IDs, then its errors, whose rows are lines of that load's
-    /// file. Property CSV loads are left out, as oemmpa kept one report per
-    /// load: appending them would list each molecule twice and mix the line
-    /// numbers of two files. A single AddMolecule call has no row and is not
-    /// recorded.
+    /// Each molecule accepted by AddMolecule, directly or for a row of
+    /// AddMoleculesFromSmilesFile, is listed once in the order added, with
+    /// its stripped salt names, as oemmpa's loaders recorded accepted rows.
+    /// The errors are the rejected rows of each SMILES file load, in call
+    /// order; their rows are lines of that load's file. A refused direct
+    /// AddMolecule call throws and records nothing. Property CSV loads are
+    /// left out, as oemmpa kept one report per load: appending them would
+    /// list each molecule twice and mix the line numbers of two files.
     const LoadReport& GetLoadReport() const;
 
     /// \brief The fragmentation settings this analyzer applies.

@@ -1439,7 +1439,7 @@ TEST(AnalyzerState, KeepsInputSmilesAndLoadReport) {
     ASSERT_EQ(analyzer.GetLoadReport().GetErrors().size(), 1U);
     EXPECT_EQ(analyzer.GetLoadReport().GetErrors()[0].row, 2U);
     EXPECT_EQ(analyzer.GetLoadReport().GetAcceptedIds(),
-              (std::vector<std::string>{"toluene", "molecule_1"}));
+              (std::vector<std::string>{"amine", "toluene", "molecule_1"}));
 }
 
 TEST(AnalyzerState, LoadReportAccumulatesOverLoadsUntilClear) {
@@ -1479,6 +1479,46 @@ TEST(AnalyzerState, LoadReportLeavesOutPropertyCsvLoads) {
     // ...and the analyzer's lists each molecule once with the SMILES file's errors only.
     const LoadReport& report = analyzer.GetLoadReport();
     EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "phenol"}));
+    ASSERT_EQ(report.GetErrors().size(), 1U);
+    EXPECT_EQ(report.GetErrors()[0].row, 2U);
+}
+
+TEST(AnalyzerState, DirectAddsAppearOnceEachInTheLoadReport) {
+    OEChem::OEGraphMol mol;
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO.Cl"));
+    Analyzer analyzer;
+
+    analyzer.AddMolecule("CCCCN.Cl", "amine");
+    EXPECT_EQ(analyzer.AddMolecule(mol), "molecule_1");
+    // Refused adds throw and record nothing, as oemmpa's add_molecule did.
+    EXPECT_THROW(analyzer.AddMolecule("not-a-smiles", "bad"), InvalidMoleculeError);
+    EXPECT_THROW(analyzer.AddMolecule("CCC", "amine"), DuplicateIdError);
+
+    const LoadReport& report = analyzer.GetLoadReport();
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"amine", "molecule_1"}));
+    ASSERT_EQ(report.GetAcceptedMolecules().size(), 2U);
+    EXPECT_EQ(report.GetAcceptedMolecules()[0].external_id, "amine");
+    EXPECT_EQ(report.GetAcceptedMolecules()[0].stripped_names,
+              (std::vector<std::string>{"Halides"}));
+    EXPECT_EQ(report.GetAcceptedMolecules()[1].external_id, "molecule_1");
+    EXPECT_EQ(report.GetAcceptedMolecules()[1].stripped_names,
+              (std::vector<std::string>{"Halides"}));
+    EXPECT_EQ(report.GetRejectedCount(), 0U);
+}
+
+TEST(AnalyzerState, LoadReportListsFileRowsThenDirectAddsOnce) {
+    Analyzer analyzer;
+    const TemporaryFile file(".smi", "Cc1ccccc1 toluene\nnot-a-smiles bad\nOc1ccccc1\n");
+
+    const LoadReport file_report = analyzer.AddMoleculesFromSmilesFile(file.Path());
+    analyzer.AddMolecule("CCO", "ethanol");
+    analyzer.AddMolecule("CCN");
+
+    // The file's own report holds only its rows.
+    EXPECT_EQ(file_report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "molecule_1"}));
+    const LoadReport& report = analyzer.GetLoadReport();
+    EXPECT_EQ(report.GetAcceptedIds(),
+              (std::vector<std::string>{"toluene", "molecule_1", "ethanol", "molecule_2"}));
     ASSERT_EQ(report.GetErrors().size(), 1U);
     EXPECT_EQ(report.GetErrors()[0].row, 2U);
 }

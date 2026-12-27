@@ -107,10 +107,7 @@ std::unique_ptr<AnalysisMethod> make_analysis_method(const std::string& method_n
     throw InvalidQueryError("unsupported analysis method: " + method_name);
 }
 
-void append_load_report(LoadReport& into, const LoadReport& from) {
-    for (const AcceptedMolecule& accepted : from.GetAcceptedMolecules()) {
-        into.RecordAccepted(accepted.external_id, accepted.stripped_names);
-    }
+void append_load_errors(LoadReport& into, const LoadReport& from) {
     for (const LoadError& error : from.GetErrors()) {
         into.RecordRejected(error.row, error.message);
     }
@@ -347,6 +344,9 @@ std::string Analyzer::CommitMolecule(const MoleculeRecord& record, std::string i
     molecules_.push_back(record);
     external_ids_[external_id] = internal_id;
     input_smiles_[external_id] = std::move(input_smiles);
+    // Every accepted molecule, direct or from a file, is recorded here and
+    // only here, so a file row is listed once.
+    load_report_.RecordAccepted(external_id, record.GetStrippedNames());
     ++next_internal_id_;
     analyzed_ = false;
     return external_id;
@@ -380,7 +380,8 @@ LoadReport Analyzer::AddMoleculesFromSmilesFile(const std::string& path,
             }
             report.RecordAccepted(external_id, molecules_.back().GetStrippedNames());
         });
-    append_load_report(load_report_, report);
+    // CommitMolecule has already recorded the accepted rows.
+    append_load_errors(load_report_, report);
     return report;
 }
 
