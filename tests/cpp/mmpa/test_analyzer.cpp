@@ -2162,7 +2162,7 @@ TEST(FragmentationUpdate, SetsEachField) {
     Analyzer analyzer;
     FragmentationUpdate update;
     update.min_cuts = 2U;
-    update.max_cuts = 3U;
+    update.max_cuts = 4U;
     update.max_cut_bonds = 15U;
     update.max_up_enumerations = 7U;
     update.max_heavy_atoms = 50;
@@ -2172,7 +2172,7 @@ TEST(FragmentationUpdate, SetsEachField) {
     analyzer.ConfigureFragmentation(update);
     const FragmentationSettings& settings = analyzer.GetFragmentationSettings();
     EXPECT_EQ(settings.min_cuts, 2U);
-    EXPECT_EQ(settings.max_cuts, 3U);
+    EXPECT_EQ(settings.max_cuts, 4U);
     EXPECT_EQ(settings.max_cut_bonds, 15U);
     EXPECT_EQ(settings.max_up_enumerations, 7U);
     EXPECT_EQ(settings.max_heavy_atoms, std::optional<unsigned int>(50U));
