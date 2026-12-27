@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
+
+vallis-chem 0.9.0 adds the superposition of two sets of points to `geometry`, and
+to the internal sequence library an alignment that knows where a chain is broken.
+There are no breaking changes.
 
 ### Added
 

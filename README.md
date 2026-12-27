@@ -1881,6 +1881,21 @@ test the exact distance. Points with a non-finite coordinate are left out. A
 center with a non-finite coordinate, or a reach that is negative or not finite,
 returns nothing.
 
+`superpose_points(reference, mobile, weights)` finds the rotation and
+translation that bring the `mobile` points closest to the `reference` points
+(Kabsch's method). The two lists hold as many points in the same order, and
+neither is changed: the result holds the motion, to apply to any point, and the
+RMSD that is left. The motion never reflects: a set and its mirror image are
+brought as close as a rotation can bring them. The weights are optional, one for
+each pair of points. Only their ratios count, a pair of weight 0 has no
+influence, and the RMSD is weighted too.
+
+One point, two points and points on a line are superposed as well, but they do
+not fix the whole rotation. For two points, or points on a line, the turn about
+the line is arbitrary: it is the same for the same input, but can change with
+its last digits, so do not apply such a motion to points off the line. One point
+gives a translation only.
+
 ### Python
 
 ```python
@@ -1893,6 +1908,30 @@ near = grid.candidates((0.0, 0.0, 0.0), reach=4.0)  # [0, 1], a list of int
 
 A bad cell size, points that are not an `(n, 3)` array of numbers or a center
 that is not three numbers raise `ValueError`.
+
+```python
+reference = [(10.0, 5.0, 0.0), (10.0, 6.0, 0.0), (8.0, 5.0, 0.0), (10.0, 5.0, 3.0)]
+mobile = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 2.0, 0.0), (0.0, 0.0, 3.5)]
+
+fit = geometry.superpose_points(reference, mobile)
+round(fit.rmsd, 3)  # 0.212
+[round(x, 3) for x in fit.transform.apply(mobile[1])]  # [9.978, 6.015, -0.124]
+
+# Leave the last pair, which does not match, out of the fit
+fit = geometry.superpose_points(reference, mobile, weights=[1, 1, 1, 0])
+round(fit.rmsd, 3)  # 0.0
+moved = fit.transform.apply(mobile[3])
+[round(x, 3) for x in moved]  # [10.0, 5.0, 3.5]
+fit.transform.inverse().apply(moved)  # mobile[3] again, within rounding
+```
+
+`fit.transform` is a `RigidTransform`, with `rotation` (three rows) and
+`translation` as lists; it moves a point to `rotation * point + translation`.
+Each access to `fit.transform` returns a copy, as do `rotation` and
+`translation`, so changing one leaves `fit` as it was. `superpose_points` raises
+`ValueError` when there are no points, the lists differ in length, a coordinate
+or weight is not a finite number, a weight is negative, all weights are 0 or the
+coordinates are too large to compute with.
 
 ### C++
 
@@ -1911,6 +1950,24 @@ const std::vector<std::size_t> near = grid.Candidates({0.0, 0.0, 0.0}, 4.0);  //
 ```
 
 The constructor throws `std::invalid_argument` for a bad cell size.
+
+```cpp
+using vallis::chem::geometry::PointSuperposition;
+using vallis::chem::geometry::superpose_points;
+
+const std::vector<std::array<double, 3>> reference{
+    {10.0, 5.0, 0.0}, {10.0, 6.0, 0.0}, {8.0, 5.0, 0.0}, {10.0, 5.0, 3.0}};
+const std::vector<std::array<double, 3>> mobile{
+    {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 2.0, 0.0}, {0.0, 0.0, 3.5}};
+
+const PointSuperposition all = superpose_points(reference, mobile);  // all.rmsd is 0.212
+const PointSuperposition fit = superpose_points(reference, mobile, {1.0, 1.0, 1.0, 0.0});
+const std::array<double, 3> moved = fit.transform.Apply(mobile[3]);  // {10.0, 5.0, 3.5}
+const std::array<double, 3> back = fit.transform.Inverse().Apply(moved);  // mobile[3]
+```
+
+`superpose_points` throws `std::invalid_argument` where Python raises
+`ValueError`.
 
 ## hierarchy
 
