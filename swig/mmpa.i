@@ -291,6 +291,91 @@ VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::Transform)
 %template(SeriesNetworkNodeVector) std::vector<vallis::chem::mmpa::SeriesNetworkNode>;
 %template(SeriesNetworkEdgeVector) std::vector<vallis::chem::mmpa::SeriesNetworkEdge>;
 
+// A function returning one of the *List element types by value hands Python the
+// *List proxy, owning the moved vector, instead of SWIG's default tuple: the API
+// map names the *List class as the return type, later tasks give it to_dicts and
+// the Arrow stream, and moving the vector is cheaper than converting each element.
+// These follow the %template lines, whose own out typemap they replace.
+%define VALLIS_MMPA_RETURN_LIST(TYPE)
+%typemap(out) std::vector<TYPE> {
+    $result = SWIG_NewPointerObj(new std::vector<TYPE>(std::move($1)), $&1_descriptor,
+                                 SWIG_POINTER_OWN);
+}
+%enddef
+VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::MatchedPair)
+VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::Transform)
+VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::GeneratedProduct)
+VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::TransformStatistics)
+VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::RuleEnvironmentStatistics)
+VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::Series)
+VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::QueryEnvironment)
+
+// ============================================================================
+// Copy-in for the GIL-released wrappers
+// ============================================================================
+// A wrapper that releases the GIL must not read a Python-owned aggregate in
+// place: another thread may set one of its string fields or append to it while
+// the C++ call runs, which frees or moves the storage the call is reading. So
+// every option struct or vector such a wrapper takes by const reference reaches
+// the call as a copy taken while the GIL is still held, the rule oemmpa kept by
+// taking those arguments by value. tests/python/mmpa/test_mmpa_gil_release.py
+// checks the generated wrappers.
+//
+// Two Python-owned arguments are not copied. The Analyzer DuckDBStore::
+// SaveAnalyzer reads is the subject of the call, as `self` is for the other
+// wrappers (oemmpa's Analyzer::SaveTo had it as `self`). A Desalter has no
+// Python mutator, so a concurrent read cannot see it change.
+//
+// The option structs are small, so their copy applies wherever they are passed.
+%define VALLIS_MMPA_COPY_IN(TYPE)
+%typemap(in) const TYPE& (void* argp = 0, int res = 0, TYPE copy) {
+    res = SWIG_ConvertPtr($input, &argp, $descriptor(TYPE*), 0);
+    if (!SWIG_IsOK(res)) {
+        %argument_fail(res, "$type", $symname, $argnum);
+    }
+    if (!argp) {
+        %argument_nullref("$type", $symname, $argnum);
+    }
+    copy = *%reinterpret_cast(argp, TYPE*);
+    $1 = &copy;
+}
+%enddef
+VALLIS_MMPA_COPY_IN(vallis::chem::mmpa::SmilesFileOptions)
+VALLIS_MMPA_COPY_IN(vallis::chem::mmpa::GenerateOptions)
+VALLIS_MMPA_COPY_IN(vallis::chem::mmpa::OpportunityOptions)
+VALLIS_MMPA_COPY_IN(vallis::chem::mmpa::ExperimentalUncertainty)
+VALLIS_MMPA_COPY_IN(vallis::chem::mmpa::KramerConfig)
+
+// A vector can be large, so it is copied only for the parameters of GIL-released
+// wrappers: the typemap is named by parameter, applied just before the header
+// that declares them and cleared after it (transform_application.h, which does
+// not release the GIL, also has a `transforms` parameter). A Python list is
+// already converted into a fresh vector the wrapper owns, so only a *List or
+// *Vector proxy, which SWIG would otherwise pass in place, is copied.
+%define VALLIS_MMPA_COPY_IN_VECTOR(TYPE, NAME)
+%typemap(in) const std::vector<TYPE>& NAME (int res = SWIG_OLDOBJ, std::vector<TYPE> copy) {
+    std::vector<TYPE>* ptr = 0;
+    res = swig::asptr($input, &ptr);
+    if (!SWIG_IsOK(res)) {
+        %argument_fail(res, "$type", $symname, $argnum);
+    }
+    if (!ptr) {
+        %argument_nullref("$type", $symname, $argnum);
+    }
+    if (SWIG_IsNewObj(res)) {
+        $1 = ptr;
+    } else {
+        copy = *ptr;
+        $1 = &copy;
+    }
+}
+%typemap(freearg) const std::vector<TYPE>& NAME {
+    if (SWIG_IsNewObj(res$argnum)) {
+        delete $1;
+    }
+}
+%enddef
+
 // ============================================================================
 // GIL release opt-ins (must precede the %include of each declaring header)
 // ============================================================================
@@ -409,7 +494,9 @@ VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::Transform)
 %include "vallis/chem/mmpa/query_options.h"
 %include "vallis/chem/mmpa/uncertainty.h"
 %include "vallis/chem/mmpa/kramer.h"
+VALLIS_MMPA_COPY_IN_VECTOR(vallis::chem::mmpa::Transform, transforms)
 %include "vallis/chem/mmpa/statistics.h"
+%clear const std::vector<vallis::chem::mmpa::Transform>& transforms;
 %include "vallis/chem/mmpa/objective.h"
 %include "vallis/chem/mmpa/rule_environment_statistics.h"
 %include "vallis/chem/mmpa/rule_selection.h"
@@ -438,8 +525,12 @@ VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::Transform)
 %feature("valuewrapper") vallis::chem::mmpa::Opportunity;
 %include "vallis/chem/mmpa/opportunity.h"
 %include "vallis/chem/mmpa/analysis_summary.h"
+VALLIS_MMPA_COPY_IN_VECTOR(std::string, properties)
+VALLIS_MMPA_COPY_IN_VECTOR(std::string, property_columns)
 %include "vallis/chem/mmpa/analyzer.h"
 // VALLIS_MMPA_STORE_EXPORT expands to a GCC visibility attribute, which SWIG's
 // parser rejects; to SWIG it is nothing. The compiler still sees the header's.
 #define __attribute__(x)
 %include "vallis/chem/mmpa/duckdb_store.h"
+%clear const std::vector<std::string>& properties;
+%clear const std::vector<std::string>& property_columns;
