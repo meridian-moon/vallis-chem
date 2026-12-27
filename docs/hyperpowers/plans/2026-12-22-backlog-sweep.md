@@ -1424,6 +1424,8 @@ Correction (2026-12-27), Task 52: the bundle also goes from 0.1.0 to 0.2.0. Chim
 
 Correction (2026-12-26), Task 53: the Unknown is settled. Neither file pins `openeye-toolkits`, and oeselect 1.4.1, which the unpinned requirement installs today, already requires `openeye-toolkits>=2026.1`, as vallis-chem 0.7.0 does, so the swap does not raise the floor. The same holds for Task 54.
 
+Correction (2026-12-27), Task 53: Step 3 cannot fully pass. `tests/floe_tests/test_ternary_complex_prep.py` fails on `master` too, because the floe script has no main block and two of its input files were never committed, and `test-cubes` runs that test as well. The check is that every other test passes and that this one fails the same way before and after.
+
 ### Task 54: posit-bms
 
 **Risk tier:** standard — dependency swap with one unmapped name
@@ -1443,6 +1445,8 @@ Correction (2026-12-26), Task 53: the Unknown is settled. Neither file pins `ope
 - [ ] **Step 4: Commit** — `build: use vallis.chem.select instead of oeselect`
 
 Correction (2026-12-26), Task 54: `get_residue_selector_set` maps to `select.str_selector_set(mol, selection)`, not `selector_set`. Its results go to `OEProteinFlexOptions.SetResidueID`, which takes a string and raises `TypeError` for a `Selector`.
+
+Correction (2026-12-27), Task 54: the selection branch of `optimize.py` also calls `du.GetComponents(du, du_mol, ...)`, which raises `TypeError`; the port corrects the call, because the branch and its test cannot run otherwise. `Select` needs a molecule, so `begin` validates the string with `select.parse` and keeps the string.
 
 ### Task 55: oeifd
 
