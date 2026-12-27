@@ -5,7 +5,9 @@
 #include "vallis/chem/mmpa/fragment_smiles.h"
 #include "vallis/chem/mmpa/molecule_record.h"
 
+#include <cstddef>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -281,7 +283,41 @@ const std::string& GeneratedProduct::GetSmiles() const { return smiles_; }
 
 const std::string& GeneratedProduct::GetTransformSmiles() const { return transform_smiles_; }
 
+GeneratedProduct::GeneratedProduct(std::string smiles, std::string transform_smiles,
+                                   unsigned int evidence_count,
+                                   std::optional<TransformStatistics> statistics,
+                                   std::optional<std::vector<std::string>> known_product_ids,
+                                   Aggregation aggregation)
+    : smiles_(std::move(smiles)),
+      transform_smiles_(std::move(transform_smiles)),
+      evidence_count_(evidence_count),
+      statistics_(std::move(statistics)),
+      known_product_ids_(std::move(known_product_ids)),
+      aggregation_(aggregation) {}
+
 unsigned int GeneratedProduct::GetEvidenceCount() const { return evidence_count_; }
+
+const std::optional<TransformStatistics>& GeneratedProduct::GetStatistics() const {
+    return statistics_;
+}
+
+Aggregation GeneratedProduct::GetAggregation() const { return aggregation_; }
+
+const std::optional<std::vector<std::string>>& GeneratedProduct::GetKnownProductIds() const {
+    return known_product_ids_;
+}
+
+bool GeneratedProduct::IsKnownProduct() const {
+    return known_product_ids_.has_value() && !known_product_ids_->empty();
+}
+
+std::optional<double> GeneratedProduct::PredictedDelta(
+    std::optional<Aggregation> aggregation) const {
+    if (!statistics_.has_value()) {
+        return std::nullopt;
+    }
+    return statistics_->PredictedDelta(aggregation.value_or(aggregation_));
+}
 
 std::vector<TransformProduct> TransformApplicator::ApplySmirks(const std::string& source_smiles,
                                                                const std::string& transform_smirks,
@@ -365,22 +401,45 @@ std::vector<GeneratedProduct> TransformApplicator::GenerateProducts(
     if (desalter != nullptr) {
         working = desalter->Desalt(source_mol).mol;
     }
-    if (working.NumAtoms() == 0) {
+
+    std::vector<const Transform*> selected;
+    selected.reserve(transforms.size());
+    for (const Transform& transform : transforms) {
+        selected.push_back(&transform);
+    }
+
+    std::vector<GeneratedProduct> results;
+    std::vector<detail::ProductRow> rows =
+        detail::generate_product_rows(working, selected, options);
+    results.reserve(rows.size());
+    for (detail::ProductRow& row : rows) {
+        const Transform& transform = *selected[row.transform];
+        results.emplace_back(std::move(row.smiles), transform.GetTransformSmiles(),
+                             transform.GetEvidenceCount(), std::nullopt, std::nullopt);
+    }
+    return results;
+}
+
+std::vector<detail::ProductRow> detail::generate_product_rows(
+    const OEChem::OEMolBase& source, const std::vector<const Transform*>& transforms,
+    const GenerationOptions& options) {
+    if (source.NumAtoms() == 0) {
         throw InvalidMoleculeError("molecule has no atoms");
     }
 
     std::set<std::pair<std::string, std::string>> seen_products;
-    std::vector<GeneratedProduct> results;
+    std::vector<ProductRow> rows;
 
-    for (const Transform& transform : transforms) {
-        const unsigned int evidence_count = transform.GetEvidenceCount();
-        if (evidence_count < options.GetMinEvidence()) {
+    for (std::size_t position = 0; position < transforms.size(); ++position) {
+        const Transform& transform = *transforms[position];
+        if (transform.GetEvidenceCount() < options.GetMinEvidence()) {
             continue;
         }
 
         std::vector<TransformProduct> products;
         try {
-            products = ApplyVariableTransform(working, transform.GetTransformSmiles());
+            products =
+                TransformApplicator::ApplyVariableTransform(source, transform.GetTransformSmiles());
         } catch (const InvalidQueryError&) {
             if (options.GetSkipUnsupportedTransforms()) {
                 continue;
@@ -399,17 +458,15 @@ std::vector<GeneratedProduct> TransformApplicator::GenerateProducts(
         }
 
         for (const TransformProduct& product : products) {
-            const std::pair<std::string, std::string> product_key = {
-                product.GetSmiles(), transform.GetTransformSmiles()};
-            if (!seen_products.insert(product_key).second) {
+            if (!seen_products.emplace(product.GetSmiles(), transform.GetTransformSmiles())
+                     .second) {
                 continue;
             }
-            results.emplace_back(product.GetSmiles(), transform.GetTransformSmiles(),
-                                 evidence_count);
+            rows.push_back(ProductRow{position, product.GetSmiles()});
         }
     }
 
-    return results;
+    return rows;
 }
 
 } // namespace vallis::chem::mmpa

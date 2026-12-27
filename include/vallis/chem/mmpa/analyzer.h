@@ -3,6 +3,7 @@
 
 #include "vallis/chem/desalt/desalter.h"
 #include "vallis/chem/mmpa/analysis_method.h"
+#include "vallis/chem/mmpa/analysis_summary.h"
 #include "vallis/chem/mmpa/fragmentation_settings.h"
 #include "vallis/chem/mmpa/fragmenter.h"
 #include "vallis/chem/mmpa/input_files.h"
@@ -10,18 +11,22 @@
 #include "vallis/chem/mmpa/matched_pair.h"
 #include "vallis/chem/mmpa/molecule_record.h"
 #include "vallis/chem/mmpa/objective.h"
+#include "vallis/chem/mmpa/opportunity.h"
 #include "vallis/chem/mmpa/pair_query.h"
 #include "vallis/chem/mmpa/query_options.h"
 #include "vallis/chem/mmpa/ring_perception.h"
 #include "vallis/chem/mmpa/series.h"
 #include "vallis/chem/mmpa/transform.h"
+#include "vallis/chem/mmpa/transform_application.h"
 #include "vallis/chem/mmpa/transform_query.h"
 
 #include <oechem.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -250,19 +255,66 @@ public:
 
     /// \brief A chainable query over the analyzed pairs, with default query options.
     ///
-    /// The query owns one copy of the pairs, shared by every query chained
-    /// from it.
+    /// The pairs are computed once per analysis and shared, read-only, by
+    /// every query over them; Analyze() starts a new list.
     ///
     /// \throws AnalysisStateError If Analyze() has not succeeded since the last mutation.
     PairQuery QueryPairs() const;
 
     /// \brief A chainable query over the analyzed transforms, with default query options.
     ///
+    /// The transforms are computed once per analysis and shared, as QueryPairs' pairs are.
+    ///
     /// \param objective When set, its property's statistics are attached with
     ///        its direction and aggregation, as oemmpa's objective view did.
     /// \throws AnalysisStateError If Analyze() has not succeeded since the last mutation.
     /// \throws std::invalid_argument When objective->Validate() refuses the objective.
     TransformQuery QueryTransforms(const std::optional<Objective>& objective = std::nullopt) const;
+
+    /// \brief Counts of the analysis: oemmpa's ``AnalysisResult.summary()``.
+    ///
+    /// The pairs and transforms are those of GetPairs() and GetTransforms(),
+    /// the series those of GetSeries(), and the properties GetPropertyNames().
+    ///
+    /// \throws AnalysisStateError If Analyze() has not succeeded since the last mutation.
+    AnalysisSummary GetSummary() const;
+
+    /// \brief Products of applying the analysed transforms to a molecule.
+    ///
+    /// oemmpa's ``AnalysisResult.generate``. With an objective, only the
+    /// transforms whose predicted delta improves it are applied, best first,
+    /// and each product carries its transform's statistics. The source is
+    /// desalted as added molecules are. Each product lists the analysed
+    /// molecules whose input SMILES, canonicalized, is the product's SMILES,
+    /// in the order they were added; that lookup is built by the first call
+    /// after the molecules change.
+    ///
+    /// \param source Source molecule SMILES.
+    /// \param options Objective, evidence floor and transforms to apply.
+    /// \returns Products in transform order, one per distinct (SMILES, transform).
+    /// \throws std::invalid_argument When options.Validate() refuses the options.
+    /// \throws AnalysisStateError If Analyze() has not succeeded since the last mutation.
+    /// \throws InvalidMoleculeError When the source cannot be read.
+    /// \throws InvalidQueryError, RingPerceptionError For an unsupported
+    ///     transform when options.skip_unsupported is false.
+    std::vector<GeneratedProduct> Generate(const std::string& source,
+                                           const GenerateOptions& options = {}) const;
+
+    /// \brief The improving transforms, products and observed pairs for one molecule.
+    ///
+    /// oemmpa's ``AnalysisResult.opportunities``. A source that is an
+    /// analysed molecule's ID uses that molecule's input SMILES and its own
+    /// outgoing pairs; any other source is SMILES, labelled
+    /// options.source_id, and draws on every pair. As in oemmpa, the rules
+    /// are ranked by the average whatever the objective's aggregation, and
+    /// the products are generated with the objective's aggregation.
+    ///
+    /// \throws std::invalid_argument When options.Validate() refuses the options.
+    /// \throws AnalysisStateError If Analyze() has not succeeded since the last mutation.
+    /// \throws InvalidMoleculeError When a non-ID source cannot be read.
+    /// \throws MissingPropertyError When a candidate pair lacks the property.
+    Opportunity FindOpportunities(const std::string& source,
+                                  const OpportunityOptions& options = {}) const;
 
     /// \brief Return the matched molecular series of the analysed index (the baseline view).
     ///
@@ -365,6 +417,25 @@ private:
                           std::optional<std::vector<std::string>> cut_smarts);
     std::vector<MatchedPair> InjectProperties(std::vector<MatchedPair> pairs) const;
 
+    /// Canonical input SMILES to the IDs of the molecules that have it.
+    using KnownProductIndex = std::unordered_map<std::string, std::vector<std::string>>;
+    struct AnalysisCache;
+
+    /// The default-option pairs, transforms and known-product lookup of the
+    /// current analysis, each built by its first caller.
+    std::shared_ptr<const std::vector<MatchedPair>> SharedPairs() const;
+    std::shared_ptr<const std::vector<Transform>> SharedTransforms() const;
+    std::shared_ptr<const KnownProductIndex> SharedKnownProducts() const;
+    /// The cache, emptied first if it belongs to an earlier analysis; the
+    /// caller holds its mutex.
+    AnalysisCache& CurrentCache() const;
+    const std::shared_ptr<const std::vector<MatchedPair>>& CachedPairs() const;
+
+    /// Generate's body, for a query already filtered and ranked.
+    std::vector<GeneratedProduct> GenerateFromQuery(const std::string& source_smiles,
+                                                    const TransformQuery& query, int min_evidence,
+                                                    bool skip_unsupported) const;
+
     std::unique_ptr<AnalysisMethod> method_;
     std::string method_name_;
     // Internal IDs count from 1 and advance only when a record is pushed, so
@@ -394,6 +465,24 @@ private:
     std::unique_ptr<AnalysisMethod> series_method_;
     // The auxiliary pass's workers in the last Analyze, or 0 when it ran none.
     unsigned int series_worker_count_ = 0;
+    // Counts successful analyses. A cache entry is valid only for the
+    // analysis it was built in, and every mutation requires a new Analyze(),
+    // so no mutator has to clear the cache itself.
+    std::uint64_t analysis_generation_ = 0;
+    // oemmpa's AnalysisResult kept its pair, transform and series queries and
+    // its known-product lookup once built, so repeated Generate and
+    // FindOpportunities calls did not recompute them; this does the same. The
+    // mutex guards the builds because the readers are const and may run on
+    // several threads; it sits behind a pointer so the analyzer stays movable.
+    struct AnalysisCache {
+        std::mutex mutex;
+        std::uint64_t generation = 0;
+        std::shared_ptr<const std::vector<MatchedPair>> pairs;
+        std::shared_ptr<const std::vector<Transform>> transforms;
+        std::shared_ptr<const KnownProductIndex> known_products;
+        std::optional<std::size_t> series_count;
+    };
+    std::unique_ptr<AnalysisCache> cache_ = std::make_unique<AnalysisCache>();
 };
 
 } // namespace vallis::chem::mmpa

@@ -474,6 +474,7 @@ set(VALLIS_CHEM_mmpa_SOURCES
     src/mmpa/memory_index.cpp
     src/mmpa/molecule_record.cpp
     src/mmpa/oe_med_chem_method.cpp
+    src/mmpa/opportunity.cpp
     src/mmpa/pair_query.cpp
     src/mmpa/pair_scoring.cpp
     src/mmpa/query_environment.cpp

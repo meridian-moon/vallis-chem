@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "vallis/chem/mmpa/matched_pair.h"
@@ -95,8 +96,25 @@ public:
     const std::vector<std::string>& GetDeltaProperties() const;
 
 private:
+    friend class Analyzer;
+
     PairQuery(std::shared_ptr<const std::vector<MatchedPair>> pairs,
               std::vector<std::size_t> indices, std::vector<std::string> delta_properties);
+
+    /// The selected pairs ``keep`` accepts, in order. oemmpa's private
+    /// ``_filter``: Analyzer::FindOpportunities narrows the pairs to a
+    /// molecule's and to the transforms that generated a product, which no
+    /// public filter expresses.
+    template <typename Predicate>
+    PairQuery Filter(Predicate keep) const {
+        std::vector<std::size_t> selected;
+        for (const std::size_t index : indices_) {
+            if (keep((*pairs_)[index])) {
+                selected.push_back(index);
+            }
+        }
+        return PairQuery(pairs_, std::move(selected), delta_properties_);
+    }
 
     /// The selected pairs whose delta is on one side of zero (sign 1 or -1)
     /// or exactly zero (sign 0).

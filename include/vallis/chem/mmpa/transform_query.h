@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "vallis/chem/mmpa/statistics.h"
@@ -114,6 +115,8 @@ public:
     Aggregation GetAggregation() const;
 
 private:
+    friend class Analyzer;
+
     using Statistics = std::optional<std::vector<TransformStatistics>>;
 
     /// A selected transform and its statistics row, NO_ROW when it has none.
@@ -127,6 +130,20 @@ private:
 
     /// This query's state with other entries.
     TransformQuery WithEntries(std::vector<Entry> entries) const;
+
+    /// The selected transforms ``keep`` accepts, in order, with this query's
+    /// statistics. oemmpa's private ``_filter``: Analyzer::FindOpportunities
+    /// keeps the rules that generated a product.
+    template <typename Predicate>
+    TransformQuery Filter(Predicate keep) const {
+        std::vector<Entry> entries;
+        for (const Entry& entry : entries_) {
+            if (keep((*transforms_)[entry.transform])) {
+                entries.push_back(entry);
+            }
+        }
+        return WithEntries(std::move(entries));
+    }
 
     /// This query when it already has statistics of ``property_name`` (or
     /// any, when it is unset), else this query with them computed.

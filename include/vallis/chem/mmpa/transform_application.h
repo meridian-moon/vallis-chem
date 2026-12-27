@@ -1,12 +1,15 @@
 #ifndef VALLIS_MMPA_TRANSFORM_APPLICATION_H
 #define VALLIS_MMPA_TRANSFORM_APPLICATION_H
 
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <oechem.h>
 
 #include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/statistics.h"
 #include "vallis/chem/mmpa/transform.h"
 
 namespace vallis::chem::desalt {
@@ -64,11 +67,27 @@ private:
 };
 
 /// \brief Product row generated from a transform collection.
+///
+/// TransformApplicator::GenerateProducts fills the SMILES, transform and
+/// evidence; Analyzer::Generate also attaches the generating transform's
+/// statistics, the aggregation they are read with and the IDs of the analysed
+/// molecules the product is, which oemmpa's Python result wrapper held.
 class GeneratedProduct {
 public:
     GeneratedProduct() = default;
     GeneratedProduct(const std::string& smiles, const std::string& transform_smiles,
                      unsigned int evidence_count);
+
+    /// \brief A product row with prediction and known-product metadata.
+    ///
+    /// \param statistics The generating transform's statistics row, if any.
+    /// \param known_product_ids Analysed molecules matching the product, or
+    ///     unset when no lookup was made.
+    /// \param aggregation Statistic PredictedDelta reads by default.
+    GeneratedProduct(std::string smiles, std::string transform_smiles, unsigned int evidence_count,
+                     std::optional<TransformStatistics> statistics,
+                     std::optional<std::vector<std::string>> known_product_ids,
+                     Aggregation aggregation = Aggregation::AVG);
 
     /// \brief Canonical product SMILES.
     ///
@@ -85,10 +104,36 @@ public:
     /// \returns Transform evidence count.
     unsigned int GetEvidenceCount() const;
 
+    /// \brief The generating transform's statistics, unset when none were attached.
+    const std::optional<TransformStatistics>& GetStatistics() const;
+
+    /// \brief Statistic PredictedDelta reads when not given one.
+    Aggregation GetAggregation() const;
+
+    /// \brief Analysed molecules whose input SMILES is this product.
+    ///
+    /// Unset when no lookup was made, as for GenerateProducts; empty when
+    /// the lookup found none. Python's ``to_dict`` adds the known-product
+    /// keys only when it is set, as oemmpa's did.
+    const std::optional<std::vector<std::string>>& GetKnownProductIds() const;
+
+    /// \brief Whether any analysed molecule matches this product.
+    bool IsKnownProduct() const;
+
+    /// \brief The predicted property delta from the attached statistics.
+    ///
+    /// \param aggregation Statistic to read, or unset for GetAggregation().
+    /// \returns The prediction, or unset when no statistics are attached.
+    std::optional<double> PredictedDelta(
+        std::optional<Aggregation> aggregation = std::nullopt) const;
+
 private:
     std::string smiles_;
     std::string transform_smiles_;
     unsigned int evidence_count_ = 0;
+    std::optional<TransformStatistics> statistics_;
+    std::optional<std::vector<std::string>> known_product_ids_;
+    Aggregation aggregation_ = Aggregation::AVG;
 };
 
 /// \brief Applies chemically explicit molecular transforms.
@@ -224,6 +269,31 @@ public:
         const GenerationOptions& options = GenerationOptions(),
         const desalt::Desalter* desalter = nullptr);
 };
+
+namespace detail {
+
+/// \brief A product of one transform, by the transform's position in the input.
+struct ProductRow {
+    std::size_t transform;
+    std::string smiles;
+};
+
+/// \brief The generation loop of GenerateProducts, over transforms named by pointer.
+///
+/// The one implementation behind both GenerateProducts overloads and
+/// Analyzer::Generate, which applies a TransformQuery's selection without
+/// copying its transforms into a vector first.
+///
+/// \param source Source molecule, already desalted.
+/// \param transforms Candidate transforms, none null, in application order.
+/// \param options Generation options.
+/// \returns One row per distinct (product SMILES, transform), in order.
+/// \throws As GenerateProducts.
+std::vector<ProductRow> generate_product_rows(const OEChem::OEMolBase& source,
+                                              const std::vector<const Transform*>& transforms,
+                                              const GenerationOptions& options);
+
+} // namespace detail
 
 } // namespace vallis::chem::mmpa
 

@@ -15,7 +15,9 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
+#include <unordered_set>
 #include <utility>
 
 namespace vallis::chem::mmpa {
@@ -393,6 +395,7 @@ void Analyzer::RunAnalysis(unsigned int threads) {
         series_worker_count_ = series_method->LastAnalyzeWorkerCount();
         series_method_ = std::move(series_method);
     }
+    ++analysis_generation_;
     analyzed_ = true;
 }
 
@@ -418,20 +421,127 @@ std::vector<Transform> Analyzer::GetTransforms(QueryOptions options) const {
     return detail::build_transforms(GetPairs(options));
 }
 
-PairQuery Analyzer::QueryPairs() const {
-    return PairQuery(std::make_shared<const std::vector<MatchedPair>>(GetPairs()));
-}
+PairQuery Analyzer::QueryPairs() const { return PairQuery(SharedPairs()); }
 
 TransformQuery Analyzer::QueryTransforms(const std::optional<Objective>& objective) const {
     if (objective.has_value()) {
         objective->Validate();
     }
-    TransformQuery query(std::make_shared<const std::vector<Transform>>(GetTransforms()));
+    TransformQuery query(SharedTransforms());
     if (!objective.has_value()) {
         return query;
     }
     return query.WithStatistics(objective->property_name, objective->HigherIsBetter(),
                                 objective->aggregation);
+}
+
+AnalysisSummary Analyzer::GetSummary() const {
+    RequireAnalyzed();
+    AnalysisSummary summary;
+    summary.method = method_name_;
+    summary.molecules = molecules_.size();
+    {
+        const std::lock_guard<std::mutex> lock(cache_->mutex);
+        const std::vector<MatchedPair>& pairs = *CachedPairs();
+        summary.pairs = pairs.size();
+        AnalysisCache& cache = CurrentCache();
+        if (!cache.series_count.has_value()) {
+            cache.series_count = GetSeries().size();
+        }
+        summary.series = *cache.series_count;
+        if (cache.transforms) {
+            summary.transforms = cache.transforms->size();
+        } else {
+            // The transforms group the pairs by transform SMILES, so counting
+            // the distinct SMILES sizes them without building transforms that
+            // a summary alone does not need.
+            std::unordered_set<std::string_view> transforms;
+            transforms.reserve(pairs.size());
+            for (const MatchedPair& pair : pairs) {
+                transforms.insert(pair.GetTransformSmiles());
+            }
+            summary.transforms = transforms.size();
+        }
+    }
+    summary.properties = GetPropertyNames();
+    return summary;
+}
+
+std::vector<GeneratedProduct> Analyzer::Generate(const std::string& source,
+                                                 const GenerateOptions& options) const {
+    const std::optional<Objective> objective = options.ResolveObjective();
+    RequireAnalyzed();
+    TransformQuery query = options.transforms.has_value() ? *options.transforms : QueryTransforms();
+    if (objective.has_value()) {
+        // oemmpa recomputed the statistics even for a query that had them:
+        // with_statistics keeps the query's direction, and improves takes
+        // the objective's.
+        query = query.WithStatistics(objective->property_name, std::nullopt, objective->aggregation)
+                    .Improves(objective->property_name, objective->HigherIsBetter());
+    }
+    return GenerateFromQuery(source, query, options.min_evidence, options.skip_unsupported);
+}
+
+Opportunity Analyzer::FindOpportunities(const std::string& source,
+                                        const OpportunityOptions& options) const {
+    const Objective objective = options.ResolveObjective();
+    const std::string& property = objective.property_name;
+    const bool higher_is_better = objective.HigherIsBetter();
+
+    const TransformQuery transforms(SharedTransforms());
+
+    std::string molecule_id;
+    std::string source_smiles;
+    PairQuery outgoing(SharedPairs());
+    const auto indexed = input_smiles_.find(source);
+    if (indexed != input_smiles_.end()) {
+        molecule_id = source;
+        source_smiles = indexed->second;
+        outgoing = outgoing.Filter([&molecule_id](const MatchedPair& pair) {
+            return pair.GetSourceExternalId() == molecule_id;
+        });
+    } else {
+        molecule_id = options.source_id.value_or(source);
+        source_smiles = source;
+    }
+
+    // oemmpa gave the rules no aggregation, so they read the average.
+    TransformQuery rules =
+        transforms.WithStatistics(property, higher_is_better).Improves(property, higher_is_better);
+    // oemmpa's generate recomputed the rules' statistics with the objective's
+    // aggregation and filtered them again. The rows are per transform, so for
+    // the average that returns the rules unchanged and only another
+    // aggregation needs the second pass.
+    const TransformQuery generation =
+        objective.aggregation == rules.GetAggregation()
+            ? rules
+            : rules.WithStatistics(property, std::nullopt, objective.aggregation)
+                  .Improves(property, higher_is_better);
+    std::vector<GeneratedProduct> products = GenerateFromQuery(
+        source_smiles, generation, options.min_evidence, options.skip_unsupported);
+
+    // Views into the products' strings; read before the products are moved.
+    std::unordered_set<std::string_view> applied;
+    applied.reserve(products.size());
+    for (const GeneratedProduct& product : products) {
+        applied.insert(product.GetTransformSmiles());
+    }
+    rules = rules.Filter([&applied](const Transform& transform) {
+        return applied.contains(transform.GetTransformSmiles());
+    });
+    PairQuery improving = outgoing.WithDelta(property)
+                              .Improves(property, higher_is_better)
+                              .Filter([&applied](const MatchedPair& pair) {
+                                  return applied.contains(pair.GetTransformSmiles());
+                              });
+
+    return Opportunity{
+        .molecule_id = std::move(molecule_id),
+        .source_smiles = std::move(source_smiles),
+        .pairs = std::move(improving),
+        .products = std::move(products),
+        .rules = std::move(rules),
+    };
 }
 
 std::vector<Series> Analyzer::GetSeries() const { return GetSeries(false); }
@@ -550,6 +660,114 @@ void Analyzer::CommitFragmenter(const Fragmenter& fragmenter,
     method_->SetFragmenter(fragmenter);
     fragmentation_settings_ = std::move(settings);
     analyzed_ = false;
+}
+
+Analyzer::AnalysisCache& Analyzer::CurrentCache() const {
+    if (cache_->generation != analysis_generation_) {
+        cache_->pairs.reset();
+        cache_->transforms.reset();
+        cache_->known_products.reset();
+        cache_->series_count.reset();
+        cache_->generation = analysis_generation_;
+    }
+    return *cache_;
+}
+
+const std::shared_ptr<const std::vector<MatchedPair>>& Analyzer::CachedPairs() const {
+    AnalysisCache& cache = CurrentCache();
+    if (!cache.pairs) {
+        cache.pairs = std::make_shared<const std::vector<MatchedPair>>(
+            InjectProperties(method_->GetPairs(QueryOptions())));
+    }
+    return cache.pairs;
+}
+
+std::shared_ptr<const std::vector<MatchedPair>> Analyzer::SharedPairs() const {
+    RequireAnalyzed();
+    const std::lock_guard<std::mutex> lock(cache_->mutex);
+    return CachedPairs();
+}
+
+std::shared_ptr<const std::vector<Transform>> Analyzer::SharedTransforms() const {
+    RequireAnalyzed();
+    const std::lock_guard<std::mutex> lock(cache_->mutex);
+    AnalysisCache& cache = CurrentCache();
+    if (!cache.transforms) {
+        // build_transforms takes the pairs by value, so the shared list is copied, not moved.
+        cache.transforms = std::make_shared<const std::vector<Transform>>(
+            detail::build_transforms(*CachedPairs()));
+    }
+    return cache.transforms;
+}
+
+std::shared_ptr<const Analyzer::KnownProductIndex> Analyzer::SharedKnownProducts() const {
+    RequireAnalyzed();
+    const std::lock_guard<std::mutex> lock(cache_->mutex);
+    AnalysisCache& cache = CurrentCache();
+    if (cache.known_products) {
+        return cache.known_products;
+    }
+    auto index = std::make_shared<KnownProductIndex>();
+    index->reserve(molecules_.size());
+    OEChem::OEGraphMol mol;
+    std::string canonical;
+    // Record order, which is the order molecules were added, as oemmpa's
+    // dict kept them; input_smiles_ is sorted by ID and would reorder them.
+    for (const MoleculeRecord& record : molecules_) {
+        const std::string& id = record.GetExternalId();
+        const std::string& smiles = input_smiles_.at(id);
+        // _query.py's _canonical_smiles: OECreateSmiString's default flags,
+        // or the input as given when it does not parse.
+        mol.Clear();
+        if (OEChem::OESmilesToMol(mol, smiles)) {
+            OEChem::OECreateSmiString(canonical, mol);
+        } else {
+            canonical = smiles;
+        }
+        (*index)[canonical].push_back(id);
+    }
+    cache.known_products = std::move(index);
+    return cache.known_products;
+}
+
+std::vector<GeneratedProduct> Analyzer::GenerateFromQuery(const std::string& source_smiles,
+                                                          const TransformQuery& query,
+                                                          int min_evidence,
+                                                          bool skip_unsupported) const {
+    GenerationOptions generation;
+    generation.SetMinEvidence(static_cast<unsigned int>(min_evidence));
+    generation.SetSkipUnsupportedTransforms(skip_unsupported);
+    // Desalted with the analyzer's desalter, as the stored molecules were.
+    const MoleculeRecord source = MoleculeRecord::FromSmiles(0, source_smiles, "", desalter_.get());
+
+    std::vector<const Transform*> transforms;
+    transforms.reserve(query.Size());
+    for (std::size_t index = 0; index < query.Size(); ++index) {
+        transforms.push_back(&query.Get(index));
+    }
+    std::vector<detail::ProductRow> rows =
+        detail::generate_product_rows(source.GetMol(), transforms, generation);
+
+    const std::shared_ptr<const KnownProductIndex> known = SharedKnownProducts();
+    std::vector<GeneratedProduct> products;
+    products.reserve(rows.size());
+    for (detail::ProductRow& row : rows) {
+        const Transform& transform = *transforms[row.transform];
+        const TransformStatistics* statistics = query.FindStatistics(row.transform);
+        const auto ids = known->find(row.smiles);
+        std::vector<std::string> known_ids;
+        if (ids != known->end()) {
+            known_ids = ids->second;
+        }
+        std::optional<TransformStatistics> row_statistics;
+        if (statistics != nullptr) {
+            row_statistics = *statistics;
+        }
+        products.emplace_back(std::move(row.smiles), transform.GetTransformSmiles(),
+                              transform.GetEvidenceCount(), std::move(row_statistics),
+                              std::move(known_ids), query.GetAggregation());
+    }
+    return products;
 }
 
 std::vector<MatchedPair> Analyzer::InjectProperties(std::vector<MatchedPair> pairs) const {
