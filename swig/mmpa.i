@@ -895,12 +895,6 @@ VALLIS_MMPA_COPY_IN_VECTOR(vallis::chem::mmpa::Transform, transforms)
 %include "vallis/chem/mmpa/dmcss_method.h"
 %include "vallis/chem/mmpa/oe_med_chem_method.h"
 %include "vallis/chem/mmpa/wize_pair_z_method.h"
-// Opportunity holds a PairQuery and a TransformQuery, so it has no default
-// constructor, but SWIG cannot see that through the implicit declaration: tell
-// it, and have the wrapper hold a returned Opportunity without default-
-// constructing one.
-%nodefaultctor vallis::chem::mmpa::Opportunity;
-%feature("valuewrapper") vallis::chem::mmpa::Opportunity;
 %include "vallis/chem/mmpa/opportunity.h"
 %include "vallis/chem/mmpa/analysis_summary.h"
 VALLIS_MMPA_COPY_IN_VECTOR(std::string, properties)
@@ -1032,19 +1026,13 @@ def add_molecules(self, molecules):
     :param molecules: Rows that are each a SMILES string, a ``(molecule, id)``
         tuple or a mapping with ``smiles`` and an optional ``id``.
     :returns: A :class:`LoadReport` of this call's rows; a failed row does not
-        stop the rows after it.
+        stop the rows after it, and is also recorded in
+        :meth:`get_load_report`. An error raised by ``molecules`` itself
+        propagates, as in oemmpa.
     """
-    report = LoadReport()
-    for row_number, row in enumerate(molecules, start=1):
-        try:
-            molecule, molecule_id = _molecule_row(row)
-            accepted_id = self.add_molecule(molecule, molecule_id)
-        except Exception as exc:  # noqa: BLE001 - one bad row is recorded, never aborts the load
-            report.record_rejected(row_number, str(exc))
-        else:
-            report.record_accepted(
-                accepted_id, _mmpa_ext.Analyzer_get_stripped_names(self, accepted_id))
-    return report
+    from vallis.chem.mmpa._loading import coerce_molecule_row, load_rows
+
+    return load_rows(self, enumerate(molecules, start=1), coerce_molecule_row)
 
 def add_molecules_from_smiles_file(self, path, *, delimiter="whitespace", has_header=False):
     """Add the molecules of a SMILES file, recording each row that fails.
@@ -1077,7 +1065,8 @@ def add_molecules_from_dataframe(self, frame, smiles_column, id_column=None,
     :param id_column: Column of external IDs, or ``None`` to generate them.
     :param property_columns: Columns of numeric properties to add.
     :returns: A :class:`LoadReport` of the rows; a row whose molecule or
-        properties fail is rejected whole.
+        properties fail is rejected whole, and is also recorded in
+        :meth:`get_load_report`.
     """
     from vallis.chem.mmpa._loading import load_dataframe_rows
 
@@ -1402,6 +1391,7 @@ for _struct in (
     FragmentationUpdate,
     GenerateOptions,
     Objective,
+    Opportunity,
     OpportunityOptions,
     RuleSelection,
     SmilesFileOptions,
@@ -1443,22 +1433,6 @@ def _fragmentation_count(name, value):
         raise ValueError(f"{name} is too large")
     return count
 
-
-def _molecule_row(row):
-    """Split an ``add_molecules`` row into its molecule and ID."""
-    if isinstance(row, str):
-        return row, None
-    get = getattr(row, "get", None)
-    if callable(get):
-        return row["smiles"], get("id")
-    try:
-        molecule = row[0]
-    except (TypeError, IndexError) as exc:
-        raise TypeError("molecule rows must contain a molecule") from exc
-    try:
-        return molecule, row[1]
-    except IndexError:
-        return molecule, None
 
 # ---------------------------------------------------------------------------
 # Lists

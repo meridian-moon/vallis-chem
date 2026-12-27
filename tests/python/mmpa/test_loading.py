@@ -87,6 +87,49 @@ def test_add_molecules_records_rejected_rows_and_continues():
     assert pair.get_transform_smiles()
 
 
+def _assert_one_rejected_row(report, row, accepted_ids):
+    assert report.get_accepted_ids() == accepted_ids
+    assert report.get_rejected_count() == 1
+    error = report.get_errors()[0]
+    assert error.row == row
+    assert "not-a-smiles" in error.message or "smiles" in error.message.lower()
+
+
+def test_add_molecules_records_rejected_rows_in_analyzer_load_report():
+    analyzer = mmpa.Analyzer()
+
+    analyzer.add_molecules([("Cc1ccccc1", "toluene"), ("not-a-smiles", "bad"), "Oc1ccccc1"])
+
+    _assert_one_rejected_row(analyzer.get_load_report(), 2, ("toluene", "molecule_1"))
+
+
+def test_add_molecules_iterator_errors_propagate():
+    # oemmpa's add_molecules let a failing iterable's error escape; only the
+    # dataframe loaders record it as a row.
+    def rows():
+        yield "Cc1ccccc1"
+        raise RuntimeError("late iterator failure")
+
+    analyzer = mmpa.Analyzer()
+
+    with pytest.raises(RuntimeError, match="late iterator failure"):
+        analyzer.add_molecules(rows())
+    assert analyzer.get_load_report().get_accepted_ids() == ("molecule_1",)
+
+
+def test_analyze_dataframe_records_rejected_rows_in_analyzer_load_report():
+    frame = {
+        "smiles": ["Cc1ccccc1", "Oc1ccccc1", "not-a-smiles"],
+        "id": ["toluene", "phenol", "bad"],
+        "pIC50": [6.0, 7.0, 5.0],
+    }
+
+    analyzer = mmpa.analyze_dataframe(frame, smiles="smiles", id="id", properties=["pIC50"])
+
+    _assert_one_rejected_row(analyzer.get_load_report(), 3, ("toluene", "phenol"))
+    assert len(analyzer.get_pairs()) == 2
+
+
 def test_add_molecules_from_dataframe_loads_mapping_of_columns_and_properties():
     rows = _read_property_rows()
     frame = {
@@ -200,6 +243,7 @@ def test_dataframe_iterator_errors_preserve_already_accepted_rows():
     assert report.get_rejected_count() == 1
     assert report.get_errors()[0].row == 2
     assert "late iterator failure" in report.get_errors()[0].message
+    assert analyzer.get_load_report().get_errors()[0].row == 2
 
 
 def test_dataframe_missing_explicit_id_column_rejects_rows():

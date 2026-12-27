@@ -666,7 +666,7 @@ Python	oemmpa	oemmpa._oemmpa	vallis.chem._mmpa	internal	private SWIG module
 Python	oemmpa	oemmpa.AnalysisResult	vallis.chem.mmpa.Analyzer	replaced	analyze_dataframe returns the Analyzer; see the member rows
 Python	oemmpa	oemmpa.AnalysisResult.analyzer	vallis.chem.mmpa.Analyzer	replaced	the result is the Analyzer itself
 Python	oemmpa	oemmpa.AnalysisResult.generate	vallis.chem.mmpa.Analyzer.generate	replaced	C++ Generate; keywords fill GenerateOptions; returns GeneratedProductList
-Python	oemmpa	oemmpa.AnalysisResult.load_report	vallis.chem.mmpa.Analyzer.get_load_report	replaced	method, not attribute
+Python	oemmpa	oemmpa.AnalysisResult.load_report	vallis.chem.mmpa.Analyzer.get_load_report	replaced	method, not attribute; lists the rejected rows of every load, the Python row loaders recording theirs through Analyzer::RecordLoadRejection
 Python	oemmpa	oemmpa.AnalysisResult.molecule_smiles	vallis.chem.mmpa.Analyzer.get_input_smiles	replaced	method, not attribute
 Python	oemmpa	oemmpa.AnalysisResult.objective		removed	pass objective= to query_transforms, generate and find_opportunities
 Python	oemmpa	oemmpa.AnalysisResult.opportunities	vallis.chem.mmpa.Analyzer.find_opportunities	replaced	keywords fill OpportunityOptions; returns one Opportunity; an invalid molecule raises InvalidMoleculeError, not ValueError
@@ -679,12 +679,12 @@ Python	oemmpa	oemmpa.AnalysisResult.transforms	vallis.chem.mmpa.Analyzer.query_t
 Python	oemmpa	oemmpa.AnalyticKramerModel		removed	the model= hook had one implementation; annotate_kramer_statistics computes it in C++
 Python	oemmpa	oemmpa.AnalyticKramerModel.annotate		removed	call annotate_kramer_statistics
 Python	oemmpa	oemmpa.analyze	vallis.chem.mmpa.analyze	renamed	returns the Analyzer
-Python	oemmpa	oemmpa.analyze_dataframe	vallis.chem.mmpa.analyze_dataframe	renamed	returns the Analyzer
+Python	oemmpa	oemmpa.analyze_dataframe	vallis.chem.mmpa.analyze_dataframe	renamed	returns the Analyzer; its get_load_report() keeps the rejected rows that oemmpa's AnalysisResult.load_report held
 Python	oemmpa	oemmpa.Analyzer	vallis.chem.mmpa.Analyzer	replaced	the SWIG class; .raw gone; see the method rows
 Python	oemmpa	oemmpa.Analyzer.active_desalter	vallis.chem.mmpa.Analyzer.get_desalter	replaced	returns a copy of the C++ desalter as a vallis.chem.desalt.Desalter, or None; the copy outlives clear_desalting()
 Python	oemmpa	oemmpa.Analyzer.add_molecule	vallis.chem.mmpa.Analyzer.add_molecule	renamed	returns the external ID, as before
-Python	oemmpa	oemmpa.Analyzer.add_molecules	vallis.chem.mmpa.Analyzer.add_molecules	renamed	returns the SWIG LoadReport
-Python	oemmpa	oemmpa.Analyzer.add_molecules_from_dataframe	vallis.chem.mmpa.Analyzer.add_molecules_from_dataframe	renamed	returns the SWIG LoadReport
+Python	oemmpa	oemmpa.Analyzer.add_molecules	vallis.chem.mmpa.Analyzer.add_molecules	renamed	returns the SWIG LoadReport; rejected rows are also recorded in get_load_report() through Analyzer::RecordLoadRejection
+Python	oemmpa	oemmpa.Analyzer.add_molecules_from_dataframe	vallis.chem.mmpa.Analyzer.add_molecules_from_dataframe	renamed	returns the SWIG LoadReport; rejected rows are also recorded in get_load_report() through Analyzer::RecordLoadRejection
 Python	oemmpa	oemmpa.Analyzer.add_molecules_from_file	vallis.chem.mmpa.Analyzer.add_molecules_from_smiles_file	renamed	named as on DuckDBStore; shared C++ reader; returns the SWIG LoadReport; the default whitespace mode follows the store's rules: a line starting with # is a comment, a line of only vertical tab is a row, and \x1c-\x1f do not split tokens; keyword-only delimiter= and has_header=; an unknown delimiter raises ValueError; a missing file raises FileNotFoundError from a Python check before the C++ call, and any other unreadable file raises StorageError
 Python	oemmpa	oemmpa.Analyzer.add_property	vallis.chem.mmpa.Analyzer.add_property	renamed	
 Python	oemmpa	oemmpa.Analyzer.analyze	vallis.chem.mmpa.Analyzer.analyze	renamed	threads=None reads VALLIS_MMPA_ANALYZE_THREADS
@@ -813,7 +813,7 @@ Python	oemmpa	oemmpa.ObjectiveAnalysis.summary	vallis.chem.mmpa.Analyzer.get_sum
 Python	oemmpa	oemmpa.ObjectiveAnalysis.transforms	vallis.chem.mmpa.Analyzer.query_transforms	removed	pass objective= to query_transforms
 Python	oemmpa	oemmpa.open	vallis.chem.mmpa.open	renamed	
 Python	oemmpa	oemmpa.open_store	vallis.chem.mmpa.open_store	renamed	
-Python	oemmpa	oemmpa.OpportunityResult	vallis.chem.mmpa.Opportunity	replaced	C++ struct returned by Analyzer.find_opportunities
+Python	oemmpa	oemmpa.OpportunityResult	vallis.chem.mmpa.Opportunity	replaced	C++ struct returned by Analyzer.find_opportunities; keyword constructor as for the struct rule's other structs, its queries empty when unset
 Python	oemmpa	oemmpa.OpportunityResult.molecule_id	vallis.chem.mmpa.Opportunity.molecule_id	renamed	
 Python	oemmpa	oemmpa.OpportunityResult.pairs	vallis.chem.mmpa.Opportunity.pairs	renamed	a C++ PairQuery
 Python	oemmpa	oemmpa.OpportunityResult.products	vallis.chem.mmpa.Opportunity.products	renamed	a GeneratedProductList

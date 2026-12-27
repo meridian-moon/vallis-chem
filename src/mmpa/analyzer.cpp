@@ -130,12 +130,6 @@ std::unique_ptr<AnalysisMethod> make_analysis_method(const std::string& method_n
     throw InvalidQueryError("unsupported analysis method: " + method_name);
 }
 
-void append_load_errors(LoadReport& into, const LoadReport& from) {
-    for (const LoadError& error : from.GetErrors()) {
-        into.RecordRejected(error.row, error.message);
-    }
-}
-
 } // namespace
 
 Analyzer::Analyzer() : Analyzer(FRAGMENTATION_METHOD_NAME) {}
@@ -317,8 +311,14 @@ LoadReport Analyzer::AddMoleculesFromSmilesFile(const std::string& path,
             report.RecordAccepted(external_id, molecules_.back().GetStrippedNames());
         });
     // CommitMolecule has already recorded the accepted rows.
-    append_load_errors(load_report_, report);
+    for (const LoadError& error : report.GetErrors()) {
+        RecordLoadRejection(error.row, error.message);
+    }
     return report;
+}
+
+void Analyzer::RecordLoadRejection(unsigned int row, const std::string& message) {
+    load_report_.RecordRejected(row, message);
 }
 
 LoadReport Analyzer::AddPropertiesFromCsvFile(const std::string& path, const std::string& id_column,

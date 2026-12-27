@@ -1523,6 +1523,25 @@ TEST(AnalyzerState, LoadReportListsFileRowsThenDirectAddsOnce) {
     EXPECT_EQ(report.GetErrors()[0].row, 2U);
 }
 
+TEST(AnalyzerState, RecordLoadRejectionAppendsAfterFileErrorsUntilClear) {
+    Analyzer analyzer;
+    const TemporaryFile file(".smi", "Cc1ccccc1 toluene\nnot-a-smiles bad\n");
+
+    analyzer.AddMoleculesFromSmilesFile(file.Path());
+    analyzer.RecordLoadRejection(3U, "unreadable row");
+
+    const LoadReport& report = analyzer.GetLoadReport();
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene"}));
+    ASSERT_EQ(report.GetErrors().size(), 2U);
+    EXPECT_EQ(report.GetErrors()[0].row, 2U);
+    EXPECT_EQ(report.GetErrors()[1].row, 3U);
+    EXPECT_EQ(report.GetErrors()[1].message, "unreadable row");
+    EXPECT_EQ(report.GetRejectedCount(), 2U);
+
+    analyzer.Clear();
+    EXPECT_EQ(analyzer.GetLoadReport().GetRejectedCount(), 0U);
+}
+
 TEST(AnalyzerState, InputSmilesOfAMoleculeObjectIsItsSmiles) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO.Cl"));

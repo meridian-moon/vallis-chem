@@ -459,6 +459,17 @@ TEST(AnalysisWorkflow, OpportunitiesExplainMoleculeLevelImprovements) {
               (std::vector<std::pair<std::string, double>>{{"[*:1]C>>[*:1]O", 2.0}}));
 }
 
+// Python's keyword constructor starts from a default Opportunity, as it does
+// for every result struct, so its queries must be valid and empty.
+TEST(AnalysisWorkflow, DefaultOpportunityHoldsEmptyQueries) {
+    const Opportunity opportunity;
+
+    EXPECT_TRUE(opportunity.molecule_id.empty());
+    EXPECT_EQ(opportunity.pairs.Size(), 0U);
+    EXPECT_TRUE(opportunity.products.empty());
+    EXPECT_EQ(opportunity.rules.Size(), 0U);
+}
+
 // oemmpa: opportunities("toluene", min_evidence=1) for pIC50, and for IC50
 // with Objective("IC50", direction="decrease"). Rules and products run best
 // first for the objective's direction; pairs keep the analysis's order.

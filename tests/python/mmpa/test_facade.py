@@ -421,6 +421,25 @@ def test_struct_keyword_constructor_converts_oemmpa_strings():
         mmpa.Objective(property_name="pIC50", aggregation="mode")
 
 
+def test_opportunity_keyword_constructor():
+    analyzer = _tol_phenol().analyze()
+    pairs = analyzer.query_pairs()
+    rules = analyzer.query_transforms()
+
+    opportunity = mmpa.Opportunity(
+        molecule_id="tol", source_smiles="Cc1ccccc1", pairs=pairs, rules=rules
+    )
+
+    assert opportunity.molecule_id == "tol"
+    assert opportunity.source_smiles == "Cc1ccccc1"
+    assert opportunity.pairs.size() == pairs.size() == 2
+    assert opportunity.rules.size() == rules.size() == 2
+    assert len(opportunity.products) == 0
+    assert mmpa.Opportunity().pairs.size() == 0
+    with pytest.raises(TypeError, match="bogus"):
+        mmpa.Opportunity(bogus=1)
+
+
 def test_stripped_names_by_external_id():
     analyzer = mmpa.Analyzer()
     # The plan's "CC(=O)O.Cl" is refused whole: the bundled patterns match

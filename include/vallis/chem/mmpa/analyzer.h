@@ -149,7 +149,8 @@ public:
     /// Given IDs must be unique. Adding a molecule invalidates prior analysis
     /// results until Analyze() is called again. The molecule is recorded as
     /// accepted in GetLoadReport(); a refused one records nothing, as the
-    /// exception is the caller's signal.
+    /// exception is the caller's signal, and a loader that continues past it
+    /// records the row with RecordLoadRejection().
     ///
     /// \param smiles The molecule; kept as given in GetInputSmiles().
     /// \param external_id The molecule's ID, or empty to generate one.
@@ -187,6 +188,17 @@ public:
     /// \throws StorageError When the file cannot be opened or decompressed.
     LoadReport AddMoleculesFromSmilesFile(const std::string& path,
                                           const SmilesFileOptions& options = {});
+
+    /// \brief Record a rejected row of a molecule load in GetLoadReport().
+    ///
+    /// For loaders that add rows one at a time through AddMolecule, such as
+    /// Python's row and dataframe loaders: AddMolecule records the accepted
+    /// rows itself, and a refused call records nothing, so the loader records
+    /// the refusal here, as AddMoleculesFromSmilesFile does for its rows.
+    ///
+    /// \param row The row's number in the loader's own source, from 1.
+    /// \param message Why the row was rejected.
+    void RecordLoadRejection(unsigned int row, const std::string& message);
 
     /// \brief Add numeric properties from a CSV file, as the DuckDB store does.
     ///
@@ -393,9 +405,10 @@ public:
     /// Each molecule accepted by AddMolecule, directly or for a row of
     /// AddMoleculesFromSmilesFile, is listed once in the order added, with
     /// its stripped salt names, as oemmpa's loaders recorded accepted rows.
-    /// The errors are the rejected rows of each SMILES file load, in call
-    /// order; their rows are lines of that load's file. A refused direct
-    /// AddMolecule call throws and records nothing. Property CSV loads are
+    /// The errors are the rejected rows of each SMILES file load and each
+    /// RecordLoadRejection call, in call order; a row number counts in its own
+    /// load's source (a line of the file, or a Python loader's row). A refused
+    /// direct AddMolecule call throws and records nothing. Property CSV loads are
     /// left out, as oemmpa kept one report per load: appending them would
     /// list each molecule twice and mix the line numbers of two files.
     const LoadReport& GetLoadReport() const;

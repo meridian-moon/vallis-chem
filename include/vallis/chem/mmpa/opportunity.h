@@ -1,6 +1,7 @@
 #ifndef VALLIS_MMPA_OPPORTUNITY_H
 #define VALLIS_MMPA_OPPORTUNITY_H
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -85,12 +86,17 @@ struct OpportunityOptions {
 /// ``products`` those products, and ``pairs`` the improving observed pairs of
 /// those transforms that start from the molecule (from any molecule when the
 /// source is not an analysed one).
+///
+/// A default Opportunity's queries are over empty lists, so Python's keyword
+/// constructor, which starts from one as for every result struct, can leave
+/// them unset. Analyzer::FindOpportunities sets every field, so it builds no
+/// empty list.
 struct Opportunity {
     std::string molecule_id;
     std::string source_smiles;
-    PairQuery pairs;
+    PairQuery pairs{std::make_shared<const std::vector<MatchedPair>>()};
     std::vector<GeneratedProduct> products;
-    TransformQuery rules;
+    TransformQuery rules{std::make_shared<const std::vector<Transform>>()};
 };
 
 } // namespace vallis::chem::mmpa

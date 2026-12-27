@@ -43,12 +43,66 @@ def iter_dataframe_records(frame):
         yield row_number, _row_to_mapping(row)
 
 
+def load_rows(analyzer, rows, coerce_row):
+    """Add rows to an analyzer one at a time, recording each that fails.
+
+    Every Python row loader goes through here, so each records its rows the
+    same way: a row whose molecule or any property fails is rejected whole,
+    in the returned report and in :meth:`Analyzer.get_load_report`, and the
+    rows after it still load. An error raised by ``rows`` itself propagates.
+
+    :param analyzer: The :class:`Analyzer` to add to.
+    :param rows: Iterable of ``(row_number, row)`` pairs.
+    :param coerce_row: Turns a row into ``(molecule, id, properties)``, where
+        ``properties`` are ``(name, value)`` pairs; raises to reject the row.
+    :returns: A :class:`LoadReport` of this call's rows.
+    """
+    report = LoadReport()
+    for row_number, row in rows:
+        try:
+            molecule, molecule_id, properties = coerce_row(row)
+            accepted_id = analyzer.add_molecule(molecule, molecule_id)
+            for property_name, value in properties:
+                analyzer.add_property(accepted_id, property_name, value)
+        except Exception as exc:  # noqa: BLE001 - one bad row is recorded, never aborts the load
+            message = str(exc)
+            report.record_rejected(row_number, message)
+            analyzer.record_load_rejection(row_number, message)
+            continue
+
+        report.record_accepted(accepted_id, analyzer.get_stripped_names(accepted_id))
+    return report
+
+
+def coerce_molecule_row(row):
+    """Split an :meth:`Analyzer.add_molecules` row for :func:`load_rows`.
+
+    :param row: A SMILES string or molecule, a ``(molecule, id)`` sequence or a
+        mapping with ``smiles`` and an optional ``id``.
+    :returns: ``(molecule, id, ())``; the ID is ``None`` when the row has none.
+    :raises TypeError: If a sequence row is empty or not indexable.
+    """
+    if isinstance(row, str):
+        return row, None, ()
+    get = getattr(row, "get", None)
+    if callable(get):
+        return row["smiles"], get("id"), ()
+    try:
+        molecule = row[0]
+    except (TypeError, IndexError) as exc:
+        raise TypeError("molecule rows must contain a molecule") from exc
+    try:
+        return molecule, row[1], ()
+    except IndexError:
+        return molecule, None, ()
+
+
 def load_dataframe_rows(analyzer, frame, smiles_column, id_column, property_columns):
     """Add the rows of a dataframe-like object to an analyzer.
 
-    A row whose molecule or any property fails is rejected whole and recorded;
-    the rows after it still load. An error raised by the frame itself ends the
-    load and is recorded at the row it would have produced.
+    Rows load as :func:`load_rows` loads them, except that an error raised by
+    the frame itself ends the load and is recorded at the row it would have
+    produced, as oemmpa did.
 
     :param analyzer: The :class:`Analyzer` to add to.
     :param frame: Dataframe-like source; see :func:`iter_dataframe_records`.
@@ -57,34 +111,14 @@ def load_dataframe_rows(analyzer, frame, smiles_column, id_column, property_colu
     :param property_columns: Columns of numeric properties, or ``None``.
     :returns: A :class:`LoadReport` of the rows.
     """
-    report = LoadReport()
     property_columns = list(property_columns or ())
 
-    rows = iter(iter_dataframe_records(frame))
-    next_row = 1
-    while True:
-        try:
-            row_number, row = next(rows)
-        except StopIteration:
-            break
-        except Exception as exc:  # noqa: BLE001 - a failing frame ends the load as a recorded row
-            report.record_rejected(next_row, str(exc))
-            break
+    def coerce_row(row):
+        if isinstance(row, Exception):
+            raise row
+        return _coerce_dataframe_row(row, smiles_column, id_column, property_columns)
 
-        next_row = row_number + 1
-        try:
-            molecule, molecule_id, properties = _coerce_dataframe_row(
-                row, smiles_column, id_column, property_columns
-            )
-            accepted_id = analyzer.add_molecule(molecule, molecule_id)
-            for property_name, value in properties:
-                analyzer.add_property(accepted_id, property_name, value)
-        except Exception as exc:  # noqa: BLE001 - one bad row is recorded, never aborts the load
-            report.record_rejected(row_number, str(exc))
-            continue
-
-        report.record_accepted(accepted_id, analyzer.get_stripped_names(accepted_id))
-    return report
+    return load_rows(analyzer, _records_then_frame_error(frame), coerce_row)
 
 
 def analyze_dataframe(
@@ -109,7 +143,8 @@ def analyze_dataframe(
     :param threads: Worker count, or ``None`` to read
         ``VALLIS_MMPA_ANALYZE_THREADS`` (else one).
     :returns: The analysed :class:`Analyzer`. Rows that failed to load are not
-        in it; :meth:`Analyzer.get_load_report` lists the accepted ones.
+        in it; :meth:`Analyzer.get_load_report` lists the accepted and the
+        rejected rows, as oemmpa's ``AnalysisResult.load_report`` did.
     """
     analyzer = Analyzer(method)
     analyzer.set_ring_perception_policy(ring_perception)
@@ -118,6 +153,21 @@ def analyze_dataframe(
 
 
 analyze = analyze_dataframe
+
+
+def _records_then_frame_error(frame):
+    """Yield the frame's records, then the error that ended them, if any.
+
+    The error comes as the row value at the row number it would have had, so
+    :func:`load_rows` records it like any rejected row and the load stops.
+    """
+    next_row = 1
+    try:
+        for row_number, row in iter_dataframe_records(frame):
+            next_row = row_number + 1
+            yield row_number, row
+    except Exception as exc:  # noqa: BLE001 - a failing frame ends the load as a recorded row
+        yield next_row, exc
 
 
 def _coerce_dataframe_row(row, smiles_column, id_column, property_columns):
