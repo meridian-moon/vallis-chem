@@ -287,7 +287,7 @@ public:
     /// desalted as added molecules are. Each product lists the analysed
     /// molecules whose input SMILES, canonicalized, is the product's SMILES,
     /// in the order they were added; that lookup is built by the first call
-    /// after the molecules change.
+    /// after each successful Analyze().
     ///
     /// \param source Source molecule SMILES.
     /// \param options Objective, evidence floor and transforms to apply.
