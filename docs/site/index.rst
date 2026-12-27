@@ -46,7 +46,8 @@ desalt
    Removes counterions, salts and crystallization solvents from molecules.
 
 geometry
-   Finds the points near a position with a uniform grid.
+   Finds the points near a position with a uniform grid, and superposes one
+   set of points on another.
 
 hierarchy
    Groups a molecule's atoms into residues, looks residues up, and finds those

@@ -1883,12 +1883,12 @@ returns nothing.
 
 `superpose_points(reference, mobile, weights)` finds the rotation and
 translation that bring the `mobile` points closest to the `reference` points
-(Kabsch's method). The two lists hold as many points in the same order, and
-neither is changed: the result holds the motion, to apply to any point, and the
-RMSD that is left. The motion never reflects: a set and its mirror image are
-brought as close as a rotation can bring them. The weights are optional, one for
-each pair of points. Only their ratios count, a pair of weight 0 has no
-influence, and the RMSD is weighted too.
+(Kabsch's method). The two lists hold the same number of points, in the same
+order, and neither is changed: the result holds the motion, to apply to any
+point, and the RMSD that is left. The motion never reflects: a set and its
+mirror image are brought as close as a rotation can bring them. The weights are
+optional, one for each pair of points. Only their ratios count, a pair of weight
+0 has no influence, and the RMSD is weighted too.
 
 One point, two points and points on a line are superposed as well, but they do
 not fix the whole rotation. For two points, or points on a line, the turn about
