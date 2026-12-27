@@ -1470,6 +1470,8 @@ Correction (2026-12-27), Task 54: the selection branch of `optimize.py` also cal
 - [ ] **Step 4: Run** both ctest runs and `PYTHONPATH=python .venv/bin/python -m pytest tests/python`; results equal Step 1's.
 - [ ] **Step 5: Commit** — `build: use vallis::chem::select instead of oeselect`
 
+Correction (2026-12-27), Task 55: the floor is 0.7.0, and `pyproject.toml` pins `vallis-chem==0.7.0` rather than a floor, because the module is ABI-bound to the `libvallis_chem` it was built against and vallis-chem's CMake config is ExactVersion; vallis-bio pins the same way. The task also makes the configure reject a non-shared OpenEye for every build, not only Python builds, and removes the Linux static link-order block that then becomes unreachable. The work runs in a worktree, because the oeifd checkout is on another session's branch.
+
 ### Task 56: Close the oeselect migration entry
 
 **Risk tier:** high — merges into `main` and deletes a branch
