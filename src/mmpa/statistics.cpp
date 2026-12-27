@@ -256,18 +256,18 @@ double TransformStatistics::PredictedDelta(Aggregation aggregation) const {
     throw std::invalid_argument("unsupported aggregation");
 }
 
-std::vector<TransformStatistics> compute_transform_statistics(
-    const std::vector<Transform>& transforms, const std::string& property_name,
+std::vector<TransformStatistics> detail::compute_transform_statistics(
+    const std::vector<const Transform*>& transforms, const std::string& property_name,
     unsigned int min_count) {
     if (min_count < 1) {
         throw std::invalid_argument("min_count must be greater than or equal to one");
     }
 
     std::vector<TransformStatistics> rows;
-    for (const Transform& transform : transforms) {
+    for (const Transform* transform : transforms) {
         std::vector<double> deltas;
-        deltas.reserve(transform.GetPairs().size());
-        for (const MatchedPair& pair : transform.GetPairs()) {
+        deltas.reserve(transform->GetPairs().size());
+        for (const MatchedPair& pair : transform->GetPairs()) {
             if (pair.HasProperty(property_name)) {
                 deltas.push_back(pair.GetPropertyDelta(property_name));
             }
@@ -277,7 +277,7 @@ std::vector<TransformStatistics> compute_transform_statistics(
         }
         rows.push_back(TransformStatistics{
             {summarize_deltas(std::move(deltas))},
-            transform.GetTransformSmiles(),
+            transform->GetTransformSmiles(),
             property_name,
             std::nullopt,
         });
@@ -287,6 +287,17 @@ std::vector<TransformStatistics> compute_transform_statistics(
         return lhs.transform < rhs.transform;
     });
     return rows;
+}
+
+std::vector<TransformStatistics> compute_transform_statistics(
+    const std::vector<Transform>& transforms, const std::string& property_name,
+    unsigned int min_count) {
+    std::vector<const Transform*> pointers;
+    pointers.reserve(transforms.size());
+    for (const Transform& transform : transforms) {
+        pointers.push_back(&transform);
+    }
+    return detail::compute_transform_statistics(pointers, property_name, min_count);
 }
 
 std::vector<TransformStatistics> compute_transform_statistics(

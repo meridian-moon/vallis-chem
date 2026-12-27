@@ -418,6 +418,22 @@ std::vector<Transform> Analyzer::GetTransforms(QueryOptions options) const {
     return detail::build_transforms(GetPairs(options));
 }
 
+PairQuery Analyzer::QueryPairs() const {
+    return PairQuery(std::make_shared<const std::vector<MatchedPair>>(GetPairs()));
+}
+
+TransformQuery Analyzer::QueryTransforms(const std::optional<Objective>& objective) const {
+    if (objective.has_value()) {
+        objective->Validate();
+    }
+    TransformQuery query(std::make_shared<const std::vector<Transform>>(GetTransforms()));
+    if (!objective.has_value()) {
+        return query;
+    }
+    return query.WithStatistics(objective->property_name, objective->HigherIsBetter(),
+                                objective->aggregation);
+}
+
 std::vector<Series> Analyzer::GetSeries() const { return GetSeries(false); }
 
 std::vector<Series> Analyzer::GetSeries(bool include_up_enumerated) const {

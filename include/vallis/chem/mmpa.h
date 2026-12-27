@@ -52,7 +52,9 @@
 #include "vallis/chem/mmpa/matched_pair.h"
 #include "vallis/chem/mmpa/memory_index.h"
 #include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/objective.h"
 #include "vallis/chem/mmpa/oe_med_chem_method.h"
+#include "vallis/chem/mmpa/pair_query.h"
 #include "vallis/chem/mmpa/pair_scoring.h"
 #include "vallis/chem/mmpa/query_environment.h"
 #include "vallis/chem/mmpa/query_options.h"
@@ -63,6 +65,7 @@
 #include "vallis/chem/mmpa/statistics.h"
 #include "vallis/chem/mmpa/transform.h"
 #include "vallis/chem/mmpa/transform_application.h"
+#include "vallis/chem/mmpa/transform_query.h"
 #include "vallis/chem/mmpa/uncertainty.h"
 #include "vallis/chem/mmpa/wize_pair_z_method.h"
 

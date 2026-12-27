@@ -9,10 +9,13 @@
 #include "vallis/chem/mmpa/load_report.h"
 #include "vallis/chem/mmpa/matched_pair.h"
 #include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/objective.h"
+#include "vallis/chem/mmpa/pair_query.h"
 #include "vallis/chem/mmpa/query_options.h"
 #include "vallis/chem/mmpa/ring_perception.h"
 #include "vallis/chem/mmpa/series.h"
 #include "vallis/chem/mmpa/transform.h"
+#include "vallis/chem/mmpa/transform_query.h"
 
 #include <oechem.h>
 
@@ -244,6 +247,22 @@ public:
     ///
     /// Throws if Analyze() has not succeeded since the last mutation.
     std::vector<Transform> GetTransforms(QueryOptions options) const;
+
+    /// \brief A chainable query over the analyzed pairs, with default query options.
+    ///
+    /// The query owns one copy of the pairs, shared by every query chained
+    /// from it.
+    ///
+    /// \throws AnalysisStateError If Analyze() has not succeeded since the last mutation.
+    PairQuery QueryPairs() const;
+
+    /// \brief A chainable query over the analyzed transforms, with default query options.
+    ///
+    /// \param objective When set, its property's statistics are attached with
+    ///        its direction and aggregation, as oemmpa's objective view did.
+    /// \throws AnalysisStateError If Analyze() has not succeeded since the last mutation.
+    /// \throws std::invalid_argument When objective->Validate() refuses the objective.
+    TransformQuery QueryTransforms(const std::optional<Objective>& objective = std::nullopt) const;
 
     /// \brief Return the matched molecular series of the analysed index (the baseline view).
     ///

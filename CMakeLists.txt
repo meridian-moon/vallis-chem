@@ -474,6 +474,7 @@ set(VALLIS_CHEM_mmpa_SOURCES
     src/mmpa/memory_index.cpp
     src/mmpa/molecule_record.cpp
     src/mmpa/oe_med_chem_method.cpp
+    src/mmpa/pair_query.cpp
     src/mmpa/pair_scoring.cpp
     src/mmpa/query_environment.cpp
     src/mmpa/query_options.cpp
@@ -485,6 +486,7 @@ set(VALLIS_CHEM_mmpa_SOURCES
     src/mmpa/statistics.cpp
     src/mmpa/transform.cpp
     src/mmpa/transform_application.cpp
+    src/mmpa/transform_query.cpp
     src/mmpa/uncertainty.cpp
     src/mmpa/wize_pair_z_method.cpp
 )

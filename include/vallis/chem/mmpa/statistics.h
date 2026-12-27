@@ -143,6 +143,25 @@ std::vector<TransformStatistics> compute_transform_statistics(
     const std::vector<Transform>& transforms, const std::string& property_name,
     unsigned int min_count = 1);
 
+namespace detail {
+
+/// \brief compute_transform_statistics over transforms named by pointer.
+///
+/// The one implementation behind the public overload; TransformQuery calls
+/// it for the transforms it selected, so a selection is never copied into a
+/// vector of Transform first.
+///
+/// \param transforms Transforms to summarize, none null, in any order.
+/// \param property_name Property to aggregate.
+/// \param min_count Fewest deltas a transform needs to get a row.
+/// \returns As the public overload.
+/// \throws std::invalid_argument When ``min_count`` is zero.
+std::vector<TransformStatistics> compute_transform_statistics(
+    const std::vector<const Transform*>& transforms, const std::string& property_name,
+    unsigned int min_count);
+
+} // namespace detail
+
 /// \brief Property-delta statistics for each transform, with Kramer
 /// uncertainty statistics.
 ///
