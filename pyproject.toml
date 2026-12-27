@@ -59,6 +59,7 @@ build.targets = [
     "_similarity_python",
     "_grid_python",
     "_desalt_python",
+    "_mmpa_python",
     "vallis_chem_sdk",
 ]
 install.components = ["python"]
@@ -138,6 +139,7 @@ extend-exclude = [
     "python/vallis/chem/_similarity.py",
     "python/vallis/chem/_grid.py",
     "python/vallis/chem/_desalt.py",
+    "python/vallis/chem/_mmpa.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
 ]
@@ -175,6 +177,7 @@ exclude = [
     '^python/vallis/chem/_similarity\.py$',
     '^python/vallis/chem/_grid\.py$',
     '^python/vallis/chem/_desalt\.py$',
+    '^python/vallis/chem/_mmpa\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
 ]
@@ -195,6 +198,8 @@ module = [
     "vallis.chem._grid_ext",
     "vallis.chem._desalt",
     "vallis.chem._desalt_ext",
+    "vallis.chem._mmpa",
+    "vallis.chem._mmpa_ext",
     "vallis.chem._build_info",
     "openeye",
     "openeye.*",

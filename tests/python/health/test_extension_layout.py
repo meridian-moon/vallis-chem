@@ -7,8 +7,9 @@ import vallis.chem
 from vallis.chem import health
 
 # The shared library: vallis_chem.dll on Windows, libvallis_chem.so or .dylib
-# elsewhere.
-LIBRARY_GLOB = "vallis_chem*.dll" if sys.platform == "win32" else "libvallis_chem*"
+# elsewhere. The pattern stops at the dot so that the mmpa store library
+# beside it, libvallis_chem_mmpa_store, is not counted as a copy.
+LIBRARY_GLOB = "vallis_chem.dll" if sys.platform == "win32" else "libvallis_chem.*"
 
 
 def test_one_library_copy():

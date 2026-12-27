@@ -35,6 +35,7 @@ EXPECTED_BINARY_STEMS = sorted(
         "_grid_ext",
         "_health_ext",
         "_io_ext",
+        "_mmpa_ext",
         "_select_ext",
         "_similarity_ext",
         "libvallis_chem",

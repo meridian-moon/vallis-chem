@@ -120,9 +120,13 @@ private:
     /// or exactly zero (sign 0).
     PairQuery FilterByDelta(const std::string& property_name, int sign) const;
 
+    // SWIG cannot parse a const member-function-pointer parameter; the method
+    // is private, so the binding loses nothing.
+#ifndef SWIG
     /// The selected pairs whose region, read by ``region``, matches ``smarts``.
     PairQuery FilterBySmarts(const std::string& smarts,
                              const std::string& (MatchedPair::*region)() const) const;
+#endif
 
     std::vector<std::string> DeltaPropertiesWith(const std::string& property_name) const;
 
