@@ -35,12 +35,15 @@ ENTRY_POINT = "mol_doctor = vallis.chem.health.cli:main"
 _PKG_DIR = "vallis/chem"
 _MODULES = [
     "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
-    "desalt",
+    "desalt", "mmpa",
 ]  # fmt: skip
+# The core library, and the mmpa store library that _mmpa_ext also links.
+LIBRARY_STEMS = ["vallis_chem", "vallis_chem_mmpa_store"]
 _NON_BINARY = [
     "__init__.py", "_openeye_runtime.py", "py.typed", "_build.py", "_build_info.py",
     *(f"{module}/__init__.py" for module in _MODULES),
     "health/cli/__init__.py", "health/cli/__main__.py",
+    "mmpa/cli/__init__.py", "mmpa/cli/__main__.py",
     *(f"_{module}.py" for module in _MODULES),
     "_sdk/cmake/VallisChemConfig.cmake",
     "_sdk/cmake/VallisChemConfigVersion.cmake",
@@ -62,17 +65,19 @@ def _platform_tag(wheel: Path) -> str:
     return wheel.name.removesuffix(".whl").split("-")[-1]
 
 
-def library_name(platform_tag: str) -> str:
+def library_name(platform_tag: str, stem: str = "vallis_chem") -> str:
     """Return the shared library file name the platform tag implies.
 
     :param platform_tag: Wheel platform tag, for example ``macosx_11_0_arm64``.
-    :returns: ``vallis_chem.dll``, ``libvallis_chem.dylib`` or ``libvallis_chem.so``.
+    :param stem: Library name without prefix or suffix, one of :data:`LIBRARY_STEMS`.
+    :returns: For the default stem, ``vallis_chem.dll``, ``libvallis_chem.dylib``
+        or ``libvallis_chem.so``.
     """
     if platform_tag.startswith("win"):
-        return "vallis_chem.dll"
+        return f"{stem}.dll"
     if platform_tag.startswith("macosx"):
-        return "libvallis_chem.dylib"
-    return "libvallis_chem.so"
+        return f"lib{stem}.dylib"
+    return f"lib{stem}.so"
 
 
 def sdk_headers(source_root: Path | None = None) -> list[str]:
@@ -102,9 +107,11 @@ def required_paths(platform_tag: str, *, source_root: Path | None = None) -> lis
     """
     paths = [f"{_PKG_DIR}/{name}" for name in [*_NON_BINARY, *sdk_headers(source_root)]]
     paths += [f"{_PKG_DIR}/_{module}_ext.*" for module in _MODULES]
-    paths.append(f"{_PKG_DIR}/{library_name(platform_tag)}")
+    paths += [f"{_PKG_DIR}/{library_name(platform_tag, stem)}" for stem in LIBRARY_STEMS]
+    # Each library is a target of the SDK's CMake package, which links against
+    # its import library on Windows.
     if platform_tag.startswith("win"):
-        paths.append(f"{_PKG_DIR}/_sdk/lib/vallis_chem.lib")
+        paths += [f"{_PKG_DIR}/_sdk/lib/{stem}.lib" for stem in LIBRARY_STEMS]
     return paths
 
 

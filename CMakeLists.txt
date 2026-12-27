@@ -700,13 +700,17 @@ if(VALLIS_CHEM_BUILD_PYTHON)
 
     set(VALLIS_CHEM_SDK_LIBRARY_NAME
         "${CMAKE_SHARED_LIBRARY_PREFIX}vallis_chem${CMAKE_SHARED_LIBRARY_SUFFIX}")
+    set(VALLIS_CHEM_SDK_STORE_LIBRARY_NAME
+        "${CMAKE_SHARED_LIBRARY_PREFIX}vallis_chem_mmpa_store${CMAKE_SHARED_LIBRARY_SUFFIX}")
     # Matches the install name INSTALL_NAME_DIR gives the library on macOS,
     # so consumers record @rpath/libvallis_chem.dylib and find it through
     # their own rpath.
     if(APPLE)
         set(VALLIS_CHEM_SDK_SONAME "@rpath/${VALLIS_CHEM_SDK_LIBRARY_NAME}")
+        set(VALLIS_CHEM_SDK_STORE_SONAME "@rpath/${VALLIS_CHEM_SDK_STORE_LIBRARY_NAME}")
     else()
         set(VALLIS_CHEM_SDK_SONAME "${VALLIS_CHEM_SDK_LIBRARY_NAME}")
+        set(VALLIS_CHEM_SDK_STORE_SONAME "${VALLIS_CHEM_SDK_STORE_LIBRARY_NAME}")
     endif()
 
     configure_file(
@@ -818,7 +822,10 @@ install(EXPORT vallis_chem-targets
 # so stale editable artifacts there can neither reach the wheel nor be
 # replaced by release copies.
 if(VALLIS_CHEM_BUILD_PYTHON)
-    install(TARGETS vallis_chem
+    # _mmpa_ext loads the store library from beside it, as every extension
+    # loads libvallis_chem. openeye_add_swig_module's own install rule for it
+    # has no component, so scikit-build-core would leave it out.
+    install(TARGETS vallis_chem vallis_chem_mmpa_store
         LIBRARY DESTINATION vallis/chem COMPONENT python
         RUNTIME DESTINATION vallis/chem COMPONENT python
         ARCHIVE DESTINATION vallis/chem/_sdk/lib COMPONENT python

@@ -183,3 +183,30 @@ def test_check_script_flags_duckdb_symbols(symbol: str, offends: bool) -> None:
     # The store library's own class names DuckDB in mixed case; only the
     # duckdb namespaces and the C API's duckdb_ prefix are DuckDB's.
     assert _load_check_script().is_offender(symbol) is offends
+
+
+def test_check_script_checks_each_vallis_chem_library_in_a_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A virtual environment holding the wheel: only the two vallis-chem
+    # libraries are checked, wherever they sit below the directory.
+    module = _load_check_script()
+    package = tmp_path / "lib" / "python3.12" / "site-packages" / "vallis" / "chem"
+    package.mkdir(parents=True)
+    for name in ("libvallis_chem.so", "libvallis_chem_mmpa_store.dylib", "_mmpa_ext.abi3.so"):
+        (package / name).touch()
+    (tmp_path / "libother.so").touch()
+    checked: list[str] = []
+
+    def exported(library: Path) -> list[str]:
+        checked.append(library.name)
+        return ["duckdb_open"] if "store" in library.name else ["vallis::chem::io::Read()"]
+
+    monkeypatch.setattr(module, "exported_symbols", exported)
+    assert module.main([str(tmp_path)]) == 1
+    assert sorted(checked) == ["libvallis_chem.so", "libvallis_chem_mmpa_store.dylib"]
+
+
+def test_check_script_rejects_a_directory_without_a_library(tmp_path: Path) -> None:
+    (tmp_path / "libother.so").touch()
+    assert _load_check_script().main([str(tmp_path)]) == 2

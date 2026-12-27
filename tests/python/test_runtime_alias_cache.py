@@ -1,9 +1,9 @@
 """Load ``vallis.chem`` through the OpenEye alias cache with real binaries.
 
 The unit tests in ``test_runtime.py`` drive the alias-cache path with stub
-files. This test runs it end to end on copies of the built extensions and
-``libvallis_chem``, so a release cannot ship a cache layout that the dynamic
-linker rejects.
+files. This test runs it end to end on copies of the built extensions,
+``libvallis_chem`` and ``libvallis_chem_mmpa_store``, so a release cannot ship
+a cache layout that the dynamic linker rejects.
 """
 
 import os
@@ -39,6 +39,7 @@ EXPECTED_BINARY_STEMS = sorted(
         "_select_ext",
         "_similarity_ext",
         "libvallis_chem",
+        "libvallis_chem_mmpa_store",
     ]
 )
 
@@ -53,7 +54,7 @@ from pathlib import Path
 from openeye import oechem, oegrid
 
 import vallis.chem
-from vallis.chem import desalt, grid, health, io
+from vallis.chem import desalt, grid, health, io, mmpa
 
 mol = next(iter(io.read(sys.argv[1])))
 result = health.ligand_geometry_suite().run(mol)
@@ -64,6 +65,10 @@ params = grid.get_grid_params(skew_grid)
 salt = oechem.OEGraphMol()
 assert oechem.OESmilesToMol(salt, "c1ccncc1C(=O)NC.Cl")
 desalted = desalt.Desalter().desalt(salt)
+analyzer = mmpa.Analyzer()
+analyzer.add_molecule("Cc1ccccc1", "tol")
+analyzer.add_molecule("Oc1ccccc1", "phenol")
+analyzer.analyze()
 print("package=" + str(Path(vallis.chem.__file__).resolve()))
 print("status=" + str(result.status))
 print("extension=" + str(Path(vallis.chem._io_ext.__file__).resolve()))
@@ -71,6 +76,8 @@ print("grid_dims=" + ",".join(str(d) for d in (params.x_dim, params.y_dim, param
 print("grid_extension=" + str(Path(vallis.chem._grid_ext.__file__).resolve()))
 print("desalt_stripped=" + ",".join(desalted.stripped_names))
 print("desalt_extension=" + str(Path(vallis.chem._desalt_ext.__file__).resolve()))
+print("mmpa_pairs=" + str(len(analyzer.get_pairs())))
+print("mmpa_extension=" + str(Path(vallis.chem._mmpa_ext.__file__).resolve()))
 """
 
 
@@ -139,7 +146,7 @@ def _rename_dependency(binary: Path, old_name: str, new_name: str) -> None:
 @pytest.mark.parametrize(
     ("family", "renamed_stems"),
     [
-        # Every extension and libvallis_chem link liboechem.
+        # Every extension and both libraries link liboechem.
         ("liboechem", EXPECTED_BINARY_STEMS),
         # Only libvallis_chem links liboemolprop, and the runtime reads
         # dependencies from the extensions alone, so this drift is covered
@@ -189,7 +196,11 @@ def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path, family, re
 
     package_dir = tmp_path / "pkg" / "vallis" / "chem"
     shutil.copytree(source_dir, package_dir, ignore=shutil.ignore_patterns("__pycache__"))
-    binaries = sorted(package_dir.glob("_*_ext.*")) + sorted(package_dir.glob("libvallis_chem.*"))
+    binaries = [
+        *sorted(package_dir.glob("_*_ext.*")),
+        *sorted(package_dir.glob("libvallis_chem.*")),
+        *sorted(package_dir.glob("libvallis_chem_mmpa_store.*")),
+    ]
     binaries = [path for path in binaries if path.suffix in (".so", ".dylib")]
     # Extension names carry an ABI suffix (``_io_ext.abi3.so``), so compare
     # by the part before the first dot. A layout change must fail here rather
@@ -231,6 +242,10 @@ def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path, family, re
     assert printed["desalt_stripped"] == "Halides"
     desalt_extension = Path(printed["desalt_extension"])
     assert desalt_extension.is_relative_to(cache_home.resolve()), completed.stdout
+    # One matched pair, recorded in both directions.
+    assert printed["mmpa_pairs"] == "2"
+    mmpa_extension = Path(printed["mmpa_extension"])
+    assert mmpa_extension.is_relative_to(cache_home.resolve()), completed.stdout
 
     alias = extension.parent / new_name
     assert alias.is_symlink()

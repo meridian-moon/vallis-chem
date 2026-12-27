@@ -22,16 +22,17 @@ SPEC.loader.exec_module(check)
 
 MODULES = [
     "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
-    "desalt",
+    "desalt", "mmpa",
 ]  # fmt: skip
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
     "vallis/chem/_build.py", "vallis/chem/_build_info.py",
     *(f"vallis/chem/{module}/__init__.py" for module in MODULES),
     "vallis/chem/health/cli/__init__.py", "vallis/chem/health/cli/__main__.py",
+    "vallis/chem/mmpa/cli/__init__.py", "vallis/chem/mmpa/cli/__main__.py",
     *(f"vallis/chem/_{module}.py" for module in MODULES),
     *(f"vallis/chem/_{module}_ext.abi3.so" for module in MODULES),
-    "vallis/chem/libvallis_chem.dylib",
+    "vallis/chem/libvallis_chem.dylib", "vallis/chem/libvallis_chem_mmpa_store.dylib",
     "vallis/chem/_sdk/cmake/VallisChemConfig.cmake",
     "vallis/chem/_sdk/cmake/VallisChemConfigVersion.cmake",
     "vallis/chem/_sdk/swig/openeye_typemaps.i",
@@ -116,6 +117,28 @@ def test_manifest_requires_desalt_files(tmp_path, missing, pattern):
     assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{pattern}"]
 
 
+@pytest.mark.parametrize(
+    ("missing", "pattern"),
+    [
+        ("mmpa/__init__.py", "mmpa/__init__.py"), ("_mmpa.py", "_mmpa.py"),
+        ("mmpa/cli/__init__.py", "mmpa/cli/__init__.py"),
+        ("mmpa/cli/__main__.py", "mmpa/cli/__main__.py"),
+        ("_mmpa_ext.abi3.so", "_mmpa_ext.*"),
+        ("libvallis_chem_mmpa_store.dylib", "libvallis_chem_mmpa_store.dylib"),
+        ("_sdk/swig/mmpa.i", "_sdk/swig/mmpa.i"),
+        ("_sdk/include/vallis/chem/mmpa.h", "_sdk/include/vallis/chem/mmpa.h"),
+        (
+            "_sdk/include/vallis/chem/mmpa/duckdb_store.h",
+            "_sdk/include/vallis/chem/mmpa/duckdb_store.h",
+        ),
+    ],
+)  # fmt: skip
+def test_manifest_requires_mmpa_files(tmp_path, missing, pattern):
+    files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{pattern}"]
+
+
 def test_sdk_headers_cover_the_include_tree():
     headers = check.sdk_headers()
     assert len(headers) == sum(1 for p in (ROOT / "include").rglob("*") if p.is_file())
@@ -127,21 +150,49 @@ def test_missing_source_include_is_a_problem(tmp_path):
     assert len(problems) == 1 and problems[0].startswith("source: source include directory")
 
 
-def test_missing_library_is_reported(tmp_path):
-    files = [f for f in COMPLETE if not f.endswith(".dylib")]
-    assert check.check_manifest(make(tmp_path, MAC, files)) == [
-        "missing: vallis/chem/libvallis_chem.dylib"
-    ]
+@pytest.mark.parametrize("library", ["libvallis_chem.dylib", "libvallis_chem_mmpa_store.dylib"])
+def test_missing_library_is_reported(tmp_path, library):
+    files = [f for f in COMPLETE if f != f"vallis/chem/{library}"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{library}"]
 
 
-def test_windows_needs_import_library(tmp_path):
-    files = [
-        f.replace(".abi3.so", ".pyd").replace("libvallis_chem.dylib", "vallis_chem.dll")
+@pytest.mark.parametrize(
+    ("platform_tag", "names"),
+    [
+        ("macosx_11_0_arm64", ["libvallis_chem.dylib", "libvallis_chem_mmpa_store.dylib"]),
+        ("manylinux_2_28_x86_64", ["libvallis_chem.so", "libvallis_chem_mmpa_store.so"]),
+        ("win_amd64", ["vallis_chem.dll", "vallis_chem_mmpa_store.dll"]),
+    ],
+)  # fmt: skip
+def test_library_names_follow_the_platform(platform_tag, names):
+    assert [check.library_name(platform_tag, stem) for stem in check.LIBRARY_STEMS] == names
+
+
+def _windows_files() -> list[str]:
+    return [
+        f.replace(".abi3.so", ".pyd")
+        .replace("libvallis_chem.dylib", "vallis_chem.dll")
+        .replace("libvallis_chem_mmpa_store.dylib", "vallis_chem_mmpa_store.dll")
         for f in COMPLETE
     ]
-    assert check.check_manifest(make(tmp_path, WIN, files)) == [
-        "missing: vallis/chem/_sdk/lib/vallis_chem.lib"
+
+
+def test_windows_needs_import_libraries(tmp_path):
+    # Both libraries are SDK targets, so both import libraries are required.
+    assert check.check_manifest(make(tmp_path, WIN, _windows_files())) == [
+        "missing: vallis/chem/_sdk/lib/vallis_chem.lib",
+        "missing: vallis/chem/_sdk/lib/vallis_chem_mmpa_store.lib",
     ]
+
+
+def test_complete_windows_wheel_passes(tmp_path):
+    files = [
+        *_windows_files(),
+        "vallis/chem/_sdk/lib/vallis_chem.lib",
+        "vallis/chem/_sdk/lib/vallis_chem_mmpa_store.lib",
+    ]
+    assert check.check_manifest(make(tmp_path, WIN, files)) == []
 
 
 @pytest.mark.parametrize(

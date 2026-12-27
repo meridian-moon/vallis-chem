@@ -39,6 +39,7 @@ jobs:
       # A fixed path outside the build tree, so the cache can restore it and
       # the wheel build can find it.
       ARROW_PREFIX: /opt/vallis-arrow
+      DUCKDB_PREFIX: /opt/vallis-duckdb
 
     steps:
       - name: Install prerequisites
@@ -77,6 +78,23 @@ jobs:
         with:
           path: ${{ env.ARROW_PREFIX }}
           key: arrow-${{ runner.os }}-${{ matrix.arch }}-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake', 'cmake/VallisPrivateStatic.cmake') }}
+
+      - name: Read the DuckDB tag
+        id: duckdb
+        run: |
+          tag=$(sed -n 's/^set(VALLIS_DUCKDB_TAG "\(.*\)")$/\1/p' cmake/VallisDuckDB.cmake)
+          if [ -z "$tag" ]; then
+            echo "::error::no VALLIS_DUCKDB_TAG in cmake/VallisDuckDB.cmake"
+            exit 1
+          fi
+          echo "tag=$tag" >> $GITHUB_OUTPUT
+
+      # The same for the DuckDB the mmpa store library links.
+      - name: Cache the DuckDB build
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.DUCKDB_PREFIX }}
+          key: duckdb-${{ runner.os }}-${{ matrix.arch }}-${{ steps.duckdb.outputs.tag }}-${{ hashFiles('cmake/VallisDuckDB.cmake', 'cmake/VallisPrivateStatic.cmake') }}
 
       - name: Setup Python environment
         run: |
@@ -153,7 +171,7 @@ jobs:
         env:
           OPENEYE_ROOT: /opt/openeye
           # scikit-build-core appends CMAKE_ARGS to its CMake command line.
-          CMAKE_ARGS: -DVALLIS_ARROW_PREFIX=${{ env.ARROW_PREFIX }}
+          CMAKE_ARGS: -DVALLIS_ARROW_PREFIX=${{ env.ARROW_PREFIX }} -DVALLIS_DUCKDB_PREFIX=${{ env.DUCKDB_PREFIX }}
         run: |
           /opt/venv/bin/python scripts/build_python.py \
             --openeye-root /opt/openeye \
@@ -187,7 +205,9 @@ jobs:
           /opt/testenv/bin/pip install "openeye-toolkits==${{ vars.OPENEYE_VERSION }}" \
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
-          /opt/testenv/bin/pip install pytest "gemmi>=0.7.5" dist/vallis_chem-*.whl
+          # A fresh venv gets the newest pip duckdb, which the mmpa store must
+          # share a process with.
+          /opt/testenv/bin/pip install pytest "gemmi>=0.7.5" duckdb dist/vallis_chem-*.whl
           /opt/testenv/bin/python -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
           /opt/testenv/bin/python scripts/check_wheel.py linking vallis.chem
           # The alias-cache test skips when patchelf or readelf is missing;
@@ -265,6 +285,23 @@ jobs:
           path: ${{ runner.temp }}/vallis-arrow
           key: arrow-${{ runner.os }}-arm64-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake', 'cmake/VallisPrivateStatic.cmake') }}
 
+      - name: Read the DuckDB tag
+        id: duckdb
+        run: |
+          tag=$(sed -n 's/^set(VALLIS_DUCKDB_TAG "\(.*\)")$/\1/p' cmake/VallisDuckDB.cmake)
+          if [ -z "$tag" ]; then
+            echo "::error::no VALLIS_DUCKDB_TAG in cmake/VallisDuckDB.cmake"
+            exit 1
+          fi
+          echo "tag=$tag" >> $GITHUB_OUTPUT
+
+      # The same for the DuckDB the mmpa store library links.
+      - name: Cache the DuckDB build
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/vallis-duckdb
+          key: duckdb-${{ runner.os }}-arm64-${{ steps.duckdb.outputs.tag }}-${{ hashFiles('cmake/VallisDuckDB.cmake', 'cmake/VallisPrivateStatic.cmake') }}
+
       - name: Validate configuration
         run: |
           errors=0
@@ -328,7 +365,7 @@ jobs:
         env:
           OPENEYE_ROOT: ${{ runner.temp }}/openeye
           # scikit-build-core appends CMAKE_ARGS to its CMake command line.
-          CMAKE_ARGS: -DVALLIS_ARROW_PREFIX=${{ runner.temp }}/vallis-arrow
+          CMAKE_ARGS: -DVALLIS_ARROW_PREFIX=${{ runner.temp }}/vallis-arrow -DVALLIS_DUCKDB_PREFIX=${{ runner.temp }}/vallis-duckdb
         run: |
           python scripts/build_python.py \
             --openeye-root ${{ runner.temp }}/openeye \
@@ -355,7 +392,9 @@ jobs:
           "$RUNNER_TEMP/testenv/bin/pip" install "openeye-toolkits==${{ vars.OPENEYE_VERSION }}" \
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
-          "$RUNNER_TEMP/testenv/bin/pip" install pytest "gemmi>=0.7.5" dist/vallis_chem-*.whl
+          # A fresh venv gets the newest pip duckdb, which the mmpa store must
+          # share a process with.
+          "$RUNNER_TEMP/testenv/bin/pip" install pytest "gemmi>=0.7.5" duckdb dist/vallis_chem-*.whl
           "$RUNNER_TEMP/testenv/bin/python" -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
           "$RUNNER_TEMP/testenv/bin/python" scripts/check_wheel.py linking vallis.chem
           # The alias-cache test skips when install_name_tool, codesign or
@@ -532,7 +571,9 @@ jobs:
           "$RUNNER_TEMP/testenv/Scripts/pip" install "openeye-toolkits==${{ vars.OPENEYE_VERSION }}" \
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
-          "$RUNNER_TEMP/testenv/Scripts/pip" install pytest "gemmi>=0.7.5" dist/vallis_chem-*.whl
+          # A fresh venv gets the newest pip duckdb, which the mmpa store must
+          # share a process with.
+          "$RUNNER_TEMP/testenv/Scripts/pip" install pytest "gemmi>=0.7.5" duckdb dist/vallis_chem-*.whl
           "$RUNNER_TEMP/testenv/Scripts/python" -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
           "$RUNNER_TEMP/testenv/Scripts/python" scripts/check_wheel.py linking vallis.chem
           VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/Scripts/python" -m pytest tests/python/ -v
@@ -556,7 +597,7 @@ jobs:
             --no-cache-dir
           pip install dist/vallis_chem-*.whl
           python -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
-          python -c "import sys, vallis.chem, vallis.chem.io, vallis.chem.health, vallis.chem.annotation, vallis.chem.select, vallis.chem.fingerprint, vallis.chem.descriptor, vallis.chem.similarity, vallis.chem.grid, vallis.chem.desalt; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
+          python -c "import sys, vallis.chem, vallis.chem.io, vallis.chem.health, vallis.chem.annotation, vallis.chem.select, vallis.chem.fingerprint, vallis.chem.descriptor, vallis.chem.similarity, vallis.chem.grid, vallis.chem.desalt, vallis.chem.mmpa; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
 
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v7

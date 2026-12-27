@@ -79,6 +79,9 @@ def test_paths_exist():
     assert Path(get_swig_dir(), "similarity.i").is_file()
     assert Path(get_include(), "vallis/chem/desalt.h").is_file()
     assert Path(get_swig_dir(), "desalt.i").is_file()
+    assert Path(get_include(), "vallis/chem/mmpa.h").is_file()
+    assert Path(get_include(), "vallis/chem/mmpa/duckdb_store.h").is_file()
+    assert Path(get_swig_dir(), "mmpa.i").is_file()
 
 
 def test_sdk_has_the_renamed_modules():
@@ -141,6 +144,11 @@ def test_config_is_consumable(tmp_path):
         " NO_DEFAULT_PATH)\n"
         'file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/location.txt"\n'
         '     CONTENT "$<TARGET_PROPERTY:VallisChem::vallis_chem,IMPORTED_LOCATION>")\n'
+        'file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/store_location.txt"\n'
+        '     CONTENT "$<TARGET_PROPERTY:VallisChem::vallis_chem_mmpa_store,IMPORTED_LOCATION>")\n'
+        'file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/store_links.txt"\n'
+        '     CONTENT "$<TARGET_PROPERTY:VallisChem::vallis_chem_mmpa_store,'
+        'INTERFACE_LINK_LIBRARIES>")\n'
     )
     build = tmp_path / "b"
     result = subprocess.run(
@@ -154,6 +162,14 @@ def test_config_is_consumable(tmp_path):
     location = Path((build / "location.txt").read_text().strip())
     assert location.name.startswith("vallis_chem" if sys.platform == "win32" else "libvallis_chem")
     assert location.is_file()
+
+    # The store library sits beside libvallis_chem and brings it along.
+    store = Path((build / "store_location.txt").read_text().strip())
+    prefix = "" if sys.platform == "win32" else "lib"
+    assert store.name == f"{prefix}vallis_chem_mmpa_store{location.suffix}"
+    assert store.parent == location.parent
+    assert store.is_file()
+    assert (build / "store_links.txt").read_text().strip() == "VallisChem::vallis_chem"
 
 
 @pytest.mark.slow

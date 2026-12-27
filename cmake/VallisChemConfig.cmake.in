@@ -5,8 +5,10 @@
 # path below is relative to it: the package can live anywhere.
 #
 # Provides:
-#   VallisChem::vallis_chem  the shared libvallis_chem beside the extensions
-#   VallisChem_SWIG_DIR      the directory to %import vallis-chem's .i files from
+#   VallisChem::vallis_chem             the shared libvallis_chem beside the extensions
+#   VallisChem::vallis_chem_mmpa_store  the mmpa DuckDB store library beside it,
+#                                       which links VallisChem::vallis_chem
+#   VallisChem_SWIG_DIR                 the directory to %import vallis-chem's .i files from
 
 if(NOT TARGET VallisChem::vallis_chem)
     add_library(VallisChem::vallis_chem SHARED IMPORTED)
@@ -20,6 +22,20 @@ if(NOT TARGET VallisChem::vallis_chem)
     if(WIN32)
         set_target_properties(VallisChem::vallis_chem PROPERTIES
             IMPORTED_IMPLIB "${CMAKE_CURRENT_LIST_DIR}/../lib/vallis_chem.lib"
+        )
+    endif()
+endif()
+
+if(NOT TARGET VallisChem::vallis_chem_mmpa_store)
+    add_library(VallisChem::vallis_chem_mmpa_store SHARED IMPORTED)
+    set_target_properties(VallisChem::vallis_chem_mmpa_store PROPERTIES
+        IMPORTED_LOCATION "${CMAKE_CURRENT_LIST_DIR}/../../@VALLIS_CHEM_SDK_STORE_LIBRARY_NAME@"
+        IMPORTED_SONAME "@VALLIS_CHEM_SDK_STORE_SONAME@"
+        INTERFACE_LINK_LIBRARIES VallisChem::vallis_chem
+    )
+    if(WIN32)
+        set_target_properties(VallisChem::vallis_chem_mmpa_store PROPERTIES
+            IMPORTED_IMPLIB "${CMAKE_CURRENT_LIST_DIR}/../lib/vallis_chem_mmpa_store.lib"
         )
     endif()
 endif()
