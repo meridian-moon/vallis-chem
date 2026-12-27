@@ -1,5 +1,7 @@
 #include "vallis/chem/mmpa/rule_environment_statistics.h"
 
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace vallis::chem::mmpa {
@@ -78,6 +80,17 @@ double RuleEnvironmentStatistics::GetPValue() const { return statistics_.p_value
 
 const std::string& RuleEnvironmentStatistics::GetEnvironmentSmirks() const {
     return environment_smirks_;
+}
+
+double RuleEnvironmentStatistics::PredictedDelta(Aggregation aggregation) const {
+    switch (aggregation) {
+        case Aggregation::AVG:
+            return statistics_.avg;
+        case Aggregation::MEDIAN:
+            return statistics_.median;
+    }
+    throw std::invalid_argument("unsupported aggregation: " +
+                                std::to_string(static_cast<int>(aggregation)));
 }
 
 } // namespace vallis::chem::mmpa

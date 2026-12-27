@@ -60,6 +60,7 @@
 #include "vallis/chem/mmpa/query_options.h"
 #include "vallis/chem/mmpa/ring_perception.h"
 #include "vallis/chem/mmpa/rule_environment_statistics.h"
+#include "vallis/chem/mmpa/rule_selection.h"
 #include "vallis/chem/mmpa/series.h"
 #include "vallis/chem/mmpa/series_query.h"
 #include "vallis/chem/mmpa/statistics.h"

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -18,6 +19,7 @@
 #include "vallis/chem/mmpa/molecule_record.h"
 #include "vallis/chem/mmpa/query_options.h"
 #include "vallis/chem/mmpa/rule_environment_statistics.h"
+#include "vallis/chem/mmpa/rule_selection.h"
 #include "vallis/chem/mmpa/series.h"
 #include "vallis/chem/mmpa/series_query.h"
 #include "vallis/chem/mmpa/transform.h"
@@ -262,6 +264,39 @@ public:
     /// \brief Return stored rule-environment statistics for one property.
     std::vector<RuleEnvironmentStatistics> GetRuleEnvironmentStatistics(
         const std::string& property_name) const;
+
+    /// \brief Predict a property delta from the rule environments that turn
+    /// ``reference`` into ``smiles``.
+    ///
+    /// oemmpa's ``predict_query_property_delta``. The query and reference
+    /// environments are computed over the selection's radius range, and the
+    /// stored statistics (of ``selection.property_name``, or of every property
+    /// when it is unset) are filtered by the selection in the openeye-native
+    /// view whatever its rule_view, so both directions of a rule are seen.
+    /// A row is a candidate when it joins a reference environment to a query
+    /// environment with the same environment key, or inserts or deletes a
+    /// hydrogen there, and applying its transform to ``reference`` gives
+    /// ``smiles``' canonical SMILES. The best candidate under the selection's
+    /// score is returned with both environments; a hydrogen side gets the
+    /// implicit ``[*:1][H]`` environment of the row.
+    ///
+    /// \param smiles Query molecule SMILES.
+    /// \param reference Reference molecule SMILES, expected to transform into
+    ///     ``smiles``.
+    /// \param selection Filters, score and aggregation.
+    /// \param value Starting property value, for ``predicted_value``.
+    /// \param desalter Applied to ``smiles`` only, as oemmpa did: the
+    ///     reference is a library structure and is left as given.
+    /// \throws std::out_of_range When no candidate is found, with oemmpa's
+    ///     KeyError key: the smallest transform that was considered, or
+    ///     ``reference>>smiles`` when none was.
+    /// \throws std::invalid_argument When ``selection`` is invalid.
+    /// \throws InvalidQueryError For a bad variable SMARTS or where expression.
+    RuleEnvironmentPrediction PredictQueryPropertyDelta(
+        const std::string& smiles, const std::string& reference,
+        const RuleSelection& selection = RuleSelection(),
+        std::optional<double> value = std::nullopt,
+        const desalt::Desalter* desalter = nullptr) const;
 
     /// \brief Return cached or freshly counted database summary totals.
     DatabaseSummary GetSummary(bool recount = false) const;

@@ -18,7 +18,9 @@
 #include "vallis/chem/mmpa/load_report.h"
 #include "vallis/chem/mmpa/molecule_record.h"
 #include "vallis/chem/mmpa/pair_scoring.h"
+#include "vallis/chem/mmpa/query_environment.h"
 #include "vallis/chem/mmpa/series_network.h"
+#include "vallis/chem/mmpa/transform_application.h"
 #if defined(__GNUC__)
 #pragma GCC visibility pop
 #endif
@@ -38,6 +40,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -3961,6 +3964,227 @@ std::vector<MatchedPair> DuckDBStore::GetPairsForRuleEnvironment(
     require_success(*result, sql);
 
     return read_pairs_with_properties(connection_, *result);
+}
+
+namespace {
+
+// The variable SMILES oemmpa stored for an implicit hydrogen.
+constexpr std::string_view HYDROGEN_VARIABLE_SMILES = "[*:1][H]";
+
+std::size_t combine_hashes(std::size_t seed, std::size_t value) { return seed * 1000003u ^ value; }
+
+/// oemmpa's _environment_key: an environment's identity, apart from its variable.
+struct EnvironmentKey {
+    unsigned int radius = 0;
+    std::string_view smarts;
+    std::string_view pseudo_smiles;
+    std::string_view parent_smarts;
+
+    bool operator==(const EnvironmentKey&) const = default;
+};
+
+struct EnvironmentKeyHash {
+    std::size_t operator()(const EnvironmentKey& key) const {
+        const std::hash<std::string_view> hash;
+        std::size_t h = std::hash<unsigned int>()(key.radius);
+        h = combine_hashes(h, hash(key.smarts));
+        h = combine_hashes(h, hash(key.pseudo_smiles));
+        return combine_hashes(h, hash(key.parent_smarts));
+    }
+};
+
+EnvironmentKey environment_key(const RuleEnvironmentStatistics& row) {
+    return {row.GetRadius(), row.GetSmarts(), row.GetPseudoSmiles(), row.GetParentSmarts()};
+}
+
+EnvironmentKey environment_key(const QueryEnvironment& environment) {
+    return {environment.GetRadius(), environment.GetSmarts(), environment.GetPseudoSmiles(),
+            environment.GetParentSmarts()};
+}
+
+/// A fragment or transform SMILES in one environment: the key of oemmpa's
+/// _index_statistics maps.
+struct FragmentKey {
+    std::string_view smiles;
+    EnvironmentKey environment;
+
+    bool operator==(const FragmentKey&) const = default;
+};
+
+struct FragmentKeyHash {
+    std::size_t operator()(const FragmentKey& key) const {
+        return combine_hashes(std::hash<std::string_view>()(key.smiles),
+                              EnvironmentKeyHash()(key.environment));
+    }
+};
+
+/// Rows by fragment key, each list in statistics order. The keys view the
+/// rows' strings, which the caller keeps alive.
+using RowIndex =
+    std::unordered_map<FragmentKey, std::vector<const RuleEnvironmentStatistics*>, FragmentKeyHash>;
+
+/// oemmpa's _implicit_hydrogen_environment.
+QueryEnvironment implicit_hydrogen_environment(const RuleEnvironmentStatistics& row) {
+    return QueryEnvironment("", std::string(HYDROGEN_VARIABLE_SMILES), 1, row.GetRadius(),
+                            row.GetSmarts(), row.GetPseudoSmiles(), row.GetParentSmarts());
+}
+
+/// oemmpa's _canonical_smiles: the SMILES a stored molecule record would get.
+std::string record_canonical_smiles(const std::string& smiles,
+                                    const desalt::Desalter* desalter = nullptr) {
+    return MoleculeRecord::FromSmiles(1, smiles, "", desalter).GetCanonicalSmiles();
+}
+
+/// A row that turns the reference into the query, with the environments it
+/// joins; a null environment is the row's implicit hydrogen.
+struct QueryCandidate {
+    const RuleEnvironmentStatistics* row = nullptr;
+    const QueryEnvironment* query = nullptr;
+    const QueryEnvironment* reference = nullptr;
+};
+
+} // namespace
+
+RuleEnvironmentPrediction DuckDBStore::PredictQueryPropertyDelta(
+    const std::string& smiles, const std::string& reference, const RuleSelection& selection,
+    std::optional<double> value, const desalt::Desalter* desalter) const {
+    selection.Validate();
+    const auto min_radius = static_cast<unsigned int>(selection.min_radius);
+    const auto max_radius = static_cast<unsigned int>(selection.max_radius);
+    const std::vector<QueryEnvironment> query_environments =
+        compute_query_environments(smiles, min_radius, max_radius, desalter);
+    const std::vector<QueryEnvironment> reference_environments =
+        compute_query_environments(reference, min_radius, max_radius);
+
+    std::unordered_map<EnvironmentKey, std::vector<const QueryEnvironment*>, EnvironmentKeyHash>
+        references_by_key;
+    for (const QueryEnvironment& environment : reference_environments) {
+        references_by_key[environment_key(environment)].push_back(&environment);
+    }
+
+    // oemmpa matched against the raw orientation view whatever the selection
+    // asked for, so the direction from reference to query is always present.
+    RuleSelection native = selection;
+    native.rule_view = RuleView::OPENEYE_NATIVE;
+    const std::vector<RuleEnvironmentStatistics> statistics =
+        selection.property_name.has_value() ? GetRuleEnvironmentStatistics(*selection.property_name)
+                                            : GetRuleEnvironmentStatistics();
+    RowIndex by_from;
+    RowIndex by_to;
+    RowIndex by_transform;
+    for (const RuleEnvironmentStatistics* row :
+         detail::filter_rule_environment_rows(statistics, native, std::nullopt)) {
+        const EnvironmentKey key = environment_key(*row);
+        by_from[{row->GetFromSmiles(), key}].push_back(row);
+        by_to[{row->GetToSmiles(), key}].push_back(row);
+        by_transform[{row->GetTransformSmiles(), key}].push_back(row);
+    }
+
+    const std::string query_canonical = record_canonical_smiles(smiles, desalter);
+    // Whether a transform makes the query from the reference depends on the
+    // transform alone, so each is applied once however many rows carry it.
+    std::unordered_map<std::string, bool> maps_by_transform;
+    const auto maps_reference_to_query = [&](const std::string& transform) {
+        const auto [entry, inserted] = maps_by_transform.try_emplace(transform, false);
+        if (!inserted) {
+            return entry->second;
+        }
+        std::vector<TransformProduct> products;
+        try {
+            products = TransformApplicator::ApplyVariableTransform(reference, transform);
+        } catch (const InvalidMoleculeError&) {
+            // oemmpa caught the ValueError its wrapper raised for these; a
+            // ring-perception failure still propagates, as it did there.
+            return false;
+        } catch (const InvalidQueryError&) {
+            return false;
+        }
+        entry->second =
+            std::any_of(products.begin(), products.end(), [&](const TransformProduct& product) {
+                return record_canonical_smiles(product.GetSmiles()) == query_canonical;
+            });
+        return entry->second;
+    };
+
+    std::vector<QueryCandidate> candidates;
+    // oemmpa's KeyError named the smallest transform it considered.
+    std::optional<std::string> first_possible_transform;
+    const auto note_possible = [&](std::string_view transform) {
+        if (!first_possible_transform.has_value() || transform < *first_possible_transform) {
+            first_possible_transform = std::string(transform);
+        }
+    };
+
+    for (const QueryEnvironment& query : query_environments) {
+        const EnvironmentKey query_key = environment_key(query);
+        const auto references = references_by_key.find(query_key);
+        if (references != references_by_key.end()) {
+            for (const QueryEnvironment* reference_environment : references->second) {
+                const std::string transform =
+                    reference_environment->GetVariableSmiles() + ">>" + query.GetVariableSmiles();
+                note_possible(transform);
+                const auto rows = by_transform.find({transform, query_key});
+                if (rows == by_transform.end()) {
+                    continue;
+                }
+                for (const RuleEnvironmentStatistics* row : rows->second) {
+                    if (maps_reference_to_query(row->GetTransformSmiles())) {
+                        candidates.push_back({row, &query, reference_environment});
+                    }
+                }
+            }
+            continue;
+        }
+        // No reference environment shares the key: the reference may lack
+        // the fragment altogether, as an implicit hydrogen.
+        const auto rows = by_to.find({query.GetVariableSmiles(), query_key});
+        if (rows == by_to.end()) {
+            continue;
+        }
+        for (const RuleEnvironmentStatistics* row : rows->second) {
+            if (row->GetFromSmiles() != HYDROGEN_VARIABLE_SMILES ||
+                !maps_reference_to_query(row->GetTransformSmiles())) {
+                continue;
+            }
+            note_possible(row->GetTransformSmiles());
+            candidates.push_back({row, &query, nullptr});
+        }
+    }
+    // Hydrogen deletion: the query lacks the reference's fragment.
+    for (const QueryEnvironment& reference_environment : reference_environments) {
+        const auto rows = by_from.find(
+            {reference_environment.GetVariableSmiles(), environment_key(reference_environment)});
+        if (rows == by_from.end()) {
+            continue;
+        }
+        for (const RuleEnvironmentStatistics* row : rows->second) {
+            if (row->GetToSmiles() != HYDROGEN_VARIABLE_SMILES ||
+                !maps_reference_to_query(row->GetTransformSmiles())) {
+                continue;
+            }
+            note_possible(row->GetTransformSmiles());
+            candidates.push_back({row, nullptr, &reference_environment});
+        }
+    }
+
+    if (candidates.empty()) {
+        throw std::out_of_range(first_possible_transform.value_or(reference + ">>" + smiles));
+    }
+    const QueryCandidate* selected = &candidates.front();
+    for (const QueryCandidate& candidate : candidates) {
+        if (detail::outranks(*candidate.row, *selected->row, selection.score)) {
+            selected = &candidate;
+        }
+    }
+    RuleEnvironmentPrediction prediction =
+        detail::predict_from_row(*selected->row, selection.aggregation, value);
+    prediction.query_environment = selected->query != nullptr
+                                       ? *selected->query
+                                       : implicit_hydrogen_environment(*selected->row);
+    prediction.reference_environment = selected->reference != nullptr
+                                           ? *selected->reference
+                                           : implicit_hydrogen_environment(*selected->row);
+    return prediction;
 }
 
 std::vector<Transform> DuckDBStore::GetTransforms() const { return GetTransforms(QueryOptions()); }

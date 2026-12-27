@@ -25,6 +25,7 @@ add_executable(vallis_chem_mmpa_tests
     test_analyzer.cpp
     test_transform_application.cpp
     test_queries.cpp
+    test_rule_selection.cpp
     test_wizepairz.cpp
 )
 

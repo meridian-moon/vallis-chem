@@ -7,6 +7,7 @@
 
 #include "vallis/chem/mmpa/delta_statistics.h"
 #include "vallis/chem/mmpa/kramer.h"
+#include "vallis/chem/mmpa/statistics.h"
 
 namespace vallis::chem::mmpa {
 
@@ -53,6 +54,14 @@ public:
     // The descriptive, '.'-joined WizePairZ environment SMIRKS for this
     // rule_environment (empty for non-WizePairZ). NOT an applicable transform.
     const std::string& GetEnvironmentSmirks() const;
+
+    /// \brief The predicted delta under an aggregation.
+    ///
+    /// \param aggregation Statistic to read.
+    /// \returns ``avg`` or ``median``.
+    /// \throws std::invalid_argument On an unknown aggregation, with
+    ///     oemmpa's message and the integer value.
+    double PredictedDelta(Aggregation aggregation = Aggregation::AVG) const;
 
     /// Kramer uncertainty statistics; set only by annotate_kramer_statistics
     /// with an ExperimentalUncertainty that covers the property.

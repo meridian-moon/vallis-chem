@@ -480,6 +480,7 @@ set(VALLIS_CHEM_mmpa_SOURCES
     src/mmpa/query_options.cpp
     src/mmpa/ring_perception.cpp
     src/mmpa/rule_environment_statistics.cpp
+    src/mmpa/rule_selection.cpp
     src/mmpa/series.cpp
     src/mmpa/series_network.cpp
     src/mmpa/series_query.cpp

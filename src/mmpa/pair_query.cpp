@@ -2,48 +2,16 @@
 
 #include "vallis/chem/mmpa/error.h"
 
-#include <oechem.h>
+#include "smarts_matcher.h"
 
 #include <algorithm>
 #include <numeric>
 #include <stdexcept>
-#include <string_view>
-#include <unordered_map>
 #include <utility>
 
 namespace vallis::chem::mmpa {
 
 namespace {
-
-/// \brief One SMARTS, compiled once and matched once per distinct SMILES.
-///
-/// Many pairs share a constant or variable fragment, so the parse and the
-/// match are cached by SMILES for the length of one filter call. The keys
-/// view strings of the shared pair list, which outlives the matcher.
-class SmartsMatcher {
-public:
-    explicit SmartsMatcher(const std::string& smarts) {
-        if (!subsearch_.Init(smarts.c_str())) {
-            throw InvalidQueryError("invalid SMARTS: " + smarts);
-        }
-    }
-
-    bool Matches(const std::string& smiles) {
-        const auto [entry, inserted] = matches_.try_emplace(smiles, false);
-        if (inserted) {
-            // A fragment that does not parse matches nothing, as in oemmpa.
-            molecule_.Clear();
-            entry->second =
-                OEChem::OESmilesToMol(molecule_, smiles) && subsearch_.SingleMatch(molecule_);
-        }
-        return entry->second;
-    }
-
-private:
-    OEChem::OESubSearch subsearch_;
-    OEChem::OEGraphMol molecule_;
-    std::unordered_map<std::string_view, bool> matches_;
-};
 
 std::shared_ptr<const std::vector<MatchedPair>> require_pairs(
     std::shared_ptr<const std::vector<MatchedPair>> pairs) {
@@ -135,7 +103,7 @@ PairQuery PairQuery::FilterByDelta(const std::string& property_name, int sign) c
 
 PairQuery PairQuery::FilterBySmarts(const std::string& smarts,
                                     const std::string& (MatchedPair::*region)() const) const {
-    SmartsMatcher matcher(smarts);
+    detail::SmartsMatcher matcher(smarts);
     std::vector<std::size_t> selected;
     for (const std::size_t index : indices_) {
         if (matcher.Matches(((*pairs_)[index].*region)())) {

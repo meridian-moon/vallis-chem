@@ -8,8 +8,10 @@
 #include "vallis/chem/mmpa/load_report.h"
 #include "vallis/chem/mmpa/matched_pair.h"
 #include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/query_environment.h"
 #include "vallis/chem/mmpa/query_options.h"
 #include "vallis/chem/mmpa/rule_environment_statistics.h"
+#include "vallis/chem/mmpa/rule_selection.h"
 #include "vallis/chem/mmpa/series.h"
 #include "vallis/chem/mmpa/statistics.h"
 #include "vallis/chem/mmpa/wize_pair_z_method.h"
@@ -25,10 +27,12 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -5062,6 +5066,285 @@ TEST(TransformStatistics, ComputeMatchesStoreStatistics) {
         }
         EXPECT_EQ(row.median, stored.GetMedian());
     }
+}
+
+// Rule-environment lookups and query prediction. Expected values come from
+// oemmpa 6.0.0 on the same molecules (task15-scratch/store_reference.py): the
+// supporting pairs from RuleEnvironmentMatch.supporting_pairs(), the
+// predictions from predict_query_property_delta.
+namespace {
+
+// oemmpa's save_analyzer(index_mode="mmpdb"): one orientation per pair.
+DuckDBStore& SaveMmpdbIndex(DuckDBStore& store, const Analyzer& analyzer) {
+    QueryOptions options;
+    options.SetSymmetric(false);
+    store.SaveAnalyzer(analyzer, options);
+    return store;
+}
+
+struct ValuedMolecule {
+    const char* smiles;
+    const char* id;
+    const char* property_name;
+    double value;
+};
+
+Analyzer AnalyzeValued(const std::vector<ValuedMolecule>& molecules) {
+    Analyzer analyzer;
+    for (const ValuedMolecule& molecule : molecules) {
+        analyzer.AddMolecule(molecule.smiles, molecule.id);
+    }
+    for (const ValuedMolecule& molecule : molecules) {
+        analyzer.AddProperty(molecule.id, molecule.property_name, molecule.value);
+    }
+    analyzer.Analyze();
+    return analyzer;
+}
+
+// oemmpa's _store_with_toluene_phenol_statistics.
+void SaveToluenePhenolStatistics(DuckDBStore& store) {
+    SaveMmpdbIndex(store, AnalyzeValued({{"Cc1ccccc1", "tol", "pIC50", 6.0},
+                                         {"Oc1ccccc1", "phenol", "pIC50", 7.5}}));
+}
+
+// oemmpa's _store_with_pyridinol_hydrogen_statistics (openeye-native index).
+void SavePyridinolHydrogenStatistics(DuckDBStore& store) {
+    store.SaveAnalyzer(AnalyzeValued(
+        {{"c1cccnc1O", "pyridinol", "MW", 95.0}, {"c1ccncc1", "pyridine", "MW", 79.0}}));
+}
+
+using SupportingPair = std::tuple<std::string, std::string, std::string, double>;
+
+std::vector<SupportingPair> SupportingPairs(const std::vector<MatchedPair>& pairs) {
+    std::vector<SupportingPair> rows;
+    for (const MatchedPair& pair : pairs) {
+        rows.emplace_back(pair.GetSourceExternalId(), pair.GetTargetExternalId(),
+                          pair.GetConstantSmiles(), pair.GetPropertyDelta("pIC50"));
+    }
+    return rows;
+}
+
+template <typename Error, typename Callable>
+void ExpectErrorMessage(Callable&& callable, const std::string& message) {
+    try {
+        callable();
+        ADD_FAILURE() << "expected an exception with message: " << message;
+    } catch (const Error& error) {
+        EXPECT_EQ(std::string(error.what()), message);
+    }
+}
+
+void ExpectEnvironment(const std::optional<QueryEnvironment>& environment,
+                       const std::string& variable_smiles, const std::string& constant_smiles,
+                       unsigned int radius) {
+    ASSERT_TRUE(environment.has_value());
+    EXPECT_EQ(environment->GetVariableSmiles(), variable_smiles);
+    EXPECT_EQ(environment->GetConstantSmiles(), constant_smiles);
+    EXPECT_EQ(environment->GetCutCount(), 1U);
+    EXPECT_EQ(environment->GetRadius(), radius);
+}
+
+} // namespace
+
+TEST(DuckDBStore, GetPairsForRuleEnvironmentMatchesSupportingPairs) {
+    DuckDBStore store;
+    SaveMmpdbIndex(store, AnalyzeValued({
+                              {"Cc1ccccc1", "tol", "pIC50", 6.0},
+                              {"Oc1ccccc1", "phenol", "pIC50", 7.5},
+                              {"Cc1ccncc1", "mepy", "pIC50", 5.0},
+                              {"Oc1ccncc1", "hopy", "pIC50", 5.5},
+                              {"Cc1cccnc1", "mepy3", "pIC50", 4.0},
+                              {"Oc1cccnc1", "hopy3", "pIC50", 6.0},
+                          }));
+
+    const std::vector<SupportingPair> methyl_hydroxyl = {
+        {"tol", "phenol", "[*:1]c1ccccc1", 1.5},
+        {"mepy3", "hopy3", "[*:1]c1cccnc1", 2.0},
+        {"mepy", "hopy", "[*:1]c1ccncc1", 0.5},
+    };
+    EXPECT_EQ(SupportingPairs(store.GetPairsForRuleEnvironment(34)), methyl_hydroxyl);
+    EXPECT_EQ(SupportingPairs(store.GetPairsForRuleEnvironment(36)), methyl_hydroxyl);
+    EXPECT_EQ(SupportingPairs(store.GetPairsForRuleEnvironment(37)),
+              (std::vector<SupportingPair>{{"tol", "phenol", "[*:1]c1ccccc1", 1.5},
+                                           {"mepy", "hopy", "[*:1]c1ccncc1", 0.5}}));
+    EXPECT_EQ(SupportingPairs(store.GetPairsForRuleEnvironment(40)),
+              (std::vector<SupportingPair>{{"mepy3", "hopy3", "[*:1]c1cccnc1", 2.0}}));
+    EXPECT_EQ(SupportingPairs(store.GetPairsForRuleEnvironment(7)),
+              (std::vector<SupportingPair>{{"tol", "mepy3", "[*:1]C", -2.0},
+                                           {"phenol", "hopy3", "[*:1]O", -1.5}}));
+    EXPECT_EQ(SupportingPairs(store.GetPairsForRuleEnvironment(1)),
+              (std::vector<SupportingPair>{{"tol", "mepy", "[*:1]C", -1.0},
+                                           {"phenol", "hopy", "[*:1]O", -2.0}}));
+    EXPECT_EQ(SupportingPairs(store.GetPairsForRuleEnvironment(13)),
+              (std::vector<SupportingPair>{{"mepy3", "mepy", "[*:1]C", 1.0},
+                                           {"hopy3", "hopy", "[*:1]O", -0.5}}));
+    EXPECT_EQ(SupportingPairs(store.GetPairsForRuleEnvironment(44)),
+              (std::vector<SupportingPair>{{"mepy", "hopy", "[*:1]c1ccncc1", 0.5}}));
+
+    // Every stored row's pair count is its number of supporting pairs.
+    for (const RuleEnvironmentStatistics& row : store.GetRuleEnvironmentStatistics("pIC50")) {
+        EXPECT_EQ(store.GetPairsForRuleEnvironment(row.GetRuleEnvironmentId()).size(),
+                  row.GetCount())
+            << row.GetRuleEnvironmentId();
+    }
+}
+
+TEST(DuckDBStore, GetPairsForUnknownRuleEnvironmentIsEmpty) {
+    DuckDBStore store;
+    SaveToluenePhenolStatistics(store);
+    EXPECT_TRUE(store.GetPairsForRuleEnvironment(999999).empty());
+}
+
+TEST(DuckDBStore, GetPairsForRuleEnvironmentZeroThrows) {
+    DuckDBStore store;
+    SaveToluenePhenolStatistics(store);
+    ExpectErrorMessage<StorageError>([&] { store.GetPairsForRuleEnvironment(0); },
+                                     "rule environment id must be greater than zero");
+}
+
+// The supporting-pairs half of oemmpa's
+// test_predict_rule_environment_delta_selects_environment_row.
+TEST(DuckDBStore, PredictedRuleEnvironmentHasItsSupportingPair) {
+    DuckDBStore store;
+    SaveToluenePhenolStatistics(store);
+    RuleSelection selection;
+    selection.property_name = "pIC50";
+    const RuleEnvironmentPrediction prediction = predict_rule_environment_delta(
+        store.GetRuleEnvironmentStatistics("pIC50"), "[*:1]C>>[*:1]O", selection, 6.0);
+    EXPECT_EQ(prediction.rule_environment_id, 6U);
+    EXPECT_EQ(prediction.radius, 5U);
+
+    const std::vector<MatchedPair> pairs =
+        store.GetPairsForRuleEnvironment(prediction.rule_environment_id);
+    ASSERT_EQ(pairs.size(), 1U);
+    EXPECT_EQ(pairs[0].GetTransformSmiles(), prediction.transform);
+    EXPECT_DOUBLE_EQ(pairs[0].GetPropertyDelta("pIC50"), 1.5);
+}
+
+// test_predict_query_property_delta_matches_query_and_reference_environments
+TEST(DuckDBStore, PredictQueryPropertyDeltaMatchesQueryAndReferenceEnvironments) {
+    DuckDBStore store;
+    SaveToluenePhenolStatistics(store);
+    RuleSelection selection;
+    selection.property_name = "pIC50";
+    selection.max_radius = 1;
+    selection.score = RuleScore::SMALLEST_RADIUS; // oemmpa's " -min-radius"
+
+    const RuleEnvironmentPrediction prediction =
+        store.PredictQueryPropertyDelta("Oc1ccccc1", "Cc1ccccc1", selection, 6.0);
+    EXPECT_EQ(prediction.transform, "[*:1]C>>[*:1]O");
+    EXPECT_EQ(prediction.rule_environment_id, 1U);
+    EXPECT_EQ(prediction.property_name, "pIC50");
+    EXPECT_EQ(prediction.aggregation, Aggregation::AVG);
+    EXPECT_DOUBLE_EQ(prediction.predicted_delta, 1.5);
+    ASSERT_TRUE(prediction.predicted_value.has_value());
+    EXPECT_DOUBLE_EQ(*prediction.predicted_value, 7.5);
+    EXPECT_EQ(prediction.radius, 0U);
+    EXPECT_EQ(prediction.count, 1U);
+    ExpectEnvironment(prediction.query_environment, "[*:1]O", "[*:1]c1ccccc1", 0);
+    ExpectEnvironment(prediction.reference_environment, "[*:1]C", "[*:1]c1ccccc1", 0);
+}
+
+// test_predict_query_property_delta_rejects_reference_that_does_not_generate_query
+TEST(DuckDBStore, PredictQueryPropertyDeltaRejectsReferenceThatDoesNotGenerateQuery) {
+    DuckDBStore store;
+    SaveToluenePhenolStatistics(store);
+    RuleSelection selection;
+    selection.property_name = "pIC50";
+    // oemmpa's KeyError key: the first possible transform, sorted.
+    ExpectErrorMessage<std::out_of_range>(
+        [&] { store.PredictQueryPropertyDelta("Oc1ccccc1", "Cc1ccccn1", selection); },
+        "[*:1]C>>[*:1]O");
+    // With no environment to match, the key is reference>>smiles.
+    ExpectErrorMessage<std::out_of_range>(
+        [&] { store.PredictQueryPropertyDelta("C", "N", selection); }, "N>>C");
+    // A stored rule in the other direction does not predict this one.
+    ExpectErrorMessage<std::out_of_range>(
+        [&] { store.PredictQueryPropertyDelta("Cc1ccccc1", "Oc1ccccc1", selection); },
+        "[*:1]O>>[*:1]C");
+    selection.property_name = "logP";
+    ExpectErrorMessage<std::out_of_range>(
+        [&] { store.PredictQueryPropertyDelta("Oc1ccccc1", "Cc1ccccc1", selection); },
+        "[*:1]C>>[*:1]O");
+    selection.property_name = "pIC50";
+    selection.where = "count > 1";
+    ExpectErrorMessage<std::out_of_range>(
+        [&] { store.PredictQueryPropertyDelta("Oc1ccccc1", "Cc1ccccc1", selection); },
+        "[*:1]C>>[*:1]O");
+    selection.where = "avg > 1";
+    ExpectErrorMessage<InvalidQueryError>(
+        [&] { store.PredictQueryPropertyDelta("Oc1ccccc1", "Cc1ccccc1", selection); },
+        "unsupported where variable: avg");
+    selection.where.reset();
+    selection.min_pairs = -1;
+    ExpectErrorMessage<std::invalid_argument>(
+        [&] { store.PredictQueryPropertyDelta("Oc1ccccc1", "Cc1ccccc1", selection); },
+        "min_pairs must be greater than or equal to zero");
+}
+
+// The default selection picks the largest radius; without a property name
+// every property's rows are candidates.
+TEST(DuckDBStore, PredictQueryPropertyDeltaDefaultsToTheLargestRadius) {
+    DuckDBStore store;
+    SaveToluenePhenolStatistics(store);
+    for (const std::optional<std::string>& property_name :
+         {std::optional<std::string>("pIC50"), std::optional<std::string>()}) {
+        RuleSelection selection;
+        selection.property_name = property_name;
+        const RuleEnvironmentPrediction prediction =
+            store.PredictQueryPropertyDelta("Oc1ccccc1", "Cc1ccccc1", selection);
+        EXPECT_EQ(prediction.rule_environment_id, 6U);
+        EXPECT_EQ(prediction.radius, 5U);
+        EXPECT_EQ(prediction.property_name, "pIC50");
+        EXPECT_FALSE(prediction.predicted_value.has_value());
+        ExpectEnvironment(prediction.query_environment, "[*:1]O", "[*:1]c1ccccc1", 5);
+        ExpectEnvironment(prediction.reference_environment, "[*:1]C", "[*:1]c1ccccc1", 5);
+    }
+    RuleSelection median;
+    median.property_name = "pIC50";
+    median.aggregation = Aggregation::MEDIAN;
+    const RuleEnvironmentPrediction prediction =
+        store.PredictQueryPropertyDelta("Oc1ccccc1", "Cc1ccccc1", median);
+    EXPECT_EQ(prediction.aggregation, Aggregation::MEDIAN);
+    EXPECT_DOUBLE_EQ(prediction.predicted_delta, 1.5);
+}
+
+// test_predict_query_property_delta_supports_hydrogen_deletion_reference_direction
+TEST(DuckDBStore, PredictQueryPropertyDeltaSupportsHydrogenDeletionReferenceDirection) {
+    DuckDBStore store;
+    SavePyridinolHydrogenStatistics(store);
+    RuleSelection selection;
+    selection.property_name = "MW";
+    selection.min_radius = 1;
+    selection.max_radius = 1;
+
+    const RuleEnvironmentPrediction prediction =
+        store.PredictQueryPropertyDelta("c1ccncc1", "c1cccnc1O", selection);
+    EXPECT_EQ(prediction.transform, "[*:1]O>>[*:1][H]");
+    EXPECT_EQ(prediction.rule_environment_id, 2U);
+    EXPECT_DOUBLE_EQ(prediction.predicted_delta, -16.0);
+    EXPECT_EQ(prediction.radius, 1U);
+    ExpectEnvironment(prediction.query_environment, "[*:1][H]", "", 1);
+    ExpectEnvironment(prediction.reference_environment, "[*:1]O", "[*:1]c1ccccn1", 1);
+}
+
+// The insertion direction of the same store: the reference has no
+// environment for the hydrogen, so it gets the implicit one.
+TEST(DuckDBStore, PredictQueryPropertyDeltaSupportsHydrogenInsertion) {
+    DuckDBStore store;
+    SavePyridinolHydrogenStatistics(store);
+    RuleSelection selection;
+    selection.property_name = "MW";
+    selection.min_radius = 1;
+    selection.max_radius = 1;
+
+    const RuleEnvironmentPrediction prediction =
+        store.PredictQueryPropertyDelta("c1cccnc1O", "c1ccncc1", selection);
+    EXPECT_EQ(prediction.transform, "[*:1][H]>>[*:1]O");
+    EXPECT_EQ(prediction.rule_environment_id, 8U);
+    EXPECT_DOUBLE_EQ(prediction.predicted_delta, 16.0);
+    ExpectEnvironment(prediction.query_environment, "[*:1]O", "[*:1]c1ccccn1", 1);
+    ExpectEnvironment(prediction.reference_environment, "[*:1][H]", "", 1);
 }
 
 } // namespace vallis::chem::mmpa::test
