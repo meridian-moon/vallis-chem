@@ -1378,6 +1378,8 @@ Correction (2026-12-24), decision 6 (Downstream stage and release gate), Task 51
 
 Correction (2026-12-24), Task 51: the human partner approved releasing both packages once everything passes, with the wheels of each tag's workflow run uploaded by twine. The final whole-branch review and the Codex final gate over both repositories run before Step 2, not after Task 56, so that nothing is published before they pass. Stop and ask if either `main` moves again or the workflow shows a problem that cannot be fixed on the branch.
 
+Correction (2026-12-26), Task 51: another session merged vallis-chem 0.8.0 and vallis-bio 0.6.0 into the two `main` branches before the tags. On the human partner's decision, `v0.7.0` tags vallis-chem's `4ad5b85` and `v0.5.0` tags vallis-bio's `9c1d3f2`, the branch commits whose wheel runs passed, and the branches were merged into `main` afterwards. The tag workflow publishes to PyPI itself; nothing is uploaded with twine.
+
 ## Stage 13: oeselect consumers
 
 Each task replaces oeselect with `vallis.chem.select` (Python) or `vallis::chem::select` (C++) using the rename tables in vallis-chem's `docs/hyperpowers/specs/2026-12-17-select-port-design.md` (C++ `:127-147`, Python `:155-204`), depends on `vallis-chem>=0.5.0` from PyPI, and commits on a new branch `vallis-chem-select` in its repository. Pushing is offered at the end of each task, not done.
@@ -1418,6 +1420,8 @@ Correction (2026-12-24), Tasks 52 to 55: read `0.5.0` as `0.7.0` in every requir
 - [ ] **Step 3: Run** `python -m pytest tests -q` and `python setup.py test-cubes`; expect PASS.
 - [ ] **Step 4: Commit** — `build: use vallis.chem.select instead of oeselect`
 
+Correction (2026-12-26), Task 53: the Unknown is settled. Neither file pins `openeye-toolkits`, and oeselect 1.4.1, which the unpinned requirement installs today, already requires `openeye-toolkits>=2026.1`, as vallis-chem 0.7.0 does, so the swap does not raise the floor. The same holds for Task 54.
+
 ### Task 54: posit-bms
 
 **Risk tier:** standard — dependency swap with one unmapped name
@@ -1435,6 +1439,8 @@ Correction (2026-12-24), Tasks 52 to 55: read `0.5.0` as `0.7.0` in every requir
 - [ ] **Step 2: Port** `OESelect` → `select.Select`, `get_residue_selector_set` per the Unknown's resolution.
 - [ ] **Step 3: Run** the test and `python setup.py test-cubes`; expect PASS.
 - [ ] **Step 4: Commit** — `build: use vallis.chem.select instead of oeselect`
+
+Correction (2026-12-26), Task 54: `get_residue_selector_set` maps to `select.str_selector_set(mol, selection)`, not `selector_set`. Its results go to `OEProteinFlexOptions.SetResidueID`, which takes a string and raises `TypeError` for a `Selector`.
 
 ### Task 55: oeifd
 
