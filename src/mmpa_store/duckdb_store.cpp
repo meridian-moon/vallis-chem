@@ -173,10 +173,6 @@ struct NewSeriesMember {
     Fragmentation::EnumerationLabel enumeration_label;
 };
 
-std::string make_generated_external_id(std::uint64_t internal_id) {
-    return "molecule_" + std::to_string(internal_id);
-}
-
 void require_success(const duckdb::QueryResult& result, const std::string& sql) {
     if (result.HasError()) {
         throw StorageError("DuckDB query failed: " + result.GetError() + " SQL: " + sql);
@@ -2466,7 +2462,7 @@ LoadReport DuckDBStore::AddMoleculesFromSmilesFile(const std::string& smiles_pat
         detail::for_each_row_in_file_order(
             records, reader_report, report, [&](const SmilesRecord& record) {
                 const std::string external_id =
-                    record.id.empty() ? make_generated_external_id(next_id) : record.id;
+                    record.id.empty() ? detail::generated_external_id(next_id) : record.id;
                 MoleculeRecord molecule;
                 try {
                     molecule = MoleculeRecord::FromSmiles(static_cast<unsigned int>(next_id),

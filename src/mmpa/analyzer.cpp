@@ -14,6 +14,7 @@
 #include <exception>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 
@@ -302,17 +303,10 @@ const desalt::Desalter* Analyzer::GetDesalter() const { return desalter_.get(); 
 const std::vector<std::string>& Analyzer::GetStrippedNames(const std::string& external_id) const {
     const auto it = external_ids_.find(external_id);
     if (it == external_ids_.end()) {
-        throw InvalidQueryError(external_id);
+        // The bare ID, as the KeyError of oemmpa's dict lookup carried it.
+        throw std::out_of_range(external_id);
     }
-    return GetStrippedNames(it->second);
-}
-
-const std::vector<std::string>& Analyzer::GetStrippedNames(unsigned int internal_id) const {
-    const auto it = stripped_names_by_id_.find(internal_id);
-    if (it == stripped_names_by_id_.end()) {
-        throw InvalidMoleculeError("unknown molecule id: " + std::to_string(internal_id));
-    }
-    return it->second;
+    return molecules_[it->second - 1].GetStrippedNames();
 }
 
 std::string Analyzer::AddMolecule(const std::string& smiles, const std::string& external_id) {
@@ -338,7 +332,7 @@ std::string Analyzer::AssignExternalId(const std::string& external_id) {
     // candidate it tries, so an ID taken by a caller is skipped once and the
     // counter never revisits it.
     while (true) {
-        std::string candidate = "molecule_" + std::to_string(next_generated_id_++);
+        std::string candidate = detail::generated_external_id(next_generated_id_++);
         if (external_ids_.find(candidate) == external_ids_.end()) {
             return candidate;
         }
@@ -352,7 +346,6 @@ std::string Analyzer::CommitMolecule(const MoleculeRecord& record, std::string i
     method_->AddMolecule(record);
     molecules_.push_back(record);
     external_ids_[external_id] = internal_id;
-    stripped_names_by_id_[internal_id] = record.GetStrippedNames();
     input_smiles_[external_id] = std::move(input_smiles);
     ++next_internal_id_;
     analyzed_ = false;
@@ -385,7 +378,7 @@ LoadReport Analyzer::AddMoleculesFromSmilesFile(const std::string& path,
                 report.RecordRejected(static_cast<unsigned int>(record.line), exc.what());
                 return;
             }
-            report.RecordAccepted(external_id, GetStrippedNames(external_id));
+            report.RecordAccepted(external_id, molecules_.back().GetStrippedNames());
         });
     append_load_report(load_report_, report);
     return report;
@@ -431,7 +424,6 @@ LoadReport Analyzer::AddPropertiesFromCsvFile(const std::string& path, const std
             property_names_.insert(table.properties[k]);
         }
     }
-    append_load_report(load_report_, report);
     return report;
 }
 
@@ -555,7 +547,6 @@ void Analyzer::Clear() {
     property_names_.clear();
     input_smiles_.clear();
     load_report_ = LoadReport();
-    stripped_names_by_id_.clear();
     next_internal_id_ = 1;
     next_generated_id_ = 1;
     analyzed_ = false;

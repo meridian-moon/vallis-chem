@@ -671,7 +671,7 @@ Python	oemmpa	oemmpa.AnalysisResult.molecule_smiles	vallis.chem.mmpa.Analyzer.ge
 Python	oemmpa	oemmpa.AnalysisResult.objective		removed	pass objective= to query_transforms, generate and find_opportunities
 Python	oemmpa	oemmpa.AnalysisResult.opportunities	vallis.chem.mmpa.Analyzer.find_opportunities	replaced	keywords fill OpportunityOptions; returns OpportunityList
 Python	oemmpa	oemmpa.AnalysisResult.pairs	vallis.chem.mmpa.Analyzer.query_pairs	replaced	method returning PairQuery
-Python	oemmpa	oemmpa.AnalysisResult.property_names	vallis.chem.mmpa.Analyzer.get_property_names	replaced	method, not attribute
+Python	oemmpa	oemmpa.AnalysisResult.property_names	vallis.chem.mmpa.Analyzer.get_property_names	replaced	method, not attribute; sorted, and lists only properties that have values, where oemmpa gave the requested columns in caller order
 Python	oemmpa	oemmpa.AnalysisResult.save	vallis.chem.mmpa.Analyzer.save	renamed	%pythoncode: opens a DuckDBStore and calls save_analyzer
 Python	oemmpa	oemmpa.AnalysisResult.series	vallis.chem.mmpa.Analyzer.get_series	replaced	takes a SeriesSelection; returns SeriesList
 Python	oemmpa	oemmpa.AnalysisResult.summary	vallis.chem.mmpa.Analyzer.get_summary	replaced	returns AnalysisSummary with to_dict()

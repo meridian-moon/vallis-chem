@@ -4,6 +4,7 @@
 #include "vallis/chem/mmpa/load_report.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -120,6 +121,14 @@ PropertyTable read_property_csv(const std::string& path, const std::string& id_c
                                 const std::vector<std::string>& properties, LoadReport& report);
 
 namespace detail {
+
+/// \brief The ID ``molecule_<number>`` both loaders give a molecule that has none.
+///
+/// The Analyzer and the store pick the number by different rules, but share
+/// the format, so an ID read from either looks the same.
+inline std::string generated_external_id(std::uint64_t number) {
+    return "molecule_" + std::to_string(number);
+}
 
 /// \brief The row error both property CSV loaders record for an ID that
 /// names no molecule, so the store and the Analyzer report it alike.

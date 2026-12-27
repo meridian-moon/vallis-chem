@@ -23,6 +23,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -1376,7 +1377,7 @@ TEST(AnalyzerDesalt, ClearResetsStrippedNamesButKeepsDesalter) {
 
     analyzer.Clear();
     // Old id is gone (map cleared)...
-    EXPECT_THROW(analyzer.GetStrippedNames(id), InvalidQueryError);
+    EXPECT_THROW(analyzer.GetStrippedNames(id), std::out_of_range);
     // ...but the desalter still applies to the next molecule.
     const std::string id2 = analyzer.AddMolecule("CCO.Cl", "m2");
     EXPECT_EQ(analyzer.GetStrippedNames(id2).size(), 1u);
@@ -1418,8 +1419,8 @@ TEST(AnalyzerState, UnknownExternalIdThrows) {
 
     try {
         analyzer.GetStrippedNames("missing");
-        FAIL() << "expected InvalidQueryError";
-    } catch (const InvalidQueryError& error) {
+        FAIL() << "expected std::out_of_range";
+    } catch (const std::out_of_range& error) {
         // oemmpa's stripped_names raised KeyError with the ID as its message.
         EXPECT_STREQ(error.what(), "missing");
     }
@@ -1443,22 +1444,43 @@ TEST(AnalyzerState, KeepsInputSmilesAndLoadReport) {
 
 TEST(AnalyzerState, LoadReportAccumulatesOverLoadsUntilClear) {
     Analyzer analyzer;
-    const TemporaryFile molecules(".smi", "Cc1ccccc1 toluene\nnot-a-smiles bad\n");
-    const TemporaryFile properties(".csv", "id,pIC50\ntoluene,6.0\nghost,7.0\n");
+    const TemporaryFile first("_first.smi", "Cc1ccccc1 toluene\nnot-a-smiles bad\n");
+    const TemporaryFile second("_second.smi", "Oc1ccccc1 phenol\n");
 
-    analyzer.AddMoleculesFromSmilesFile(molecules.Path());
-    analyzer.AddPropertiesFromCsvFile(properties.Path());
+    analyzer.AddMoleculesFromSmilesFile(first.Path());
+    analyzer.AddMoleculesFromSmilesFile(second.Path());
 
     const LoadReport& report = analyzer.GetLoadReport();
-    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "toluene"}));
-    ASSERT_EQ(report.GetErrors().size(), 2U);
-    EXPECT_EQ(report.GetErrors()[1].message, "unknown molecule id in property CSV: ghost");
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "phenol"}));
+    ASSERT_EQ(report.GetErrors().size(), 1U);
+    EXPECT_EQ(report.GetErrors()[0].row, 2U);
 
     analyzer.Clear();
     EXPECT_EQ(analyzer.GetLoadReport().GetAcceptedCount(), 0U);
     EXPECT_EQ(analyzer.GetLoadReport().GetRejectedCount(), 0U);
     EXPECT_TRUE(analyzer.GetInputSmiles().empty());
     EXPECT_TRUE(analyzer.GetPropertyNames().empty());
+}
+
+TEST(AnalyzerState, LoadReportLeavesOutPropertyCsvLoads) {
+    Analyzer analyzer;
+    const TemporaryFile molecules(".smi",
+                                  "Cc1ccccc1 toluene\nnot-a-smiles bad\nOc1ccccc1 phenol\n");
+    const TemporaryFile properties(".csv", "id,pIC50\ntoluene,6.0\nghost,7.0\nphenol,5.0\n");
+
+    analyzer.AddMoleculesFromSmilesFile(molecules.Path());
+    const LoadReport csv_report = analyzer.AddPropertiesFromCsvFile(properties.Path());
+
+    // The CSV load keeps its own report...
+    EXPECT_EQ(csv_report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "phenol"}));
+    ASSERT_EQ(csv_report.GetErrors().size(), 1U);
+    EXPECT_EQ(csv_report.GetErrors()[0].message, "unknown molecule id in property CSV: ghost");
+
+    // ...and the analyzer's lists each molecule once with the SMILES file's errors only.
+    const LoadReport& report = analyzer.GetLoadReport();
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "phenol"}));
+    ASSERT_EQ(report.GetErrors().size(), 1U);
+    EXPECT_EQ(report.GetErrors()[0].row, 2U);
 }
 
 TEST(AnalyzerState, InputSmilesOfAMoleculeObjectIsItsSmiles) {

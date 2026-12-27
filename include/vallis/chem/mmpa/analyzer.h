@@ -172,8 +172,8 @@ public:
     ///
     /// \param external_id The ID AddMolecule returned.
     /// \returns The pattern names, empty when nothing was stripped.
-    /// \throws InvalidQueryError When no molecule has the ID; the message is
-    ///         the ID, as oemmpa's KeyError carried it.
+    /// \throws std::out_of_range When no molecule has the ID; the message is
+    ///         the ID. Python sees KeyError, as oemmpa's dict lookup raised.
     const std::vector<std::string>& GetStrippedNames(const std::string& external_id) const;
 
     /// \brief Add a molecule from SMILES and return its external ID.
@@ -231,7 +231,7 @@ public:
     /// \param properties Property columns to read; empty for every column
     ///   except the ID.
     /// \returns The accepted IDs and the rejected rows, in file order. They are
-    ///   also appended to GetLoadReport().
+    ///   not appended to GetLoadReport(), which holds molecule loads only.
     /// \throws StorageError When the file cannot be opened or its header or the
     ///   requested columns are invalid.
     LoadReport AddPropertiesFromCsvFile(const std::string& path,
@@ -357,11 +357,14 @@ public:
     /// \brief Each molecule's SMILES before desalting, keyed by external ID.
     const std::map<std::string, std::string>& GetInputSmiles() const;
 
-    /// \brief The rows of every file load since construction or Clear().
+    /// \brief The rows of every molecule file load since construction or Clear().
     ///
-    /// Each load's report is appended in call order: its accepted IDs, then
-    /// its errors, whose rows are lines of that load's file. A molecule load
-    /// and a property load of the same molecule each list its ID.
+    /// Each AddMoleculesFromSmilesFile report is appended in call order: its
+    /// accepted IDs, then its errors, whose rows are lines of that load's
+    /// file. Property CSV loads are left out, as oemmpa kept one report per
+    /// load: appending them would list each molecule twice and mix the line
+    /// numbers of two files. A single AddMolecule call has no row and is not
+    /// recorded.
     const LoadReport& GetLoadReport() const;
 
     /// \brief The fragmentation settings this analyzer applies.
@@ -377,7 +380,6 @@ public:
     void Clear();
 
 private:
-    const std::vector<std::string>& GetStrippedNames(unsigned int internal_id) const;
     std::string AssignExternalId(const std::string& external_id);
     std::string CommitMolecule(const MoleculeRecord& record, std::string input_smiles);
     void RejectDuplicateExternalId(const std::string& external_id) const;
@@ -391,6 +393,8 @@ private:
 
     std::unique_ptr<AnalysisMethod> method_;
     std::string method_name_;
+    // Internal IDs count from 1 and advance only when a record is pushed, so
+    // molecules_[internal_id - 1] is that molecule's record.
     std::vector<MoleculeRecord> molecules_;
     std::unordered_map<std::string, unsigned int> external_ids_;
     PropertyMap properties_;
@@ -399,7 +403,6 @@ private:
     std::map<std::string, std::string> input_smiles_;
     LoadReport load_report_;
     std::shared_ptr<desalt::Desalter> desalter_;
-    std::unordered_map<unsigned int, std::vector<std::string>> stripped_names_by_id_;
     unsigned int next_internal_id_ = 1;
     // The next N to try for a generated molecule_<N>. It only moves forward,
     // so each generated ID costs one lookup per used ID it skips, not a scan
