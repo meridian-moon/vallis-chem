@@ -1,5 +1,6 @@
 add_executable(vallis_chem_sequence_tests
     test_align.cpp
+    test_align_with_breaks.cpp
     test_differences.cpp
     test_fasta.cpp
     test_identity.cpp

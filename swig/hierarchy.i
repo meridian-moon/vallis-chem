@@ -209,6 +209,24 @@ VALLIS_OPTIONAL_OBJECT(vallis::chem::hierarchy::ResidueKey)
 %naturalvar vallis::chem::hierarchy::Residue::alternate_residues;
 
 %include "vallis/chem/hierarchy/residue_key.h"
+
+%extend vallis::chem::hierarchy::ResidueKey {
+%pythoncode %{
+def __hash__(self):
+    """Hash of what ``==`` compares, so that keys can be in a dict or a set.
+
+    That is the chain, the number, the insertion code as
+    :func:`normalize_insertion_code` gives it, and the component. The name does not
+    count, so the residues at a microheterogeneous position are one key.
+
+    The fields can be assigned. Do not change one that counts while the key is in a
+    dict or a set, which would no longer find it.
+    """
+    code = normalize_insertion_code(self.insertion_code)
+    return hash((self.chain, self.number, code, self.component))
+%}
+}
+
 %include "vallis/chem/hierarchy/residue_table.h"
 
 // std_set.i's check takes any iterable of Selector objects. An empty str or bytes

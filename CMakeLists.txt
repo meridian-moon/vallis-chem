@@ -13,7 +13,7 @@ if(POLICY CMP0167)
     cmake_policy(SET CMP0167 OLD)
 endif()
 
-project(vallis_chem VERSION 0.8.0 LANGUAGES CXX)
+project(vallis_chem VERSION 0.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -504,6 +504,8 @@ set(VALLIS_CHEM_desalt_SOURCES
 
 set(VALLIS_CHEM_geometry_SOURCES
     src/geometry/neighbor_grid.cpp
+    src/geometry/superpose.cpp
+    src/geometry/svd3.cpp
 )
 
 set(VALLIS_CHEM_hierarchy_SOURCES

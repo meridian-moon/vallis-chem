@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.0
+
+vallis-chem 0.9.0 adds the superposition of two sets of points to `geometry`, and
+to the internal sequence library an alignment that knows where a chain is broken.
+There are no breaking changes.
+
+### Added
+
+- The internal sequence library has `align_with_breaks` (C++), a global alignment
+  that is told where a chain is broken. A gap at a break costs nothing, and of the
+  alignments with the best score it takes the one that agrees best with the
+  numbers of missing residues.
+- `geometry::superpose_points` (`vallis.chem.geometry.superpose_points`) gives the
+  rotation and translation that bring one set of points closest to another, with
+  optional weights and never with a reflection, and the weighted RMSD that is
+  left. The result is a `PointSuperposition` whose `RigidTransform` moves a point
+  with `Apply` and is undone by `Inverse`.
+- `vallis.chem.hierarchy.ResidueKey` can be hashed in Python, so it can be a key
+  of a dict or a member of a set. As for `==`, the name does not count. Do not
+  change a key while it is in one.
+
 ## 0.8.0
 
 vallis-chem 0.8.0 adds residue renumbering: a map from old residue keys to new

@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "alignment_reference.h"
 #include "vallis/chem/detail/sequence/align.h"
 #include "vallis/chem/detail/sequence/matrices.h"
 #include "vallis/chem/detail/sequence/residue_codes.h"
@@ -11,9 +12,6 @@
 #include <fstream>
 #include <functional>
 #include <limits>
-#include <map>
-#include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -89,28 +87,6 @@ AlignOptions identity_scoring(GapCost internal) {
     return options;
 }
 
-char run_letter(RunKind kind) {
-    switch (kind) {
-        case RunKind::MATCH:
-            return 'M';
-        case RunKind::A_ONLY:
-            return 'A';
-        default:
-            return 'B';
-    }
-}
-
-/// An alignment as `a_begin:a_end:b_begin:b_end:runs`, the form of the reference table.
-std::string text(const Alignment& alignment) {
-    std::ostringstream out;
-    out << alignment.a_begin << ':' << alignment.a_end << ':' << alignment.b_begin << ':'
-        << alignment.b_end << ':';
-    for (const Run& run : alignment.runs) {
-        out << run_letter(run.kind) << run.length;
-    }
-    return out.str();
-}
-
 std::vector<std::string> texts(const std::vector<Alignment>& alignments) {
     std::vector<std::string> result;
     result.reserve(alignments.size());
@@ -138,90 +114,9 @@ std::vector<PlacedRun> placed_runs(const Alignment& alignment) {
     return placed;
 }
 
-std::vector<std::string> split(const std::string& line, char separator) {
-    std::vector<std::string> fields;
-    std::istringstream in(line);
-    for (std::string field; std::getline(in, field, separator);) {
-        fields.push_back(field);
-    }
-    return fields;
-}
-
 std::vector<std::string> sorted(std::vector<std::string> values) {
     std::sort(values.begin(), values.end());
     return values;
-}
-
-/// One row of alignment_reference.tsv.
-struct ReferenceRow {
-    std::string case_id;
-    AlignOptions options;
-    std::string a;
-    std::string b;
-    double score = 0.0;
-    std::size_t n_optimal = 0;
-    std::vector<std::string> alignments;
-};
-
-ReferenceRow parse_reference_row(const std::map<std::string, std::string>& fields) {
-    const std::map<std::string, Matrix> matrices = {{"BLOSUM62", Matrix::BLOSUM62},
-                                                    {"BLOSUM80", Matrix::BLOSUM80},
-                                                    {"PAM30", Matrix::PAM30},
-                                                    {"PAM70", Matrix::PAM70},
-                                                    {"MATCH_MISMATCH", Matrix::MATCH_MISMATCH}};
-    const std::map<std::string, AlignMode> modes = {{"GLOBAL", AlignMode::GLOBAL},
-                                                    {"LOCAL", AlignMode::LOCAL}};
-    ReferenceRow row;
-    row.case_id = fields.at("case_id");
-    row.options.mode = modes.at(fields.at("mode"));
-    row.options.matrix = matrices.at(fields.at("matrix"));
-    row.options.match = std::stod(fields.at("match"));
-    row.options.mismatch = std::stod(fields.at("mismatch"));
-    row.options.internal = {std::stod(fields.at("open")), std::stod(fields.at("extend"))};
-    if (fields.at("end_gaps") != "none") {
-        std::vector<double> costs;
-        for (const std::string& cost : split(fields.at("end_gaps"), ',')) {
-            costs.push_back(std::stod(cost));
-        }
-        row.options.end_gaps = EndGapCosts{{costs.at(0), costs.at(1)},
-                                           {costs.at(2), costs.at(3)},
-                                           {costs.at(4), costs.at(5)},
-                                           {costs.at(6), costs.at(7)}};
-    }
-    if (fields.at("wildcard") != "none") {
-        row.options.wildcard = fields.at("wildcard").at(0);
-    }
-    row.a = fields.at("a");
-    row.b = fields.at("b");
-    row.score = std::stod(fields.at("score"));
-    row.n_optimal = std::stoul(fields.at("n_optimal"));
-    if (fields.at("alignments") != "none") {
-        row.alignments = split(fields.at("alignments"), '|');
-    }
-    return row;
-}
-
-std::vector<ReferenceRow> read_reference() {
-    std::ifstream in(std::string(VALLIS_SEQUENCE_TEST_DATA_DIR) +
-                     "/sequence/alignment_reference.tsv");
-    std::vector<std::string> columns;
-    std::vector<ReferenceRow> rows;
-    for (std::string line; std::getline(in, line);) {
-        if (line.empty() || line[0] == '#') {
-            continue;
-        }
-        const std::vector<std::string> cells = split(line, '\t');
-        if (columns.empty()) {
-            columns = cells;
-            continue;
-        }
-        std::map<std::string, std::string> fields;
-        for (std::size_t k = 0; k < columns.size(); ++k) {
-            fields[columns[k]] = cells.at(k);
-        }
-        rows.push_back(parse_reference_row(fields));
-    }
-    return rows;
 }
 
 } // namespace
