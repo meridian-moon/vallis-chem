@@ -4635,7 +4635,7 @@ TEST(DuckDBStoreSeriesSave, AFingerprintFailureOnASeriesConstantRollsTheSaveBack
     // points. A variable bound of 0 heavy atoms keeps every pair out, so only
     // the series loop reaches that constant, and its failure must undo the save.
     Analyzer analyzer;
-    analyzer.SetFragmentationMaxCuts(4);
+    analyzer.ConfigureFragmentation({.max_cuts = 4U});
     analyzer.AddMolecule("CC(C)(C)C", "neopentane");
     analyzer.AddMolecule("C[Si](C)(C)C", "tetramethylsilane");
     analyzer.Analyze();
@@ -4671,9 +4671,14 @@ TEST(DuckDBStoreFragmentOptions, AFragmentationSaveRecordsTheDefaultSettingsExac
 
 TEST(DuckDBStoreFragmentOptions, EveryFieldSetIsRecordedExactly) {
     Analyzer analyzer;
-    analyzer.ConfigureFragmentation(true, 2, true, 2, true, 15, true, 50, false, true, 8, false,
-                                    true, "[#6]-[#6]", true, "[C:1]-[O:2]");
-    analyzer.SetFragmentationMaxUpEnumerations(7);
+    analyzer.ConfigureFragmentation({.min_cuts = 2U,
+                                     .max_cuts = 2U,
+                                     .max_cut_bonds = 15U,
+                                     .max_up_enumerations = 7U,
+                                     .max_heavy_atoms = 50,
+                                     .max_rotatable_bonds = 8,
+                                     .rotatable_smarts = "[#6]-[#6]",
+                                     .cut_smarts = "[C:1]-[O:2]"});
     analyzer.SetRingPerceptionPolicy(RingPerceptionPolicy::VALIDATED);
     analyzer.AddMolecule("CCOCC", "diethyl-ether");
     analyzer.AddMolecule("CCOC", "methyl-ethyl-ether");
@@ -4687,13 +4692,14 @@ TEST(DuckDBStoreFragmentOptions, EveryFieldSetIsRecordedExactly) {
 
 TEST(DuckDBStoreFragmentOptions, ClearedLimitsAndLaterSettersKeepTheRecordInStep) {
     Analyzer analyzer;
-    analyzer.SetFragmentationMaxHeavyAtoms(50);
-    analyzer.ClearFragmentationMaxHeavyAtoms();
-    analyzer.SetFragmentationRotatableSmarts("[#6]-[#6]");
-    analyzer.SetFragmentationCutSmarts("[C:1]-[O:2]");
-    analyzer.SetFragmentationMaxCuts(2); // A later setter keeps the cut SMARTS.
-    // A setter the fragmenter refuses leaves the record as it was.
-    EXPECT_THROW(analyzer.SetFragmentationMinCuts(5), FragmentationError);
+    analyzer.ConfigureFragmentation({.max_heavy_atoms = 50});
+    analyzer.ConfigureFragmentation({.max_heavy_atoms = -1});
+    analyzer.ConfigureFragmentation({.rotatable_smarts = "[#6]-[#6]"});
+    analyzer.ConfigureFragmentation({.cut_smarts = "[C:1]-[O:2]"});
+    // A later update keeps the cut SMARTS.
+    analyzer.ConfigureFragmentation({.max_cuts = 2U});
+    // An update the fragmenter refuses leaves the record as it was.
+    EXPECT_THROW(analyzer.ConfigureFragmentation({.min_cuts = 5U}), FragmentationError);
     analyzer.AddMolecule("CCOCC", "diethyl-ether");
     analyzer.AddMolecule("CCOC", "methyl-ethyl-ether");
     analyzer.Analyze();

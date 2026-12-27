@@ -67,14 +67,14 @@ void validate_cut_bounds(unsigned int min_cuts, unsigned int max_cuts) {
     }
 }
 
-void configure_cut_bounds(Fragmenter& fragmenter, bool set_min_cuts, unsigned int min_cuts,
-                          bool set_max_cuts, unsigned int max_cuts) {
-    if (!set_min_cuts && !set_max_cuts) {
+void configure_cut_bounds(Fragmenter& fragmenter, std::optional<unsigned int> min_cuts,
+                          std::optional<unsigned int> max_cuts) {
+    if (!min_cuts && !max_cuts) {
         return;
     }
 
-    const unsigned int final_min_cuts = set_min_cuts ? min_cuts : fragmenter.GetMinCuts();
-    const unsigned int final_max_cuts = set_max_cuts ? max_cuts : fragmenter.GetMaxCuts();
+    const unsigned int final_min_cuts = min_cuts.value_or(fragmenter.GetMinCuts());
+    const unsigned int final_max_cuts = max_cuts.value_or(fragmenter.GetMaxCuts());
 
     validate_cut_bounds(final_min_cuts, final_max_cuts);
 
@@ -85,6 +85,27 @@ void configure_cut_bounds(Fragmenter& fragmenter, bool set_min_cuts, unsigned in
         fragmenter.SetMaxCuts(final_max_cuts);
         fragmenter.SetMinCuts(final_min_cuts);
     }
+}
+
+// One body for both optional bounds, which differ only in their fragmenter
+// setter and clearer. FragmentationUpdate::Validate() has refused every
+// negative but -1, so a negative bound here is the request to clear it.
+void configure_bound(Fragmenter& fragmenter, std::optional<int> bound,
+                     void (Fragmenter::*set)(unsigned int), void (Fragmenter::*clear)()) {
+    if (!bound) {
+        return;
+    }
+    if (*bound < 0) {
+        (fragmenter.*clear)();
+    } else {
+        (fragmenter.*set)(static_cast<unsigned int>(*bound));
+    }
+}
+
+bool is_empty(const FragmentationUpdate& update) {
+    return !update.min_cuts && !update.max_cuts && !update.max_cut_bonds &&
+           !update.max_up_enumerations && !update.max_heavy_atoms && !update.max_rotatable_bonds &&
+           !update.rotatable_smarts && !update.cut_smarts;
 }
 
 std::unique_ptr<AnalysisMethod> make_analysis_method(const std::string& method_name) {
@@ -126,124 +147,37 @@ Analyzer::Analyzer(const std::string& method_name)
 
 const std::string& Analyzer::GetMethodName() const { return method_name_; }
 
-void Analyzer::ConfigureFragmentation(
-    bool set_min_cuts, unsigned int min_cuts, bool set_max_cuts, unsigned int max_cuts,
-    bool set_max_cut_bonds, unsigned int max_cut_bonds, bool set_max_heavy_atoms,
-    unsigned int max_heavy_atoms, bool clear_max_heavy_atoms, bool set_max_rotatable_bonds,
-    unsigned int max_rotatable_bonds, bool clear_max_rotatable_bonds, bool set_rotatable_smarts,
-    const std::string& rotatable_smarts, bool set_cut_smarts, const std::string& cut_smarts) {
-    if (set_max_heavy_atoms && clear_max_heavy_atoms) {
-        throw InvalidQueryError("max_heavy_atoms cannot be set and cleared");
-    }
-    if (set_max_rotatable_bonds && clear_max_rotatable_bonds) {
-        throw InvalidQueryError("max_rotatable_bonds cannot be set and cleared");
+void Analyzer::ConfigureFragmentation(const FragmentationUpdate& update) {
+    update.Validate();
+    // Every change goes to this copy, which is committed only after all of
+    // them succeeded, so a refused field leaves the analyzer as it was.
+    Fragmenter fragmenter = RequireFragmenter();
+    if (is_empty(update)) {
+        return;
     }
 
-    Fragmenter fragmenter = RequireFragmenter();
-
-    configure_cut_bounds(fragmenter, set_min_cuts, min_cuts, set_max_cuts, max_cuts);
-    if (set_max_cut_bonds) {
-        fragmenter.SetMaxCutBonds(max_cut_bonds);
+    configure_cut_bounds(fragmenter, update.min_cuts, update.max_cuts);
+    if (update.max_cut_bonds) {
+        fragmenter.SetMaxCutBonds(*update.max_cut_bonds);
     }
-    if (clear_max_heavy_atoms) {
-        fragmenter.ClearMaxHeavyAtoms();
+    if (update.max_up_enumerations) {
+        fragmenter.SetMaxUpEnumerations(*update.max_up_enumerations);
     }
-    if (set_max_heavy_atoms) {
-        fragmenter.SetMaxHeavyAtoms(max_heavy_atoms);
+    configure_bound(fragmenter, update.max_heavy_atoms, &Fragmenter::SetMaxHeavyAtoms,
+                    &Fragmenter::ClearMaxHeavyAtoms);
+    configure_bound(fragmenter, update.max_rotatable_bonds, &Fragmenter::SetMaxRotatableBonds,
+                    &Fragmenter::ClearMaxRotatableBonds);
+    if (update.rotatable_smarts) {
+        fragmenter.SetRotatableSmarts(*update.rotatable_smarts);
     }
-    if (clear_max_rotatable_bonds) {
-        fragmenter.ClearMaxRotatableBonds();
-    }
-    if (set_max_rotatable_bonds) {
-        fragmenter.SetMaxRotatableBonds(max_rotatable_bonds);
-    }
-    if (set_rotatable_smarts) {
-        fragmenter.SetRotatableSmarts(rotatable_smarts);
-    }
-    if (set_cut_smarts) {
-        SmartsFragmentationStrategy strategy(cut_smarts);
-        fragmenter.SetStrategy(strategy);
+    if (update.cut_smarts) {
+        fragmenter.SetStrategy(SmartsFragmentationStrategy(*update.cut_smarts));
     }
 
-    CommitFragmenter(fragmenter, set_cut_smarts ? std::optional<std::vector<std::string>>(
-                                                      std::vector<std::string>{cut_smarts})
-                                                : fragmentation_settings_.cut_smarts);
-}
-
-void Analyzer::ConfigureFragmentation(bool set_min_cuts, unsigned int min_cuts, bool set_max_cuts,
-                                      unsigned int max_cuts, bool set_max_cut_bonds,
-                                      unsigned int max_cut_bonds, bool set_max_heavy_atoms,
-                                      unsigned int max_heavy_atoms, bool clear_max_heavy_atoms,
-                                      bool set_max_rotatable_bonds,
-                                      unsigned int max_rotatable_bonds,
-                                      bool clear_max_rotatable_bonds, bool set_rotatable_smarts,
-                                      const std::string& rotatable_smarts) {
-    ConfigureFragmentation(set_min_cuts, min_cuts, set_max_cuts, max_cuts, set_max_cut_bonds,
-                           max_cut_bonds, set_max_heavy_atoms, max_heavy_atoms,
-                           clear_max_heavy_atoms, set_max_rotatable_bonds, max_rotatable_bonds,
-                           clear_max_rotatable_bonds, set_rotatable_smarts, rotatable_smarts, false,
-                           "");
-}
-
-void Analyzer::SetFragmentationMinCuts(unsigned int min_cuts) {
-    Fragmenter fragmenter = RequireFragmenter();
-    fragmenter.SetMinCuts(min_cuts);
-    CommitFragmenter(fragmenter);
-}
-
-void Analyzer::SetFragmentationMaxCuts(unsigned int max_cuts) {
-    Fragmenter fragmenter = RequireFragmenter();
-    fragmenter.SetMaxCuts(max_cuts);
-    CommitFragmenter(fragmenter);
-}
-
-void Analyzer::SetFragmentationMaxCutBonds(unsigned int max_cut_bonds) {
-    Fragmenter fragmenter = RequireFragmenter();
-    fragmenter.SetMaxCutBonds(max_cut_bonds);
-    CommitFragmenter(fragmenter);
-}
-
-void Analyzer::SetFragmentationMaxHeavyAtoms(unsigned int max_heavy_atoms) {
-    Fragmenter fragmenter = RequireFragmenter();
-    fragmenter.SetMaxHeavyAtoms(max_heavy_atoms);
-    CommitFragmenter(fragmenter);
-}
-
-void Analyzer::SetFragmentationMaxRotatableBonds(unsigned int max_rotatable_bonds) {
-    Fragmenter fragmenter = RequireFragmenter();
-    fragmenter.SetMaxRotatableBonds(max_rotatable_bonds);
-    CommitFragmenter(fragmenter);
-}
-
-void Analyzer::SetFragmentationMaxUpEnumerations(unsigned int max_up_enumerations) {
-    Fragmenter fragmenter = RequireFragmenter();
-    fragmenter.SetMaxUpEnumerations(max_up_enumerations);
-    CommitFragmenter(fragmenter);
-}
-
-void Analyzer::ClearFragmentationMaxHeavyAtoms() {
-    Fragmenter fragmenter = RequireFragmenter();
-    fragmenter.ClearMaxHeavyAtoms();
-    CommitFragmenter(fragmenter);
-}
-
-void Analyzer::ClearFragmentationMaxRotatableBonds() {
-    Fragmenter fragmenter = RequireFragmenter();
-    fragmenter.ClearMaxRotatableBonds();
-    CommitFragmenter(fragmenter);
-}
-
-void Analyzer::SetFragmentationRotatableSmarts(const std::string& rotatable_smarts) {
-    Fragmenter fragmenter = RequireFragmenter();
-    fragmenter.SetRotatableSmarts(rotatable_smarts);
-    CommitFragmenter(fragmenter);
-}
-
-void Analyzer::SetFragmentationCutSmarts(const std::string& cut_smarts) {
-    Fragmenter fragmenter = RequireFragmenter();
-    SmartsFragmentationStrategy strategy(cut_smarts);
-    fragmenter.SetStrategy(strategy);
-    CommitFragmenter(fragmenter, std::vector<std::string>{cut_smarts});
+    CommitFragmenter(fragmenter, update.cut_smarts
+                                     ? std::optional<std::vector<std::string>>(
+                                           std::vector<std::string>{*update.cut_smarts})
+                                     : fragmentation_settings_.cut_smarts);
 }
 
 void Analyzer::SetWizePairZIdentityFraction(double fraction) {
@@ -590,14 +524,10 @@ Fragmenter Analyzer::RequireFragmenter() {
     throw InvalidQueryError("fragmentation controls require the fragmentation method");
 }
 
-void Analyzer::CommitFragmenter(const Fragmenter& fragmenter) {
-    CommitFragmenter(fragmenter, fragmentation_settings_.cut_smarts);
-}
-
 void Analyzer::CommitFragmenter(const Fragmenter& fragmenter,
                                 std::optional<std::vector<std::string>> cut_smarts) {
-    // Captured only here, after the setter's validation passed, so a refused
-    // setter leaves the record as it was. The capture allocates, so it runs
+    // Captured only here, after the update's validation passed, so a refused
+    // update leaves the record as it was. The capture allocates, so it runs
     // before the fragmenter is replaced: if it throws, neither has changed.
     FragmentationSettings settings =
         capture_fragmentation_settings(fragmenter, std::move(cut_smarts));

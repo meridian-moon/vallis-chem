@@ -2148,6 +2148,89 @@ TEST(FragmentationSettings, MakeFragmenterAppliesEverySettingAndCaptureReadsItBa
     EXPECT_TRUE(make_fragmenter(smarts_only).Fragment(1, phenol.GetMol()).empty());
 }
 
+TEST(FragmentationUpdate, EmptyUpdateChangesNothing) {
+    Analyzer analyzer = MakeToluenePhenolAnalyzer();
+    analyzer.Analyze();
+    const std::string before = fragment_options_json(analyzer.GetFragmentationSettings());
+    analyzer.ConfigureFragmentation(FragmentationUpdate{});
+    EXPECT_EQ(fragment_options_json(analyzer.GetFragmentationSettings()), before);
+    // Nothing changed, so the analysis still stands.
+    EXPECT_NO_THROW(analyzer.GetPairs());
+}
+
+TEST(FragmentationUpdate, SetsEachField) {
+    Analyzer analyzer;
+    FragmentationUpdate update;
+    update.min_cuts = 2U;
+    update.max_cuts = 3U;
+    update.max_cut_bonds = 15U;
+    update.max_up_enumerations = 7U;
+    update.max_heavy_atoms = 50;
+    update.max_rotatable_bonds = 8;
+    update.rotatable_smarts = "[#6]-[#6]";
+    update.cut_smarts = "[C:1]-[O:2]";
+    analyzer.ConfigureFragmentation(update);
+    const FragmentationSettings& settings = analyzer.GetFragmentationSettings();
+    EXPECT_EQ(settings.min_cuts, 2U);
+    EXPECT_EQ(settings.max_cuts, 3U);
+    EXPECT_EQ(settings.max_cut_bonds, 15U);
+    EXPECT_EQ(settings.max_up_enumerations, 7U);
+    EXPECT_EQ(settings.max_heavy_atoms, std::optional<unsigned int>(50U));
+    EXPECT_EQ(settings.max_rotatable_bonds, std::optional<unsigned int>(8U));
+    EXPECT_EQ(settings.rotatable_smarts, "[#6]-[#6]");
+    EXPECT_EQ(settings.cut_smarts,
+              std::optional<std::vector<std::string>>(std::vector<std::string>{"[C:1]-[O:2]"}));
+}
+
+TEST(FragmentationUpdate, MinusOneClearsAHeavyAtomBound) {
+    Analyzer analyzer;
+    FragmentationUpdate bound;
+    bound.max_heavy_atoms = 20;
+    analyzer.ConfigureFragmentation(bound);
+    ASSERT_EQ(analyzer.GetFragmentationSettings().max_heavy_atoms,
+              std::optional<unsigned int>(20U));
+    FragmentationUpdate clear;
+    clear.max_heavy_atoms = -1;
+    analyzer.ConfigureFragmentation(clear);
+    EXPECT_FALSE(analyzer.GetFragmentationSettings().max_heavy_atoms.has_value());
+}
+
+TEST(FragmentationUpdate, OtherNegativeIsInvalid) {
+    FragmentationUpdate heavy;
+    heavy.max_heavy_atoms = -2;
+    EXPECT_THROW(heavy.Validate(), std::invalid_argument);
+    FragmentationUpdate rotatable;
+    rotatable.max_rotatable_bonds = -2;
+    EXPECT_THROW(rotatable.Validate(), std::invalid_argument);
+
+    Analyzer analyzer;
+    const std::string before = fragment_options_json(analyzer.GetFragmentationSettings());
+    EXPECT_THROW(analyzer.ConfigureFragmentation(heavy), std::invalid_argument);
+    EXPECT_THROW(analyzer.ConfigureFragmentation(rotatable), std::invalid_argument);
+    EXPECT_EQ(fragment_options_json(analyzer.GetFragmentationSettings()), before);
+}
+
+TEST(FragmentationUpdate, FailedUpdateChangesNothing) {
+    Analyzer analyzer;
+    const unsigned int old_max_cuts = analyzer.GetFragmentationSettings().max_cuts;
+    ASSERT_NE(old_max_cuts, 2U);
+    FragmentationUpdate update;
+    update.max_cuts = 2U;
+    // The atoms are not bonded, so no cut strategy accepts this SMARTS.
+    update.cut_smarts = "[C:1].[O:2]";
+    EXPECT_THROW(analyzer.ConfigureFragmentation(update), InvalidQueryError);
+    EXPECT_EQ(analyzer.GetFragmentationSettings().max_cuts, old_max_cuts);
+    EXPECT_FALSE(analyzer.GetFragmentationSettings().cut_smarts.has_value());
+}
+
+TEST(FragmentationUpdate, MaxUpEnumerations) {
+    Analyzer analyzer;
+    FragmentationUpdate update;
+    update.max_up_enumerations = 5U;
+    analyzer.ConfigureFragmentation(update);
+    EXPECT_EQ(analyzer.GetFragmentationSettings().max_up_enumerations, 5U);
+}
+
 namespace {
 
 // MatchedPair has no operator==, and no helper in tests/cpp compares every public
@@ -2354,7 +2437,7 @@ TEST(AnalyzerSeriesEnumeration, TogglingTheFlagMakesTheAnalysisStaleAndSettingsS
 
     Analyzer analyzer("dmcss");
     analyzer.SetSeriesEnumeration(true);
-    analyzer.SetFragmentationMaxCuts(1);
+    analyzer.ConfigureFragmentation({.max_cuts = 1U});
     AddMolecules(analyzer, McsSeriesMolecules());
     analyzer.Analyze();
     const std::vector<Series> one_cut = analyzer.GetSeries();
@@ -2380,26 +2463,22 @@ TEST(AnalyzerSeriesEnumeration, TogglingTheFlagMakesTheAnalysisStaleAndSettingsS
 
 TEST(AnalyzerSeriesEnumeration, FragmentationSettersNeedTheFlagOnAnMcsMethod) {
     Analyzer analyzer("dmcss");
-    EXPECT_THROW(analyzer.SetFragmentationMaxCuts(1), InvalidQueryError);
-    EXPECT_THROW(analyzer.SetFragmentationCutSmarts("[C:1]-[O:2]"), InvalidQueryError);
-    EXPECT_THROW(analyzer.ConfigureFragmentation(true, 1, false, 0, false, 0, false, 0, false,
-                                                 false, 0, false, false, ""),
-                 InvalidQueryError);
+    EXPECT_THROW(analyzer.ConfigureFragmentation({.max_cuts = 1U}), InvalidQueryError);
+    EXPECT_THROW(analyzer.ConfigureFragmentation({.cut_smarts = "[C:1]-[O:2]"}), InvalidQueryError);
+    EXPECT_THROW(analyzer.ConfigureFragmentation({.min_cuts = 1U}), InvalidQueryError);
     analyzer.SetSeriesEnumeration(true);
-    EXPECT_NO_THROW(analyzer.SetFragmentationMaxCuts(1));
-    EXPECT_NO_THROW(analyzer.SetFragmentationMaxUpEnumerations(5));
-    EXPECT_NO_THROW(analyzer.ClearFragmentationMaxHeavyAtoms());
+    EXPECT_NO_THROW(analyzer.ConfigureFragmentation({.max_cuts = 1U}));
+    EXPECT_NO_THROW(analyzer.ConfigureFragmentation({.max_up_enumerations = 5U}));
+    EXPECT_NO_THROW(analyzer.ConfigureFragmentation({.max_heavy_atoms = -1}));
     // A value the fragmenter refuses is refused here too, and so is a cut
     // SMARTS that does not connect its two atoms.
-    EXPECT_THROW(analyzer.SetFragmentationMinCuts(2), FragmentationError);
-    EXPECT_THROW(analyzer.SetFragmentationCutSmarts("[C:1].[O:2]"), InvalidQueryError);
+    EXPECT_THROW(analyzer.ConfigureFragmentation({.min_cuts = 2U}), FragmentationError);
+    EXPECT_THROW(analyzer.ConfigureFragmentation({.cut_smarts = "[C:1].[O:2]"}), InvalidQueryError);
     // No refusal reached the settings: the pass they configure gives exactly
     // the series of a twin that made only the accepted calls.
     Analyzer twin("dmcss");
     twin.SetSeriesEnumeration(true);
-    twin.SetFragmentationMaxCuts(1);
-    twin.SetFragmentationMaxUpEnumerations(5);
-    twin.ClearFragmentationMaxHeavyAtoms();
+    twin.ConfigureFragmentation({.max_cuts = 1U, .max_up_enumerations = 5U, .max_heavy_atoms = -1});
     AddMolecules(twin, McsSeriesMolecules());
     twin.Analyze();
     ASSERT_FALSE(twin.GetSeries().empty());
@@ -2407,7 +2486,7 @@ TEST(AnalyzerSeriesEnumeration, FragmentationSettersNeedTheFlagOnAnMcsMethod) {
     analyzer.Analyze();
     EXPECT_EQ(analyzer.GetSeries(true), twin.GetSeries(true));
     analyzer.SetSeriesEnumeration(false);
-    EXPECT_THROW(analyzer.SetFragmentationMaxCuts(2), InvalidQueryError);
+    EXPECT_THROW(analyzer.ConfigureFragmentation({.max_cuts = 2U}), InvalidQueryError);
     // Ring perception was never fragmentation-only.
     EXPECT_NO_THROW(analyzer.SetRingPerceptionPolicy(RingPerceptionPolicy::VALIDATED));
 }
@@ -2434,14 +2513,14 @@ TEST(AnalyzerSeriesEnumeration, ClearDiscardsTheAuxiliaryPassButKeepsTheFlagAndT
         << "without the bound the post-clear fixture must form a multi-cut series";
     Analyzer bounded("dmcss");
     bounded.SetSeriesEnumeration(true);
-    bounded.SetFragmentationMaxCuts(1);
+    bounded.ConfigureFragmentation({.max_cuts = 1U});
     AddMolecules(bounded, after_clear);
     bounded.Analyze();
     ASSERT_FALSE(bounded.GetSeries().empty());
 
     Analyzer analyzer("dmcss");
     analyzer.SetSeriesEnumeration(true);
-    analyzer.SetFragmentationMaxCuts(1); // A non-default bound set before Clear().
+    analyzer.ConfigureFragmentation({.max_cuts = 1U}); // A non-default bound set before Clear().
     AddMolecules(analyzer, McsSeriesMolecules());
     analyzer.Analyze();
     ASSERT_FALSE(analyzer.GetSeries().empty());
@@ -2475,7 +2554,7 @@ TEST(AnalyzerSeriesEnumeration, AFailedAuxiliaryPassLeavesNoAnalysis) {
     // already succeeded, and its pairs must not be served as an analysis.
     Analyzer analyzer("dmcss");
     analyzer.SetSeriesEnumeration(true);
-    analyzer.SetFragmentationMaxUpEnumerations(0);
+    analyzer.ConfigureFragmentation({.max_up_enumerations = 0U});
     analyzer.AddMolecule("CC(C)CC", "isopentane");
     analyzer.AddMolecule("CC(O)CC", "butan-2-ol");
     EXPECT_THROW(analyzer.Analyze(), FragmentationError);
@@ -2546,7 +2625,7 @@ TEST(AnalyzerSeriesEnumeration, LastAnalyzeWorkerCountCoversTheAuxiliaryPass) {
     // up-enumeration cap of AFailedAuxiliaryPassLeavesNoAnalysis, in parallel,
     // against a fragmentation analysis that fails the same way.
     const auto add_capped = [](Analyzer& analyzer) {
-        analyzer.SetFragmentationMaxUpEnumerations(0);
+        analyzer.ConfigureFragmentation({.max_up_enumerations = 0U});
         analyzer.AddMolecule("CC(C)CC", "isopentane");
         analyzer.AddMolecule("CC(O)CC", "butan-2-ol");
     };

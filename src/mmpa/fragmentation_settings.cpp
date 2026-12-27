@@ -3,6 +3,7 @@
 #include "vallis/chem/mmpa/fragmentation_strategy.h"
 
 #include <cstdio>
+#include <stdexcept>
 #include <utility>
 
 namespace vallis::chem::mmpa {
@@ -62,7 +63,20 @@ std::string json_optional_count(const std::optional<unsigned int>& value) {
     return value ? std::to_string(*value) : std::string("null");
 }
 
+void validate_bound(const char* name, const std::optional<int>& bound) {
+    if (bound && *bound < -1) {
+        throw std::invalid_argument(std::string(name) +
+                                    " must be -1 (clear the bound) or at least 0, not " +
+                                    std::to_string(*bound));
+    }
+}
+
 } // namespace
+
+void FragmentationUpdate::Validate() const {
+    validate_bound("max_heavy_atoms", max_heavy_atoms);
+    validate_bound("max_rotatable_bonds", max_rotatable_bonds);
+}
 
 FragmentationSettings default_fragmentation_settings() {
     return capture_fragmentation_settings(Fragmenter(), std::nullopt);

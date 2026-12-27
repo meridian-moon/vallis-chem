@@ -55,73 +55,22 @@ public:
     /// \brief Return the selected analysis method name.
     const std::string& GetMethodName() const;
 
-    /// \brief Transactionally configure fragmentation-method controls.
+    /// \brief Apply a fragmentation update, all or nothing.
     ///
-    /// These controls, like every SetFragmentation and ClearFragmentation
-    /// setter, apply to the fragmentation method, and to an MCS method while
-    /// series enumeration is on (SetSeriesEnumeration(true)), where they
-    /// configure the auxiliary series pass.
-    void ConfigureFragmentation(bool set_min_cuts, unsigned int min_cuts, bool set_max_cuts,
-                                unsigned int max_cuts, bool set_max_cut_bonds,
-                                unsigned int max_cut_bonds, bool set_max_heavy_atoms,
-                                unsigned int max_heavy_atoms, bool clear_max_heavy_atoms,
-                                bool set_max_rotatable_bonds, unsigned int max_rotatable_bonds,
-                                bool clear_max_rotatable_bonds, bool set_rotatable_smarts,
-                                const std::string& rotatable_smarts, bool set_cut_smarts,
-                                const std::string& cut_smarts);
-
-    /// \brief Transactionally configure fragmentation-method controls.
-    void ConfigureFragmentation(bool set_min_cuts, unsigned int min_cuts, bool set_max_cuts,
-                                unsigned int max_cuts, bool set_max_cut_bonds,
-                                unsigned int max_cut_bonds, bool set_max_heavy_atoms,
-                                unsigned int max_heavy_atoms, bool clear_max_heavy_atoms,
-                                bool set_max_rotatable_bonds, unsigned int max_rotatable_bonds,
-                                bool clear_max_rotatable_bonds, bool set_rotatable_smarts,
-                                const std::string& rotatable_smarts);
-
-    /// \brief Configure fragmentation-method minimum cut count.
-    void SetFragmentationMinCuts(unsigned int min_cuts);
-
-    /// \brief Configure fragmentation-method maximum cut count.
-    void SetFragmentationMaxCuts(unsigned int max_cuts);
-
-    /// \brief Configure fragmentation-method candidate cut-bond guard.
-    void SetFragmentationMaxCutBonds(unsigned int max_cut_bonds);
-
-    /// \brief Configure fragmentation-method maximum molecule heavy atom count.
-    void SetFragmentationMaxHeavyAtoms(unsigned int max_heavy_atoms);
-
-    /// \brief Configure fragmentation-method maximum rotatable bond count.
-    void SetFragmentationMaxRotatableBonds(unsigned int max_rotatable_bonds);
-
-    /// \brief Cap the up-enumerations one role assignment may attempt.
+    /// These settings apply to the fragmentation method, and to an MCS method
+    /// while series enumeration is on (SetSeriesEnumeration(true)), where they
+    /// configure the auxiliary series pass. Every field is checked, and the cut
+    /// SMARTS compiled, before anything changes, so an update that throws
+    /// leaves every setting as it was. A field the update leaves empty keeps
+    /// its value, including the cut SMARTS when only the cut counts change. An
+    /// empty update changes nothing and keeps the current analysis.
     ///
-    /// Forwards to Fragmenter::SetMaxUpEnumerations. The cap is per role
-    /// assignment (one constant/variable orientation of one cut combination)
-    /// and counts the attempts made beyond that assignment's baseline record:
-    /// N permits the baseline plus N further attempted emissions, and the
-    /// (N+2)th attempt throws. Attempts are charged before deduplication, so a
-    /// configuration later discarded as a duplicate still consumes budget; 0
-    /// permits the baseline record alone. Every unsigned int value is honoured,
-    /// and the default of 1000 matches mmpdb. Without this the cap is
-    /// unreachable from the public API, because the fragmenter accessors are
-    /// private.
-    ///
-    /// \param max_up_enumerations Attempted up-enumerations permitted beyond the
-    ///        baseline record of one role assignment.
-    void SetFragmentationMaxUpEnumerations(unsigned int max_up_enumerations);
-
-    /// \brief Clear fragmentation-method maximum molecule heavy atom count.
-    void ClearFragmentationMaxHeavyAtoms();
-
-    /// \brief Clear fragmentation-method maximum rotatable bond count.
-    void ClearFragmentationMaxRotatableBonds();
-
-    /// \brief Configure fragmentation-method SMARTS used to count rotatable bonds.
-    void SetFragmentationRotatableSmarts(const std::string& rotatable_smarts);
-
-    /// \brief Configure fragmentation-method SMARTS used to select cut bonds.
-    void SetFragmentationCutSmarts(const std::string& cut_smarts);
+    /// \throws std::invalid_argument When update.Validate() refuses the update.
+    /// \throws InvalidQueryError When neither the method nor series enumeration
+    ///         uses fragmentation settings, or a SMARTS is invalid.
+    /// \throws FragmentationError When the resulting cut counts are out of order
+    ///         or zero.
+    void ConfigureFragmentation(const FragmentationUpdate& update);
 
     /// \brief Configure wizepairz-method MCS identity fraction.
     void SetWizePairZIdentityFraction(double fraction);
@@ -323,9 +272,9 @@ public:
     /// on, Analyze() also runs an auxiliary fragmentation pass over the
     /// retained molecule records with this analyzer's fragmentation settings:
     /// GetSeries and a saved store then carry series from that pass, while GetPairs
-    /// and GetTransforms still come from the MCS method. The fragmentation
-    /// setters configure that pass while the flag is on and are refused while
-    /// it is off. Any change of the flag marks the analysis stale; turning it
+    /// and GetTransforms still come from the MCS method. ConfigureFragmentation
+    /// configures that pass while the flag is on and is refused while it is
+    /// off. Any change of the flag marks the analysis stale; turning it
     /// off discards the auxiliary pass, and the settings survive.
     ///
     /// \throws InvalidQueryError When false is passed for the fragmentation method.
@@ -393,7 +342,6 @@ private:
     void RequireKnownExternalId(const std::string& external_id) const;
     void RunAnalysis(unsigned int threads);
     Fragmenter RequireFragmenter();
-    void CommitFragmenter(const Fragmenter& fragmenter);
     void CommitFragmenter(const Fragmenter& fragmenter,
                           std::optional<std::vector<std::string>> cut_smarts);
     std::vector<MatchedPair> InjectProperties(std::vector<MatchedPair> pairs) const;
@@ -417,7 +365,7 @@ private:
     std::size_t next_generated_id_ = 1;
     bool analyzed_ = false;
     // Every fragmentation option this analyzer applies, captured from the
-    // fragmenter after each committed setter and updated by
+    // fragmenter after each committed update and updated by
     // SetRingPerceptionPolicy. It is the store's source for
     // dataset.fragment_options, because the cut strategy has no getter.
     FragmentationSettings fragmentation_settings_;
