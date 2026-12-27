@@ -72,6 +72,44 @@ def test_key_functions():
     assert not SameName(_key(1, "SER"), _key(1, "PRO"))
 
 
+def test_equal_keys_have_equal_hashes():
+    key = _key(22, "SER")
+    assert hash(key) == hash(_key(22, "PRO")) == hash(_key(22))
+    # A code is a blank by either character, and a letter in either case.
+    for code, same in ((" ", "\0"), ("a", "A"), ("1", "1")):
+        first, second = _key(22), _key(22)
+        first.insertion_code, second.insertion_code = code, same
+        assert first == second
+        assert hash(first) == hash(second)
+
+
+def test_each_field_that_counts_is_in_the_hash():
+    hashes = {hash(_key(22))}
+    for field, value in (
+        ("chain", "B"),
+        ("number", 23),
+        ("insertion_code", "A"),
+        ("component", "ligand"),
+    ):
+        key = _key(22)
+        setattr(key, field, value)
+        assert key != _key(22)
+        hashes.add(hash(key))
+    assert len(hashes) == 5
+
+
+def test_keys_in_a_dict_and_a_set():
+    from vallis.chem.hierarchy import ResidueTable
+
+    residues = ResidueTable(_read("1CBN.pdb")).residues()
+    first = {residue.key: i for i, residue in reversed(list(enumerate(residues)))}
+    # SER 22 and PRO 22 share a position, and so an entry.
+    assert first[_key(22)] == first[_key(22, "PRO")] == 21
+    assert residues[21].key.name == "SER"
+    assert _key(99) not in first
+    assert len({residue.key for residue in residues}) == len({r.key.number for r in residues})
+
+
 def test_annotation_key_finds_its_residue():
     from vallis.chem.annotation import residue_key_of
     from vallis.chem.hierarchy import ResidueTable

@@ -34,6 +34,10 @@ Looking up residues
    index = table.find_named(key)  # an int, or None
    print(table.find_atoms(index, "CA"))  # one atom index per alternate location
 
+Keys can be in a dict or a set. As in a comparison, the name does not count, so
+``SER`` and ``PRO`` at position 22 are one key. Do not change a key while it is in
+one.
+
 The table copies what it needs and keeps no reference to the molecule. After a
 change to the molecule's atoms or residue data, build a new one.
 

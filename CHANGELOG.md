@@ -17,6 +17,9 @@ There are no breaking changes.
   optional weights and never with a reflection, and the weighted RMSD that is
   left. The result is a `PointSuperposition` whose `RigidTransform` moves a point
   with `Apply` and is undone by `Inverse`.
+- `vallis.chem.hierarchy.ResidueKey` can be hashed in Python, so it can be a key
+  of a dict or a member of a set. As for `==`, the name does not count. Do not
+  change a key while it is in one.
 
 ## 0.8.0
 

@@ -2028,10 +2028,11 @@ hierarchy.residues_near(table, mol, query, 4.0, options)
 ```
 
 `ResidueKey` equality ignores the name, so `find` returns every residue at a
-position; `find_named` also needs the name to match. Every result is a copy:
-changing a returned list or key does not change the table, and a `Residue` stays
-valid after its table is gone. `find_atoms` raises `IndexError` for an index the
-table does not have.
+position; `find_named` also needs the name to match. A key can be in a dict or a
+set, where the name does not count either; do not change it there. Every result
+is a copy: changing a returned list or key does not change the table, and a
+`Residue` stays valid after its table is gone. `find_atoms` raises `IndexError`
+for an index the table does not have.
 
 `select_residues` takes a [residue selector](#residue-selectors) or a set of
 them, wildcards included, and returns residue indices in table order. A

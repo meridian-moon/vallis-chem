@@ -13,7 +13,8 @@ key does not change the table.
 A :class:`ResidueKey` names a residue by chain, number and insertion code. Its
 ``name`` takes no part in ``==``, so :meth:`ResidueTable.find` returns every
 residue at a microheterogeneous position, and :meth:`ResidueTable.find_named`
-the one with the key's name, or ``None``.
+the one with the key's name, or ``None``. Equal keys have equal hashes, so a key
+can be in a dict or a set; do not change it there.
 
 :func:`select_residues` finds the residues that a
 :class:`vallis.chem.select.Selector`, or any of a set of them, matches, and
