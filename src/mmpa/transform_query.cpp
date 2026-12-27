@@ -56,7 +56,7 @@ TransformQuery TransformQuery::WithStatistics(const std::string& property_name,
     }
 
     TransformQuery query = WithEntries(std::move(entries));
-    // Moving the vector keeps its elements in place, so the row indices stay valid.
+    // The row indices are positions in `rows`, so they stay valid once it is moved here.
     query.statistics_ = std::make_shared<const Statistics>(std::move(rows));
     query.property_name_ = property_name;
     query.higher_is_better_ = higher_is_better.value_or(higher_is_better_);
