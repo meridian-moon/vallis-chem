@@ -16,8 +16,11 @@
 
 #include <oechem.h>
 
+#include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -38,7 +41,15 @@ public:
     /// \brief Property values keyed by the molecule's external ID.
     using PropertyMap = std::unordered_map<std::string, PropertyValues>;
 
+    /// \brief Create a fragmentation analyzer that desalts with the bundled salt patterns.
     Analyzer();
+
+    /// \brief Create an analyzer for the named method that desalts with the
+    /// bundled salt patterns.
+    ///
+    /// Desalting is on from the start, as oemmpa's Python Analyzer had it, so
+    /// C++ and Python analyses of the same input agree; ClearDesalting()
+    /// turns it off.
     explicit Analyzer(const std::string& method_name);
 
     /// \brief Return the selected analysis method name.
@@ -150,23 +161,42 @@ public:
     /// \brief Remove the desalter so molecules are ingested unchanged.
     void ClearDesalting();
 
-    /// \brief Names of the salt patterns that stripped a component from the
-    /// molecule with the given internal id.
+    /// \brief The desalter applied to molecules added from now on, or null
+    /// when desalting is cleared.
     ///
-    /// \raises InvalidMoleculeError When the internal id is unknown.
-    const std::vector<std::string>& GetStrippedNames(unsigned int internal_id) const;
+    /// Query-side code desalts a caller's molecule with it, so the molecule
+    /// is treated as the stored ones were.
+    const desalt::Desalter* GetDesalter() const;
 
-    /// \brief Add a molecule from SMILES and return its assigned internal ID.
+    /// \brief Names of the salt patterns that stripped a component from a molecule.
     ///
-    /// Non-empty external IDs must be unique. Adding a molecule invalidates
-    /// prior analysis results until Analyze() is called again.
-    unsigned int AddMolecule(const std::string& smiles, const std::string& external_id = "");
+    /// \param external_id The ID AddMolecule returned.
+    /// \returns The pattern names, empty when nothing was stripped.
+    /// \throws InvalidQueryError When no molecule has the ID; the message is
+    ///         the ID, as oemmpa's KeyError carried it.
+    const std::vector<std::string>& GetStrippedNames(const std::string& external_id) const;
 
-    /// \brief Add a molecule object and return its assigned internal ID.
+    /// \brief Add a molecule from SMILES and return its external ID.
     ///
-    /// Non-empty external IDs must be unique. Adding a molecule invalidates
-    /// prior analysis results until Analyze() is called again.
-    unsigned int AddMolecule(const OEChem::OEMolBase& mol, const std::string& external_id = "");
+    /// An empty ID generates ``molecule_<N>`` with oemmpa's rule: N counts
+    /// from 1 and skips any ID already in use. The number is drawn before the
+    /// molecule is parsed, so a molecule that is refused still uses it up.
+    /// Given IDs must be unique. Adding a molecule invalidates prior analysis
+    /// results until Analyze() is called again.
+    ///
+    /// \param smiles The molecule; kept as given in GetInputSmiles().
+    /// \param external_id The molecule's ID, or empty to generate one.
+    /// \returns The given or generated external ID.
+    /// \throws DuplicateIdError When a given ID is already in use.
+    /// \throws InvalidMoleculeError When the SMILES cannot be read or
+    ///         desalting removes every component.
+    std::string AddMolecule(const std::string& smiles, const std::string& external_id = "");
+
+    /// \brief Add a molecule object and return its external ID.
+    ///
+    /// IDs are assigned as for the SMILES overload. GetInputSmiles() keeps
+    /// the molecule's SMILES before desalting, as oemmpa's Python wrote it.
+    std::string AddMolecule(const OEChem::OEMolBase& mol, const std::string& external_id = "");
 
     /// \brief Store a numeric property for a molecule external ID.
     ///
@@ -178,9 +208,10 @@ public:
     /// \brief Add the molecules of a SMILES file.
     ///
     /// The file is read by read_smiles_file, which the DuckDB store also
-    /// uses, and each row is added with AddMolecule. A row that cannot be
-    /// read or added is recorded at its line and the load continues. A row
-    /// without an ID is accepted under an empty ID.
+    /// uses, and each row is added with AddMolecule, so a row without an ID
+    /// gets a generated one. A row that cannot be read or added is recorded at
+    /// its line and the load continues. The report is also appended to
+    /// GetLoadReport().
     ///
     /// \param path SMILES file to read; a ``.gz`` path is decompressed.
     /// \param options Delimiter and header row.
@@ -199,7 +230,8 @@ public:
     /// \param id_column Header of the ID column.
     /// \param properties Property columns to read; empty for every column
     ///   except the ID.
-    /// \returns The accepted IDs and the rejected rows, in file order.
+    /// \returns The accepted IDs and the rejected rows, in file order. They are
+    ///   also appended to GetLoadReport().
     /// \throws StorageError When the file cannot be opened or its header or the
     ///   requested columns are invalid.
     LoadReport AddPropertiesFromCsvFile(const std::string& path,
@@ -319,17 +351,35 @@ public:
     /// \brief The staged property values, keyed by external ID.
     const PropertyMap& GetProperties() const;
 
+    /// \brief The names of the staged properties, sorted and distinct.
+    std::vector<std::string> GetPropertyNames() const;
+
+    /// \brief Each molecule's SMILES before desalting, keyed by external ID.
+    const std::map<std::string, std::string>& GetInputSmiles() const;
+
+    /// \brief The rows of every file load since construction or Clear().
+    ///
+    /// Each load's report is appended in call order: its accepted IDs, then
+    /// its errors, whose rows are lines of that load's file. A molecule load
+    /// and a property load of the same molecule each list its ID.
+    const LoadReport& GetLoadReport() const;
+
     /// \brief The fragmentation settings this analyzer applies.
     ///
     /// They configure the fragmentation method, or the auxiliary series pass
     /// of an MCS method while series enumeration is on.
     const FragmentationSettings& GetFragmentationSettings() const;
 
-    /// \brief Reset molecules, properties, external IDs, internal ID sequence,
-    /// and analysis state.
+    /// \brief Reset molecules, properties, external IDs, the internal and
+    /// generated ID sequences, input SMILES, the load report and analysis state.
+    ///
+    /// The desalter and the method's settings are configuration and stay.
     void Clear();
 
 private:
+    const std::vector<std::string>& GetStrippedNames(unsigned int internal_id) const;
+    std::string AssignExternalId(const std::string& external_id);
+    std::string CommitMolecule(const MoleculeRecord& record, std::string input_smiles);
     void RejectDuplicateExternalId(const std::string& external_id) const;
     void RequireKnownExternalId(const std::string& external_id) const;
     void RunAnalysis(unsigned int threads);
@@ -344,9 +394,17 @@ private:
     std::vector<MoleculeRecord> molecules_;
     std::unordered_map<std::string, unsigned int> external_ids_;
     PropertyMap properties_;
+    // Kept as properties arrive, so GetPropertyNames never scans properties_.
+    std::set<std::string> property_names_;
+    std::map<std::string, std::string> input_smiles_;
+    LoadReport load_report_;
     std::shared_ptr<desalt::Desalter> desalter_;
     std::unordered_map<unsigned int, std::vector<std::string>> stripped_names_by_id_;
     unsigned int next_internal_id_ = 1;
+    // The next N to try for a generated molecule_<N>. It only moves forward,
+    // so each generated ID costs one lookup per used ID it skips, not a scan
+    // of every ID.
+    std::size_t next_generated_id_ = 1;
     bool analyzed_ = false;
     // Every fragmentation option this analyzer applies, captured from the
     // fragmenter after each committed setter and updated by

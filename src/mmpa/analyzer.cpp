@@ -106,6 +106,15 @@ std::unique_ptr<AnalysisMethod> make_analysis_method(const std::string& method_n
     throw InvalidQueryError("unsupported analysis method: " + method_name);
 }
 
+void append_load_report(LoadReport& into, const LoadReport& from) {
+    for (const AcceptedMolecule& accepted : from.GetAcceptedMolecules()) {
+        into.RecordAccepted(accepted.external_id, accepted.stripped_names);
+    }
+    for (const LoadError& error : from.GetErrors()) {
+        into.RecordRejected(error.row, error.message);
+    }
+}
+
 } // namespace
 
 Analyzer::Analyzer() : Analyzer(FRAGMENTATION_METHOD_NAME) {}
@@ -113,7 +122,9 @@ Analyzer::Analyzer() : Analyzer(FRAGMENTATION_METHOD_NAME) {}
 Analyzer::Analyzer(const std::string& method_name)
     : method_(make_analysis_method(method_name)),
       method_name_(method_name),
-      fragmentation_settings_(default_fragmentation_settings()) {}
+      fragmentation_settings_(default_fragmentation_settings()) {
+    ConfigureDesalting();
+}
 
 const std::string& Analyzer::GetMethodName() const { return method_name_; }
 
@@ -286,6 +297,16 @@ void Analyzer::ClearDesalting() {
     analyzed_ = false;
 }
 
+const desalt::Desalter* Analyzer::GetDesalter() const { return desalter_.get(); }
+
+const std::vector<std::string>& Analyzer::GetStrippedNames(const std::string& external_id) const {
+    const auto it = external_ids_.find(external_id);
+    if (it == external_ids_.end()) {
+        throw InvalidQueryError(external_id);
+    }
+    return GetStrippedNames(it->second);
+}
+
 const std::vector<std::string>& Analyzer::GetStrippedNames(unsigned int internal_id) const {
     const auto it = stripped_names_by_id_.find(internal_id);
     if (it == stripped_names_by_id_.end()) {
@@ -294,40 +315,48 @@ const std::vector<std::string>& Analyzer::GetStrippedNames(unsigned int internal
     return it->second;
 }
 
-unsigned int Analyzer::AddMolecule(const std::string& smiles, const std::string& external_id) {
-    RejectDuplicateExternalId(external_id);
-
-    const unsigned int internal_id = next_internal_id_;
-    const MoleculeRecord record =
-        MoleculeRecord::FromSmiles(internal_id, smiles, external_id, desalter_.get());
-    stripped_names_by_id_[internal_id] = record.GetStrippedNames();
-
-    method_->AddMolecule(record);
-    molecules_.push_back(record);
-    if (!external_id.empty()) {
-        external_ids_[external_id] = internal_id;
-    }
-    ++next_internal_id_;
-    analyzed_ = false;
-    return internal_id;
+std::string Analyzer::AddMolecule(const std::string& smiles, const std::string& external_id) {
+    const std::string id = AssignExternalId(external_id);
+    return CommitMolecule(
+        MoleculeRecord::FromSmiles(next_internal_id_, smiles, id, desalter_.get()), smiles);
 }
 
-unsigned int Analyzer::AddMolecule(const OEChem::OEMolBase& mol, const std::string& external_id) {
-    RejectDuplicateExternalId(external_id);
+std::string Analyzer::AddMolecule(const OEChem::OEMolBase& mol, const std::string& external_id) {
+    const std::string id = AssignExternalId(external_id);
+    std::string input_smiles;
+    OEChem::OECreateSmiString(input_smiles, mol);
+    return CommitMolecule(MoleculeRecord::FromMol(next_internal_id_, mol, id, desalter_.get()),
+                          std::move(input_smiles));
+}
 
-    const unsigned int internal_id = next_internal_id_;
-    const MoleculeRecord record =
-        MoleculeRecord::FromMol(internal_id, mol, external_id, desalter_.get());
-    stripped_names_by_id_[internal_id] = record.GetStrippedNames();
+std::string Analyzer::AssignExternalId(const std::string& external_id) {
+    if (!external_id.empty()) {
+        RejectDuplicateExternalId(external_id);
+        return external_id;
+    }
+    // _facade.py's _coerce_or_generate_id: the counter advances past every
+    // candidate it tries, so an ID taken by a caller is skipped once and the
+    // counter never revisits it.
+    while (true) {
+        std::string candidate = "molecule_" + std::to_string(next_generated_id_++);
+        if (external_ids_.find(candidate) == external_ids_.end()) {
+            return candidate;
+        }
+    }
+}
+
+std::string Analyzer::CommitMolecule(const MoleculeRecord& record, std::string input_smiles) {
+    const unsigned int internal_id = record.GetInternalId();
+    const std::string& external_id = record.GetExternalId();
 
     method_->AddMolecule(record);
     molecules_.push_back(record);
-    if (!external_id.empty()) {
-        external_ids_[external_id] = internal_id;
-    }
+    external_ids_[external_id] = internal_id;
+    stripped_names_by_id_[internal_id] = record.GetStrippedNames();
+    input_smiles_[external_id] = std::move(input_smiles);
     ++next_internal_id_;
     analyzed_ = false;
-    return internal_id;
+    return external_id;
 }
 
 void Analyzer::AddProperty(const std::string& external_id, const std::string& name, double value) {
@@ -337,6 +366,7 @@ void Analyzer::AddProperty(const std::string& external_id, const std::string& na
     }
 
     properties_[external_id][name] = value;
+    property_names_.insert(name);
     analyzed_ = false;
 }
 
@@ -348,15 +378,16 @@ LoadReport Analyzer::AddMoleculesFromSmilesFile(const std::string& path,
     LoadReport report;
     detail::for_each_row_in_file_order(
         records, reader_report, report, [&](const SmilesRecord& record) {
-            unsigned int internal_id = 0;
+            std::string external_id;
             try {
-                internal_id = AddMolecule(record.smiles, record.id);
+                external_id = AddMolecule(record.smiles, record.id);
             } catch (const std::exception& exc) {
                 report.RecordRejected(static_cast<unsigned int>(record.line), exc.what());
                 return;
             }
-            report.RecordAccepted(record.id, GetStrippedNames(internal_id));
+            report.RecordAccepted(external_id, GetStrippedNames(external_id));
         });
+    append_load_report(load_report_, report);
     return report;
 }
 
@@ -368,8 +399,11 @@ LoadReport Analyzer::AddPropertiesFromCsvFile(const std::string& path, const std
     // The reader has rejected blank IDs and checked the property names, so
     // each row needs one ID lookup and no per-value checks. The molecule's
     // values are looked up once per row, and only when the row has a value,
-    // so a row of missing values leaves no empty entry.
+    // so a row of missing values leaves no empty entry. A column joins the
+    // property names once, after the rows, so the names cost no per-value
+    // lookup.
     LoadReport report;
+    std::vector<bool> column_has_value(table.properties.size(), false);
     detail::for_each_row_in_file_order(
         table.rows, reader_report, report, [&](const PropertyRow& row) {
             if (external_ids_.find(row.id) == external_ids_.end()) {
@@ -384,6 +418,7 @@ LoadReport Analyzer::AddPropertiesFromCsvFile(const std::string& path, const std
                         values = &properties_[row.id];
                     }
                     (*values)[table.properties[k]] = *row.values[k];
+                    column_has_value[k] = true;
                 }
             }
             if (values != nullptr) {
@@ -391,6 +426,12 @@ LoadReport Analyzer::AddPropertiesFromCsvFile(const std::string& path, const std
             }
             report.RecordAccepted(row.id);
         });
+    for (std::size_t k = 0; k < column_has_value.size(); ++k) {
+        if (column_has_value[k]) {
+            property_names_.insert(table.properties[k]);
+        }
+    }
+    append_load_report(load_report_, report);
     return report;
 }
 
@@ -492,6 +533,14 @@ const std::unordered_map<std::string, unsigned int>& Analyzer::GetExternalIds() 
 
 const Analyzer::PropertyMap& Analyzer::GetProperties() const { return properties_; }
 
+std::vector<std::string> Analyzer::GetPropertyNames() const {
+    return {property_names_.begin(), property_names_.end()};
+}
+
+const std::map<std::string, std::string>& Analyzer::GetInputSmiles() const { return input_smiles_; }
+
+const LoadReport& Analyzer::GetLoadReport() const { return load_report_; }
+
 const FragmentationSettings& Analyzer::GetFragmentationSettings() const {
     return fragmentation_settings_;
 }
@@ -503,13 +552,17 @@ void Analyzer::Clear() {
     molecules_.clear();
     external_ids_.clear();
     properties_.clear();
+    property_names_.clear();
+    input_smiles_.clear();
+    load_report_ = LoadReport();
     stripped_names_by_id_.clear();
     next_internal_id_ = 1;
+    next_generated_id_ = 1;
     analyzed_ = false;
 }
 
 void Analyzer::RejectDuplicateExternalId(const std::string& external_id) const {
-    if (!external_id.empty() && external_ids_.find(external_id) != external_ids_.end()) {
+    if (external_ids_.find(external_id) != external_ids_.end()) {
         throw DuplicateIdError("duplicate external id: " + external_id);
     }
 }

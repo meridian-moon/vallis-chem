@@ -178,14 +178,14 @@ TEST(Analyzer, AddPropertiesFromCsvFileMergesReaderAndAnalyzerErrorsInFileOrder)
     EXPECT_DOUBLE_EQ(analyzer.GetProperties().at("toluene").at("pIC50"), 6.0);
 }
 
-TEST(Analyzer, AddMoleculesFromSmilesFileAcceptsARowWithoutAnIdUnderAnEmptyId) {
-    // Until the Analyzer generates IDs, an ID-less row keeps the empty one.
-    const TemporaryFile file(".smi", "Cc1ccccc1 toluene\nOc1ccccc1\n");
+TEST(Analyzer, AddMoleculesFromSmilesFileGeneratesAnIdForARowWithoutOne) {
+    // The same rule as AddMolecule, so an ID a caller gave is skipped.
+    const TemporaryFile file(".smi", "Cc1ccccc1 molecule_1\nOc1ccccc1\n");
     Analyzer analyzer;
 
     const LoadReport report = analyzer.AddMoleculesFromSmilesFile(file.Path());
 
-    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", ""}));
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"molecule_1", "molecule_2"}));
     EXPECT_TRUE(report.GetErrors().empty());
     EXPECT_EQ(analyzer.GetMolecules().size(), 2U);
 }
@@ -1155,8 +1155,8 @@ TEST(AnalyzerTest, AddingPropertyAfterAnalyzeInvalidatesResultsUntilReanalysis) 
 TEST(AnalyzerTest, EmptyExternalIdsAreAllowedMultipleTimes) {
     Analyzer analyzer;
 
-    EXPECT_EQ(analyzer.AddMolecule("Cc1ccccc1"), 1U);
-    EXPECT_EQ(analyzer.AddMolecule("Oc1ccccc1"), 2U);
+    EXPECT_EQ(analyzer.AddMolecule("Cc1ccccc1"), "molecule_1");
+    EXPECT_EQ(analyzer.AddMolecule("Oc1ccccc1"), "molecule_2");
 
     analyzer.Analyze();
     EXPECT_FALSE(analyzer.GetPairs().empty());
@@ -1189,12 +1189,14 @@ TEST(AnalyzerTest, OneSidedPropertyIsNotInjectedIntoPairs) {
 
 TEST(AnalyzerTest, ClearResetsIdsExternalIdsAndAnalysisState) {
     Analyzer analyzer;
-    EXPECT_EQ(analyzer.AddMolecule("Cc1ccccc1", "tol"), 1U);
+    EXPECT_EQ(analyzer.AddMolecule("Cc1ccccc1", "tol"), "tol");
+    ASSERT_EQ(analyzer.GetMolecules().back().GetInternalId(), 1U);
     analyzer.Analyze();
 
     analyzer.Clear();
 
-    EXPECT_EQ(analyzer.AddMolecule("Oc1ccccc1", "tol"), 1U);
+    EXPECT_EQ(analyzer.AddMolecule("Oc1ccccc1", "tol"), "tol");
+    EXPECT_EQ(analyzer.GetMolecules().back().GetInternalId(), 1U);
     EXPECT_THROW(analyzer.GetPairs(), AnalysisStateError);
 }
 
@@ -1348,14 +1350,15 @@ TEST(AnalyzerDesalt, ConfiguredDesalterStripsOnAddMolecule) {
 
     Analyzer analyzer;
     analyzer.ConfigureDesaltingFromFiles(path);
-    const unsigned int id = analyzer.AddMolecule("CC(=O)Oc1ccccc1C(=O)O.Cl", "aspirin");
+    const std::string id = analyzer.AddMolecule("CC(=O)Oc1ccccc1C(=O)O.Cl", "aspirin");
     ASSERT_EQ(analyzer.GetStrippedNames(id).size(), 1u);
     EXPECT_EQ(analyzer.GetStrippedNames(id)[0], "Halides");
 }
 
-TEST(AnalyzerDesalt, NoDesalterByDefault) {
+TEST(AnalyzerDesalt, ClearedDesalterKeepsEveryComponent) {
     Analyzer analyzer;
-    const unsigned int id = analyzer.AddMolecule("CC(=O)Oc1ccccc1C(=O)O.Cl", "aspirin");
+    analyzer.ClearDesalting();
+    const std::string id = analyzer.AddMolecule("CC(=O)Oc1ccccc1C(=O)O.Cl", "aspirin");
     EXPECT_TRUE(analyzer.GetStrippedNames(id).empty());
 }
 
@@ -1368,15 +1371,151 @@ TEST(AnalyzerDesalt, ClearResetsStrippedNamesButKeepsDesalter) {
 
     Analyzer analyzer;
     analyzer.ConfigureDesaltingFromFiles(path);
-    const unsigned int id = analyzer.AddMolecule("CCO.Cl", "m1");
+    const std::string id = analyzer.AddMolecule("CCO.Cl", "m1");
     EXPECT_EQ(analyzer.GetStrippedNames(id).size(), 1u);
 
     analyzer.Clear();
     // Old id is gone (map cleared)...
-    EXPECT_THROW(analyzer.GetStrippedNames(id), InvalidMoleculeError);
-    // ...but the desalter still applies to the next molecule (reused id 1).
-    const unsigned int id2 = analyzer.AddMolecule("CCO.Cl", "m2");
+    EXPECT_THROW(analyzer.GetStrippedNames(id), InvalidQueryError);
+    // ...but the desalter still applies to the next molecule.
+    const std::string id2 = analyzer.AddMolecule("CCO.Cl", "m2");
     EXPECT_EQ(analyzer.GetStrippedNames(id2).size(), 1u);
+}
+
+TEST(AnalyzerState, GeneratesIdsAndSkipsGivenOnes) {
+    Analyzer analyzer;
+
+    // oemmpa's _facade.py counts from 1 and skips an ID a caller already used.
+    EXPECT_EQ(analyzer.AddMolecule("C", "molecule_2"), "molecule_2");
+    EXPECT_EQ(analyzer.AddMolecule("CC"), "molecule_1");
+    EXPECT_EQ(analyzer.AddMolecule("CCC"), "molecule_3");
+}
+
+TEST(AnalyzerState, AddMoleculeReturnsTheGivenId) {
+    Analyzer analyzer;
+
+    EXPECT_EQ(analyzer.AddMolecule("Cc1ccccc1", "tol"), "tol");
+}
+
+TEST(AnalyzerState, DesaltsByDefault) {
+    Analyzer analyzer;
+    ASSERT_NE(analyzer.GetDesalter(), nullptr);
+
+    // The bundled patterns strip both components of acetic acid
+    // hydrochloride, so an amine hydrochloride shows the default instead.
+    analyzer.AddMolecule("CCCCN.Cl", "amine");
+    EXPECT_EQ(analyzer.GetStrippedNames("amine"), (std::vector<std::string>{"Halides"}));
+
+    analyzer.ClearDesalting();
+    EXPECT_EQ(analyzer.GetDesalter(), nullptr);
+    analyzer.AddMolecule("CCO.Cl", "ethanol");
+    EXPECT_TRUE(analyzer.GetStrippedNames("ethanol").empty());
+}
+
+TEST(AnalyzerState, UnknownExternalIdThrows) {
+    Analyzer analyzer;
+    analyzer.AddMolecule("CCO", "ethanol");
+
+    try {
+        analyzer.GetStrippedNames("missing");
+        FAIL() << "expected InvalidQueryError";
+    } catch (const InvalidQueryError& error) {
+        // oemmpa's stripped_names raised KeyError with the ID as its message.
+        EXPECT_STREQ(error.what(), "missing");
+    }
+}
+
+TEST(AnalyzerState, KeepsInputSmilesAndLoadReport) {
+    Analyzer analyzer;
+    analyzer.AddMolecule("CCCCN.Cl", "amine");
+    EXPECT_EQ(analyzer.GetInputSmiles().at("amine"), "CCCCN.Cl");
+
+    const TemporaryFile file(".smi", "Cc1ccccc1 toluene\nnot-a-smiles bad\nOc1ccccc1\n");
+    const LoadReport report = analyzer.AddMoleculesFromSmilesFile(file.Path());
+
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "molecule_1"}));
+    EXPECT_EQ(analyzer.GetInputSmiles().at("molecule_1"), "Oc1ccccc1");
+    ASSERT_EQ(analyzer.GetLoadReport().GetErrors().size(), 1U);
+    EXPECT_EQ(analyzer.GetLoadReport().GetErrors()[0].row, 2U);
+    EXPECT_EQ(analyzer.GetLoadReport().GetAcceptedIds(),
+              (std::vector<std::string>{"toluene", "molecule_1"}));
+}
+
+TEST(AnalyzerState, LoadReportAccumulatesOverLoadsUntilClear) {
+    Analyzer analyzer;
+    const TemporaryFile molecules(".smi", "Cc1ccccc1 toluene\nnot-a-smiles bad\n");
+    const TemporaryFile properties(".csv", "id,pIC50\ntoluene,6.0\nghost,7.0\n");
+
+    analyzer.AddMoleculesFromSmilesFile(molecules.Path());
+    analyzer.AddPropertiesFromCsvFile(properties.Path());
+
+    const LoadReport& report = analyzer.GetLoadReport();
+    EXPECT_EQ(report.GetAcceptedIds(), (std::vector<std::string>{"toluene", "toluene"}));
+    ASSERT_EQ(report.GetErrors().size(), 2U);
+    EXPECT_EQ(report.GetErrors()[1].message, "unknown molecule id in property CSV: ghost");
+
+    analyzer.Clear();
+    EXPECT_EQ(analyzer.GetLoadReport().GetAcceptedCount(), 0U);
+    EXPECT_EQ(analyzer.GetLoadReport().GetRejectedCount(), 0U);
+    EXPECT_TRUE(analyzer.GetInputSmiles().empty());
+    EXPECT_TRUE(analyzer.GetPropertyNames().empty());
+}
+
+TEST(AnalyzerState, InputSmilesOfAMoleculeObjectIsItsSmiles) {
+    OEChem::OEGraphMol mol;
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO.Cl"));
+    Analyzer analyzer;
+
+    EXPECT_EQ(analyzer.AddMolecule(mol), "molecule_1");
+    // The SMILES before desalting, as oemmpa's OECreateSmiString gave.
+    std::string expected;
+    OEChem::OECreateSmiString(expected, mol);
+    EXPECT_EQ(analyzer.GetInputSmiles().at("molecule_1"), expected);
+    EXPECT_EQ(analyzer.GetStrippedNames("molecule_1"), (std::vector<std::string>{"Halides"}));
+}
+
+TEST(AnalyzerState, PropertyNamesAreSortedAndDistinct) {
+    Analyzer analyzer = MakeToluenePhenolAnalyzer();
+    analyzer.AddProperty("tol", "pIC50", 6.0);
+    analyzer.AddProperty("phenol", "pIC50", 7.0);
+    analyzer.AddProperty("tol", "logD", 2.7);
+    const TemporaryFile file(".csv", "id,solubility,pIC50,empty\ntol,1.5,6.5,\n");
+    analyzer.AddPropertiesFromCsvFile(file.Path());
+
+    // A column with no value names no property.
+    EXPECT_EQ(analyzer.GetPropertyNames(),
+              (std::vector<std::string>{"logD", "pIC50", "solubility"}));
+}
+
+TEST(AnalyzerState, GeneratedIdsRestartAfterClear) {
+    Analyzer analyzer;
+    EXPECT_EQ(analyzer.AddMolecule("CC"), "molecule_1");
+
+    analyzer.Clear();
+
+    EXPECT_EQ(analyzer.AddMolecule("CCC"), "molecule_1");
+}
+
+TEST(AnalyzerState, FailedAddConsumesItsGeneratedId) {
+    Analyzer analyzer;
+
+    // As in _facade.py, the ID is drawn before the molecule is parsed.
+    EXPECT_THROW(analyzer.AddMolecule("not-a-smiles"), InvalidMoleculeError);
+    EXPECT_EQ(analyzer.AddMolecule("CC"), "molecule_2");
+    EXPECT_THROW(analyzer.AddMolecule("CCC", "molecule_2"), DuplicateIdError);
+}
+
+TEST(AnalyzerState, EmptyAnalyzerQueriesAreEmpty) {
+    Analyzer empty;
+    empty.Analyze();
+    EXPECT_TRUE(empty.GetPairs().empty());
+    EXPECT_TRUE(empty.GetTransforms().empty());
+
+    Analyzer single;
+    single.AddMolecule("Cc1ccccc1", "tol");
+    single.Analyze();
+    EXPECT_TRUE(single.GetPairs().empty());
+    EXPECT_TRUE(single.GetTransforms().empty());
 }
 
 TEST(AnalyzerThreadResolutionTest, ExplicitCountWinsAndClamps) {
