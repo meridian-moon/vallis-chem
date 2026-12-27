@@ -1402,6 +1402,8 @@ Correction (2026-12-24), Tasks 52 to 55: read `0.5.0` as `0.7.0` in every requir
 - [ ] **Step 3: Run** `invoke install` then `invoke test`; expect PASS. `git grep -n oeselect` returns only CHANGELOG history.
 - [ ] **Step 4: Commit** — `build: use vallis.chem.select instead of oeselect`
 
+Correction (2026-12-27), Task 52: the bundle also goes from 0.1.0 to 0.2.0. ChimeraX installs a bundle of an unchanged version with `--no-deps`, so `invoke install` over an existing 0.1.0 did not fetch vallis-chem. `oeselect` stays in the repository as the ChimeraX command and bundle name, so `git grep` still finds it.
+
 ### Task 53: orion-ternary-complex-prep
 
 **Risk tier:** standard — dependency swap in an Orion package
