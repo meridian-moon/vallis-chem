@@ -151,7 +151,7 @@ TEST(AnalysisWorkflow, SummaryCountsMoleculesPairsAndProperties) {
     EXPECT_EQ(summary.transforms, 8U);
     EXPECT_EQ(summary.series, 4U);
     EXPECT_EQ(summary.properties, Strings{"pIC50"});
-    // Counted from the pairs until the transforms are built, then read from them.
+    // Counted once from the pairs, so it must agree with the transforms built later.
     EXPECT_EQ(analyzer.QueryTransforms().Size(), 8U);
     EXPECT_EQ(analyzer.GetSummary().transforms, 8U);
 }
@@ -334,7 +334,12 @@ TEST(AnalysisWorkflow, ResultsFollowTheLatestAnalysis) {
     const Analyzer fresh_before = AnalyzeRows(without_aniline);
     const Analyzer fresh_after = AnalyzeRows(PotencyRows());
 
-    EXPECT_EQ(analyzer.GetSummary().pairs, fresh_before.GetSummary().pairs);
+    const AnalysisSummary summary_before = analyzer.GetSummary();
+    EXPECT_EQ(summary_before.pairs, fresh_before.GetSummary().pairs);
+    // The transform count is cached by the summary, so it must differ here to
+    // show that the next analysis recounts it.
+    EXPECT_EQ(summary_before.transforms, fresh_before.GetSummary().transforms);
+    EXPECT_NE(summary_before.transforms, fresh_after.GetSummary().transforms);
     EXPECT_EQ(ProductRows(analyzer.Generate("Cc1ccccc1")),
               ProductRows(fresh_before.Generate("Cc1ccccc1")));
 

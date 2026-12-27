@@ -481,6 +481,8 @@ private:
         std::shared_ptr<const std::vector<Transform>> transforms;
         std::shared_ptr<const KnownProductIndex> known_products;
         std::optional<std::size_t> series_count;
+        // Kept apart from transforms so a summary never has to build them.
+        std::optional<std::size_t> transform_count;
     };
     std::unique_ptr<AnalysisCache> cache_ = std::make_unique<AnalysisCache>();
 };

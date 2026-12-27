@@ -449,19 +449,22 @@ AnalysisSummary Analyzer::GetSummary() const {
             cache.series_count = GetSeries().size();
         }
         summary.series = *cache.series_count;
-        if (cache.transforms) {
-            summary.transforms = cache.transforms->size();
-        } else {
-            // The transforms group the pairs by transform SMILES, so counting
-            // the distinct SMILES sizes them without building transforms that
-            // a summary alone does not need.
-            std::unordered_set<std::string_view> transforms;
-            transforms.reserve(pairs.size());
-            for (const MatchedPair& pair : pairs) {
-                transforms.insert(pair.GetTransformSmiles());
+        if (!cache.transform_count.has_value()) {
+            if (cache.transforms) {
+                cache.transform_count = cache.transforms->size();
+            } else {
+                // The transforms group the pairs by transform SMILES, so counting
+                // the distinct SMILES sizes them without building transforms that
+                // a summary alone does not need.
+                std::unordered_set<std::string_view> transforms;
+                transforms.reserve(pairs.size());
+                for (const MatchedPair& pair : pairs) {
+                    transforms.insert(pair.GetTransformSmiles());
+                }
+                cache.transform_count = transforms.size();
             }
-            summary.transforms = transforms.size();
         }
+        summary.transforms = *cache.transform_count;
     }
     summary.properties = GetPropertyNames();
     return summary;
@@ -668,6 +671,7 @@ Analyzer::AnalysisCache& Analyzer::CurrentCache() const {
         cache_->transforms.reset();
         cache_->known_products.reset();
         cache_->series_count.reset();
+        cache_->transform_count.reset();
         cache_->generation = analysis_generation_;
     }
     return *cache_;
