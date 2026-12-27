@@ -36,13 +36,12 @@ TransformQuery TransformQuery::WithStatistics(const std::string& property_name,
     for (const Entry& entry : entries_) {
         selected.push_back(&(*transforms_)[entry.transform]);
     }
-    auto statistics = std::make_shared<Statistics>(
-        detail::compute_transform_statistics(selected, property_name, min_count));
+    std::vector<TransformStatistics> rows =
+        detail::compute_transform_statistics(selected, property_name, min_count);
 
     // The rows are sorted by SMIRKS, so each transform finds its row by
     // binary search; with duplicate SMIRKS it gets the first, as oemmpa's
     // linear lookup did.
-    const std::vector<TransformStatistics>& rows = **statistics;
     std::vector<Entry> entries = entries_;
     for (Entry& entry : entries) {
         const std::string& smirks = (*transforms_)[entry.transform].GetTransformSmiles();
@@ -57,7 +56,8 @@ TransformQuery TransformQuery::WithStatistics(const std::string& property_name,
     }
 
     TransformQuery query = WithEntries(std::move(entries));
-    query.statistics_ = std::move(statistics);
+    // Moving the vector keeps its elements in place, so the row indices stay valid.
+    query.statistics_ = std::make_shared<const Statistics>(std::move(rows));
     query.property_name_ = property_name;
     query.higher_is_better_ = higher_is_better.value_or(higher_is_better_);
     query.aggregation_ = aggregation.value_or(aggregation_);
@@ -111,7 +111,11 @@ const std::optional<std::vector<TransformStatistics>>& TransformQuery::GetStatis
 
 const TransformStatistics* TransformQuery::FindStatistics(std::size_t index) const {
     const Entry& entry = entries_.at(index);
-    return entry.statistics_row == NO_ROW ? nullptr : &(**statistics_)[entry.statistics_row];
+    const Statistics& statistics = *statistics_;
+    if (entry.statistics_row == NO_ROW || !statistics.has_value()) {
+        return nullptr;
+    }
+    return &(*statistics)[entry.statistics_row];
 }
 
 const std::optional<std::string>& TransformQuery::GetPropertyName() const { return property_name_; }
@@ -175,7 +179,12 @@ TransformQuery TransformQuery::FilterByPrediction(const std::optional<std::strin
 }
 
 double TransformQuery::PredictedDelta(const Entry& entry) const {
-    return (**statistics_)[entry.statistics_row].PredictedDelta(aggregation_);
+    const Statistics& statistics = *statistics_;
+    if (!statistics.has_value()) {
+        // Callers rank only queries that carry statistics.
+        throw std::logic_error("transform query has no statistics");
+    }
+    return (*statistics)[entry.statistics_row].PredictedDelta(aggregation_);
 }
 
 } // namespace vallis::chem::mmpa

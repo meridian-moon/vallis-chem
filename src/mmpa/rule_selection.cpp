@@ -154,7 +154,7 @@ std::optional<Comparison> scan_comparison(std::string_view text, std::size_t& po
         {"<", Comparison::LESS},
     };
     for (const auto& [symbol, comparison] : OPERATORS) {
-        if (rest.substr(0, symbol.size()) == symbol) {
+        if (rest.starts_with(symbol)) {
             position += symbol.size();
             return comparison;
         }
@@ -471,14 +471,15 @@ std::vector<RuleEnvironmentStatistics> select_rule_environments(
             best[slot->second] = row;
         }
     }
-    std::stable_sort(best.begin(), best.end(),
-                     [](const RuleEnvironmentStatistics* a, const RuleEnvironmentStatistics* b) {
-                         const std::uint64_t a_id = a->GetRuleEnvironmentId();
-                         const std::uint64_t b_id = b->GetRuleEnvironmentId();
-                         return std::tie(a->GetPropertyName(), a->GetTransformSmiles(), a_id) <
-                                std::tie(b->GetPropertyName(), b->GetTransformSmiles(), b_id);
+    std::vector<RuleEnvironmentStatistics> selected = copy_rows(best);
+    std::stable_sort(selected.begin(), selected.end(),
+                     [](const RuleEnvironmentStatistics& a, const RuleEnvironmentStatistics& b) {
+                         const std::uint64_t a_id = a.GetRuleEnvironmentId();
+                         const std::uint64_t b_id = b.GetRuleEnvironmentId();
+                         return std::tie(a.GetPropertyName(), a.GetTransformSmiles(), a_id) <
+                                std::tie(b.GetPropertyName(), b.GetTransformSmiles(), b_id);
                      });
-    return copy_rows(best);
+    return selected;
 }
 
 RuleEnvironmentPrediction predict_rule_environment_delta(

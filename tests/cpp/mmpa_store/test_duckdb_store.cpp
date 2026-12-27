@@ -5117,6 +5117,7 @@ using SupportingPair = std::tuple<std::string, std::string, std::string, double>
 
 std::vector<SupportingPair> SupportingPairs(const std::vector<MatchedPair>& pairs) {
     std::vector<SupportingPair> rows;
+    rows.reserve(pairs.size());
     for (const MatchedPair& pair : pairs) {
         rows.emplace_back(pair.GetSourceExternalId(), pair.GetTargetExternalId(),
                           pair.GetConstantSmiles(), pair.GetPropertyDelta("pIC50"));

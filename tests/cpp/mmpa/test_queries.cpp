@@ -33,16 +33,22 @@ struct Row {
     double value;
 };
 
-const std::vector<Row> POTENCY_ROWS = {
-    {"Cc1ccccc1", "toluene", 6.0},         {"Oc1ccccc1", "phenol", 7.0},
-    {"Cc1ccccn1", "methyl_pyridine", 5.0}, {"Oc1ccccn1", "hydroxy_pyridine", 8.0},
-    {"Nc1ccccc1", "aniline", 6.5},
-};
+const std::vector<Row>& PotencyRows() {
+    static const std::vector<Row> rows = {
+        {"Cc1ccccc1", "toluene", 6.0},         {"Oc1ccccc1", "phenol", 7.0},
+        {"Cc1ccccn1", "methyl_pyridine", 5.0}, {"Oc1ccccn1", "hydroxy_pyridine", 8.0},
+        {"Nc1ccccc1", "aniline", 6.5},
+    };
+    return rows;
+}
 
-const std::vector<Row> NEUTRAL_ROWS = {
-    {"Cc1ccccc1", "toluene", 7.0},
-    {"Oc1ccccc1", "phenol", 7.0},
-};
+const std::vector<Row>& NeutralRows() {
+    static const std::vector<Row> rows = {
+        {"Cc1ccccc1", "toluene", 7.0},
+        {"Oc1ccccc1", "phenol", 7.0},
+    };
+    return rows;
+}
 
 Analyzer AnalyzeRows(const std::vector<Row>& rows) {
     Analyzer analyzer;
@@ -138,7 +144,7 @@ constexpr double INF_VALUE = std::numeric_limits<double>::infinity();
 // Ported from
 // test_query_layer.py::test_analyze_dataframe_returns_queryable_pairs_with_explicit_potency_direction.
 TEST(PairQuery, ImprovesAndDecreasesFollowPotencyDirection) {
-    const Analyzer analyzer = AnalyzeRows(POTENCY_ROWS);
+    const Analyzer analyzer = AnalyzeRows(PotencyRows());
     const PairQuery pairs = analyzer.QueryPairs();
 
     const PairQuery improving = pairs.WithDelta("pIC50").Improves("pIC50");
@@ -169,7 +175,7 @@ TEST(PairQuery, ImprovesAndDecreasesFollowPotencyDirection) {
 
 // Ported from test_query_layer.py::test_pair_query_filters_unchanged_property_delta.
 TEST(PairQuery, UnchangedKeepsZeroDeltas) {
-    const Analyzer analyzer = AnalyzeRows(NEUTRAL_ROWS);
+    const Analyzer analyzer = AnalyzeRows(NeutralRows());
     const PairQuery pairs = analyzer.QueryPairs();
 
     const PairQuery unchanged = pairs.Unchanged("pIC50");
@@ -184,7 +190,7 @@ TEST(PairQuery, UnchangedKeepsZeroDeltas) {
 // Ported from
 // test_query_layer.py::test_pair_query_filters_constant_and_r_group_regions_with_smarts.
 TEST(PairQuery, SmartsFiltersMatchConstantAndVariableRegions) {
-    const Analyzer analyzer = AnalyzeRows(POTENCY_ROWS);
+    const Analyzer analyzer = AnalyzeRows(PotencyRows());
     const PairQuery pairs = analyzer.QueryPairs();
 
     const PairQuery phenyl_constant = pairs.WhereConstantMatches("c1ccccc1");
@@ -226,7 +232,7 @@ TEST(PairQuery, SmartsFiltersMatchConstantAndVariableRegions) {
 // Ported from
 // test_query_layer.py::test_pair_query_smarts_filters_report_invalid_smarts_as_value_error.
 TEST(PairQuery, InvalidSmartsThrows) {
-    const Analyzer analyzer = AnalyzeRows(POTENCY_ROWS);
+    const Analyzer analyzer = AnalyzeRows(PotencyRows());
     const PairQuery pairs = analyzer.QueryPairs();
 
     try {
@@ -241,7 +247,7 @@ TEST(PairQuery, InvalidSmartsThrows) {
 }
 
 TEST(PairQuery, NonAsciiSmartsThrowsLikeOemmpa) {
-    const Analyzer analyzer = AnalyzeRows(POTENCY_ROWS);
+    const Analyzer analyzer = AnalyzeRows(PotencyRows());
     const PairQuery pairs = analyzer.QueryPairs();
 
     // oemmpa 6.0.0's where_from_matches("[Ö]") raised ValueError with this
@@ -341,7 +347,7 @@ TEST(PairQuery, NullListThrows) {
 
 // Ported from test_query_layer.py::test_transform_query_ranks_improving_transforms_with_statistics.
 TEST(TransformQuery, RanksImprovingTransformsWithStatistics) {
-    const Analyzer analyzer = AnalyzeRows(POTENCY_ROWS);
+    const Analyzer analyzer = AnalyzeRows(PotencyRows());
 
     const TransformQuery improving =
         analyzer.QueryTransforms().WithStatistics("pIC50").Improves("pIC50");
@@ -370,7 +376,7 @@ TEST(TransformQuery, RanksImprovingTransformsWithStatistics) {
 
 // Ported from test_query_layer.py::test_transform_query_filters_unchanged_predicted_delta.
 TEST(TransformQuery, UnchangedKeepsZeroPredictedDeltas) {
-    const Analyzer analyzer = AnalyzeRows(NEUTRAL_ROWS);
+    const Analyzer analyzer = AnalyzeRows(NeutralRows());
     const TransformQuery with_statistics = analyzer.QueryTransforms().WithStatistics("pIC50");
 
     EXPECT_EQ(Predictions(with_statistics.Unchanged("pIC50")),
@@ -496,7 +502,7 @@ TEST(TransformQuery, PropertyIsRequiredWithoutStatistics) {
 // The statistics cover the query's own transforms, as oemmpa computed them
 // over self._transforms.
 TEST(TransformQuery, StatisticsCoverOnlySelectedTransforms) {
-    const Analyzer analyzer = AnalyzeRows(POTENCY_ROWS);
+    const Analyzer analyzer = AnalyzeRows(PotencyRows());
 
     const TransformQuery top_two = analyzer.QueryTransforms().Top(2);
     const TransformQuery with_statistics = top_two.WithStatistics("pIC50");
@@ -515,7 +521,7 @@ TEST(TransformQuery, StatisticsCoverOnlySelectedTransforms) {
 }
 
 TEST(TransformQuery, MinCountDropsSparseTransforms) {
-    const Analyzer analyzer = AnalyzeRows(POTENCY_ROWS);
+    const Analyzer analyzer = AnalyzeRows(PotencyRows());
 
     const TransformQuery query =
         analyzer.QueryTransforms().WithStatistics("pIC50", true, Aggregation::AVG, 2);
@@ -562,7 +568,7 @@ TEST(TransformQuery, QueriesRequireAnalysis) {
 }
 
 TEST(TransformQuery, ObjectiveDirectionSetsRanking) {
-    const Analyzer analyzer = AnalyzeRows(POTENCY_ROWS);
+    const Analyzer analyzer = AnalyzeRows(PotencyRows());
 
     const TransformQuery lower = analyzer.QueryTransforms(Objective{"pIC50", Direction::DECREASE});
 

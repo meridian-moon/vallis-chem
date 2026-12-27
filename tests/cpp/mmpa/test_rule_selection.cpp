@@ -50,11 +50,11 @@ const char* const PSEUDO_SMILES[] = {
 // environment equals radius 4's and is its own parent.
 const char* const PARENT_SMARTS[] = {"", SMARTS[0], SMARTS[1], SMARTS[2], SMARTS[3], SMARTS[5]};
 
-const std::string C1 = "[*:1]C";
-const std::string O1 = "[*:1]O";
-const std::string N1 = "[*:1]N";
-const std::string C_TO_O = C1 + ">>" + O1;
-const std::string O_TO_C = O1 + ">>" + C1;
+const char* const C1 = "[*:1]C";
+const char* const O1 = "[*:1]O";
+const char* const N1 = "[*:1]N";
+const char* const C_TO_O = "[*:1]C>>[*:1]O";
+const char* const O_TO_C = "[*:1]O>>[*:1]C";
 
 RuleEnvironmentStatistics Row(std::uint64_t id, const std::string& property_name,
                               const std::string& from_smiles, const std::string& to_smiles,
