@@ -276,7 +276,7 @@ query while `Analyzer.pairs()` returned a list, so the query methods are named
 | `series` (property) | `GetSeries(SeriesSelection)`, `get_series(...)` -> `SeriesList`; `SeriesQuery.filter(constant, cut_count, min_length)` becomes fields of `SeriesSelection`, which gains `constant` if it lacks it |
 | `summary()` | `GetSummary()`, `get_summary()` -> `AnalysisSummary` with `to_dict()` |
 | `generate(source, ...)` | `Generate(source, GenerateOptions)`, `generate(source, **kwargs)` -> `GeneratedProductList` |
-| `opportunities(source, ...)` | `FindOpportunities(source, OpportunityOptions)`, `find_opportunities(source, **kwargs)` -> `OpportunityList` |
+| `opportunities(source, ...)` | `FindOpportunities(source, OpportunityOptions)`, `find_opportunities(source, **kwargs)` -> `Opportunity` |
 | `objective(...)` | removed; pass `objective=` to `query_transforms`, `generate` and `find_opportunities` |
 | `save(path, ...)` | `save(path, **kwargs)` in `%pythoncode`: opens a `DuckDBStore` and calls `SaveAnalyzer` |
 | `analyzer`, `load_report`, `molecule_smiles`, `property_names` | the `Analyzer` itself, `GetLoadReport()`, `GetInputSmiles()`, `GetPropertyNames()` |
@@ -629,3 +629,8 @@ oemmpa repository; publishing waits for vallis-chem 0.7.0 to be installable.
   `std::out_of_range` to `KeyError`. Rejected: letting it become
   `RuntimeError` and noting the type change in the API map, which breaks
   callers that catch `KeyError`.
+- **`find_opportunities` returns one `Opportunity`, as oemmpa's
+  `opportunities` returned one `OpportunityResult`.** The user chose this on
+  2026-12-27. C++ `Analyzer::FindOpportunities` returns `Opportunity`, and
+  there is no `OpportunityList`. Rejected: a list that always holds one
+  element, which would make every caller and ported test index `[0]`.

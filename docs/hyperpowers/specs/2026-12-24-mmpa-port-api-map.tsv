@@ -669,7 +669,7 @@ Python	oemmpa	oemmpa.AnalysisResult.generate	vallis.chem.mmpa.Analyzer.generate	
 Python	oemmpa	oemmpa.AnalysisResult.load_report	vallis.chem.mmpa.Analyzer.get_load_report	replaced	method, not attribute
 Python	oemmpa	oemmpa.AnalysisResult.molecule_smiles	vallis.chem.mmpa.Analyzer.get_input_smiles	replaced	method, not attribute
 Python	oemmpa	oemmpa.AnalysisResult.objective		removed	pass objective= to query_transforms, generate and find_opportunities
-Python	oemmpa	oemmpa.AnalysisResult.opportunities	vallis.chem.mmpa.Analyzer.find_opportunities	replaced	keywords fill OpportunityOptions; returns OpportunityList
+Python	oemmpa	oemmpa.AnalysisResult.opportunities	vallis.chem.mmpa.Analyzer.find_opportunities	replaced	keywords fill OpportunityOptions; returns one Opportunity
 Python	oemmpa	oemmpa.AnalysisResult.pairs	vallis.chem.mmpa.Analyzer.query_pairs	replaced	method returning PairQuery
 Python	oemmpa	oemmpa.AnalysisResult.property_names	vallis.chem.mmpa.Analyzer.get_property_names	replaced	method, not attribute; sorted, and lists only properties that have values, where oemmpa gave the requested columns in caller order
 Python	oemmpa	oemmpa.AnalysisResult.save	vallis.chem.mmpa.Analyzer.save	renamed	%pythoncode: opens a DuckDBStore and calls save_analyzer
@@ -813,7 +813,7 @@ Python	oemmpa	oemmpa.ObjectiveAnalysis.summary	vallis.chem.mmpa.Analyzer.get_sum
 Python	oemmpa	oemmpa.ObjectiveAnalysis.transforms	vallis.chem.mmpa.Analyzer.query_transforms	removed	pass objective= to query_transforms
 Python	oemmpa	oemmpa.open	vallis.chem.mmpa.open	renamed	
 Python	oemmpa	oemmpa.open_store	vallis.chem.mmpa.open_store	renamed	
-Python	oemmpa	oemmpa.OpportunityResult	vallis.chem.mmpa.Opportunity	replaced	C++ struct returned in an OpportunityList by Analyzer.find_opportunities
+Python	oemmpa	oemmpa.OpportunityResult	vallis.chem.mmpa.Opportunity	replaced	C++ struct returned by Analyzer.find_opportunities
 Python	oemmpa	oemmpa.OpportunityResult.molecule_id	vallis.chem.mmpa.Opportunity.molecule_id	renamed	
 Python	oemmpa	oemmpa.OpportunityResult.pairs	vallis.chem.mmpa.Opportunity.pairs	renamed	a C++ PairQuery
 Python	oemmpa	oemmpa.OpportunityResult.products	vallis.chem.mmpa.Opportunity.products	renamed	a GeneratedProductList
