@@ -669,7 +669,7 @@ Python	oemmpa	oemmpa.AnalysisResult.generate	vallis.chem.mmpa.Analyzer.generate	
 Python	oemmpa	oemmpa.AnalysisResult.load_report	vallis.chem.mmpa.Analyzer.get_load_report	replaced	method, not attribute
 Python	oemmpa	oemmpa.AnalysisResult.molecule_smiles	vallis.chem.mmpa.Analyzer.get_input_smiles	replaced	method, not attribute
 Python	oemmpa	oemmpa.AnalysisResult.objective		removed	pass objective= to query_transforms, generate and find_opportunities
-Python	oemmpa	oemmpa.AnalysisResult.opportunities	vallis.chem.mmpa.Analyzer.find_opportunities	replaced	keywords fill OpportunityOptions; returns one Opportunity
+Python	oemmpa	oemmpa.AnalysisResult.opportunities	vallis.chem.mmpa.Analyzer.find_opportunities	replaced	keywords fill OpportunityOptions; returns one Opportunity; an invalid molecule raises InvalidMoleculeError, not ValueError
 Python	oemmpa	oemmpa.AnalysisResult.pairs	vallis.chem.mmpa.Analyzer.query_pairs	replaced	method returning PairQuery
 Python	oemmpa	oemmpa.AnalysisResult.property_names	vallis.chem.mmpa.Analyzer.get_property_names	replaced	method, not attribute; sorted, and lists only properties that have values, where oemmpa gave the requested columns in caller order
 Python	oemmpa	oemmpa.AnalysisResult.save	vallis.chem.mmpa.Analyzer.save	renamed	%pythoncode: opens a DuckDBStore and calls save_analyzer
@@ -681,15 +681,15 @@ Python	oemmpa	oemmpa.AnalyticKramerModel.annotate		removed	call annotate_kramer_
 Python	oemmpa	oemmpa.analyze	vallis.chem.mmpa.analyze	renamed	returns the Analyzer
 Python	oemmpa	oemmpa.analyze_dataframe	vallis.chem.mmpa.analyze_dataframe	renamed	returns the Analyzer
 Python	oemmpa	oemmpa.Analyzer	vallis.chem.mmpa.Analyzer	replaced	the SWIG class; .raw gone; see the method rows
-Python	oemmpa	oemmpa.Analyzer.active_desalter	vallis.chem.mmpa.Analyzer.get_desalter	replaced	C++ GetDesalter; returns a vallis.chem.desalt.Desalter or None
+Python	oemmpa	oemmpa.Analyzer.active_desalter	vallis.chem.mmpa.Analyzer.get_desalter	replaced	returns a copy of the C++ desalter as a vallis.chem.desalt.Desalter, or None; the copy outlives clear_desalting()
 Python	oemmpa	oemmpa.Analyzer.add_molecule	vallis.chem.mmpa.Analyzer.add_molecule	renamed	returns the external ID, as before
 Python	oemmpa	oemmpa.Analyzer.add_molecules	vallis.chem.mmpa.Analyzer.add_molecules	renamed	returns the SWIG LoadReport
 Python	oemmpa	oemmpa.Analyzer.add_molecules_from_dataframe	vallis.chem.mmpa.Analyzer.add_molecules_from_dataframe	renamed	returns the SWIG LoadReport
-Python	oemmpa	oemmpa.Analyzer.add_molecules_from_file	vallis.chem.mmpa.Analyzer.add_molecules_from_smiles_file	renamed	named as on DuckDBStore; shared C++ reader; returns the SWIG LoadReport; the default whitespace mode follows the store's rules: a line starting with # is a comment, a line of only vertical tab is a row, and \x1c-\x1f do not split tokens
+Python	oemmpa	oemmpa.Analyzer.add_molecules_from_file	vallis.chem.mmpa.Analyzer.add_molecules_from_smiles_file	renamed	named as on DuckDBStore; shared C++ reader; returns the SWIG LoadReport; the default whitespace mode follows the store's rules: a line starting with # is a comment, a line of only vertical tab is a row, and \x1c-\x1f do not split tokens; keyword-only delimiter= and has_header=; an unknown delimiter raises ValueError; a missing file raises FileNotFoundError from a Python check before the C++ call, and any other unreadable file raises StorageError
 Python	oemmpa	oemmpa.Analyzer.add_property	vallis.chem.mmpa.Analyzer.add_property	renamed	
 Python	oemmpa	oemmpa.Analyzer.analyze	vallis.chem.mmpa.Analyzer.analyze	renamed	threads=None reads VALLIS_MMPA_ANALYZE_THREADS
 Python	oemmpa	oemmpa.Analyzer.configure_desalting	vallis.chem.mmpa.Analyzer.configure_desalting	renamed	
-Python	oemmpa	oemmpa.Analyzer.configure_fragmentation	vallis.chem.mmpa.Analyzer.configure_fragmentation	renamed	keywords fill a FragmentationUpdate
+Python	oemmpa	oemmpa.Analyzer.configure_fragmentation	vallis.chem.mmpa.Analyzer.configure_fragmentation	renamed	keywords fill a FragmentationUpdate; an omitted keyword leaves its setting unchanged; None clears max_heavy_atoms and max_rotatable_bonds and raises TypeError elsewhere; max_cuts=0 or min_cuts above max_cuts raises FragmentationError, not ValueError; nothing changes when a keyword is rejected
 Python	oemmpa	oemmpa.Analyzer.configure_wizepairz	vallis.chem.mmpa.Analyzer.configure_wizepairz	renamed	
 Python	oemmpa	oemmpa.Analyzer.get_ring_perception_policy	vallis.chem.mmpa.Analyzer.get_ring_perception_policy	renamed	
 Python	oemmpa	oemmpa.Analyzer.method	vallis.chem.mmpa.Analyzer.get_method_name	renamed	method, not property
@@ -703,9 +703,9 @@ Python	oemmpa	oemmpa.Analyzer.set_series_enumeration	vallis.chem.mmpa.Analyzer.s
 Python	oemmpa	oemmpa.Analyzer.stripped_names	vallis.chem.mmpa.Analyzer.get_stripped_names	renamed	C++ GetStrippedNames by external ID
 Python	oemmpa	oemmpa.Analyzer.transforms	vallis.chem.mmpa.Analyzer.get_transforms	replaced	returns TransformList
 Python	oemmpa	oemmpa.annotate_kramer_statistics	vallis.chem.mmpa.annotate_kramer_statistics	replaced	C++; sets the kramer field of each row; model= gone
-Python	oemmpa	oemmpa.apply_pair_transform	vallis.chem.mmpa.apply_pair_transform	renamed	
-Python	oemmpa	oemmpa.apply_transform_smirks	vallis.chem.mmpa.apply_transform_smirks	renamed	
-Python	oemmpa	oemmpa.apply_variable_transform	vallis.chem.mmpa.apply_variable_transform	renamed	
+Python	oemmpa	oemmpa.apply_pair_transform	vallis.chem.mmpa.apply_pair_transform	renamed	an invalid source raises InvalidMoleculeError, not ValueError
+Python	oemmpa	oemmpa.apply_transform_smirks	vallis.chem.mmpa.apply_transform_smirks	renamed	an invalid source raises InvalidMoleculeError, not ValueError
+Python	oemmpa	oemmpa.apply_variable_transform	vallis.chem.mmpa.apply_variable_transform	renamed	an invalid source raises InvalidMoleculeError, not ValueError
 Python	oemmpa	oemmpa.build_variable_transform_smirks	vallis.chem.mmpa.build_variable_transform_smirks	renamed	
 Python	oemmpa	oemmpa.calculate_molecular_weight		removed	use vallis.chem.descriptor
 Python	oemmpa	oemmpa.compute_query_environments	vallis.chem.mmpa.compute_query_environments	replaced	the C++ function; returns QueryEnvironmentList
@@ -754,7 +754,7 @@ Python	oemmpa	oemmpa.ExperimentalUncertainty.with_sigma	vallis.chem.mmpa.Experim
 Python	oemmpa	oemmpa.find_query_environments	vallis.chem.mmpa.find_query_environments	replaced	C++ in mmpa
 Python	oemmpa	oemmpa.find_similar_series	vallis.chem.mmpa.find_similar_series	renamed	returns SeriesSimilarityResult
 Python	oemmpa	oemmpa.find_transform_environments	vallis.chem.mmpa.find_transform_environments	replaced	C++ in mmpa
-Python	oemmpa	oemmpa.generate_products	vallis.chem.mmpa.generate_products	renamed	returns GeneratedProductList
+Python	oemmpa	oemmpa.generate_products	vallis.chem.mmpa.generate_products	renamed	returns GeneratedProductList; an invalid source raises InvalidMoleculeError, not ValueError
 Python	oemmpa	oemmpa.generate_products_from_rule_environments	vallis.chem.mmpa.generate_products_from_rule_environments	renamed	returns GeneratedProductList
 Python	oemmpa	oemmpa.GeneratedProductCollection	vallis.chem.mmpa.GeneratedProductList	replaced	SWIG vector of GeneratedProduct
 Python	oemmpa	oemmpa.GeneratedProductCollection.to_dataframe	vallis.chem.mmpa.GeneratedProductList.to_dataframe	renamed	through __arrow_c_stream__
@@ -763,7 +763,7 @@ Python	oemmpa	oemmpa.GeneratedProductCollection.with_known_products		removed	Ana
 Python	oemmpa	oemmpa.GeneratedProductResult	vallis.chem.mmpa.GeneratedProduct	replaced	the SWIG class; ._raw_product gone
 Python	oemmpa	oemmpa.GeneratedProductResult.evidence_count	vallis.chem.mmpa.GeneratedProduct.get_evidence_count	renamed	method, not property
 Python	oemmpa	oemmpa.GeneratedProductResult.is_known_product	vallis.chem.mmpa.GeneratedProduct.is_known_product	replaced	C++; method, not property
-Python	oemmpa	oemmpa.GeneratedProductResult.known_product_ids	vallis.chem.mmpa.GeneratedProduct.get_known_product_ids	replaced	C++; method, not property
+Python	oemmpa	oemmpa.GeneratedProductResult.known_product_ids	vallis.chem.mmpa.GeneratedProduct.get_known_product_ids	replaced	C++; method, not property; returns () when unset, otherwise a tuple
 Python	oemmpa	oemmpa.GeneratedProductResult.predicted_delta	vallis.chem.mmpa.GeneratedProduct.predicted_delta	replaced	C++
 Python	oemmpa	oemmpa.GeneratedProductResult.smiles	vallis.chem.mmpa.GeneratedProduct.get_smiles	renamed	method, not property
 Python	oemmpa	oemmpa.GeneratedProductResult.statistics	vallis.chem.mmpa.GeneratedProduct.get_statistics	replaced	C++; returns TransformStatistics or None
@@ -837,7 +837,7 @@ Python	oemmpa	oemmpa.PairQuery.where_to_matches	vallis.chem.mmpa.PairQuery.where
 Python	oemmpa	oemmpa.PairQuery.where_variables_match	vallis.chem.mmpa.PairQuery.where_variables_match	replaced	C++
 Python	oemmpa	oemmpa.PairQuery.with_delta	vallis.chem.mmpa.PairQuery.with_delta	replaced	C++
 Python	oemmpa	oemmpa.PairResult	vallis.chem.mmpa.MatchedPair	replaced	the SWIG class; ._raw_pair gone
-Python	oemmpa	oemmpa.PairResult.apply_transform	vallis.chem.mmpa.MatchedPair.apply_transform	renamed	%extend
+Python	oemmpa	oemmpa.PairResult.apply_transform	vallis.chem.mmpa.MatchedPair.apply_transform	renamed	%extend; an invalid source raises InvalidMoleculeError, not ValueError
 Python	oemmpa	oemmpa.PairResult.constant	vallis.chem.mmpa.MatchedPair.get_constant_smiles	renamed	method, not property
 Python	oemmpa	oemmpa.PairResult.environment_smirks	vallis.chem.mmpa.MatchedPair.get_environment_smirks	renamed	method, not property
 Python	oemmpa	oemmpa.PairResult.property_delta	vallis.chem.mmpa.MatchedPair.property_delta	renamed	%extend

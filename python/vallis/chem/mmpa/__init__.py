@@ -63,10 +63,21 @@ from vallis.chem._mmpa import (
     TransformStatistics,
     TransformStatisticsList,
     annotate_kramer_statistics,
+    apply_pair_transform,
+    apply_transform_smirks,
+    apply_variable_transform,
+    build_variable_transform_smirks,
     compute_query_environments,
     compute_transform_statistics,
+    generate_products,
     predict_rule_environment_delta,
     predict_transform_delta,
+)
+from vallis.chem.mmpa._loading import analyze, analyze_dataframe
+from vallis.chem.mmpa._rgroup import (
+    read_rgroup_file,
+    rgroup_smiles_to_smarts,
+    rgroups_to_recursive_smarts,
 )
 
 

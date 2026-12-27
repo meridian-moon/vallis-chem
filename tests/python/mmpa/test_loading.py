@@ -1,18 +1,23 @@
-"""Tests for Python loading workflows."""
+"""Tests for loading molecules from Python rows, dataframes and SMILES files.
+
+oemmpa's tests of the SMILES-file reader's delimiters, headers and gzip moved
+to the C++ tests of Analyzer::AddMoleculesFromSmilesFile; the ones here check
+the Python arguments that reach it.
+"""
 
 import csv
 from pathlib import Path
 
 import pytest
 
+from vallis.chem import mmpa
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
-MMPDB_FRAGMENT_DIR = DATA_DIR / "mmpdb" / "fragment"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "mmpa"
 
 
 def _pair_between(pairs, source_id, target_id):
     for pair in pairs:
-        if pair.source_id == source_id and pair.target_id == target_id:
+        if (pair.get_source_external_id(), pair.get_target_external_id()) == (source_id, target_id):
             return pair
     raise AssertionError(f"missing pair {source_id!r} -> {target_id!r}")
 
@@ -23,9 +28,7 @@ def _read_property_rows():
 
 
 def test_add_molecules_accepts_tuples_and_reports_facade_ids():
-    from oemmpa import Analyzer, LoadReport
-
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     report = analyzer.add_molecules(
         [
@@ -34,37 +37,35 @@ def test_add_molecules_accepts_tuples_and_reports_facade_ids():
         ]
     )
 
-    assert isinstance(report, LoadReport)
-    assert report.accepted_count == 2
-    assert report.rejected_count == 0
-    assert report.accepted_ids[0] == "toluene"
-    assert report.accepted_ids[1].startswith("molecule_")
+    assert isinstance(report, mmpa.LoadReport)
+    assert report.get_accepted_count() == 2
+    assert report.get_rejected_count() == 0
+    accepted_ids = report.get_accepted_ids()
+    assert accepted_ids[0] == "toluene"
+    assert accepted_ids[1].startswith("molecule_")
 
-    generated_id = report.accepted_ids[1]
+    generated_id = accepted_ids[1]
     analyzer.add_property("toluene", "pIC50", 6.0)
     analyzer.add_property(generated_id, "pIC50", 7.0)
 
-    pair = _pair_between(analyzer.analyze().pairs(), "toluene", generated_id)
+    pair = _pair_between(analyzer.analyze().get_pairs(), "toluene", generated_id)
     assert pair.property_delta("pIC50") == pytest.approx(1.0)
 
 
 def test_add_molecules_from_file_reads_whitespace_smiles_id_files():
-    from oemmpa import Analyzer
+    analyzer = mmpa.Analyzer()
 
-    analyzer = Analyzer()
+    report = analyzer.add_molecules_from_smiles_file(DATA_DIR / "mmpa_smiles.smi")
 
-    report = analyzer.add_molecules_from_file(DATA_DIR / "mmpa_smiles.smi")
-
-    assert report.accepted_ids == ["toluene", "phenol", "aniline"]
-    assert report.accepted_count == 3
-    assert report.rejected_count == 0
-    assert _pair_between(analyzer.analyze().pairs(), "toluene", "phenol").transform
+    assert report.get_accepted_ids() == ("toluene", "phenol", "aniline")
+    assert report.get_accepted_count() == 3
+    assert report.get_rejected_count() == 0
+    pair = _pair_between(analyzer.analyze().get_pairs(), "toluene", "phenol")
+    assert pair.get_transform_smiles()
 
 
 def test_add_molecules_records_rejected_rows_and_continues():
-    from oemmpa import Analyzer, RowError
-
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     report = analyzer.add_molecules(
         [
@@ -74,19 +75,19 @@ def test_add_molecules_records_rejected_rows_and_continues():
         ]
     )
 
-    assert report.accepted_ids == ["toluene", "phenol"]
-    assert report.accepted_count == 2
-    assert report.rejected_count == 1
-    assert len(report.errors) == 1
-    assert isinstance(report.errors[0], RowError)
-    assert report.errors[0].row == 2
-    assert "bad" in report.errors[0].message or "smiles" in report.errors[0].message.lower()
-    assert _pair_between(analyzer.analyze().pairs(), "toluene", "phenol").transform
+    assert report.get_accepted_ids() == ("toluene", "phenol")
+    assert report.get_accepted_count() == 2
+    assert report.get_rejected_count() == 1
+    errors = report.get_errors()
+    assert len(errors) == 1
+    assert isinstance(errors[0], mmpa.LoadError)
+    assert errors[0].row == 2
+    assert "bad" in errors[0].message or "smiles" in errors[0].message.lower()
+    pair = _pair_between(analyzer.analyze().get_pairs(), "toluene", "phenol")
+    assert pair.get_transform_smiles()
 
 
 def test_add_molecules_from_dataframe_loads_mapping_of_columns_and_properties():
-    from oemmpa import Analyzer
-
     rows = _read_property_rows()
     frame = {
         "smiles": [row["smiles"] for row in rows],
@@ -94,7 +95,7 @@ def test_add_molecules_from_dataframe_loads_mapping_of_columns_and_properties():
         "pIC50": [row["pIC50"] for row in rows],
         "logD": [row["logD"] for row in rows],
     }
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     report = analyzer.add_molecules_from_dataframe(
         frame,
@@ -103,24 +104,22 @@ def test_add_molecules_from_dataframe_loads_mapping_of_columns_and_properties():
         property_columns=["pIC50", "logD"],
     )
 
-    assert report.accepted_ids == ["toluene", "phenol", "aniline"]
-    assert report.accepted_count == 3
-    assert report.rejected_count == 0
+    assert report.get_accepted_ids() == ("toluene", "phenol", "aniline")
+    assert report.get_accepted_count() == 3
+    assert report.get_rejected_count() == 0
 
-    pair = _pair_between(analyzer.analyze().pairs(), "toluene", "phenol")
+    pair = _pair_between(analyzer.analyze().get_pairs(), "toluene", "phenol")
     assert pair.property_delta("pIC50") == pytest.approx(1.0)
     assert pair.property_delta("logD") == pytest.approx(-1.2)
 
 
 def test_add_molecules_from_dataframe_supports_pandas_like_iterrows():
-    from oemmpa import Analyzer
-
     class PandasLikeFrame:
         def iterrows(self):
             yield 10, {"smiles": "Cc1ccccc1", "id": "toluene", "pIC50": 6.0}
             yield 20, {"smiles": "Oc1ccccc1", "id": "phenol", "pIC50": 7.0}
 
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     report = analyzer.add_molecules_from_dataframe(
         PandasLikeFrame(),
@@ -129,23 +128,21 @@ def test_add_molecules_from_dataframe_supports_pandas_like_iterrows():
         property_columns=["pIC50"],
     )
 
-    assert report.accepted_ids == ["toluene", "phenol"]
-    assert report.accepted_count == 2
-    pair = _pair_between(analyzer.analyze().pairs(), "toluene", "phenol")
+    assert report.get_accepted_ids() == ("toluene", "phenol")
+    assert report.get_accepted_count() == 2
+    pair = _pair_between(analyzer.analyze().get_pairs(), "toluene", "phenol")
     assert pair.property_delta("pIC50") == pytest.approx(1.0)
 
 
 def test_add_molecules_from_dataframe_supports_polars_like_iter_rows():
-    from oemmpa import Analyzer
-
     class PolarsLikeFrame:
-        columns = ["smiles", "pIC50"]
+        columns = ("smiles", "pIC50")
 
         def iter_rows(self):
             yield ("Cc1ccccc1", 6.0)
             yield ("Oc1ccccc1", 7.0)
 
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     report = analyzer.add_molecules_from_dataframe(
         PolarsLikeFrame(),
@@ -153,27 +150,22 @@ def test_add_molecules_from_dataframe_supports_polars_like_iter_rows():
         property_columns=["pIC50"],
     )
 
-    assert report.accepted_count == 2
-    assert report.accepted_ids[0].startswith("molecule_")
-    assert report.accepted_ids[1].startswith("molecule_")
-    assert report.accepted_ids[0] != report.accepted_ids[1]
+    accepted_ids = report.get_accepted_ids()
+    assert report.get_accepted_count() == 2
+    assert accepted_ids[0].startswith("molecule_")
+    assert accepted_ids[1].startswith("molecule_")
+    assert accepted_ids[0] != accepted_ids[1]
 
-    pair = _pair_between(
-        analyzer.analyze().pairs(),
-        report.accepted_ids[0],
-        report.accepted_ids[1],
-    )
+    pair = _pair_between(analyzer.analyze().get_pairs(), accepted_ids[0], accepted_ids[1])
     assert pair.property_delta("pIC50") == pytest.approx(1.0)
 
 
 def test_dataframe_property_failures_are_reported_without_accepting_molecule():
-    from oemmpa import Analyzer
-
     frame = [
         {"smiles": "Cc1ccccc1", "id": "toluene", "pIC50": "6.0"},
         {"smiles": "Oc1ccccc1", "id": "phenol", "pIC50": "not-numeric"},
     ]
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     report = analyzer.add_molecules_from_dataframe(
         frame,
@@ -182,22 +174,20 @@ def test_dataframe_property_failures_are_reported_without_accepting_molecule():
         property_columns=["pIC50"],
     )
 
-    assert report.accepted_ids == ["toluene"]
-    assert report.accepted_count == 1
-    assert report.rejected_count == 1
-    assert report.errors[0].row == 2
-    assert "pIC50" in report.errors[0].message
+    assert report.get_accepted_ids() == ("toluene",)
+    assert report.get_accepted_count() == 1
+    assert report.get_rejected_count() == 1
+    assert report.get_errors()[0].row == 2
+    assert "pIC50" in report.get_errors()[0].message
 
 
 def test_dataframe_iterator_errors_preserve_already_accepted_rows():
-    from oemmpa import Analyzer
-
     class FailingFrame:
         def iterrows(self):
             yield 10, {"smiles": "Cc1ccccc1", "id": "toluene"}
             raise RuntimeError("late iterator failure")
 
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     report = analyzer.add_molecules_from_dataframe(
         FailingFrame(),
@@ -205,17 +195,15 @@ def test_dataframe_iterator_errors_preserve_already_accepted_rows():
         id_column="id",
     )
 
-    assert report.accepted_ids == ["toluene"]
-    assert report.accepted_count == 1
-    assert report.rejected_count == 1
-    assert report.errors[0].row == 2
-    assert "late iterator failure" in report.errors[0].message
+    assert report.get_accepted_ids() == ("toluene",)
+    assert report.get_accepted_count() == 1
+    assert report.get_rejected_count() == 1
+    assert report.get_errors()[0].row == 2
+    assert "late iterator failure" in report.get_errors()[0].message
 
 
 def test_dataframe_missing_explicit_id_column_rejects_rows():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     report = analyzer.add_molecules_from_dataframe(
         {"smiles": ["Cc1ccccc1"]},
@@ -223,15 +211,13 @@ def test_dataframe_missing_explicit_id_column_rejects_rows():
         id_column="missing_id",
     )
 
-    assert report.accepted_count == 0
-    assert report.rejected_count == 1
-    assert "missing_id" in report.errors[0].message
+    assert report.get_accepted_count() == 0
+    assert report.get_rejected_count() == 1
+    assert "missing_id" in report.get_errors()[0].message
 
 
 def test_dataframe_blank_explicit_id_value_rejects_row():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     report = analyzer.add_molecules_from_dataframe(
         {
@@ -242,15 +228,13 @@ def test_dataframe_blank_explicit_id_value_rejects_row():
         id_column="id",
     )
 
-    assert report.accepted_count == 0
-    assert report.rejected_count == 1
-    assert "id" in report.errors[0].message
+    assert report.get_accepted_count() == 0
+    assert report.get_rejected_count() == 1
+    assert "id" in report.get_errors()[0].message
 
 
 def test_dataframe_missing_property_column_rejects_without_mutating_analyzer():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     report = analyzer.add_molecules_from_dataframe(
         {
@@ -262,18 +246,16 @@ def test_dataframe_missing_property_column_rejects_without_mutating_analyzer():
         property_columns=["pIC50"],
     )
 
-    assert report.accepted_count == 0
-    assert report.rejected_count == 1
-    assert "pIC50" in report.errors[0].message
+    assert report.get_accepted_count() == 0
+    assert report.get_rejected_count() == 1
+    assert "pIC50" in report.get_errors()[0].message
 
     analyzer.add_molecule("Oc1ccccc1", id="phenol")
-    assert len(analyzer.analyze().pairs()) == 0
+    assert len(analyzer.analyze().get_pairs()) == 0
 
 
 def test_dataframe_invalid_property_value_rejects_without_mutating_analyzer():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     report = analyzer.add_molecules_from_dataframe(
         {
@@ -287,254 +269,80 @@ def test_dataframe_invalid_property_value_rejects_without_mutating_analyzer():
         property_columns=["pIC50", "logD"],
     )
 
-    assert report.accepted_count == 0
-    assert report.rejected_count == 1
-    assert "logD" in report.errors[0].message
+    assert report.get_accepted_count() == 0
+    assert report.get_rejected_count() == 1
+    assert "logD" in report.get_errors()[0].message
 
     analyzer.add_molecule("Oc1ccccc1", id="phenol")
-    assert len(analyzer.analyze().pairs()) == 0
+    assert len(analyzer.analyze().get_pairs()) == 0
 
 
 def test_load_report_counts_are_derived_from_rows():
-    from oemmpa import LoadReport
+    report = mmpa.LoadReport()
+    report.record_accepted("toluene")
+    assert report.get_accepted_count() == 1
+    assert report.get_rejected_count() == 0
 
-    report = LoadReport(accepted_ids=["toluene"])
-    assert report.accepted_count == 1
-    assert report.rejected_count == 0
-
-    report.accepted_ids.append("phenol")
+    report.record_accepted("phenol")
     report.record_rejected(3, "bad row")
 
-    assert report.accepted_count == 2
-    assert report.rejected_count == 1
+    assert report.get_accepted_count() == 2
+    assert report.get_rejected_count() == 1
 
     with pytest.raises(TypeError):
-        LoadReport(accepted_count=99)  # pyright: ignore[reportCallIssue]
+        mmpa.LoadReport(accepted_count=99)  # pyright: ignore[reportCallIssue]
 
 
-def test_add_molecules_from_file_matches_mmpdb_whitespace_delimiter():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(MMPDB_FRAGMENT_DIR / "space.smi")
-
-    assert report.accepted_ids == ["record", "entry", "item"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_default_whitespace_matches_mmpdb_tab_file():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(MMPDB_FRAGMENT_DIR / "tab.smi")
-
-    assert report.accepted_ids == ["record", "entry"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_default_whitespace_matches_mmpdb_two_tab_file():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(MMPDB_FRAGMENT_DIR / "two_tabs.smi")
-
-    assert report.accepted_ids == ["record", "vinyl"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_default_whitespace_generates_ids_for_missing_ids(
-    tmp_path,
-):
-    from oemmpa import Analyzer
-
+def test_add_molecules_from_file_default_whitespace_generates_ids_for_missing_ids(tmp_path):
     smiles_path = tmp_path / "single_column.smi"
     smiles_path.write_text("Cc1ccccc1\nOc1ccccc1\n", encoding="utf-8")
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
-    report = analyzer.add_molecules_from_file(smiles_path)
+    report = analyzer.add_molecules_from_smiles_file(smiles_path)
 
-    assert report.accepted_ids == ["molecule_1", "molecule_2"]
-    assert report.rejected_count == 0
-
-
-@pytest.mark.parametrize(
-    ("delimiter", "molecule_row"),
-    [
-        ("whitespace", "Cc1ccccc1 toluene"),
-        ("space", "Cc1ccccc1 toluene"),
-        ("tab", "Cc1ccccc1\ttoluene"),
-        ("comma", "Cc1ccccc1,toluene"),
-        ("to-eol", "Cc1ccccc1 toluene"),
-    ],
-)
-def test_add_molecules_from_file_skips_whitespace_only_rows_for_all_delimiters(
-    tmp_path,
-    delimiter,
-    molecule_row,
-):
-    from oemmpa import Analyzer
-
-    smiles_path = tmp_path / f"{delimiter}.smi"
-    smiles_path.write_text(f"\n   \n\t  \t\n{molecule_row}\n", encoding="utf-8")
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(smiles_path, delimiter=delimiter)
-
-    assert report.accepted_ids == ["toluene"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_reads_gzip_smiles_files():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(MMPDB_FRAGMENT_DIR / "space.smi.gz")
-
-    assert report.accepted_ids == ["record", "entry", "item"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_supports_space_delimiter():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(
-        MMPDB_FRAGMENT_DIR / "space.smi",
-        delimiter="space",
-    )
-
-    assert report.accepted_ids == ["record", "entry", "item"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_supports_tab_delimiter():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(
-        MMPDB_FRAGMENT_DIR / "tab.smi",
-        delimiter="tab",
-    )
-
-    assert report.accepted_ids == ["record 1", "entry 2"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_supports_to_eol_delimiter():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(
-        MMPDB_FRAGMENT_DIR / "two_tabs.smi",
-        delimiter="to-eol",
-    )
-
-    assert report.accepted_ids == ["record\t1", "vinyl\t2"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_supports_comma_delimiter():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(
-        MMPDB_FRAGMENT_DIR / "comma.smi",
-        delimiter="comma",
-    )
-
-    assert report.accepted_ids == ["record 1", "entry", "item 3"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_can_skip_header_row():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(
-        MMPDB_FRAGMENT_DIR / "space.smi",
-        has_header=True,
-    )
-
-    assert report.accepted_ids == ["entry", "item"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_can_skip_gzip_header_row():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(
-        MMPDB_FRAGMENT_DIR / "space.smi.gz",
-        has_header=True,
-    )
-
-    assert report.accepted_ids == ["entry", "item"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_can_skip_tab_header_row():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(
-        MMPDB_FRAGMENT_DIR / "tab.smi",
-        delimiter="tab",
-        has_header=True,
-    )
-
-    assert report.accepted_ids == ["entry 2"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_can_skip_comma_header_row():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(
-        MMPDB_FRAGMENT_DIR / "comma.smi",
-        delimiter="comma",
-        has_header=True,
-    )
-
-    assert report.accepted_ids == ["entry", "item 3"]
-    assert report.rejected_count == 0
-
-
-def test_add_molecules_from_file_reports_delimiter_errors_and_continues():
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()
-
-    report = analyzer.add_molecules_from_file(
-        MMPDB_FRAGMENT_DIR / "space.smi",
-        delimiter="tab",
-    )
-
-    assert report.accepted_count == 0
-    assert report.rejected_count == 3
-    assert report.errors[0].row == 1
-    assert "tab-delimited" in report.errors[0].message
+    assert report.get_accepted_ids() == ("molecule_1", "molecule_2")
+    assert report.get_rejected_count() == 0
 
 
 def test_add_molecules_from_file_rejects_unknown_delimiter():
-    from oemmpa import Analyzer
+    analyzer = mmpa.Analyzer()
 
-    analyzer = Analyzer()
-
-    with pytest.raises(ValueError, match="unsupported SMILES file delimiter"):
-        analyzer.add_molecules_from_file(
-            MMPDB_FRAGMENT_DIR / "space.smi",
+    with pytest.raises(ValueError, match="unsupported SMILES file delimiter: pipe"):
+        analyzer.add_molecules_from_smiles_file(
+            DATA_DIR / "mmpdb" / "fragment" / "space.smi",
             delimiter="pipe",
         )
+
+
+# Added for the vallis-chem port.
+
+
+@pytest.mark.parametrize(
+    ("delimiter", "row", "expected_id"),
+    [
+        ("whitespace", "Cc1ccccc1 toluene one", "toluene"),
+        ("space", "Cc1ccccc1 toluene one", "toluene"),
+        ("tab", "Cc1ccccc1\ttoluene one", "toluene one"),
+        ("comma", "Cc1ccccc1,toluene one", "toluene one"),
+        ("to-eol", "Cc1ccccc1 toluene\tone", "toluene\tone"),
+    ],
+)
+def test_add_molecules_from_smiles_file_passes_each_delimiter(
+    tmp_path, delimiter, row, expected_id
+):
+    smiles_path = tmp_path / "molecules.smi"
+    smiles_path.write_text(f"smiles id\n{row}\n", encoding="utf-8")
+    analyzer = mmpa.Analyzer()
+
+    report = analyzer.add_molecules_from_smiles_file(
+        smiles_path, delimiter=delimiter, has_header=True
+    )
+
+    assert report.get_accepted_ids() == (expected_id,)
+
+
+def test_add_molecules_from_smiles_file_missing_file_raises_file_not_found(tmp_path):
+    analyzer = mmpa.Analyzer()
+
+    with pytest.raises(FileNotFoundError):
+        analyzer.add_molecules_from_smiles_file(tmp_path / "absent.smi")

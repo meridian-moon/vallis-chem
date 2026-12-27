@@ -1,91 +1,56 @@
-"""Tests for Python result wrappers."""
+"""Tests for the result classes' Python methods.
+
+oemmpa built its result wrappers over stand-in objects; these build the real
+classes, which Python can construct.
+"""
 
 import sys
 import types
 
 import pytest
 
-
-class FakePair:
-    def GetSourceMoleculeId(self):
-        return 1
-
-    def GetTargetMoleculeId(self):
-        return 2
-
-    def GetSourceExternalId(self) -> str:
-        return "tol"
-
-    def GetTargetExternalId(self) -> str:
-        return "phenol"
-
-    def GetConstantSmiles(self):
-        return "c1ccccc1[*:1]"
-
-    def GetSourceVariableSmiles(self):
-        return "C[*:1]"
-
-    def GetTargetVariableSmiles(self):
-        return "O[*:1]"
-
-    def GetTransformSmiles(self):
-        return "C[*:1]>>O[*:1]"
-
-    def GetCutCount(self):
-        return 1
-
-    def GetHeavyAtomDelta(self):
-        return 0
-
-    def GetHeavyBondDelta(self):
-        return 0
-
-    def GetEnvironmentSmirks(self):
-        return []
-
-    def GetPropertyDelta(self, name):
-        assert name == "pIC50"
-        return 1.0
+from vallis.chem import mmpa
 
 
-class FakePairWithoutExternalIds(FakePair):
-    def GetSourceExternalId(self):
-        return ""
+def _pair(source_id="tol", target_id="phenol"):
+    pair = mmpa.MatchedPair(
+        1,
+        2,
+        source_id,
+        target_id,
+        "Cc1ccccc1",
+        "Oc1ccccc1",
+        "c1ccccc1[*:1]",
+        "C[*:1]",
+        "O[*:1]",
+        1,
+        0,
+        0,
+    )
+    pair.set_property("pIC50", 6.0, 7.0)
+    return pair
 
-    def GetTargetExternalId(self):
-        return ""
+
+def _transform():
+    transform = mmpa.Transform("C[*:1]>>O[*:1]")
+    transform.add_pair(_pair())
+    transform.add_pair(_pair("cresol", "hydroxyphenol"))
+    return transform
 
 
-class FakeTransform:
-    def GetTransformSmiles(self):
-        return "C[*:1]>>O[*:1]"
-
-    def GetEvidenceCount(self):
-        return 2
-
-
-class FakeProduct:
-    def GetSmiles(self):
-        return "c1ccc(cc1)O"
-
-    def GetTransformSmiles(self):
-        return "C[*:1]>>O[*:1]"
-
-    def GetEvidenceCount(self):
-        return 2
+def _product():
+    return mmpa.GeneratedProduct("c1ccc(cc1)O", "C[*:1]>>O[*:1]", 2)
 
 
 def test_pair_to_dict_includes_expected_keys():
-    from oemmpa import PairResult
+    result = _pair()
 
-    result = PairResult(FakePair())
-
-    assert result.source_id == "tol"
-    assert result.target_id == "phenol"
-    assert result.constant == "c1ccccc1[*:1]"
-    assert result.source_variable == "C[*:1]"
-    assert result.target_variable == "O[*:1]"
-    assert result.transform == "C[*:1]>>O[*:1]"
+    assert result.get_source_external_id() == "tol"
+    assert result.get_target_external_id() == "phenol"
+    assert result.get_constant_smiles() == "c1ccccc1[*:1]"
+    assert result.get_source_variable_smiles() == "C[*:1]"
+    assert result.get_target_variable_smiles() == "O[*:1]"
+    assert result.get_transform_smiles() == "C[*:1]>>O[*:1]"
     assert result.property_delta("pIC50") == 1.0
     assert result.to_dict() == {
         "source_id": "tol",
@@ -102,47 +67,39 @@ def test_pair_to_dict_includes_expected_keys():
 
 
 def test_pair_result_falls_back_to_internal_ids_when_external_ids_are_blank():
-    from oemmpa import PairResult
+    result = _pair("", "")
 
-    result = PairResult(FakePairWithoutExternalIds())
-
-    assert result.source_id == 1
-    assert result.target_id == 2
+    assert result.get_source_molecule_id() == 1
+    assert result.get_target_molecule_id() == 2
     assert result.to_dict()["source_id"] == 1
     assert result.to_dict()["target_id"] == 2
 
 
 def test_pair_collection_to_dicts():
-    from oemmpa import PairCollection, PairResult
-
-    collection = PairCollection([PairResult(FakePair())])
+    collection = mmpa.MatchedPairList([_pair()])
 
     assert collection.to_dicts() == [collection[0].to_dict()]
 
 
 def test_pair_collection_to_dataframe_imports_pandas_lazily(monkeypatch):
-    from oemmpa import PairCollection, PairResult
-
     calls = []
     fake_pandas = types.SimpleNamespace(
         DataFrame=lambda rows: calls.append(rows) or ("pandas-frame", rows)
     )
     monkeypatch.setitem(sys.modules, "pandas", fake_pandas)
-    collection = PairCollection([PairResult(FakePair())])
+    collection = mmpa.MatchedPairList([_pair()])
 
     assert collection.to_dataframe() == ("pandas-frame", collection.to_dicts())
     assert calls == [collection.to_dicts()]
 
 
 def test_pair_collection_to_dataframe_imports_polars_lazily(monkeypatch):
-    from oemmpa import PairCollection, PairResult
-
     calls = []
     fake_polars = types.SimpleNamespace(
         DataFrame=lambda rows: calls.append(rows) or ("polars-frame", rows)
     )
     monkeypatch.setitem(sys.modules, "polars", fake_polars)
-    collection = PairCollection([PairResult(FakePair())])
+    collection = mmpa.MatchedPairList([_pair()])
 
     assert collection.to_dataframe(library="polars") == (
         "polars-frame",
@@ -154,9 +111,8 @@ def test_pair_collection_to_dataframe_imports_polars_lazily(monkeypatch):
 def test_pair_collection_to_dataframe_can_return_molecule_columns():
     oepandas = pytest.importorskip("oepandas")
     from openeye import oechem  # type: ignore[import-untyped]
-    from oemmpa import PairCollection, PairResult
 
-    collection = PairCollection([PairResult(FakePair())])
+    collection = mmpa.MatchedPairList([_pair()])
 
     frame = collection.to_dataframe(molecules=True)
 
@@ -171,12 +127,10 @@ def test_pair_collection_to_dataframe_can_return_molecule_columns():
 
 
 def test_transform_collection_to_dicts():
-    from oemmpa import TransformCollection, TransformResult
+    collection = mmpa.TransformList([_transform()])
 
-    collection = TransformCollection([TransformResult(FakeTransform())])
-
-    assert collection[0].transform == "C[*:1]>>O[*:1]"
-    assert collection[0].evidence_count == 2
+    assert collection[0].get_transform_smiles() == "C[*:1]>>O[*:1]"
+    assert collection[0].get_evidence_count() == 2
     assert collection.to_dicts() == [
         {
             "transform": "C[*:1]>>O[*:1]",
@@ -188,9 +142,8 @@ def test_transform_collection_to_dicts():
 def test_transform_collection_to_dataframe_can_return_query_molecule_column():
     oepandas = pytest.importorskip("oepandas")
     from openeye import oechem  # type: ignore[import-untyped]
-    from oemmpa import TransformCollection, TransformResult
 
-    collection = TransformCollection([TransformResult(FakeTransform())])
+    collection = mmpa.TransformList([_transform()])
 
     frame = collection.to_dataframe(molecules=True)
 
@@ -202,9 +155,8 @@ def test_transform_collection_to_dataframe_can_return_query_molecule_column():
 def test_generated_product_collection_to_dataframe_can_return_molecule_columns():
     oepandas = pytest.importorskip("oepandas")
     from openeye import oechem  # type: ignore[import-untyped]
-    from oemmpa import GeneratedProductCollection, GeneratedProductResult
 
-    collection = GeneratedProductCollection([GeneratedProductResult(FakeProduct())])
+    collection = mmpa.GeneratedProductList([_product()])
 
     frame = collection.to_dataframe(molecules=True)
 
@@ -212,3 +164,39 @@ def test_generated_product_collection_to_dataframe_can_return_molecule_columns()
     assert isinstance(frame["transform"].dtype, oepandas.MoleculeDtype)
     assert isinstance(frame.loc[0, "smiles"], oechem.OEMolBase)
     assert isinstance(frame.loc[0, "transform"], oechem.OEMolBase)
+
+
+# Added for the vallis-chem port.
+
+
+def test_generated_product_known_ids_unset_is_empty_tuple_and_absent_from_dict():
+    product = _product()
+
+    assert product.get_known_product_ids() == ()
+    assert not product.is_known_product()
+    assert product.to_dict() == {
+        "smiles": "c1ccc(cc1)O",
+        "transform": "C[*:1]>>O[*:1]",
+        "evidence_count": 2,
+    }
+    assert product.predicted_delta() is None
+
+
+def test_generated_product_known_ids_set_reach_to_dict():
+    found = mmpa.GeneratedProduct("c1ccc(cc1)O", "C[*:1]>>O[*:1]", 2, None, ["phenol"])
+    looked_up = mmpa.GeneratedProduct("c1ccc(cc1)O", "C[*:1]>>O[*:1]", 2, None, [])
+
+    assert found.get_known_product_ids() == ("phenol",)
+    assert found.to_dict()["is_known_product"] is True
+    assert found.to_dict()["known_product_ids"] == ["phenol"]
+    # An empty lookup is not the same as no lookup.
+    assert looked_up.get_known_product_ids() == ()
+    assert looked_up.to_dict()["is_known_product"] is False
+    assert looked_up.to_dict()["known_product_ids"] == []
+
+
+def test_generated_product_list_to_dicts_matches_each_to_dict():
+    collection = mmpa.GeneratedProductList([_product(), _product()])
+
+    assert collection.to_dicts() == [product.to_dict() for product in collection]
+    assert repr(collection) == "GeneratedProductList(2 rows)"

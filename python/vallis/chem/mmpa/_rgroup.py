@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
-
+from pathlib import Path
 
 _ATOM_TERM = re.compile(r"\[([^]]+)\]")
 
@@ -14,7 +13,7 @@ def rgroup_smiles_to_smarts(smiles):
 
     The input must contain exactly one wildcard atom with one acyclic single
     bond to the rest of the R-group. The output follows MMPDB's
-    ``rgroup2smarts`` convention so it can be passed directly to OEMMPA's
+    ``rgroup2smarts`` convention so it can be passed directly to the mmpa
     SMARTS fragmentation strategy.
 
     :param smiles: R-group SMILES containing one wildcard atom.
