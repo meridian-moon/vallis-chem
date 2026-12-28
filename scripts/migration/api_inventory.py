@@ -18,6 +18,10 @@ set of headers declares, so a symbol the expressions missed still shows up.
     :func:`ast.literal_eval`; nothing is imported.
 
 Rows are printed as TSV with the columns ``language kind name header``.
+``cpp --signatures`` adds a fifth column, ``signature``, and one row per
+overload: a function, method or operator's return and parameter types as the
+header spells them, ``double (const Shape &, int =)``, where a parameter with
+a default argument ends in `` =``. The column is empty for every other kind.
 Standard library only, so it runs under any Python >= 3.11.
 """
 
@@ -35,10 +39,12 @@ from pathlib import Path
 from typing import Any
 
 COLUMNS = ("language", "kind", "name", "header")
+SIGNATURE_COLUMN = "signature"
 HEADER_SUFFIXES = {".h", ".hh", ".hpp", ".hxx"}
 COMPARISON_OPERATORS = {"==", "!=", "<", ">", "<=", ">=", "<=>"}
 
-Row = tuple[str, str, str, str]
+# Four columns, or five with ``--signatures``.
+Row = tuple[str, ...]
 
 
 class InventoryError(RuntimeError):
@@ -174,6 +180,34 @@ def type_label(qual_type: str, namespace_prefixes: list[str]) -> str:
     return label
 
 
+def signature_of(node: dict[str, Any]) -> str:
+    """Write a function's return and parameter types as the header spells them.
+
+    :param node: A ``FunctionDecl`` or one of :data:`METHOD_KINDS`.
+    :returns: For example ``double (const Shape &, int =)``; a parameter with
+        a default argument ends in `` =``.
+    """
+    # Clang's function type is "<return> (<parameters>) <qualifiers>", or
+    # "auto (<parameters>) -> <return>"; the parameter list is the first
+    # parenthesis outside template arguments.
+    function_type = node["type"]["qualType"]
+    depth, opening = 0, len(function_type)
+    for index, char in enumerate(function_type):
+        depth += {"<": 1, ">": -1}.get(char, 0)
+        if char == "(" and depth == 0:
+            opening = index
+            break
+    returns = function_type[:opening].strip()
+    if "->" in function_type:
+        returns = function_type.rpartition("->")[2].strip()
+    params = [
+        p["type"]["qualType"] + (" =" if "init" in p else "")
+        for p in node.get("inner", ())
+        if p["kind"] == "ParmVarDecl"
+    ]
+    return f"{returns} ({', '.join(params)})"
+
+
 # Clang gives constructors, destructors and conversion functions their own
 # declaration kinds rather than ``CXXMethodDecl``.
 METHOD_KINDS = ("CXXMethodDecl", "CXXConstructorDecl", "CXXDestructorDecl", "CXXConversionDecl")
@@ -182,11 +216,14 @@ METHOD_KINDS = ("CXXMethodDecl", "CXXConstructorDecl", "CXXDestructorDecl", "CXX
 class Collector:
     """Turn the filtered AST of one header into inventory rows."""
 
-    def __init__(self, root: Path, base: Path, namespace: list[str], methods: bool) -> None:
+    def __init__(
+        self, root: Path, base: Path, namespace: list[str], methods: bool, signatures: bool = False
+    ) -> None:
         self.root = root
         self.base = base
         self.namespace = namespace
         self.methods = methods
+        self.signatures = signatures
         self.rows: list[Row] = []
 
     def _header_of(self, node: dict[str, Any]) -> str | None:
@@ -196,9 +233,13 @@ class Collector:
             return None
         return path.relative_to(self.base).as_posix()
 
-    def _add(self, kind: str, name: str, node: dict[str, Any]) -> None:
+    def _add(self, kind: str, name: str, node: dict[str, Any], callable_: bool = False) -> None:
         header = self._header_of(node)
-        if header is not None:
+        if header is None:
+            return
+        if self.signatures:
+            self.rows.append(("C++", kind, name, header, signature_of(node) if callable_ else ""))
+        else:
             self.rows.append(("C++", kind, name, header))
 
     def collect(self, documents: Iterator[Any]) -> None:
@@ -275,7 +316,7 @@ class Collector:
         if name.startswith("operator") and name[len("operator") :] in COMPARISON_OPERATORS:
             self._comparison(node, scope, name)
         else:
-            self._add("function", self._relative(scope, name), node)
+            self._add("function", self._relative(scope, name), node, callable_=True)
 
     def _comparison(
         self, node: dict[str, Any], scope: list[str], name: str, owner: str | None = None
@@ -289,7 +330,8 @@ class Collector:
         ]
         if owner is not None:
             params.insert(0, owner)
-        self._add("operator", self._relative(scope, f"{name}({', '.join(params)})"), node)
+        name = self._relative(scope, f"{name}({', '.join(params)})")
+        self._add("operator", name, node, callable_=True)
 
     def _members(self, record: dict[str, Any], scope: list[str]) -> None:
         """Walk a class body, tracking the access specifier."""
@@ -372,7 +414,9 @@ class Collector:
         if name.startswith("operator") and name[len("operator") :] in COMPARISON_OPERATORS:
             self._comparison(node, parent, name, owner=owner)
         if self.methods:
-            self._add("method", self._relative(scope[:-1], f"{owner}::{name}"), node)
+            self._add(
+                "method", self._relative(scope[:-1], f"{owner}::{name}"), node, callable_=True
+            )
 
 
 def cpp_rows(
@@ -381,6 +425,7 @@ def cpp_rows(
     methods: bool,
     include_dirs: list[Path],
     ast_filter: str | None = None,
+    signatures: bool = False,
 ) -> list[Row]:
     """Inventory every header under an include root.
 
@@ -392,6 +437,8 @@ def cpp_rows(
     :param ast_filter: Substring Clang's AST dump is restricted to; defaults to
         the namespace's first component, or (when the namespace is empty) the
         include-root's name as written and upper-cased.
+    :param signatures: Add the ``signature`` column, which also gives each
+        overload its own row.
     :returns: Sorted, de-duplicated rows.
     :raises InventoryError: When Clang fails on a header.
     """
@@ -413,6 +460,8 @@ def cpp_rows(
 
     def one(header: Path) -> list[Row]:
         rows = macro_rows(header, root, base, dirs)
+        if signatures:
+            rows = [(*row, "") for row in rows]
         for name in filters:
             ast_cmd = clang_command(
                 [
@@ -425,7 +474,7 @@ def cpp_rows(
                 header,
                 dirs,
             )
-            collector = Collector(root, base, ns_parts, methods)
+            collector = Collector(root, base, ns_parts, methods, signatures)
             collector.collect(iter_json_documents(run_clang(ast_cmd)))
             rows.extend(collector.rows)
         return rows
@@ -507,12 +556,13 @@ def python_rows(source: Path) -> list[Row]:
     raise InventoryError(f"{source} has no literal __all__")
 
 
-def write_rows(rows: list[Row]) -> None:
+def write_rows(rows: list[Row], columns: tuple[str, ...] = COLUMNS) -> None:
     """Print rows as TSV with a header line.
 
     :param rows: Inventory rows.
+    :param columns: Column names, one per row field.
     """
-    print("\t".join(COLUMNS))
+    print("\t".join(columns))
     for row in rows:
         print("\t".join(row))
 
@@ -532,6 +582,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also list public methods and data members as Class::name",
     )
+    cpp.add_argument(
+        "--signatures",
+        action="store_true",
+        help="add a signature column with each function's types, one row per overload",
+    )
     cpp.add_argument("-I", dest="include_dirs", type=Path, action="append", default=[])
     cpp.add_argument(
         "--ast-filter", help="substring that restricts the AST dump (default: derived)"
@@ -548,17 +603,25 @@ def main(argv: list[str] | None = None) -> int:
     :returns: Process exit status.
     """
     args = build_parser().parse_args(argv)
+    columns: tuple[str, ...] = COLUMNS
     try:
         if args.command == "cpp":
             rows = cpp_rows(
-                args.include_root, args.namespace, args.methods, args.include_dirs, args.ast_filter
+                args.include_root,
+                args.namespace,
+                args.methods,
+                args.include_dirs,
+                args.ast_filter,
+                args.signatures,
             )
+            if args.signatures:
+                columns = (*COLUMNS, SIGNATURE_COLUMN)
         else:
             rows = python_rows(args.source)
     except InventoryError as err:
         print(err, file=sys.stderr)
         return 1
-    write_rows(rows)
+    write_rows(rows, columns)
     return 0
 
 

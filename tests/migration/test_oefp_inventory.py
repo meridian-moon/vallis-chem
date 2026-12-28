@@ -128,7 +128,7 @@ private:
 
 bool operator==(const Plain& a, const Plain& b);
 double measure(const Shape& shape);
-double measure(const Shape& shape, double scale);
+double measure(const Shape& shape, double scale, int digits = 2);
 
 namespace detail {
 class Secret {};
@@ -200,6 +200,25 @@ def test_cpp_methods_adds_one_row_per_public_method(sample_root: Path):
         "Shape::~Shape",
         "Token::id",
     ]
+
+
+@needs_clang
+def test_cpp_signatures_lists_each_overload_with_its_types(sample_root: Path):
+    args = ("cpp", "--include-root", sample_root, "--namespace", "sample::geo", "--methods")
+    assert "signature" not in run_cli(*args)[0]
+    rows = run_cli(*args, "--signatures")
+    callables = {"function", "method", "operator"}
+    signatures = {(r["kind"], r["name"], r["signature"]) for r in rows if r["kind"] in callables}
+    # Types are as the header spells them; a defaulted parameter ends in " =".
+    assert {
+        ("function", "measure", "double (const Shape &)"),
+        ("function", "measure", "double (const Shape &, double, int =)"),
+        ("method", "Shape::Area", "double ()"),
+        ("method", "Shape::Scale", "T (T)"),
+        ("method", "Shape::operator==", "bool (const Shape &)"),
+        ("operator", "operator==(Plain, Plain)", "bool (const Plain &, const Plain &)"),
+    } <= signatures
+    assert all(r["signature"] == "" for r in rows if r["kind"] not in callables)
 
 
 MEMBERS_HEADER = """\
