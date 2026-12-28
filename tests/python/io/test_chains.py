@@ -1,5 +1,6 @@
 """Renaming and removing the chains of a molecule."""
 
+import locale
 from pathlib import Path
 
 import pytest
@@ -88,6 +89,36 @@ def test_control_characters_raise_value_error(insulin):
     # The message writes the NUL out, because a C++ message would end at it.
     with pytest.raises(ValueError, match=r"new name 'X\\x00A' of chain 'A' .*control character"):
         annotation.rename_chains(annotation.get_annotations(insulin), {"A": "X\x00A"})
+
+
+@pytest.fixture
+def utf8_locale():
+    """LC_CTYPE as a UTF-8 locale, as Python sets it from the environment, for the test's length."""
+    previous = locale.setlocale(locale.LC_CTYPE)
+    if "utf8" not in previous.lower().replace("-", ""):
+        for name in ("C.UTF-8", "en_US.UTF-8"):
+            try:
+                locale.setlocale(locale.LC_CTYPE, name)
+                break
+            except locale.Error:
+                pass
+        else:
+            pytest.skip("no UTF-8 locale")
+    yield
+    locale.setlocale(locale.LC_CTYPE, previous)
+
+
+@pytest.mark.usefixtures("utf8_locale")
+def test_utf8_names_under_a_utf8_locale(insulin):
+    # Some of these bytes are control characters or white space to a UTF-8 locale on macOS:
+    # 0x80 of "\u03c0", 0x85 of "\u00c5" and 0xa0 of "\u00e0". The message keeps them whole.
+    with pytest.raises(ValueError, match="there is no chain '\u03c0'") as raised:
+        io.remove_chains(insulin, {"\u03c0"})
+    assert not isinstance(raised.value, UnicodeDecodeError)
+    io.rename_chains(insulin, {"A": "\u03c0", "B": "\u00c5", "C": "\u00e0"})
+    assert _chains(insulin) == {"\u03c0", "\u00c5", "\u00e0", "D"}
+    io.remove_chains(insulin, {"\u03c0"})
+    assert _chains(insulin) == {"\u00c5", "\u00e0", "D"}
 
 
 def test_wrong_types_raise_type_error(insulin):

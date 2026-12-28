@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <clocale>
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -537,6 +538,58 @@ TEST(RenameChains, RefusesControlCharacters) {
             expect_equal(edited, s);
             EXPECT_THROW(annotation::rename_chains(set, names), std::invalid_argument);
         }
+    }
+}
+
+/// LC_CTYPE set to a UTF-8 locale while it lives, as Python sets it from the environment.
+class Utf8Locale {
+public:
+    Utf8Locale() {
+        const char* current = std::setlocale(LC_CTYPE, nullptr);
+        if (current != nullptr) previous_ = current;
+        for (const char* name : {"C.UTF-8", "en_US.UTF-8"}) {
+            if (std::setlocale(LC_CTYPE, name) != nullptr) {
+                set_ = true;
+                break;
+            }
+        }
+    }
+    Utf8Locale(const Utf8Locale&) = delete;
+    Utf8Locale& operator=(const Utf8Locale&) = delete;
+    ~Utf8Locale() { std::setlocale(LC_CTYPE, previous_.c_str()); }
+    [[nodiscard]] bool IsSet() const { return set_; }
+
+private:
+    std::string previous_ = "C";
+    bool set_ = false;
+};
+
+TEST(RenameChains, AcceptsUtf8NamesUnderAUtf8Locale) {
+    // To a UTF-8 locale on macOS, 0x80 of "\u03c0" and 0x85 of "\u00c5" are control characters
+    // and 0xa0 of "\u00e0" is white space.
+    const Utf8Locale locale;
+    if (!locale.IsSet()) GTEST_SKIP() << "no UTF-8 locale";
+    const std::string pi = "\xcf\x80";
+    for (const std::string source : SOURCES) {
+        SCOPED_TRACE(source);
+        OEChem::OEGraphMol mol;
+        load(source, mol);
+        try {
+            io::remove_chains(mol, {pi});
+            ADD_FAILURE() << "no exception";
+        } catch (const std::invalid_argument& e) {
+            EXPECT_NE(std::string(e.what()).find("there is no chain '" + pi + "'"),
+                      std::string::npos)
+                << e.what();
+        }
+        const Names names = {{"A", pi}, {"B", "\xc3\x85"}, {"C", "\xc3\xa0"}};
+        Structure s = from_oemol(mol);
+        io::rename_chains(mol, names);
+        EXPECT_EQ(atom_chains(mol), (Chains{pi, "\xc3\x85", "\xc3\xa0", "D"}));
+        structure::rename_chains(s, names);
+        Chains renamed;
+        for (const Chain& c : s.models[0].chains) renamed.insert(c.auth_id);
+        EXPECT_EQ(renamed, atom_chains(mol));
     }
 }
 

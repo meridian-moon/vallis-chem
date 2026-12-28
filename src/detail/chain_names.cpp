@@ -1,7 +1,6 @@
 #include "chain_names.h"
 
 #include <algorithm>
-#include <cctype>
 #include <initializer_list>
 #include <stdexcept>
 #include <string_view>
@@ -17,13 +16,18 @@ std::string joined(std::initializer_list<std::string_view> texts) {
     return out;
 }
 
+/// True for a byte of 0x00-0x1f or 0x7f. std::iscntrl would follow the C locale, and a UTF-8 one
+/// (which Python sets from the environment) counts some bytes of 0x80 and above on macOS, which
+/// are parts of a UTF-8 character.
+constexpr bool is_control(unsigned char c) { return c < 0x20 || c == 0x7f; }
+
 /// \p name with each control character written as \\xNN, since what() ends at a NUL.
 std::string printable(const std::string& name) {
     static constexpr std::string_view DIGITS = "0123456789abcdef";
     std::string out;
     for (const char c : name) {
         const auto code = static_cast<unsigned char>(c);
-        if (std::iscntrl(code) != 0) {
+        if (is_control(code)) {
             out += "\\x";
             out += DIGITS[code / 16];
             out += DIGITS[code % 16];
@@ -38,9 +42,11 @@ std::string printable(const std::string& name) {
 bool is_refused(const std::string& name) {
     return std::any_of(name.begin(), name.end(), [](unsigned char c) {
         // A semicolon ends a token of COMPND, which lists the chains. OEChem takes a chain id
-        // as a C string, so a NUL would cut it short and could merge two renamed chains.
-        return c == ',' || c == ':' || c == ';' || c == '\'' || c == '"' || std::isspace(c) != 0 ||
-               std::iscntrl(c) != 0;
+        // as a C string, so a NUL would cut it short and could merge two renamed chains. The
+        // other white space of the C locale, tab to carriage return, consists of control bytes;
+        // std::isspace would follow the locale, and a UTF-8 one counts 0xa0 on macOS.
+        return c == ',' || c == ':' || c == ';' || c == '\'' || c == '"' || c == ' ' ||
+               is_control(c);
     });
 }
 
