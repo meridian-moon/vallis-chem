@@ -40,8 +40,9 @@ vallis-chem provides eleven modules in the `vallis.chem` package:
 - **desalt** removes salt and solvent components from molecules, using
   patterns compiled into the library. It is imported from oedesalt 0.1.3.
 - **geometry** finds the points near a position with a uniform grid
-  (`NeighborGrid`) and superposes one set of points on another
-  (`superpose_points`).
+  (`NeighborGrid`), superposes one set of points on another
+  (`superpose_points`) and measures the solvent-accessible areas of spheres
+  (`solvent_accessible_areas`).
 - **hierarchy** groups a molecule's atoms into residues (`ResidueTable`) and
   looks them up by residue key, chain, atom name, residue selector and distance;
   `ResidueRenumbering` maps old residue keys to new ones.
@@ -2160,7 +2161,7 @@ consumer needs in order to compile:
 | `detail/` headers in the SDK | Why |
 |------------------------------|-----|
 | `detail/{identity,lazy_cache,record_producer}.h`, `descriptor/detail/{batch_columns,build,mordred_intermediates}.h`, `fingerprint/detail/{build,count_rows}.h`, `io/detail/{arrow_abi,parse_util}.h`, `select/detail/{context,parser}.h` | a public header or an `.i` file in the SDK includes them, directly or through another header |
-| `health/detail/{common,measure,row_span,sasa}.h` | vallis-bio's health assessments and tests include them |
+| `health/detail/{common,measure,row_span}.h` | vallis-bio's health assessments and tests include them |
 | `detail/sequence/{align,differences,fasta,identity,matrices,residue_codes}.h` | vallis-bio's sequence module publishes them |
 
 The build leaves the other `detail/` headers out.

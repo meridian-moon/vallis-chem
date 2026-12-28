@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `geometry::solvent_accessible_areas`
+  (`vallis.chem.geometry.solvent_accessible_areas`) gives the Shrake-Rupley areas
+  of spheres that a solvent probe can touch, in which spheres of different
+  alternate locations never cover each other. In Python it takes centers and
+  radii and returns a numpy array.
+
+### Changed
+
+- The internal header `health/detail/sasa.h` is gone. `SasaSphere`,
+  `SASA_POINT_COUNT` and `solvent_accessible_areas` are now public in
+  `vallis/chem/geometry/sasa.h` and the namespace `vallis::chem::geometry`. The
+  areas are the same, but a target without a sphere, no points, and a probe
+  radius that is negative or not finite now throw `std::invalid_argument`.
+
 ## 0.9.0
 
 vallis-chem 0.9.0 adds the superposition of two sets of points to `geometry`, and

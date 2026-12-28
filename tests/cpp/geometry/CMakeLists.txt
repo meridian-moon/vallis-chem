@@ -1,5 +1,6 @@
 add_executable(vallis_chem_geometry_tests
     test_neighbor_grid.cpp
+    test_sasa.cpp
     test_superpose.cpp
     test_svd3.cpp
 )

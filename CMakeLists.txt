@@ -364,7 +364,6 @@ set(VALLIS_CHEM_health_SOURCES
     src/health/data/allen_1987.cpp
     src/health/geometry/measure.cpp
     src/health/geometry/plane_fit.cpp
-    src/health/geometry/sasa.cpp
     src/health/index.cpp
     src/health/json.cpp
     src/health/ligand/allen_matcher.cpp
@@ -504,6 +503,7 @@ set(VALLIS_CHEM_desalt_SOURCES
 
 set(VALLIS_CHEM_geometry_SOURCES
     src/geometry/neighbor_grid.cpp
+    src/geometry/sasa.cpp
     src/geometry/superpose.cpp
     src/geometry/svd3.cpp
 )
