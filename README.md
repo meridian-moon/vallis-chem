@@ -1087,7 +1087,8 @@ descriptor::Batch again = descriptor::Batch::FromArrow(io::read_table("descripto
 `ligand around 5` into predicate trees and evaluates them against OpenEye
 molecules. A selection can be used as an OpenEye atom predicate, anywhere OEChem
 accepts one, or turned into atom indices, residue selectors and atom-bond sets.
-It was ported from oeselect 1.4.1; the language is unchanged.
+It was ported from oeselect 1.4.1; the language is unchanged, except that a chain
+is named by its whole id (see [Chain ids](#chain-ids)).
 
 ### Python
 
@@ -1339,13 +1340,26 @@ OEChem::OEAtomBondSet abset3 = select::atom_bond_set(selector);
 | `name`              | Atom name (glob patterns)     | `name CA`, `name C*`, `name CA+CB+N`    |
 | `resn`              | Residue name (glob patterns)  | `resn ALA`, `resn AL*`                  |
 | `resi`              | Residue number                | `resi 42`, `resi 1-100`, `resi > 50`    |
-| `chain`             | Chain identifier              | `chain A`                               |
+| `chain`             | Whole chain identifier        | `chain A`, `chain A-2`, `chain "my id"` |
 | `elem`              | Element symbol                | `elem C`, `elem Fe`                     |
 | `index`             | Atom index (zero-based)       | `index 0`, `index 0-99`, `index >= 100` |
 | `id` / `serial`     | Atom serial number            | `id 42`, `id 1-100`, `id > 50`          |
-| `alt`               | Alternate location            | `alt A`                                 |
+| `alt`               | Alternate location (a letter) | `alt A`                                 |
 | `b` / `bfactor`     | B-factor (temperature factor) | `b > 30.0`, `b 20.0-50.0`               |
 | `frag` / `fragment` | Fragment number               | `frag 1`, `frag 1-3`                    |
+
+#### Chain ids
+
+`chain`, `bychain`, `byres` and the chain field of `//chain/resi/name` compare
+the whole chain id, `OEResidue::GetExtChainID()`, without the spaces around it.
+So `chain A` does not take the atoms of a chain `AA` or `A-2`. Upper and lower
+case differ.
+
+An id is written as it is when it is a letter or digit followed by letters,
+digits, `_` and `-`. Any other id goes in double quotes, such as `chain "my id"`
+or `//"my id"/42/CA`, and `chain ""` takes the atoms without a chain id. An id
+that contains a double quote cannot be written: there is no escape for it, and
+the canonical text of a predicate made in C++ with such an id does not parse.
 
 #### Component Types
 
@@ -1421,6 +1435,8 @@ The `//chain/resi/name` syntax provides compact selections. Omitted fields act a
 //A/42/      chain A, residue 42, all atoms
 ///100/      any chain, residue 100, all atoms
 //A/42/CA    chain A, residue 42, atom name CA
+//A-2/42/CA  chain A-2, residue 42, atom name CA
+//""/42/CA   atoms without a chain id, residue 42, atom name CA
 ```
 
 #### Multi-value Syntax

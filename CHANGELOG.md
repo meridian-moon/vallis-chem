@@ -12,6 +12,14 @@
 
 ### Changed
 
+- Selections name a chain by its whole id. `chain`, `bychain`, `byres` and the
+  chain field of `//chain/resi/name` compare `OEResidue::GetExtChainID()`,
+  trimmed, where they compared its first character. So `chain A` no longer takes
+  the atoms of a chain `AA`, and `byres` and `bychain` no longer join two chains
+  whose ids start alike. A chain id is a letter or digit followed by letters,
+  digits, `_` and `-`, such as `chain A-2` and `chain 1`, or any text in double
+  quotes; `chain ""` takes the atoms without a chain id. `alt` still takes one
+  letter.
 - The internal header `health/detail/sasa.h` is gone. `SasaSphere`,
   `SASA_POINT_COUNT` and `solvent_accessible_areas` are now public in
   `vallis/chem/geometry/sasa.h` and the namespace `vallis::chem::geometry`. The

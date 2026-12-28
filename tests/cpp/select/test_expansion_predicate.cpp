@@ -339,3 +339,33 @@ TEST(ExpansionPredicateTest, ByChainCaseInsensitive) {
     EXPECT_TRUE(sel_upper(*a2));
     EXPECT_TRUE(sel_mixed(*a2));
 }
+
+TEST(ChainSelection, ByChainAndByResKeepLongIdsApart) {
+    OEChem::OEGraphMol mol = chains_molecule({"A", "AA", "A-2", " A"});
+    EXPECT_EQ(selected_atoms(mol, "bychain (chain A-2 and name CA)"),
+              (std::vector<std::string>{"A-2/N", "A-2/CA"}));
+    // Every chain has a residue 1. Index 0 is atom N of chain A, and " A" is the
+    // same chain once trimmed.
+    const std::vector<std::string> chain_a = {"A/N", "A/CA", " A/N", " A/CA"};
+    EXPECT_EQ(selected_atoms(mol, "byres index 0"), chain_a);
+    EXPECT_EQ(selected_atoms(mol, "bychain index 0"), chain_a);
+}
+
+// The results of byres, bychain and the distance operators are cached by
+// canonical text, so two chains in one selection must not share an entry.
+TEST(ChainSelection, CachesKeepIdsApart) {
+    OEChem::OEGraphMol mol = chains_molecule({"A", "A-2", "A B"});
+    EXPECT_EQ(selected_atoms(mol, "byres (chain A and name N) or byres (chain \"A B\" and name N)"),
+              (std::vector<std::string>{"A/N", "A/CA", "A B/N", "A B/CA"}));
+    EXPECT_EQ(selected_atoms(mol, "bychain chain A-2 and not bychain chain A"),
+              (std::vector<std::string>{"A-2/N", "A-2/CA"}));
+
+    float x = 0.0F;
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+        const std::array<float, 3> xyz = {x, 0.0F, 0.0F};
+        mol.SetCoords(&*atom, xyz.data());
+        x += 10.0F;
+    }
+    EXPECT_EQ(selected_atoms(mol, "chain A expand 1 or chain \"A B\" expand 1"),
+              (std::vector<std::string>{"A/N", "A/CA", "A B/N", "A B/CA"}));
+}

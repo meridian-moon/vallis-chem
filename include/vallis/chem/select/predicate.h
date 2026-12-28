@@ -40,7 +40,7 @@ enum class PredicateType {
     NAME,                ///< Atom name matching (supports wildcards)
     RESN,                ///< Residue name matching
     RESI,                ///< Residue number (supports ranges/comparisons)
-    CHAIN,               ///< Chain identifier matching
+    CHAIN,               ///< Chain identifier matching (whole ID, not its first character)
     ELEM,                ///< Element symbol matching
     INDEX,               ///< Atom index (supports ranges/comparisons)
     ID,                  ///< Atom serial number (supports ranges/comparisons)
@@ -116,7 +116,9 @@ public:
      * @brief Get canonical string representation of this predicate.
      *
      * Returns a normalized form suitable for comparison and display.
-     * Child predicates in AND/OR are sorted alphabetically.
+     * Child predicates in AND/OR are sorted alphabetically. A chain ID is put in
+     * double quotes when the language needs them; one that contains a double quote
+     * cannot be written in the language, so its canonical text does not parse.
      *
      * @return Canonical selection string.
      */

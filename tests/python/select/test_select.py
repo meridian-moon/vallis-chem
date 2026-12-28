@@ -149,6 +149,28 @@ class TestSelectFunction:
         chain_a_indices = select(protein_mol, "chain A")
         assert len(chain_a_indices) == protein_mol.NumAtoms()
 
+    def test_select_whole_chain_id(self, protein_mol):
+        """A chain is named by its whole id, in quotes where the id needs them."""
+        from vallis.chem.select import parse, select
+
+        chains = ["A", "AA", "A-2", "A B", ""]
+        for atom, chain in zip(protein_mol.GetAtoms(), chains, strict=False):
+            residue = oechem.OEAtomGetResidue(atom)
+            residue.SetExtChainID(chain)
+            oechem.OEAtomSetResidue(atom, residue)
+
+        # The atoms after the first five keep chain A.
+        assert list(select(protein_mol, "chain A")) == [0, *range(5, protein_mol.NumAtoms())]
+        assert list(select(protein_mol, "chain AA")) == [1]
+        assert list(select(protein_mol, "chain A-2")) == [2]
+        assert list(select(protein_mol, 'chain "A B"')) == [3]
+        assert list(select(protein_mol, 'chain ""')) == [4]
+        assert list(select(protein_mol, "//A-2/1/")) == [2]
+        assert list(select(protein_mol, "byres index 2")) == [2]
+        assert list(select(protein_mol, "bychain index 2")) == [2]
+        assert parse('chain "A-2"').to_canonical() == "chain A-2"
+        assert parse('chain "A B"').to_canonical() == 'chain "A B"'
+
     def test_select_resi_range(self, protein_mol):
         """Select by residue number range."""
         from vallis.chem.select import select
