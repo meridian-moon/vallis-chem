@@ -180,5 +180,8 @@ void read_annotations(const std::vector<PdbRecord>& records, Structure& s);
 // REMARK 350, 465, 470.
 void write_remarks(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids);
 void read_remarks(const std::vector<PdbRecord>& records, Structure& s);
+/// \brief True for a line above the rows of REMARK 465 or 470, which write_remarks writes only with
+/// rows.
+bool heads_missing_rows(const PdbRecord& r);
 
 } // namespace vallis::chem::io::structure

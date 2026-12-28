@@ -1099,14 +1099,20 @@ TEST(RenameChains, SugarsKeepTheDepositorsIds) {
 }
 
 /// Structures of the test data with several entities, sugars or assemblies.
+constexpr std::array<const char*, 9> FIXTURES = {
+    "1a14", "2rh1", "1l63", "3htb", "2buk", "1bna", "1l2y", "1crn_multichain", "1IGT"};
+
+Structure fixture(const std::string& id) {
+    if (id == "1crn_multichain") return read_cif(id + ".cif");
+    if (id != "1IGT") return read_cif(id + ".cif.gz");
+    OEChem::OEGraphMol mol;
+    load_molecule(id, mol);
+    return from_oemol(mol);
+}
+
 std::vector<std::pair<std::string, Structure>> fixtures() {
     std::vector<std::pair<std::string, Structure>> out;
-    for (const std::string id : {"1a14", "2rh1", "1l63", "3htb", "2buk", "1bna", "1l2y"})
-        out.emplace_back(id, read_cif(id + ".cif.gz"));
-    out.emplace_back("1crn_multichain", read_cif("1crn_multichain.cif"));
-    OEChem::OEGraphMol mol;
-    load_molecule("1IGT", mol);
-    out.emplace_back("1IGT", from_oemol(mol));
+    for (const std::string id : FIXTURES) out.emplace_back(id, fixture(id));
     return out;
 }
 
@@ -1739,9 +1745,9 @@ TEST(RenameChains, VerbatimHetRecordOfAnotherChainsNameGoes) {
 // ------------------------------------------------------------------------------
 
 /// Gives \p mol the PDB pairs that vallis-chem 0.7.0 to 0.9.0 stored with its MMCIF block, with
-/// long chain ids cut to one character.
-void use_pairs_of_earlier_versions(OEChem::OEMolBase& mol) {
-    const std::vector<PdbRecord> records = to_pdb_records(from_oemol(mol), LongChainIds::CUT);
+/// long chain ids cut to one character. \p s is the Structure of \p mol.
+void use_pairs_of_earlier_versions(OEChem::OEMolBase& mol, const Structure& s) {
+    const std::vector<PdbRecord> records = to_pdb_records(s, LongChainIds::CUT);
     OEChem::OEClearPDBData(mol);
     for (const PdbRecord& r : records) OEChem::OEAddPDBData(mol, r.first, r.second);
 }
@@ -1799,34 +1805,20 @@ void remove_pairs(OEChem::OEMolBase& mol, const std::function<bool(const std::st
     }
 }
 
+/// Deletes the atoms of \p mol whose residue \p gone picks.
+void delete_atoms(OEChem::OEMolBase& mol,
+                  const std::function<bool(const OEChem::OEResidue&)>& gone) {
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        if (gone(OEChem::OEAtomGetResidue(a))) mol.DeleteAtom(a);
+    }
+}
+
 /// 4INS.pdb where only SEQRES and the atoms say which chains are alike.
 Structure insulin_without_compnd() {
     OEChem::OEGraphMol mol;
     load("pdb", mol);
     remove_pairs(mol, [](const std::string& line) { return line.starts_with("COMPND"); });
     return from_oemol(mol);
-}
-
-/// Molecules with a block and long chain ids: one id that starts with that of another chain, or
-/// every id.
-void for_each_long_molecule(const std::function<void(const OEChem::OEMolBase&)>& check) {
-    std::vector<std::pair<std::string, Structure>> all = fixtures();
-    for (const std::string source : SOURCES) all.emplace_back("4INS " + source, insulin(source));
-    all.emplace_back("4INS without COMPND", insulin_without_compnd());
-    for (const auto& [id, s] : all) {
-        const std::string first = s.models[0].chains.front().auth_id;
-        const std::string last = s.models[0].chains.back().auth_id;
-        Names every;
-        for (const Chain& c : s.models[0].chains) every[c.auth_id] = c.auth_id + "x";
-        for (const Names& names : {Names{{first, last + "-2"}}, every}) {
-            SCOPED_TRACE(id + " " + names.begin()->second);
-            Structure renamed = s;
-            structure::rename_chains(renamed, names);
-            OEChem::OEGraphMol mol;
-            to_oemol(renamed, 0, mol);
-            check(mol);
-        }
-    }
 }
 
 TEST(LongChainIds, PairsOfEarlierVersionsAreNoEdit) {
@@ -1844,22 +1836,38 @@ TEST(LongChainIds, PairsOfEarlierVersionsAreNoEdit) {
             });
         };
         EXPECT_EQ(helices_of_b(), 1);
-        use_pairs_of_earlier_versions(mol);
+        use_pairs_of_earlier_versions(mol, expected);
         EXPECT_EQ(helices_of_b(), 3);
         const Structure s = from_oemol(mol);
         expect_equal(s, expected);
         EXPECT_EQ(cif_text(s), cif_text(expected));
         EXPECT_EQ(places_of(s).at("HELIX"), (Chains{"B-2", "B", "C", "D"}));
     }
-    for_each_long_molecule([](const OEChem::OEMolBase& mol) {
-        OEChem::OEGraphMol old(mol);
-        use_pairs_of_earlier_versions(old);
-        EXPECT_EQ(cif_text(from_oemol(old)), cif_text(from_oemol(mol)));
-    });
 }
 
-TEST(LongChainIds, RecordsStayWhenThePairsAreEdited) {
-    for_each_long_molecule([](const OEChem::OEMolBase& mol) {
+/// The fixtures and the forms of 4INS. The tests are apart, so that they can run at the same time.
+class LongChainIdsOf : public ::testing::TestWithParam<const char*> {
+protected:
+    static Structure Read() {
+        const std::string id = GetParam();
+        if (id == "4INS_without_COMPND") return insulin_without_compnd();
+        return id.starts_with("4INS_") ? insulin(id.substr(5)) : fixture(id);
+    }
+};
+
+TEST_P(LongChainIdsOf, RecordsStayWhenThePairsAreEdited) {
+    const Structure s = Read();
+    const std::string first = s.models[0].chains.front().auth_id;
+    const std::string last = s.models[0].chains.back().auth_id;
+    Names every;
+    for (const Chain& c : s.models[0].chains) every[c.auth_id] = c.auth_id + "x";
+    // One id that starts with that of another chain, or every id.
+    for (const Names& names : {Names{{first, last + "-2"}}, every}) {
+        SCOPED_TRACE(names.begin()->second);
+        Structure renamed = s;
+        structure::rename_chains(renamed, names);
+        OEChem::OEGraphMol mol;
+        to_oemol(renamed, 0, mol);
         const Structure before = from_oemol(mol);
         OEChem::OEGraphMol edited(mol);
         OEChem::OEAddPDBData(edited, "REMARK", " 999 EDITED");
@@ -1870,13 +1878,21 @@ TEST(LongChainIds, RecordsStayWhenThePairsAreEdited) {
         to_oemol(once, 0, again);
         expect_records_and_remark(from_oemol(again), before);
 
-        // The cut records of an earlier version are not taken for those of another chain.
+        // The pairs of an earlier version are no edit, and when they are edited, their cut records
+        // are not taken for those of another chain.
         OEChem::OEGraphMol old(mol);
-        use_pairs_of_earlier_versions(old);
+        use_pairs_of_earlier_versions(old, before);
+        EXPECT_EQ(cif_text(from_oemol(old)), cif_text(before));
         OEChem::OEAddPDBData(old, "REMARK", " 999 EDITED");
         expect_records_and_remark(from_oemol(old), before);
-    });
+    }
 }
+
+INSTANTIATE_TEST_SUITE_P(Fixtures, LongChainIdsOf, ::testing::ValuesIn(FIXTURES),
+                         [](const auto& test) { return std::string(test.param); });
+INSTANTIATE_TEST_SUITE_P(Insulin, LongChainIdsOf,
+                         ::testing::Values("4INS_pdb", "4INS_cif", "4INS_without_COMPND"),
+                         [](const auto& test) { return std::string(test.param); });
 
 TEST(LongChainIds, RecordsStayWhenResiduesAreEdited) {
     // Label ids that from_oemol derived no longer fit such a molecule, so its pairs are read then.
@@ -1885,12 +1901,12 @@ TEST(LongChainIds, RecordsStayWhenResiduesAreEdited) {
         structure::rename_chains(renamed, {{"A", "B-2"}, {"D", "D-2"}});
         OEChem::OEGraphMol mol;
         to_oemol(renamed, 0, mol);
+        const Structure before = from_oemol(mol);
         for (const bool earlier : {false, true}) {
             OEChem::OEGraphMol dry(mol);
-            if (earlier) use_pairs_of_earlier_versions(dry);
-            for (OESystem::OEIter<OEChem::OEAtomBase> a = dry.GetAtoms(); a; ++a) {
-                if (std::string(OEChem::OEAtomGetResidue(a).GetName()) == "HOH") dry.DeleteAtom(a);
-            }
+            if (earlier) use_pairs_of_earlier_versions(dry, before);
+            delete_atoms(
+                dry, [](const OEChem::OEResidue& r) { return std::string(r.GetName()) == "HOH"; });
             const auto without_water = [](std::vector<std::string> records) {
                 std::erase_if(records, [](const std::string& line) {
                     return line.starts_with("FORMUL") && line.find("HOH") != std::string::npos;
@@ -1898,7 +1914,6 @@ TEST(LongChainIds, RecordsStayWhenResiduesAreEdited) {
                 return records;
             };
             const Structure edited = from_oemol(dry);
-            const Structure before = from_oemol(mol);
             EXPECT_EQ(first_difference(without_water(all_records(edited)),
                                        without_water(all_records(before))),
                       "");
@@ -1925,7 +1940,7 @@ TEST(LongChainIds, HetDataStaysWhenThePairsAreEdited) {
     for (const bool earlier : {false, true}) {
         SCOPED_TRACE(earlier);
         OEChem::OEGraphMol edited(mol);
-        if (earlier) use_pairs_of_earlier_versions(edited);
+        if (earlier) use_pairs_of_earlier_versions(edited, before);
         OEChem::OEAddPDBData(edited, "REMARK", " 999 EDITED");
         Structure s = from_oemol(edited);
         expect_records_and_remark(s, before);
@@ -1955,7 +1970,7 @@ TEST(LongChainIds, RecordsThatThePairsCouldHoldAreEdited) {
             load(source, mol);
             io::rename_chains(mol, {{"A", "B-2"}, {"C", "Y"}});
             const Structure before = from_oemol(mol);
-            if (earlier) use_pairs_of_earlier_versions(mol);
+            if (earlier) use_pairs_of_earlier_versions(mol, before);
 
             OEChem::OEGraphMol fewer(mol);
             remove_pairs(fewer, [](const std::string& line) {
@@ -2003,6 +2018,144 @@ TEST(LongChainIds, RecordsThatThePairsCouldHoldAreEdited) {
             EXPECT_TRUE(entity->sequence.empty());
             EXPECT_EQ(sequences_of(left).size(), 1u);
         }
+    }
+}
+
+TEST(LongChainIds, IdenticalChainsStayInOneEntity) {
+    // Without COMPND only SEQRES and the residues say which chains are alike.
+    const auto is_seqres = [](const std::string& line) { return line.starts_with("SEQRES"); };
+    const std::vector<Names> renamings = {
+        {{"A", "Q"}}, {{"A", "A-2"}}, {{"A", "A-2"}, {"C", "Cx"}}};
+    for (const auto& [id, sequenced] :
+         {std::pair{"4INS", false}, std::pair{"4INS", true}, std::pair{"1IGT", false}}) {
+        OEChem::OEGraphMol source;
+        load_molecule(id, source);
+        remove_pairs(source, [&, with_seqres = sequenced](const std::string& line) {
+            return line.starts_with("COMPND") || line.starts_with("DBREF") ||
+                   line.starts_with("SEQADV") || (is_seqres(line) && !with_seqres);
+        });
+        const Structure read = from_oemol(source);
+        for (const Names& names : renamings) {
+            const std::string a = names.at("A");
+            const std::string c = names.count("C") != 0 ? names.at("C") : "C";
+            SCOPED_TRACE(std::string(id) + (sequenced ? " with SEQRES " : " ") + a + " " + c);
+            Structure renamed = read;
+            structure::rename_chains(renamed, names);
+            OEChem::OEGraphMol mol;
+            to_oemol(renamed, 0, mol);
+            const Strands expected = {{a, c}, {"B", "D"}};
+            ASSERT_EQ(strands_of(from_oemol(mol)), expected);
+
+            // SEQRES that goes is an edit too.
+            OEChem::OEGraphMol without_het(mol);
+            delete_atoms(without_het, [](const OEChem::OEResidue& r) { return r.IsHetAtom(); });
+            remove_pairs(without_het, is_seqres);
+            EXPECT_EQ(strands_of(from_oemol(without_het)), expected);
+
+            OEChem::OEGraphMol with_remark(mol);
+            OEChem::OEAddPDBData(with_remark, "REMARK", " 999 EDITED");
+            remove_pairs(with_remark, is_seqres);
+            const Structure edited = from_oemol(with_remark);
+            EXPECT_EQ(strands_of(edited), expected);
+            // Pairs cannot say the sequence of an entity when all its chains have long ids.
+            EXPECT_EQ(sequences_of(edited).size(), sequenced && c == "Cx" ? 1u : 0u);
+            OEChem::OEGraphMol again;
+            to_oemol(edited, 0, again);
+            EXPECT_EQ(strands_of(from_oemol(again)), expected);
+        }
+    }
+}
+
+TEST(LongChainIds, RowsAddedForAnotherChainAreRead) {
+    // The caller adds the first row of chain B to REMARK 465 or 470, which only chain A had.
+    const std::vector<std::string> missing_residues = {
+        " 465",
+        " 465 MISSING RESIDUES",
+        " 465 THE FOLLOWING RESIDUES WERE NOT LOCATED IN THE",
+        " 465 EXPERIMENT. (M=MODEL NUMBER; RES=RESIDUE NAME; C=CHAIN",
+        " 465 IDENTIFIER; SSSEQ=SEQUENCE NUMBER; I=INSERTION CODE.)",
+        " 465",
+        " 465   M RES C SSSEQI"};
+    const std::vector<std::string> missing_atoms = {
+        " 470",
+        " 470 MISSING ATOM",
+        " 470 THE FOLLOWING RESIDUES HAVE MISSING ATOMS (M=MODEL NUMBER;",
+        " 470 RES=RESIDUE NAME; C=CHAIN IDENTIFIER; SSEQ=SEQUENCE NUMBER;",
+        " 470 I=INSERTION CODE):",
+        " 470   M RES CSSEQI  ATOMS"};
+    const auto rows_of = [](const Structure& s) {
+        std::vector<std::string> out;
+        out.reserve(s.missing_residues.size() + s.missing_atoms.size());
+        for (const MissingResidue& m : s.missing_residues) out.push_back(m.res.chain);
+        for (const MissingAtoms& m : s.missing_atoms) out.push_back(m.res.chain);
+        return out;
+    };
+    using Rows = std::vector<std::string>;
+    const std::string other_row = " 465     GLY B     4";
+    for (const auto& [heading, row] :
+         {std::pair{missing_residues, other_row},
+          std::pair{missing_atoms, std::string(" 470     GLY B   5    N    C")}}) {
+        std::string row_of_a = row;
+        row_of_a[13] = 'A';
+        std::string text;
+        for (const std::string& line : heading) text += "REMARK" + line + "\n";
+        text += "REMARK" + row_of_a +
+                "\n"
+                "ATOM      1  CA  GLY A   5      10.000  10.000  10.000  1.00 10.00           C\n"
+                "ATOM      2  CA  GLY B   5      20.000  10.000  10.000  1.00 10.00           C\n"
+                "END\n";
+        OEChem::OEGraphMol mol;
+        read_pdb(text, mol);
+        io::rename_chains(mol, {{"A", "A-2"}});
+        const Structure before = from_oemol(mol);
+        ASSERT_EQ(rows_of(before), Rows{"A-2"});
+        for (const bool earlier : {false, true}) {
+            SCOPED_TRACE(row + (earlier ? " earlier" : ""));
+            OEChem::OEGraphMol edited(mol);
+            if (earlier) {
+                use_pairs_of_earlier_versions(edited, before);
+            } else {
+                for (const std::string& line : heading)
+                    OEChem::OEAddPDBData(edited, "REMARK", line);
+            }
+            // The heading alone is no record of its own when its last row goes.
+            if (earlier) {
+                OEChem::OEGraphMol other(edited);
+                OEChem::OEAddPDBData(other, "REMARK", " 999 EDITED");
+                const Structure s = from_oemol(other);
+                EXPECT_EQ(rows_of(s), Rows{"A-2"});
+                EXPECT_EQ(s.extra_pdb_records.size(), 1u);
+            }
+            OEChem::OEAddPDBData(edited, "REMARK", row);
+            const Structure s = from_oemol(edited);
+            EXPECT_EQ(rows_of(s), (Rows{"A-2", "B"}));
+            EXPECT_TRUE(s.extra_pdb_records.empty());
+            OEChem::OEGraphMol again;
+            to_oemol(s, 0, again);
+            EXPECT_EQ(rows_of(from_oemol(again)), (Rows{"A-2", "B"}));
+        }
+    }
+}
+
+TEST(LongChainIds, HetFingerprintGoesWithTheResidues) {
+    // The file has no HET record for its ligands, which the fingerprint says.
+    for (const std::string name : {"Q", "A-2"}) {
+        SCOPED_TRACE(name);
+        OEChem::OEGraphMol mol;
+        read_pdb(
+            "REMARK   2 RESOLUTION.    1.50 ANGSTROMS.\n"
+            "ATOM      1  CA  GLY A   5      10.000  10.000  10.000  1.00 10.00           C\n"
+            "HETATM    2  C1  LIG A   6      20.000  10.000  10.000  1.00 10.00           C\n"
+            "END\n",
+            mol);
+        Structure s = from_oemol(mol);
+        structure::rename_chains(s, {{"A", name}});
+        to_oemol(s, 0, mol);
+        OEChem::OEAddPDBData(mol, "REMARK", " 999 EDITED");
+        EXPECT_EQ(from_oemol(mol).meta.het_absent, s.meta.het_absent);
+        EXPECT_NE(s.meta.het_absent, "");
+        delete_atoms(mol, [](const OEChem::OEResidue& r) { return r.IsHetAtom(); });
+        EXPECT_EQ(from_oemol(mol).meta.het_absent, "");
     }
 }
 

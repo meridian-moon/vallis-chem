@@ -493,6 +493,13 @@ std::vector<MissingAtoms> parse_missing_atoms(const std::vector<PdbRecord>& grou
 
 } // namespace
 
+bool heads_missing_rows(const PdbRecord& r) {
+    const int number = remark_number(r);
+    if (number != R465 && number != R470) return false;
+    const std::vector<std::string>& lines = number == R465 ? preamble_465() : preamble_470();
+    return std::find(lines.begin(), lines.end(), body_of(r)) != lines.end();
+}
+
 void write_remarks(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids) {
     emit_assemblies(s, out);
     emit_missing_residues(recordable(s.missing_residues, ids), out);
