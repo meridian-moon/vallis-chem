@@ -24,6 +24,7 @@
 - Before each commit run `git diff --cached | python3 ~/.claude/scripts/realval-scan.py` and expect `hits: 0`. Stage files by name.
 - The Bash sandbox blocks git's index in the worktrees. Run `git add` and `git commit` outside it.
 - Do not push, tag, publish or upload anything.
+- SDD lanes: serial. A second lane would need its own environment and a full build of every extension, and two builds at once would disturb the timings.
 - Minor review findings go in `BACKLOG.md` unless the fix is one line.
 - **Merge-expected files:** `CMakeLists.txt`, `swig/CMakeLists.txt`, `tests/cpp/CMakeLists.txt`, `BACKLOG.md`, `CHANGELOG.md`, `docs/migration/disposition-cluster.tsv`, `tests/python/conftest.py`
 
@@ -521,7 +522,7 @@ void map_to_positions(std::vector<ClusterLabel>& labels, Clusters& members,
 - Test: the imported C++ tests and support headers of these algorithms
 
 **Interfaces:**
-- Consumes: Task 11's shared sources and `Result`; Task 9's library lists, which already name OEMedChem.
+- Consumes: Task 11's shared sources and its `cluster::Result`; Task 9's library lists, which already name OEMedChem.
 - Produces: every C++ map row of these headers in `vallis::chem::cluster`, signatures unchanged apart from the renamed types.
 - `libvallis_chem` links `OpenEye::OEMedChem`, `PRIVATE` unless a public header includes its headers. Configuring stops with `OpenEye OEMedChem library is required for the cluster module's Murcko scaffolds.`
 
@@ -558,8 +559,9 @@ void map_to_positions(std::vector<ClusterLabel>& labels, Clusters& members,
 **Files:**
 - Modify: `scripts/lint_cpp.sh`, `.clang-tidy`, and what the linters ask for in `cluster`
 
-- [ ] **Step 1:** As Task 10 with `cluster` and MANIFEST 3. Expected: as the blocks say, and `test_api_map.py`'s inventory run over the headers finds every C++ destination of the map.
-- [ ] **Step 2: Commit** as `style: lint the cluster module`.
+- [ ] **Step 1:** Add `cluster` to both. Run a clean build (`rm -rf build/debug`, BUILD), LINT, MANIFEST 3 and REGRESS. Expected: as their blocks say. A clang-tidy finding whose fix would change behaviour gets a `NOLINT(<check>)` with a reason.
+- [ ] **Step 2:** `grep -rniE 'oecluster|oefp|oepdist' include/vallis/chem/cluster* src/cluster`. Expected: only comments that explain file compatibility. Then run `scripts/migration/api_inventory.py cpp` over `include/vallis/chem`: it lists every C++ destination of the map that is not `internal` or in vallis-bio.
+- [ ] **Step 3: Commit** as `style: lint the cluster module`.
 
 ---
 
