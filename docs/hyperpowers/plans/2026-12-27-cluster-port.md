@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - C++20, CMake >= 3.26, SWIG >= 4.4.1, Python >= 3.11; OpenEye is linked as shared libraries from the `openeye-toolkits` wheel.
-- Tasks 1 to 25 work in `/Users/johnss51/Development/cpp/vallis-chem/.worktrees/cluster-port` (branch `cluster-port`), "the worktree". Paths are relative to it. Tasks 16 and 26 to 28 also work in `/Users/johnss51/Development/cpp/vallis-bio/.worktrees/cluster-port` (branch `cluster-port`), "the bio worktree". Task 29 works in `/Users/johnss51/Development/cpp/oecluster`.
+- Tasks 1 to 28 work in `/Users/johnss51/Development/cpp/vallis-chem/.worktrees/cluster-port` (branch `cluster-port`), "the worktree". Paths are relative to it. Tasks 17 and 29 to 31 also work in `/Users/johnss51/Development/cpp/vallis-bio/.worktrees/cluster-port` (branch `cluster-port`), "the bio worktree". Task 32 works in `/Users/johnss51/Development/cpp/oecluster`.
 - Never touch the main checkouts of vallis-chem or vallis-bio, or any other worktree (`mmpa-port` and `protein-toolkit` belong to other sessions).
 - Read oecluster at commit `186b2e2` from the export Task 1 makes, never from its working tree. oefp is read at tag `v0.3.0`.
 - Install Python packages only into a worktree's own `.venv` or a temporary one, never a global environment. SciPy and scikit-learn are test dependencies. No new runtime dependency.
@@ -76,11 +76,11 @@ diff /private/tmp/cluster-port/mypy-baseline.txt /private/tmp/cluster-port/mypy-
 
 ## Review Focus
 
-- Molecules with empty or repeated titles, from Python or through the commands: an untitled one is labelled `mol_<index>` by the commands, repeated titles keep a row each, and nothing is dropped or merged. Tested in Tasks 22 and 23.
-- A record in the input file that cannot be read: the commands skip it, say on standard error how many were skipped, and keep going; a file with no readable molecule is an error. Tested in Task 22.
-- One item, or none: `pdist` of one item gives a matrix with no pairs and clustering it gives one cluster; no items raise `ValueError`. Tested in Tasks 15 and 18.
-- A result or report sent between processes: `pickle` and `copy.deepcopy` work on every result class that they work on in 5.30.0, now that these are SWIG classes. Tested in Tasks 18 and 19.
-- A progress callback that raises, including `KeyboardInterrupt`: the run stops, the workers are joined and the caller sees that exception. Tested in Tasks 5 and 14.
+- Molecules with empty or repeated titles, from Python or through the commands: an untitled one is labelled `mol_<index>` by the commands, repeated titles keep a row each, and nothing is dropped or merged. Tested in Tasks 25 and 26.
+- A record in the input file that cannot be read: OEChem skips it and names it in a warning on standard error, and the commands keep going and leave that warning visible, `--quiet` included; a file with no readable molecule is an error. Tested in Task 25.
+- One item, or none: `pdist` of one item gives a matrix with no pairs and clustering it gives one cluster; no items raise `ValueError`. Tested in Tasks 16 and 19.
+- A result or report sent between processes: `pickle` and `copy.deepcopy` work on every result class that they work on in 5.30.0, now that these are SWIG classes. Tested in Tasks 19 to 22.
+- A progress callback that raises, including `KeyboardInterrupt`: the run stops, the workers are joined and the caller sees that exception. Tested in Tasks 5 and 15.
 
 ## Grounding
 
@@ -99,8 +99,8 @@ diff /private/tmp/cluster-port/mypy-baseline.txt /private/tmp/cluster-port/mypy-
 - Commands: `python/vallis/chem/health/cli/__init__.py:54-381`, `python/vallis/chem/health/cli/reading.py:18-60`.
 - vallis-bio's compare module and its SWIG block: `/Users/johnss51/Development/cpp/vallis-bio/swig/compare.i:1-90`, `/Users/johnss51/Development/cpp/vallis-bio/swig/CMakeLists.txt:33-45`.
 - Retirement release: commits `dc7454f` and `b213b39` in `/Users/johnss51/Development/cpp/maptitude`.
-- An abstract C++ class wrapped by one extension with a subclass wrapped by another: `none: no existing pattern for this`. Task 16 proves it.
-- Pickling a SWIG class: `none: no existing pattern for this`. Task 18 gives the shape.
+- An abstract C++ class wrapped by one extension with a subclass wrapped by another: `none: no existing pattern for this`. Task 17 proves it.
+- Pickling a SWIG class: `none: no existing pattern for this`. Task 19 gives the shape.
 
 ---
 
@@ -119,13 +119,23 @@ diff /private/tmp/cluster-port/mypy-baseline.txt /private/tmp/cluster-port/mypy-
 **Interfaces:**
 - Produces: the worktree's `.venv`; preset `local` writing to `build/debug`; the exports `/private/tmp/cluster-port/oecluster` and `/private/tmp/cluster-port/oefp`; a Release build of both installed in `/private/tmp/cluster-port/baseline-env`; `/private/tmp/cluster-port/chem-baseline.tsv` and `mypy-baseline.txt`; the disposition with columns `source old_test_id destination new_test_ids stage reason`. Manifest stages: 2 `distance` C++, 3 `cluster` C++, 4 `distance` Python, 5 `cluster` Python, 6 commands, 7 vallis-bio (`destination` `bio`).
 
-- [ ] **Step 1: Create the environment.** `uv venv --python 3.12 .venv`, then install what `/Users/johnss51/Development/cpp/vallis-chem/.venv` holds (`uv pip freeze --exclude-editable`), with `--extra-index-url https://pypi.anaconda.org/openeye/simple`, plus `scipy` and `scikit-learn`. Copy the main checkout's `CMakeUserPresets.json` and add the cache variable `"VALLIS_ARROW_PREFIX": {"type": "PATH", "value": "/Users/johnss51/Development/cpp/vallis-chem/build/debug/_deps/arrow-install"}`. Add a second preset `local-tsan` (configure and build) that inherits `tsan` with the same `OPENEYE_ROOT`, `Python3_EXECUTABLE` and Arrow prefix; it writes to `build/tsan`. Run BUILD, then `uv pip install --python .venv/bin/python --config-settings editable_mode=compat -e python/`.
+- [ ] **Step 1: Create the environment.**
+
+```bash
+mkdir -p /private/tmp/cluster-port
+git merge --ff-only main || git merge --no-edit main
+uv venv --python 3.12 .venv
+uv pip freeze --exclude-editable --python /Users/johnss51/Development/cpp/vallis-chem/.venv/bin/python > /private/tmp/cluster-port/requirements.txt
+uv pip install --python .venv/bin/python --extra-index-url https://pypi.anaconda.org/openeye/simple -r /private/tmp/cluster-port/requirements.txt scipy scikit-learn
+```
+
+  Copy the main checkout's `CMakeUserPresets.json` and add the cache variable `"VALLIS_ARROW_PREFIX": {"type": "PATH", "value": "/Users/johnss51/Development/cpp/vallis-chem/build/debug/_deps/arrow-install"}`. Add a second preset `local-tsan` (configure and build) that inherits `tsan` with the same `OPENEYE_ROOT`, `Python3_EXECUTABLE` and Arrow prefix; it writes to `build/tsan`. Run BUILD, then `uv pip install --python .venv/bin/python --config-settings editable_mode=compat -e python/`.
 
   Expected: `.venv/bin/python -c "import vallis.chem.similarity"` exits 0.
 
 - [ ] **Step 2: Record vallis-chem's own baseline.** `bash scripts/migration/run_tests.sh . build/debug`, then the first line of REGRESS writing to `chem-baseline.tsv`, and the first two lines of PYLINT writing to `mypy-baseline.txt`. These stay in the scratch directory.
 
-- [ ] **Step 3: Build the baseline of oecluster.** `git archive` oecluster `186b2e2` and oefp `v0.3.0` into the two export directories. Build both in Release with tests on, `-DOECLUSTER_OEFP_SOURCE_DIR=/private/tmp/cluster-port/oefp`, `-DOPENEYE_ROOT=/Users/johnss51/Support/openeye/openeye/toolkits` and `baseline-env`'s interpreter, and install both Python packages there with their dependencies, `pytest` and `pytest-reportlog`.
+- [ ] **Step 3: Build the baseline of oecluster.** `git archive` oecluster `186b2e2` and oefp `v0.3.0` into the two export directories. Create the environment with `uv venv --python 3.12 /private/tmp/cluster-port/baseline-env` and install `requirements.txt`, `scipy`, `scikit-learn`, `pytest`, `pytest-reportlog` and `pyarrow` into it with `uv pip install --python /private/tmp/cluster-port/baseline-env/bin/python` and the same extra index. Build both in Release with tests on, `-DOECLUSTER_OEFP_SOURCE_DIR=/private/tmp/cluster-port/oefp`, `-DOPENEYE_ROOT=/Users/johnss51/Support/openeye/openeye/toolkits` and `baseline-env`'s interpreter, and install both Python packages into it with `--no-deps`. OpenEye must be the version the worktree's `.venv` has, so that a difference in the results comes from the port.
 
   Expected: `/private/tmp/cluster-port/baseline-env/bin/python -c "import oecluster; print(oecluster.__version__, oecluster.__file__)"` prints `5.30.0` and a path under the export.
 
@@ -161,10 +171,11 @@ def test_cluster_disposition_covers_the_baseline(tmp_path):
 **Depends on:** Task 1
 
 **Files:**
-- Create: `docs/migration/oecluster-inventory.tsv`, `tests/migration/test_oecluster_inventory.py`
+- Create: `docs/migration/oecluster-inventory.tsv`, `docs/migration/oecluster-signatures.json`, `tests/migration/test_oecluster_inventory.py`
 
 **Interfaces:**
-- Produces: the inventory from `scripts/migration/api_inventory.py cpp --methods` over the export's `include/oecluster` and `api_inventory.py python` over its `__init__.py`. Tasks 14 and 18 use it as the list of members.
+- Produces: the inventory from `scripts/migration/api_inventory.py cpp --methods` over the export's `include/oecluster` and `api_inventory.py python` over its `__init__.py`. Tasks 15 and 19 use it as the list of members.
+- Produces: `oecluster-signatures.json`, `{old public Python name: [[parameter, kind, repr(default)], ...]}` for every function and class constructor in `__all__`, read with `inspect.signature` from `baseline-env`. It is the authority wherever this plan says "the export's signature" or "the export's keywords", and Task 24 compares the port with it.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -192,7 +203,7 @@ def test_every_destination_is_unique_and_every_exception_has_a_reason():
   The map's columns are `language source_header old new disposition note`; the inventory's are `language kind name header`. `map_old_names()` returns `old`, `inventory_names(methods)` returns `name`, both as `(language, name)` pairs.
 
 - [ ] **Step 2: Run them.** Expected: FAIL, inventory missing.
-- [ ] **Step 3: Generate the inventory** with `-I` for the export's `include`, oefp's `include` and OpenEye's headers. Run the tests again. Expected: PASS.
+- [ ] **Step 3: Generate the signatures** and **the inventory**, the latter with `-I` for the export's `include`, oefp's `include` and OpenEye's headers. Run the tests again. Expected: PASS.
 - [ ] **Step 4: Commit** as `test: inventory oecluster's public names`.
 
 ### Task 3: Golden results and benchmark baseline
@@ -205,14 +216,14 @@ def test_every_destination_is_unique_and_every_exception_has_a_reason():
 - Create: `tests/data/cluster/molecules.smi`, `conformers.sdf`, `golden.npz`, `golden.json`, `matrix_5_30_0.npz`, `matrix_5_30_0_cross.npz`, `matrix_5_30_0.mmap`; `tests/python/cluster/golden_cases.py`; `scripts/generate_cluster_golden.py`; `benchmarks/cluster/bench_against_oecluster.py`; `benchmarks/results/2026-12-cluster-port.md`
 
 **Interfaces:**
-- Produces: `golden_cases.CASES: dict[str, Callable[[Api], np.ndarray]]`, where `Api` is a protocol with one method per call the cases make, and two implementations: `OeclusterApi` in the generator script, and `VallisApi` in `golden_cases.py`, which Task 21 completes. `EXACT: frozenset[str]` and `TOLERANCE: dict[str, float]` name how each case is compared: exact for fingerprint distances, labels and counts, `1e-12` relative for other floats, `1e-6` for ROCS.
+- Produces: `golden_cases.CASES: dict[str, Callable[[Api], np.ndarray]]`, where `Api` is a protocol with one method per call the cases make, and two implementations: `OeclusterApi` in the generator script, and `VallisApi` in `golden_cases.py`, which Task 24 completes. `EXACT: frozenset[str]` and `TOLERANCE: dict[str, float]` name how each case is compared: exact for fingerprint distances, labels and counts, `1e-12` relative for other floats, `1e-6` for ROCS.
 - Produces: `bench_against_oecluster.py --library {oecluster,vallis} --case NAME --runs N`, printing one JSON line with the wall times.
 
 - [ ] **Step 1: Make the inputs.** `molecules.smi`: the first 500 rows of the export's `examples/assets/Bender.csv` that parse, as `SMILES title`. `conformers.sdf`: up to 5 OMEGA conformers of the first 40 of them, written once with `openeye.oeomega` and committed.
 - [ ] **Step 2: Write the cases.** Distances: fingerprint with `morgan`, `atom_pair`, `topological_torsion`, `circular`, `tree`, `path`, `maccs`, each binary, and `morgan` also as sparse and count, with `tanimoto`, and `morgan` binary with every other metric; descriptor with `euclidean`, `mahalanobis`, `minkowski` p=3; `mcs`; `rocs` with each score type; `rmsd` over the conformers of one molecule. Labels: every algorithm from the `morgan` matrix, and every one that streams from the comparison, each with two parameter settings; `bitbirch` and its two variants; `murcko` in both scaffold types. Scores: every number in `report`, `isim_report`, `partition_agreement`, `sar_coherence`, `activity_landscape` and `modelability` (activities are Bender's `pIC50`, split at 6.5 for classes), `vendi_score`, `logdet_diversity`, `circles`, `maxmin_select`, `stability` with seed 0 and 20 resamples, `consensus`, `select_parameter`.
-- [ ] **Step 3: Generate** with `baseline-env`. `golden.json` holds the versions of oecluster, oefp, OpenEye and numpy and the case list. The three `matrix_5_30_0*` files are oecluster's own saved matrices, for Task 15.
+- [ ] **Step 3: Generate** with `baseline-env`. `golden.json` holds the versions of oecluster, oefp, OpenEye and numpy and the case list. The three `matrix_5_30_0*` files are oecluster's own saved matrices, for Task 16.
 
-  Run the generator twice. Expected: identical arrays both times. A case that differs between runs is dropped and named in the commit message.
+  Run the generator twice. Expected: identical arrays both times. No case is dropped. One that differs is generated with one thread and every seed fixed; one that still differs is stored as what does not vary (the sorted distances, or the partition up to label order), with that rule in `golden_cases.py` and the cause in the commit message. If nothing about it is stable, stop and ask the user.
 
 - [ ] **Step 4: Time oecluster.** Cases: `pdist` for each of the five comparisons and each algorithm in both forms, with 8 threads, inputs sized so that a call takes 0.2 to 2 seconds (fingerprint cases take molecules from `/Users/johnss51/Data/benchmarks/chembl/chembl_37_first100k.sdf`). One discarded call, then 7. Write the sizes, machine and medians in the results file.
 - [ ] **Step 5: Commit** as `test: record oecluster 5.30.0's results and timings`.
@@ -225,7 +236,7 @@ def test_every_destination_is_unique_and_every_exception_has_a_reason():
 
 **Risk tier:** low — copies files unchanged; nothing builds them yet
 
-**Depends on:** Task 1, Task 3
+**Depends on:** Task 1, Task 2, Task 3
 
 **Files:** copied byte for byte from the export:
 
@@ -246,7 +257,7 @@ def test_every_destination_is_unique_and_every_exception_has_a_reason():
 | `tests/assets/sar_coherence_reference.py` | `tests/python/cluster/sar_coherence_reference.py` |
 
 - Not copied, and read from the export by later tasks: `python/oecluster/__init__.py`, `swig/oecluster.i`, `src/ThreadPool.cpp`, `src/ThreadPoolLaunch.h`, `include/oecluster/ThreadPool.h`, `oecluster.h`, `tools/`, the superpose files and the protein assets.
-- Modify: `tests/python/conftest.py`: `collect_ignore = ["distance", "cluster"]`, with a comment saying the copied tests still import oecluster. Tasks 14 and 18 remove their entry.
+- Modify: `tests/python/conftest.py`: `collect_ignore = ["distance", "cluster"]`, with a comment saying the copied tests still import oecluster. Tasks 15 and 19 remove their entry.
 
 **Interfaces:**
 - Produces: the files at the paths every later task names.
@@ -434,8 +445,8 @@ public:
 
 **Interfaces:**
 - Produces: the three comparisons, their options and enums at their map names, signatures unchanged.
-- `libvallis_chem` links `OpenEye::OEShape` and `OpenEye::OEMedChem`, `PRIVATE` unless a public header includes theirs. Configuring stops with `OpenEye OEShape library is required for the distance module's ROCS comparison.` or `OpenEye OEMedChem library is required for the cluster module's Murcko scaffolds.`
-- `VALLIS_CHEM_EXPECTED_LIB_VARS` gains `OESHAPE_LIBRARY OEHERMITE_LIBRARY OEMEDCHEM_LIBRARY OESHEFFIELD_LIBRARY OEZAP_LIBRARY`; `expected-missing-libs` gains `liboeshape`, `liboehermite`, `liboemedchem`, `liboesheffield`, `liboezap`.
+- `libvallis_chem` links `OpenEye::OEShape`, `PRIVATE` unless a public header includes its headers. Configuring stops with `OpenEye OEShape library is required for the distance module's ROCS comparison.`
+- OEShape loads the other four, OEMedChem included, so all five are listed here: `VALLIS_CHEM_EXPECTED_LIB_VARS` gains `OESHAPE_LIBRARY OEHERMITE_LIBRARY OEMEDCHEM_LIBRARY OESHEFFIELD_LIBRARY OEZAP_LIBRARY`; `expected-missing-libs` gains `liboeshape`, `liboehermite`, `liboemedchem`, `liboesheffield`, `liboezap`.
 
 - [ ] **Step 1: Rename the tests.** In `test_packaging.py` add `test_expected_libraries_agree`: the five names are in both lists.
 - [ ] **Step 2: Build.** Expected: compile errors.
@@ -460,20 +471,20 @@ public:
 
 ## Stage 3: cluster in C++
 
-### Task 11: Clustering algorithms
+### Task 11: Neighbour-based algorithms and the shared pieces
 
 **Risk tier:** high — several algorithms run their own worker teams
 
 **Depends on:** Task 10
 
 **Files:**
-- Modify: `include/vallis/chem/cluster/{types,butina,sphere_exclusion,knn_graph,jarvis_patrick,leiden,dbscan,hdbscan,agglomerative,k_medoids,bitbirch,murcko_scaffold}.h`, the sources in `src/cluster/` that implement or serve them, `CMakeLists.txt`, `tests/cpp/CMakeLists.txt`
+- Modify: `include/vallis/chem/cluster/{types,butina,sphere_exclusion,knn_graph,jarvis_patrick,leiden,dbscan}.h`, the sources in `src/cluster/` that implement or serve them (`threshold_graph`, `step_team`, `chunked_comparisons`, `distance_access`, `snn_weights`, `leiden_engine`, `streaming_core_distances`), `CMakeLists.txt`, `tests/cpp/CMakeLists.txt`
 - Create: `include/vallis/chem/cluster.h`, `src/cluster/positions.{h,cpp}`, `tests/cpp/cluster/CMakeLists.txt` (target `vallis_chem_cluster_tests`), `tests/cpp/cluster/test_positions.cpp`
 - Test: the imported tests and support headers of these algorithms and their kernels
 
 **Interfaces:**
 - Consumes: `distance::{Comparison, StorageBackend, StorageError, ComparisonError}`, `distance::detail::{compare_unordered, safe_worker_count}`, `fingerprint::Batch`, Task 5's functions.
-- Produces: every C++ map row of these headers in `vallis::chem::cluster` (`Result`, `butina`, `dbscan`, `bitbirch`, `murcko` and the rest), signatures unchanged apart from the renamed types. `cluster` joins `VALLIS_CHEM_MODULES`. New:
+- Produces: every C++ map row of these headers in `vallis::chem::cluster` (`Result`, `butina`, `dbscan`, `leiden` and the rest), signatures unchanged apart from the renamed types. `cluster` joins `VALLIS_CHEM_MODULES` with only the sources ported so far. The umbrella header includes only the headers ported so far. New:
 
 ```cpp
 namespace vallis::chem::cluster::detail {
@@ -489,32 +500,53 @@ void map_to_positions(std::vector<ClusterLabel>& labels, Clusters& members,
 - [ ] **Step 1: Rename the tests** by the map, and write `test_positions.cpp`: labels `{0, 1, 0}`, members `{{0, 2}, {1}}`, positions `{0, 2, 3}`, 5 positions give labels `{0, -1, 1, 0, -1}` and members `{{0, 3}, {2}}`; identity positions change nothing; each of the three refusals throws.
 - [ ] **Step 2: Build.** Expected: compile errors.
 - [ ] **Step 3: Rename and wire**, guards `VALLIS_CLUSTER_*`, clang-format.
-- [ ] **Step 4: Run** CPPTEST for the target, and the `local-tsan` preset for `KMedoids|StepTeam|ThresholdGraph|PrimMST|BitBirch|Leiden|Streaming`. Expected: PASS, no report.
-- [ ] **Step 5: Commit** as `feat: add the cluster module's algorithms`.
+- [ ] **Step 4: Run** CPPTEST for the target, and the `local-tsan` preset for `StepTeam|ThresholdGraph|Leiden|KNN|Streaming`. Expected: PASS, no report.
+- [ ] **Step 5: Commit** as `feat: add the cluster module's neighbour-based algorithms`.
 
-### Task 12: Reports, agreement, representatives, SAR, diversity and consensus
+### Task 12: Hierarchical, medoid, BitBirch and scaffold clustering
+
+**Risk tier:** high — k-medoids and the minimum spanning tree run their own worker teams
+
+**Depends on:** Task 11
+
+**Files:**
+- Modify: `include/vallis/chem/cluster/{agglomerative,hdbscan,k_medoids,bitbirch,murcko_scaffold}.h`, the sources in `src/cluster/` that implement or serve them (`prim_mst`, `agglomerative_*`, `hdbscan_*`, `k_medoids_*`, `bitbirch_*`, `murcko_*`), `include/vallis/chem/cluster.h`, `CMakeLists.txt`, `tests/cpp/cluster/CMakeLists.txt`
+- Test: the imported C++ tests and support headers of these algorithms
+
+**Interfaces:**
+- Consumes: Task 11's shared sources and `Result`; Task 9's library lists, which already name OEMedChem.
+- Produces: every C++ map row of these headers in `vallis::chem::cluster`, signatures unchanged apart from the renamed types.
+- `libvallis_chem` links `OpenEye::OEMedChem`, `PRIVATE` unless a public header includes its headers. Configuring stops with `OpenEye OEMedChem library is required for the cluster module's Murcko scaffolds.`
+
+- [ ] **Step 1: Rename the tests** by the map.
+- [ ] **Step 2: Build.** Expected: compile errors.
+- [ ] **Step 3: Rename, link and wire.**
+- [ ] **Step 4: Run** CPPTEST for the target, the `local-tsan` preset for `KMedoids|PrimMST|BitBirch|Agglomerative|HDBSCAN|Streaming`. Expected: PASS, no report.
+- [ ] **Step 5: Commit** as `feat: add hierarchical, medoid, BitBirch and scaffold clustering`.
+
+### Task 13: Reports, agreement, representatives, SAR, diversity and consensus
 
 **Risk tier:** standard — numerical code moved with its tests
 
-**Depends on:** Task 11
+**Depends on:** Task 12
 
 **Files:**
 - Modify: `include/vallis/chem/cluster/{report,isim_report,representative,partition_agreement,sar_coherence,diversity_selection,set_diversity,consensus}.h`, the remaining sources in `src/cluster/`, `include/vallis/chem/cluster.h`, `CMakeLists.txt`, `tests/cpp/cluster/CMakeLists.txt`
 - Test: the remaining imported C++ tests, `test_umbrella_header.cpp` split into one per module
 
 **Interfaces:**
-- Consumes: Task 11.
+- Consumes: Tasks 11 and 12.
 - Produces: the remaining C++ map rows in `vallis::chem::cluster`, signatures unchanged apart from the renamed types. `src/cluster/symmetric_eigen.cpp` stays its own file.
 
 - [ ] **Step 1: Rename the tests.** Build. Expected: compile errors.
 - [ ] **Step 2: Rename the code.** Run CPPTEST for the whole target. Expected: PASS.
 - [ ] **Step 3: Commit** as `feat: score, compare and sample clusterings`.
 
-### Task 13: Stage 3 verification
+### Task 14: Stage 3 verification
 
 **Risk tier:** low — verification
 
-**Depends on:** Task 12
+**Depends on:** Task 13
 
 **Files:**
 - Modify: `scripts/lint_cpp.sh`, `.clang-tidy`, and what the linters ask for in `cluster`
@@ -526,11 +558,11 @@ void map_to_positions(std::vector<ClusterLabel>& labels, Clusters& members,
 
 ## Stage 4: distance in Python
 
-### Task 14: The distance extension
+### Task 15: The distance extension
 
 **Risk tier:** high — GIL handling, callbacks and memory shared with numpy
 
-**Depends on:** Task 13
+**Depends on:** Task 14
 
 **Files:**
 - Create: `swig/distance.i`, `python/vallis/chem/distance/__init__.py`
@@ -540,13 +572,13 @@ void map_to_positions(std::vector<ClusterLabel>& labels, Clusters& members,
 **Interfaces:**
 - Consumes: the C++ of Stage 2 and the export's `swig/oecluster.i`.
 - Produces: `%module(package="vallis.chem") _distance`, importing `fingerprint.i`, `descriptor.i` and `io.i`; `_distance_ext`; the classes `Comparison`, `FingerprintComparison`, `DescriptorComparison`, `ROCSComparison`, `RMSDComparison`, `MCSComparison`, `DenseStorage`, `MMapStorage`, `SparseStorage`, `Matrix`, `CrossMatrix`, `Facts`, `PDistOptions` with every member the inventory lists, in snake_case; the exceptions `DistanceError(RuntimeError)`, `ComparisonError` and `StorageError`.
-- Produces, for `cluster.i` (Task 16) and vallis-bio, in a new `swig/distance_in.i`: the macros `VALLIS_POOL_SCOPED_CALL(function)` (releases the GIL by the memory-pool rule and maps exceptions) and `VALLIS_DISTANCE_EXCEPTION`, and the typemap for `std::function<void(std::size_t, std::size_t)> progress`. The file ships in the SDK.
-- Produces, private to the package: `_distance._pdist(comparison, storage, options)` and `_distance._cdist_into_address(comparison, n_a, address, options)`, which the callback and GIL tests here call. A ported test that needs `distance.pdist` waits, with its file, for Task 15.
+- Produces, for `cluster.i` (Task 17) and vallis-bio, in a new `swig/distance_in.i`: the macros `VALLIS_POOL_SCOPED_CALL(function)` (releases the GIL by the memory-pool rule and maps exceptions) and `VALLIS_DISTANCE_EXCEPTION`, and the typemap for `std::function<void(std::size_t, std::size_t)> progress`. The file ships in the SDK.
+- Produces, private to the package: `_distance._pdist(comparison, storage, options)` and `_distance._cdist_into_address(comparison, n_a, address, options)`, which the callback and GIL tests here call. A ported test that needs `distance.pdist` waits, with its file, for Task 16.
 - Constructors take the export's keywords with the new names: `FingerprintComparison(mols, *, fp_type="morgan", num_bits=2048, ...)`. A comparison is created only from its class's constructor; `Comparison` itself cannot be created in Python.
 - `Matrix.condensed` is a read-write numpy view for dense and mmap storage whose base keeps the storage alive, and a cached dense array for sparse storage, as today. `CrossMatrix.matrix` is a view likewise. `labels` returns the same list each time. `params` returns a dict read from the JSON string. `facts` returns a dict with the export's seven keys and values (`True`, `False`, `"unknown"`, and the strings of `_gate.default_facts`).
 - Importing `vallis.chem.distance` imports neither `openeye.oechem` nor SciPy.
 
-- [ ] **Step 1: Register the module** in every place of the README checklist except the documentation site. Remove `"distance"` from `collect_ignore`, and list in its place the test files Task 15 ports.
+- [ ] **Step 1: Register the module** in every place of the README checklist except the documentation site. Remove `"distance"` from `collect_ignore`, and list in its place the test files Task 16 ports.
 - [ ] **Step 2: Port the tests**, and write `test_matrix_class.py`:
 
 ```python
@@ -573,11 +605,11 @@ def test_callback_error_reaches_the_caller(error): ...   # and threading.active_
 - [ ] **Step 5: Build and run** PYTEST on `tests/python/distance tests/python/test_cross_extension.py tests/python/test_sdk.py tests/python/health/test_extension_layout.py`. Expected: PASS.
 - [ ] **Step 6: Commit** as `feat: add the vallis.chem.distance extension`.
 
-### Task 15: `pdist`, `cdist` and files
+### Task 16: `pdist`, `cdist` and files
 
 **Risk tier:** standard — the module's Python API and its file format
 
-**Depends on:** Task 14
+**Depends on:** Task 15
 
 **Files:**
 - Modify: `python/vallis/chem/distance/__init__.py`, `_comparisons.py`, `_facts.py`, `tests/python/conftest.py`
@@ -629,20 +661,20 @@ def test_same_keys_as_oecluster(tmp_path): ...           # np.load(saved).files 
 - [ ] **Step 4: Run** PYTEST on `tests/python/distance`. Expected: PASS. If `test_params_survive_json` finds a value that cannot be written as JSON, stop: the spec's assumption is false, and it goes to the user.
 - [ ] **Step 5: Commit** as `feat: compute, save and load distance matrices from Python`.
 
-### Task 16: A comparison from vallis-bio, across the extensions
+### Task 17: A comparison from vallis-bio, across the extensions
 
 **Risk tier:** high — decides whether the design holds; stops the plan if it does not
 
-**Depends on:** Task 15
+**Depends on:** Task 16
 
 **Files:**
 - Create in the worktree: `swig/cluster.i` (first cut), `python/vallis/chem/cluster/__init__.py` (first cut)
-- Modify in the worktree: the registration places of Task 14, for `cluster`
+- Modify in the worktree: the registration places of Task 15, for `cluster`
 - Create in the bio worktree, uncommitted: `include/vallis/bio/compare/probe_comparison.h`, `tests/python/compare/test_probe_comparison.py`
 - Modify in the bio worktree, uncommitted: `swig/compare.i`
 
 **Interfaces:**
-- Produces: `_cluster_ext`, importing `distance.i` and `fingerprint.i` and wrapping `Result`, `ButinaResult`, `ButinaOptions` and both overloads of `butina`. Task 18 completes it.
+- Produces: `_cluster_ext`, importing `distance.i` and `fingerprint.i` and wrapping `Result`, `ButinaResult`, `ButinaOptions` and both overloads of `butina`. Task 19 completes it.
 - The probe: `class ProbeComparison : public vallis::chem::distance::Comparison`, over `std::vector<double>` values, with `Compare(i, j)` returning the absolute difference and `RunsOpenEyeCode()` false.
 
 - [ ] **Step 1: Write and build the first cut of `cluster.i`.** Create the bio worktree with `git worktree add .worktrees/cluster-port -b cluster-port` in vallis-bio, with a `.venv` and `CMakeUserPresets.json` as its README says, and vallis-chem installed editable from this worktree's `python/`.
@@ -662,11 +694,11 @@ def test_probe_is_accepted_in_every_import_order(order):
 - [ ] **Step 3: Build vallis-bio and run it.** Expected: PASS in all six orders. If it fails and a change confined to the interface files does not fix it, stop the plan: the design returns to the user, as the spec says.
 - [ ] **Step 4: Keep the probe** as a patch in the scratch directory and leave the bio worktree clean. Commit the worktree's files as `feat: start the vallis.chem.cluster extension`. The body says the check passed and which orders ran.
 
-### Task 17: Stage 4 verification
+### Task 18: Stage 4 verification
 
 **Risk tier:** low — verification
 
-**Depends on:** Task 16
+**Depends on:** Task 17
 
 **Files:**
 - Modify: what the checks ask for in `python/vallis/chem/distance` and `tests/python/distance`
@@ -678,23 +710,23 @@ def test_probe_is_accepted_in_every_import_order(order):
 
 ## Stage 5: cluster in Python
 
-### Task 18: Algorithms and result classes
+### Task 19: Result classes, input handling and neighbour-based algorithms
 
 **Risk tier:** standard — the public result classes change from Python wrappers to SWIG classes
 
-**Depends on:** Task 17
+**Depends on:** Task 18
 
 **Files:**
 - Modify: `swig/cluster.i`, `python/vallis/chem/cluster/__init__.py`, `tests/python/conftest.py`
 - Create: `python/vallis/chem/cluster/_algorithms.py`, `_input.py`
-- Test: `tests/python/cluster/`: the ported tests of `butina`, `dbscan`, `hdbscan`, `agglomerative`, `k_medoids`, `sphere_exclusion`, `knn_graph`, `jarvis_patrick`, `leiden`, `murcko`, `bitbirch`, streaming, `test_metric_gate.py`, `test_clustering_result.py`, `test_lazy_metrics.py`, `test_bounded_scans.py`, new `test_result_class.py`
+- Test: `tests/python/cluster/`: the ported tests of `butina`, `dbscan`, `sphere_exclusion`, `knn_graph`, `jarvis_patrick`, `leiden`, their streaming forms, `test_clustering_result.py`, new `test_result_class.py`. A ported test file that also covers Task 20's algorithms moves to Task 20 whole.
 
 **Interfaces:**
 - Consumes: `distance`'s `_comparisons` and `_facts`, `cluster::detail::map_to_positions`.
-- Produces: every algorithm of the map's Python rows with the export's signature and defaults; every `*Result` and `KNNGraph` as a SWIG class with the members of the export's Python class of that name.
-- Result classes: `Result(labels, clusters)` can be built by hand, with the export's coercion and errors. `labels` is one writable numpy `intp` array per object: the same array on each access, and every function that takes a `Result` reads that array, so an edited label counts, as today. `clusters` is a tuple of tuples. Properties cannot be rebound. `excluded` is `[]` unless the Python function set it. `BitBirchResult.centroids` is a `fingerprint.Batch`.
+- Produces: `butina`, `dbscan`, `sphere_exclusion`, `knn_graph`, `jarvis_patrick`, `leiden` with the export's signatures and defaults; `Result`, their result classes and `KNNGraph` as SWIG classes with the members of the export's Python class of that name. The rules below hold for every result class of Tasks 20 to 22 too.
+- Result classes: `Result(labels, clusters)` can be built by hand, with the export's coercion and errors. `labels` is one writable numpy `intp` array per object: the same array on each access, and every function that takes a `Result` reads that array, so an edited label counts, as today. `clusters` is a tuple of tuples. Properties cannot be rebound. `excluded` is `[]` unless the Python function set it.
 - Pickling: each class whose instances pickle in 5.30.0 defines `__reduce__`, rebuilding it from its constructor's arguments. `Matrix` and `KNNGraph` do not pickle, as today.
-- `_input.resolve(items, comparison, kwargs, caller, ...)` holds the export's `_metric_input`, `_streaming_target` and `_diversity_source` logic, once.
+- `_input.py` holds the export's `_metric_input`, `_streaming_target` and `_diversity_source`, under those names without the underscore and with their parameters, and the steps they repeat are written once.
 
 - [ ] **Step 1: Port the tests**, and write `test_result_class.py`:
 
@@ -702,11 +734,11 @@ def test_probe_is_accepted_in_every_import_order(order):
 def test_labels_is_one_writable_intp_array(matrix):
     r = cluster.butina(matrix, 0.3)
     assert r.labels is r.labels and r.labels.dtype == np.intp and r.labels.flags.writeable
-def test_an_edited_label_counts(matrix): ...             # partition_agreement changes after r.labels[0] = 1 (Task 19 runs it)
+def test_an_edited_label_counts(matrix): ...             # after r.labels[0] = 1, pickle.loads(pickle.dumps(r)).labels[0] == 1
 def test_labels_outlive_the_result(matrix): ...          # labels = butina(...).labels; gc.collect(); equals the copy made before
 def test_properties_cannot_be_rebound(matrix):
     with pytest.raises(AttributeError): cluster.butina(matrix, 0.3).labels = []
-@pytest.mark.parametrize("result", every_result_class_that_pickles_in_5_30_0)
+@pytest.mark.parametrize("result", this_tasks_result_classes)
 def test_pickle_and_deepcopy(result): ...                # same type, labels, clusters, and every public property
 def test_one_item(mols): assert cluster.butina(mols[:1], 0.3, comparison="fingerprint").clusters == ((0,),)
 def test_dropped_items_keep_the_callers_positions(): ... # a descriptor row with a missing value: label -1, listed in excluded
@@ -716,36 +748,75 @@ def test_matrix_from_distance_and_comparison_give_the_same_labels(mols): ...  # 
   The keyword that names the comparison is the one the export's `butina` uses.
 
 - [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement**, from the export's `__init__.py` lines 2015 to 2732, 3095 to 3402, 3741 to 4918, 7072 to 7350 (the shared input checks) and 7960 to 8628.
+- [ ] **Step 3: Implement**, from the export's `__init__.py` lines 2015 to 2296, 2471 to 2689, 3095 to 3402, 3741 to 3847, 7072 to 7350 (the shared input checks) and 7960 to 8628.
 - [ ] **Step 4: Run** PYTEST on `tests/python/cluster` for these files, and `test_cross_extension.py`. Expected: PASS.
 - [ ] **Step 5: Commit** as `feat: cluster molecules and matrices from Python`.
 
-### Task 19: Reports, agreement, representatives, SAR and diversity
+### Task 20: Hierarchical, medoid, BitBirch and scaffold clustering from Python
+
+**Risk tier:** standard — public API with its own overloads and batch input
+
+**Depends on:** Task 19
+
+**Files:**
+- Modify: `swig/cluster.i`, `python/vallis/chem/cluster/__init__.py`, `_algorithms.py`, `tests/python/conftest.py`
+- Test: `tests/python/cluster/`: the ported tests of `hdbscan`, `agglomerative`, `k_medoids`, `murcko`, `bitbirch`, their streaming forms, `test_metric_gate.py`, `test_lazy_metrics.py`, `test_bounded_scans.py`, `test_result_class.py`
+
+**Interfaces:**
+- Consumes: Task 19's `Result` rules and `_input` functions.
+- Produces: `hdbscan`, `agglomerative`, `k_medoids`, `murcko`, `murcko_scaffolds`, `bitbirch`, `bitbirch_recluster`, `bitbirch_refine` with the export's signatures and defaults, and their result classes. `bitbirch` and its variants take a `fingerprint.Batch`, and refuse anything else with the export's error. `BitBirchResult.centroids` is a `fingerprint.Batch`.
+
+- [ ] **Step 1: Port the tests**, and add this task's result classes to `test_pickle_and_deepcopy`. Run them. Expected: FAIL.
+- [ ] **Step 2: Implement**, from the export's `__init__.py` lines 2297 to 2470, 2690 to 2732 and 3848 to 4918.
+- [ ] **Step 3: Run** PYTEST on `tests/python/cluster` for these files, and `test_cross_extension.py`. Expected: PASS.
+- [ ] **Step 4: Commit** as `feat: add hierarchical, medoid, BitBirch and scaffold clustering to Python`.
+
+### Task 21: Reports, agreement and representatives
+
+**Risk tier:** standard — public API that reads results built by either side
+
+**Depends on:** Task 20
+
+**Files:**
+- Modify: `swig/cluster.i`, `python/vallis/chem/cluster/__init__.py`, `tests/python/conftest.py`
+- Create: `python/vallis/chem/cluster/_report.py`
+- Test: `tests/python/cluster/`: the ported tests of reports, `isim`, agreement and representatives
+
+**Interfaces:**
+- Produces: the map's Python rows for these functions and classes, with the export's signatures and members. The record types (`Record`, `ISimClusterRecord`, the `*Requested` tuples) stay `NamedTuple`s, because callers unpack them.
+- `Report`, `ISimReport` and `PartitionAgreement` pickle as Task 19's results do. They read a result's `labels` array, so an edited label counts.
+
+- [ ] **Step 1: Port the tests**, and add `test_reports_pickle` over each report class, `test_report_accepts_a_result_built_by_hand` (the report equals that of the `butina` result with the same labels and clusters), and `test_agreement_reads_an_edited_label` (`partition_agreement(r, copy)` is perfect before `r.labels[0] = 1` and is not after it).
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: Implement**, from the export's `__init__.py` lines 3403 to 3740 and 4919 to 6112.
+- [ ] **Step 4: Run** PYTEST on `tests/python/cluster` for these files. Expected: PASS.
+- [ ] **Step 5: Commit** as `feat: report on and compare clusterings from Python`.
+
+### Task 22: SAR scores and diversity
 
 **Risk tier:** standard — the rest of the module's Python API
 
-**Depends on:** Task 18
+**Depends on:** Task 21
 
 **Files:**
 - Modify: `swig/cluster.i`, `python/vallis/chem/cluster/__init__.py`, `tests/python/conftest.py`, `THIRD_PARTY_NOTICES.txt`
-- Create: `python/vallis/chem/cluster/_report.py`, `_diversity.py`
-- Test: `tests/python/cluster/`: the ported tests of reports, `isim`, agreement, representatives, SAR, selection and set diversity
+- Create: `python/vallis/chem/cluster/_sar.py`, `_diversity.py`
+- Test: `tests/python/cluster/`: the ported tests of SAR coherence, activity landscape, modelability, `maxmin_select`, `circles`, `vendi_score`, `logdet_diversity`
 
 **Interfaces:**
-- Produces: the map's Python rows for these functions and classes, with the export's signatures and members. The record types (`Record`, `ISimClusterRecord`, `ClusterActivity`, `ClassConcordance`, the `*Requested` tuples) stay `NamedTuple`s, because callers unpack them.
-- `Report`, `ISimReport`, `PartitionAgreement` and the SAR classes pickle as Task 18's results do.
+- Consumes: Task 19's `_input` functions.
+- Produces: the map's Python rows for these functions and classes, with the export's signatures and members. `ClusterActivity` and `ClassConcordance` stay `NamedTuple`s. The SAR and diversity result classes that pickle in 5.30.0 pickle as Task 19's results do.
 
-- [ ] **Step 1: Port the tests**, and add `test_reports_pickle` over each report class, and `test_report_accepts_a_result_built_by_hand`.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement**, from the export's `__init__.py` lines 3403 to 3740, 4919 to 7071 and 7351 to 7959. `sar_coherence_reference.py` keeps its MIT notice, and `THIRD_PARTY_NOTICES.txt` gains an entry for coleygroup/rogi.
-- [ ] **Step 4: Run** PYTEST on `tests/python/cluster` for these files, and `test_an_edited_label_counts`. Expected: PASS.
-- [ ] **Step 5: Commit** as `feat: report on, compare and sample clusterings from Python`.
+- [ ] **Step 1: Port the tests**, and add `test_scores_pickle` over each such class. Run them. Expected: FAIL.
+- [ ] **Step 2: Implement**, from the export's `__init__.py` lines 6113 to 7071 and 7351 to 7959. `sar_coherence_reference.py` keeps its MIT notice, and `THIRD_PARTY_NOTICES.txt` gains an entry for coleygroup/rogi.
+- [ ] **Step 3: Run** PYTEST on `tests/python/cluster` for these files. Expected: PASS.
+- [ ] **Step 4: Commit** as `feat: score SAR and choose diverse sets from Python`.
 
-### Task 20: Parameter selection, stability and consensus
+### Task 23: Parameter selection, stability and consensus
 
 **Risk tier:** standard — Python code that calls whichever algorithm the caller names
 
-**Depends on:** Task 19
+**Depends on:** Task 22
 
 **Files:**
 - Modify: `python/vallis/chem/cluster/_parameter_selection.py`, `_stability.py`, `_consensus.py`, `__init__.py`, `swig/cluster.i`, `tests/python/conftest.py`
@@ -759,20 +830,20 @@ def test_matrix_from_distance_and_comparison_give_the_same_labels(mols): ...  # 
 - [ ] **Step 2: Port the three modules.** Run PYTEST on `tests/python/cluster`. Expected: PASS.
 - [ ] **Step 3: Commit** as `feat: choose parameters and measure stability and consensus`.
 
-### Task 21: Golden comparison and Stage 5 verification
+### Task 24: Golden comparison and Stage 5 verification
 
 **Risk tier:** standard — the acceptance test of the whole port
 
-**Depends on:** Task 20, Task 3, Task 2
+**Depends on:** Task 23, Task 3, Task 2
 
 **Files:**
 - Create: `tests/python/cluster/test_golden.py`
-- Modify: `tests/python/cluster/golden_cases.py` (`VallisApi`), `tests/python/test_api_map.py`
+- Modify: `tests/python/cluster/golden_cases.py` (`VallisApi`), `tests/python/test_api_map.py`, `CHANGELOG.md` (each accepted difference)
 
 **Interfaces:**
 - Consumes: `CASES`, `EXACT`, `TOLERANCE`, `golden.npz`.
 
-- [ ] **Step 1: Write the tests.** `test_golden[<case>]` compares each case by its rule. In `test_api_map.py`, the map becomes a parameter: every Python destination of this map imports (`cluster.x` means `vallis.chem.cluster.x`; `vallis.bio.*` rows are left to vallis-bio), every C++ destination is declared, and no `internal` or `removed` name is public in `vallis.chem.distance` or `vallis.chem.cluster`.
+- [ ] **Step 1: Write the tests.** `test_golden[<case>]` compares each case by its rule. In `test_api_map.py`, the map becomes a parameter: every Python destination of this map imports (`cluster.x` means `vallis.chem.cluster.x`; `vallis.bio.*` rows are left to vallis-bio), every C++ destination is declared, and no `internal` or `removed` name is public in `vallis.chem.distance` or `vallis.chem.cluster`. `test_signature[<old name>]` compares each function and constructor with `oecluster-signatures.json`, after applying a table of the renamed parameters and defaults; the table holds only what the map or the spec's member table lists.
 - [ ] **Step 2: Run them.** Expected: PASS. A failing case is traced to its cause. If vallis-chem fixed something after oefp 0.3.0, the case moves to a table in `golden_cases.py` that names the commit, and `CHANGELOG.md` lists it. Otherwise it is a defect and is fixed here.
 - [ ] **Step 3:** Clean build, MANIFEST 5, REGRESS, LINT, PYLINT, and the word search of the spec (`oecluster`, `oefp`, `oeselect`, `oepdist` under `include src swig python`). Expected: as the blocks say, and only compatibility comments.
 - [ ] **Step 4: Commit** as `test: compare distances and clusterings with oecluster 5.30.0`. The body gives the number of cases and any difference.
@@ -781,18 +852,18 @@ def test_matrix_from_distance_and_comparison_give_the_same_labels(mols): ...  # 
 
 ## Stage 6: Commands
 
-### Task 22: `mol_distance`
+### Task 25: `mol_distance`
 
 **Risk tier:** standard — new command, and the options `mol_cluster` shares
 
-**Depends on:** Task 21
+**Depends on:** Task 24
 
 **Files:**
 - Create: `python/vallis/chem/distance/cli/__init__.py`, `options.py`, `reading.py`, `writing.py`, `tests/python/distance/test_cli.py`
 - Modify: both `pyproject.toml` files (`mol_distance = "vallis.chem.distance.cli:main"`, the package list), `docs/migration/disposition-cluster.tsv`
 
 **Interfaces:**
-- Produces, for Task 23 and vallis-bio:
+- Produces, for Task 26 and vallis-bio:
 
 ```python
 # options.py
@@ -801,7 +872,7 @@ def describe(name: str) -> list[OptionInfo]              # name, type, default, 
 def parse(name: str, metric: str | None, assignments: Sequence[str], similarity: bool) -> DistanceSpec
 def distance_options(names: Sequence[str]) -> Callable   # the click decorator for --distance, --metric, --distance-option, --similarity
 # reading.py
-def read_molecules(path: str, warn: Callable[[str], None]) -> list
+def read_molecules(path: str) -> list                    # io.read to the end; ValueError when it holds no molecule
 def labels_of(mols: Sequence) -> list[str]               # the title, or mol_<index>
 # writing.py
 def write(matrix: Matrix | CrossMatrix, path: str) -> None
@@ -813,25 +884,25 @@ def make_cli(prog_name: str, version: str, names: Sequence[str], read: Callable,
 - Exit codes: 0; 2 for a usage or input problem; 1 for a failure while computing. Diagnostics go to standard error; `--quiet` hides the progress bar and the summary.
 - `rocs`, `rmsd` and `mcs` read every conformer of a multi-conformer file; `rmsd` and `rocs` refuse a molecule without 3D coordinates, naming it.
 
-- [ ] **Step 1: Write the tests** with click's runner. Port the three `oepdist_fp_*.cmake` tests and the `oepdist` parts of `test_cli.py`, and add: `.npz`, `.npy`, `.bin` and `.csv` hold the values of `distance.pdist`; the sidecar equals one written by oepdist for the same input (recorded from the baseline build into `tests/data/cluster/oepdist_sidecar.json`); a title with a comma and a quote reads back through `csv.reader`; two inputs give a rectangular matrix; untitled molecules become `mol_1`, and two molecules with one title keep two rows; a corrupt SDF record is skipped with `1 record could not be read` on standard error and exit 0; an empty file exits 2; output equal to input exits 2 and leaves the input's bytes unchanged; an unwritable directory exits 2 before computing; `--describe fingerprint` lists `num_bits` with `int` and `2048`; an unknown option key exits 2.
+- [ ] **Step 1: Write the tests** with click's runner. Port the three `oepdist_fp_*.cmake` tests and the `oepdist` parts of `test_cli.py`, and add: `.npz`, `.npy`, `.bin` and `.csv` hold the values of `distance.pdist`; the sidecar equals one written by oepdist for the same input (recorded from the baseline build into `tests/data/cluster/oepdist_sidecar.json`); a title with a comma and a quote reads back through `csv.reader`; two inputs give a rectangular matrix; untitled molecules become `mol_1`, and two molecules with one title keep two rows; an SDF whose second of three records has a damaged counts line, and a SMILES file whose second line does not parse, each give the other two molecules, exit 0, and a line naming the bad record on standard error; an empty file exits 2; output equal to input exits 2 and leaves the input's bytes unchanged; an unwritable directory exits 2 before computing; `--describe fingerprint` lists `num_bits` with `int` and `2048`; an unknown option key exits 2.
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement.** `make_cli` follows `health/cli`'s `make_cli`. Reading goes through `io.read`.
 - [ ] **Step 4: Run** PYTEST on the file. Then run the installed `mol_distance` on `tests/data/cluster/molecules.smi` and load the result. Expected: PASS, and a 500-item matrix.
 - [ ] **Step 5: Commit** as `feat: add the mol_distance command`.
 
-### Task 23: `mol_cluster`
+### Task 26: `mol_cluster`
 
 **Risk tier:** standard — command with two kinds of input
 
-**Depends on:** Task 22
+**Depends on:** Task 25
 
 **Files:**
 - Modify: `python/vallis/chem/cluster/cli/__init__.py`, `input.py`, `registry.py`, `render.py`, both `pyproject.toml` files (`mol_cluster = "vallis.chem.cluster.cli:main"`)
 - Test: `tests/python/cluster/test_cli.py`
 
 **Interfaces:**
-- Consumes: Task 22's `distance_options`, `parse`, `read_molecules`, `labels_of`.
-- Produces: the commands `algorithms`, `cluster`, `select-parameter`, `stability`, `consensus`, with oecluster's options, output and exit codes; each of the last four also takes the distance options. `input.load(path, spec: DistanceSpec | None, *, threads, warn) -> Matrix`.
+- Consumes: Task 25's `distance_options`, `parse`, `read_molecules`, `labels_of`.
+- Produces: the commands `algorithms`, `cluster`, `select-parameter`, `stability`, `consensus`, with oecluster's options, output and exit codes; each of the last four also takes the distance options. `input.load(path, spec: DistanceSpec | None, *, threads) -> Matrix`.
 - `--metric`, `--distance-option` or `--similarity` without `--distance` is a usage error. Without `--distance`, `.csv` is refused with `write the matrix as .npz, or add --distance NAME if this file holds molecules`, and any other unknown extension with a message naming `--distance`. With it, the extension is not looked at beyond what `io.read` needs. The environment variable is `VALLIS_CLUSTER_CLI_TRACEBACK`.
 - `--help` says that a set too large for a matrix in memory is a case for the Python functions that cluster without one.
 
@@ -858,33 +929,33 @@ def test_repeated_and_empty_titles_keep_their_rows(tmp_path): ...   # titles A, 
 
 ## Stage 7: Benchmarks, documentation and version
 
-### Task 24: Performance
+### Task 27: Performance
 
 **Risk tier:** standard — decides an acceptance criterion
 
-**Depends on:** Task 23
+**Depends on:** Task 26
 
 **Files:**
 - Modify: `benchmarks/cluster/*.py`, `benchmarks/distance/*.py` (new names), `benchmarks/results/2026-12-cluster-port.md`, their tests under `tests/python/cluster/`
 
-- [ ] **Step 1:** Build a wheel with `scripts/build_python.py` and install it in `/private/tmp/cluster-port/bench-env`. A debug build is never timed.
+- [ ] **Step 1:** If `main` has commits this branch lacks, merge it now, then run a clean build, MANIFEST 6 and REGRESS (a test new on `main` is not a regression). `main` is not merged again before the branch is finished. Build a wheel with `scripts/build_python.py` and install it in `/private/tmp/cluster-port/bench-env`. A debug build is never timed.
 - [ ] **Step 2:** Run every case of Task 3 by the spec's protocol: the two libraries in turn, one discarded call, 7 timed, on a machine with nothing else running. A result 3% to 8% slower is measured again with 21 calls, and that median decides.
 - [ ] **Step 3:** For each case more than 5% slower, profile it with hyperpowers:profiling-performance and write the cause in the results file. A cause whose fix is a few lines and changes no result is fixed here. Any other goes to the user, with the measurement, as a choice between fixing it now and `BACKLOG.md`.
 - [ ] **Step 4: Commit** as `bench: compare distances and clustering with oecluster 5.30.0`, with the worst ratio in the body.
 
-### Task 25: Documentation, version and acceptance of vallis-chem
+### Task 28: Documentation, version and acceptance of vallis-chem
 
 **Risk tier:** standard — sets the version vallis-bio pins
 
-**Depends on:** Task 24
+**Depends on:** Task 27
 
 **Files:**
 - Modify: `README.md`, `CHANGELOG.md`, `BACKLOG.md`, `docs/site/conf.py`, `docs/site/index.rst`, `docs/site/python/index.rst`, `docs/site/getting-started/quickstart.rst`, the files `vrzn` manages
 - Create: `docs/site/python/distance.rst`, `cluster.rst`, `examples/cluster/quickstart.py`, `tests/python/cluster/test_examples.py`
 - Test: `tests/python/test_sdk.py`
 
-- [ ] **Step 1: Write the documentation.** README sections `distance` and `cluster`, the module lists, the two commands, and the SDK table; port what stays true from the export's `README.md`, `docs/python-api.md`, `docs/cpp-core.md`, `docs/cli.md` and `docs/mcs-measurements.md`. The changelog lists the renames in a table, the source commit, the options that changed, and any difference Task 21 found. `BACKLOG.md` gains the moves of `oechemicalspace` and `orion-ml-scan`, naming the map, and the memory-pool question the spec leaves to whichever of `cluster-port` and `mmpa-port` merges second, with the test it asks for. `test_examples.py` runs the README quickstart from `examples/cluster/quickstart.py`.
-- [ ] **Step 2: Bump the version** with `vrzn bump minor -y`. Expected: 0.10.0 if `main` is still at 0.9.0. If `main` has moved, merge it into this branch first and bump from there.
+- [ ] **Step 1: Write the documentation.** README sections `distance` and `cluster`, the module lists, the two commands, and the SDK table; port what stays true from the export's `README.md`, `docs/python-api.md`, `docs/cpp-core.md`, `docs/cli.md` and `docs/mcs-measurements.md`. The changelog lists the renames in a table, the source commit, the options that changed, and any difference Task 24 found. `BACKLOG.md` gains the moves of `oechemicalspace` and `orion-ml-scan`, naming the map; that `io.read` ends early, without an error, at a damaged record of a binary file, which these commands inherit; and the memory-pool question the spec leaves to whichever of `cluster-port` and `mmpa-port` merges second, with the test it asks for. `test_examples.py` runs the README quickstart from `examples/cluster/quickstart.py`.
+- [ ] **Step 2: Bump the version** with `vrzn bump minor -y`. Expected: 0.10.0 if `main` was at 0.9.0 when Task 27 merged it. If `main` moves after that, leave it: the merge at the end settles a version conflict, and it repeats Task 27's timing when it brings a change under `src/`.
 - [ ] **Step 3: Accept.** At the same time where independent: a clean build with MANIFEST 6, REGRESS, LINT, PYLINT; `make -C docs/site check`; the wheel, `check_wheel.py manifest`, and in a fresh environment `check_wheel.py linking vallis.chem`, `import vallis.chem.distance, vallis.chem.cluster` and both commands on `molecules.smi`. Expected: all pass. The task report names, for each item of the spec's vallis-chem acceptance list, the test or file that shows it.
 - [ ] **Step 4: Commit** as `docs: describe distances and clustering and bump the minor version`.
 
@@ -892,11 +963,11 @@ def test_repeated_and_empty_titles_keep_their_rows(tmp_path): ...   # titles A, 
 
 ## Stage 8: vallis-bio
 
-### Task 26: `SuperposeComparison`
+### Task 29: `SuperposeComparison`
 
 **Risk tier:** standard — new public class in another repository
 
-**Depends on:** Task 25
+**Depends on:** Task 28
 
 **Files, in the bio worktree:**
 - Create: `include/vallis/bio/compare/superpose_comparison.h`, `src/compare/superpose_comparison.cpp`, `tests/cpp/compare/test_superpose_comparison.cpp`, `tests/python/compare/test_superpose_comparison.py`, `tests/data/compare/` (the four protein assets of the export), `tests/data/compare/superpose_golden.json`
@@ -917,16 +988,16 @@ class SuperposeComparison : public vallis::chem::distance::Comparison;   // from
 - Predicates are `vallis::chem::select` expressions. It does not call `compare::superpose`.
 
 - [ ] **Step 1: Record `superpose_golden.json`** with `baseline-env`: for every method, `pdist` and `cdist` over the four assets, and with one predicate.
-- [ ] **Step 2: Port the tests** the disposition sends to `bio`, and add: the golden comparison within 1e-6 for `distance.pdist(items, compare.SuperposeComparison(items, ...))` and for `distance.cdist(a, b, compare.SuperposeComparison, method=...)`; `cluster.butina` accepts the object; Task 16's six import orders with this class; a bad predicate raises `ValueError`.
+- [ ] **Step 2: Port the tests** the disposition sends to `bio`, and add: the golden comparison within 1e-6 for `distance.pdist(items, compare.SuperposeComparison(items, ...))` and for `distance.cdist(a, b, compare.SuperposeComparison, method=...)`; `cluster.butina` accepts the object; Task 17's six import orders with this class; a bad predicate raises `ValueError`.
 - [ ] **Step 3: Run them.** Expected: FAIL.
 - [ ] **Step 4: Implement.** Build and run vallis-bio's C++ and Python suites, and `check_manifest.py --repo bio --through-stage 7`. Expected: PASS.
 - [ ] **Step 5: Commit** in the bio worktree as `feat: compare proteins by superposition and binding site`.
 
-### Task 27: `structure_distance`
+### Task 30: `structure_distance`
 
 **Risk tier:** standard — new command
 
-**Depends on:** Task 26, Task 22
+**Depends on:** Task 29, Task 25
 
 **Files, in the bio worktree:**
 - Create: `python/vallis/bio/compare/cli/__init__.py`, `tests/python/compare/test_cli.py`
@@ -939,11 +1010,11 @@ class SuperposeComparison : public vallis::chem::distance::Comparison;   // from
 - [ ] **Step 2: Run them.** Expected: FAIL. **Step 3: Implement.** Run them again. Expected: PASS.
 - [ ] **Step 4: Commit** as `feat: add the structure_distance command`.
 
-### Task 28: Documentation, version and acceptance of vallis-bio
+### Task 31: Documentation, version and acceptance of vallis-bio
 
 **Risk tier:** low — documentation, version and verification
 
-**Depends on:** Task 27
+**Depends on:** Task 30
 
 **Files, in the bio worktree:** `README.md`, `CHANGELOG.md`, `docs/`, the files `vrzn` manages
 
@@ -955,18 +1026,18 @@ class SuperposeComparison : public vallis::chem::distance::Comparison;   // from
 
 ## Stage 9: Retirement
 
-### Task 29: oecluster 5.31.0
+### Task 32: oecluster 5.31.0
 
 **Risk tier:** standard — a release users will install
 
-**Depends on:** Task 28
+**Depends on:** Task 31
 
 **Files, in `/Users/johnss51/Development/cpp/oecluster`, on a new branch `deprecate-for-vallis` from `master`:**
 - Create: `tests/python/test_deprecation.py`
 - Modify: `python/oecluster/__init__.py`, `README.md`, `CHANGELOG.md`, the files `vrzn` manages, tests of the version number
 
 **Interfaces:**
-- Produces: at import, once, `DeprecationWarning`: `oecluster is retired. Use vallis.chem.distance and vallis.chem.cluster (vallis-chem <version>), and vallis.bio.compare for proteins (vallis-bio <version>). The README lists the new names.` with the two versions Tasks 25 and 28 set.
+- Produces: at import, once, `DeprecationWarning`: `oecluster is retired. Use vallis.chem.distance and vallis.chem.cluster (vallis-chem <version>), and vallis.bio.compare for proteins (vallis-bio <version>). The README lists the new names.` with the two versions Tasks 28 and 31 set.
 
 - [ ] **Step 1: Check** that `git status --short` is clean. If it is not, stop and ask the user.
 - [ ] **Step 2: Write `test_deprecation.py`** after maptitude's: a fresh interpreter with `-W always` sees exactly one `DeprecationWarning` that names the three modules; a second import adds none; importing with `-W error::DeprecationWarning` fails with that message. Run it. Expected: FAIL.
