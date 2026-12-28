@@ -38,7 +38,8 @@ struct SasaSphere {
 /// \returns One area per entry of targets, in the same order; NaN for a
 ///          target whose center or radius is not finite.
 /// \throws std::invalid_argument if a target is not the index of a sphere,
-///     point_count is 0, or probe_radius is negative or not finite.
+///     point_count is 0 or above 1,000,000, probe_radius is negative or not
+///     finite, or a radius is negative or too large to compute with.
 std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& spheres,
                                              const std::vector<std::size_t>& targets,
                                              double probe_radius,

@@ -524,7 +524,8 @@ def solvent_accessible_areas(
     :raises ValueError: If the centers are not an ``(n, 3)`` array of numbers,
         the radii or codes differ from them in number, a code is longer than one
         character or not ASCII, a target is not the index of a sphere, there are
-        no points, or the probe radius is negative or not finite.
+        no points or more than 1,000,000, the probe radius is negative or not
+        finite, or a radius is negative or too large to compute with.
     """
     import numpy
 

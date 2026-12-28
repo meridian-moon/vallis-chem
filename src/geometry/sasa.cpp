@@ -17,6 +17,9 @@ namespace {
 
 constexpr double PI = std::numbers::pi;
 
+// Far more than any area needs; a larger count is a mistake that would only exhaust memory.
+constexpr std::size_t MAX_POINT_COUNT = 1000000;
+
 bool is_blank(char code) { return code == ' ' || code == '\0'; }
 
 bool usable(const SasaSphere& sphere) {
@@ -89,8 +92,16 @@ std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& sphe
         throw std::invalid_argument(
             "solvent_accessible_areas needs a finite probe radius that is not negative");
     }
-    if (point_count == 0) {
-        throw std::invalid_argument("solvent_accessible_areas needs at least one point per sphere");
+    if (point_count == 0 || point_count > MAX_POINT_COUNT) {
+        throw std::invalid_argument("solvent_accessible_areas needs 1 to " +
+                                    std::to_string(MAX_POINT_COUNT) + " points per sphere");
+    }
+    for (std::size_t i = 0; i < spheres.size(); ++i) {
+        // Its square would give a plausible area.
+        if (spheres[i].radius < 0.0) {
+            throw std::invalid_argument(
+                "solvent_accessible_areas got a negative radius for sphere " + std::to_string(i));
+        }
     }
     for (const std::size_t target : targets) {
         if (target >= spheres.size()) {
@@ -120,6 +131,10 @@ std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& sphe
     }
     if (max_expanded <= 0.0) {
         max_expanded = 1.0;
+    }
+    if (!std::isfinite(4.0 * max_expanded * max_expanded)) {
+        throw std::invalid_argument(
+            "solvent_accessible_areas got a radius that is too large to compute with");
     }
     // Two expanded spheres overlap only when their centers are closer than
     // the sum of their radii, at most the largest expanded diameter.
