@@ -149,17 +149,29 @@ Consequences:
 
 - `libvallis_chem` newly links `OpenEye::OEShape` (ROCS) and
   `OpenEye::OEMedChem` (Murcko scaffolds). CMake stops with a clear message when
-  either is missing.
+  either is missing. The library lists grow with them: `VALLIS_CHEM_EXPECTED_LIB_VARS`
+  in `swig/CMakeLists.txt`, from which the Python loader learns what
+  `libvallis_chem` needs, and `expected-missing-libs` in `pyproject.toml`, which
+  the wheel check reads. Both gain OEShape, OEHermite, OEMedChem, OESheffield and
+  OEZap, the libraries OEShape and OEMedChem load on macOS that are not listed
+  yet. (OEShape also loads OEIEFF, which OEFF already brings in unlisted.) The
+  Linux and Windows wheel jobs confirm the lists there by importing `distance`
+  and `cluster` from an installed wheel. vallis-bio's lists gain OEMedChem, which
+  `libvallis_chem` now brings with it.
 - `fingerprint::OpenEyeGenerator` is a new `Generator` for circular, tree, path
   and MACCS fingerprints. Its options resolve OpenEye's defaults and reject what
   OEGraphSim would silently replace, as oecluster does. It makes binary and
-  sparse forms; `Count` throws `std::logic_error`, as `Generator`'s other
-  missing forms do. `FingerprintComparison` uses it, and so can anyone else.
+  sparse forms. `Count` and `CountSpec` both throw `std::logic_error` with the
+  message "NAME has no count form", as `Generator`'s other missing forms do, so a
+  count batch fails before it reads a record. `FingerprintComparison` uses the
+  generator, and so can anyone else.
 - `fingerprint::Batch::Take(indices)` replaces `take_fingerprints`.
 - `src/detail/thread_pool.h` gains what oecluster's pool has and `ParallelFor`
-  lacks: one worker runs on the calling thread, a failed thread start joins the
-  started workers and rethrows, and a run can be cancelled. Existing callers of
-  `ParallelFor` keep its signature and results.
+  lacks: a run with one worker uses the calling thread, a failed thread start
+  joins the started workers and rethrows, and a run can be cancelled. A run with
+  more workers starts min(threads, chunks) new threads and the calling thread
+  waits, as in both pools today. Existing callers of `ParallelFor` keep its
+  signature and results.
 - `src/cluster/symmetric_eigen.cpp` stays separate from
   `src/detail/linear_algebra.cpp`. It returns eigenvalues only, by a method
   suited to matrices of thousands of rows; the existing Jacobi solver also
@@ -215,13 +227,23 @@ arguments. `comparison` is `"fingerprint"`, `"descriptor"`, `"rocs"`, `"rmsd"`
 or `"mcs"`, or a `Comparison` object. `items` may also be an `io.Reader`, which
 is read to its end first.
 
+`distance.cdist(items_a, items_b, comparison, ...)` builds one comparison over
+both sets, so it refuses a finished `Comparison` object, as oecluster's does. It
+takes a name or, new here, a `Comparison` class, which it calls with the combined
+items, `similarity` and the remaining keywords. The class form exists for
+vallis-bio: oecluster accepted `cdist(a, b, "superpose")`, and
+`cdist(a, b, compare.SuperposeComparison, method=...)` replaces it.
+
 `distance.pdist` returns a `Matrix`; `similarity.pdist` returns an array. Each
 docstring points to the other.
 
-`Matrix` has `condensed`, `squareform()`, `sparse`, `labels`, `num_samples`,
-`num_pairs`, `shape`, `params`, `facts`, `take(indices)`, `to_file` and the
-class methods `from_file` and `from_condensed`. `sparse` still imports SciPy when it is called and
-says so when SciPy is missing. `squareform()` no longer needs SciPy.
+`Matrix` keeps every public member of `SymmetricDistanceMatrix` and the base
+class it inherits from, and `CrossMatrix` every one of `CrossDistanceMatrix`,
+`matrix`, `labels_a`, `labels_b`, `to_file` and `from_file` among them; the
+inventory of stage 0 is the full list. `Matrix.take(indices)` replaces the free
+function. `CrossMatrix.matrix` is a numpy view that keeps its owner alive, as
+`Matrix.condensed` does. `sparse` still imports SciPy when it is called and says
+so when SciPy is missing. `squareform()` no longer needs SciPy.
 
 ### Files
 
@@ -268,8 +290,15 @@ names in them. Values are read by value.
 
 Importing either module does not import `openeye.oechem` or SciPy.
 
-Long calls release the GIL on oecluster's terms: they keep it when the
-memory-pool mode is unsafe, and progress callbacks run on the calling thread.
+Long calls treat the GIL and progress callbacks as oecluster does:
+
+- With a thread-safe memory-pool mode the GIL is released. A progress callback
+  runs on whichever worker finished a chunk, one at a time, with counts that only
+  rise; the binding takes the GIL for each call.
+- With an unsafe mode the GIL is kept. A call with a progress callback uses one
+  worker, on the calling thread, because another thread could never take the GIL.
+
+Tests record the callback's thread in both modes.
 
 ## Commands
 
@@ -289,7 +318,8 @@ mol_distance INPUT [INPUT2] -o OUTPUT --distance NAME
 - With `INPUT2` it writes the rectangular matrix between the two files.
 - The output extension picks the format: `.npz` keeps labels, parameters and
   facts; `.npy` and `.bin` write oepdist's arrays and `.json` sidecar; `.csv`
-  writes the labelled table, now quoting titles that need it.
+  writes the labelled table, now quoting titles that need it. CSV is for reading
+  elsewhere: `mol_cluster` does not take it back, as oecluster's does not.
 - An untitled molecule is labelled `mol_<index>`, as in oepdist.
 
 ### `mol_cluster`
@@ -302,10 +332,11 @@ It has oecluster's subcommands: `algorithms`, `cluster`, `select-parameter`,
   command computes the matrix in memory with the same options as
   `mol_distance`, then clusters it.
 
-`--distance` decides, and the file extension never does, because `.csv` is both
-a matrix format and an OEChem molecule format. A molecule file given without
-`--distance` is refused with a message that names the option. Output formats and exit codes
-stay oecluster's.
+`--distance` decides, and the file extension never does, because `.csv` can hold
+molecules for OEChem or a table written by `mol_distance`. Without `--distance`,
+any other extension is refused: the message for `.csv` says to write the matrix
+as `.npz`, or to add `--distance` if the file holds molecules, and the message
+for the rest names `--distance`. Output formats and exit codes stay oecluster's.
 
 A matrix too large for memory is a case for the Python functions that cluster
 without one; the help text says so.
@@ -319,12 +350,14 @@ without one; the help text says so.
 - It does not call `compare::superpose`, which can choose another fit and would
   change every distance.
 - `compare.i` imports `distance.i`. A Python user passes the object to
-  `distance.pdist(items, comparison)` or to a clustering function.
+  `distance.pdist(items, comparison)` or to a clustering function, and the class
+  to `distance.cdist`.
 - `structure_distance` mirrors `mol_distance`, with `--distance superpose` or
   `sitehopper`. It reads `.oedu` with OEChem and other formats with
-  `vallis.chem.io`. `mol_cluster` clusters the matrix it writes.
-- vallis-bio already links OESpruce and OEShape, so no library is added unless
-  SiteHopper needs one; the first vallis-bio build shows it.
+  `vallis.chem.io`. `mol_cluster` clusters the `.npz`, `.npy` and `.bin` matrices
+  it writes from one input.
+- vallis-bio already links OESpruce and OEShape, and its lists already name
+  OESiteHopper, so the comparison adds no link.
 
 Assumption: a class wrapped in `compare.i` can derive from one wrapped in
 `distance.i` and be accepted by `cluster.i`, validate via a small test
@@ -341,8 +374,10 @@ documentation site and the Windows smoke test in
 `.github/workflows/build-wheels.yml`. The console scripts go in both
 `pyproject.toml` files.
 
-oecluster is MIT and by the same author, so no notice is added for it. Notices
-its sources carry for third-party algorithms move to `THIRD_PARTY_NOTICES.txt`.
+No notice is added for oecluster itself, as none was for the earlier ports. Its
+license names "oecluster contributors", but every commit is by the author of
+vallis-chem. Notices its sources carry for third-party algorithms move to
+`THIRD_PARTY_NOTICES.txt`.
 
 ## Build order
 
@@ -389,7 +424,8 @@ vallis-chem is done when, from a clean build directory:
   oecluster without a destination, and `tests/python/test_api_map.py`,
   extended to read this map, finds every destination.
 - New tests cover: `OpenEyeGenerator` against OEGraphSim; `Batch::Take`; the
-  thread pool's new behaviour; a `Matrix` view that outlives its matrix; loading
+  thread pool's new behaviour; `cdist` given a class, a name and an object; a
+  `Matrix` view that outlives its matrix; loading
   `.npz` and mmap files written by oecluster 5.30.0; a matrix passed between the
   two extensions; both kinds of `mol_cluster` input giving the same labels; and
   the refusal of a molecule file without `--distance`.
@@ -399,12 +435,23 @@ vallis-chem is done when, from a clean build directory:
 - `scripts/lint_cpp.sh`, ruff, mypy and `scripts/check_wheel.py` pass.
 
 vallis-bio is done when its suite passes, the protein tests give oecluster's
-scores within 1e-6, and `structure_distance` output clusters with `mol_cluster`.
+scores within 1e-6, for `pdist` and `cdist`, and `mol_cluster` clusters what
+`structure_distance` writes in each of the three matrix formats.
+
+oecluster 5.31.0 is done when its own suite passes unchanged, apart from tests of
+the version number; a new test shows that `import oecluster` in a fresh process
+gives exactly one `DeprecationWarning`, naming the three new modules; the README
+carries the notice; and its wheel installs beside the two new packages and
+imports.
 
 Performance: `pdist` for each comparison, each clustering algorithm from a
 matrix and, where it exists, without one, are timed against oecluster 5.30.0 on
-the same machine. Each must be within 5%. A miss is profiled and reported, and
-the user decides whether to fix it now or record it in `BACKLOG.md`.
+the same machine: same inputs and thread count, both built as Release, one
+discarded call, then the median wall time of at least 7 calls, alternating
+between the two libraries. Each must be within 5%. A result between 3% and 8% is
+measured again with 21 calls, and that median decides. A miss is profiled and
+reported, and the user decides whether to fix it now or record it in
+`BACKLOG.md`.
 
 The wheel jobs need a push, which waits for the user's approval.
 
@@ -445,6 +492,11 @@ The wheel jobs need a push, which waits for the user's approval.
 - **OpenEye fingerprints become a `fingerprint` generator.** Rejected: keeping
   them private to `distance`, where nobody else could use them and two modules
   would generate fingerprints.
+- **`distance.cdist` also takes a `Comparison` class.** Added after the design was
+  approved, so that protein distances between two sets survive the move to
+  vallis-bio. Rejected: a second `cdist` in vallis-bio, which would repeat the
+  handling of labels, exclusions and facts; and a finished object with a split
+  index, which leaves the caller to join the sets.
 - **The `.npz` and mmap formats do not change.** They carry no oecluster name,
   and matrices are expensive to recompute.
 - **The memory-pool rule is oecluster's.** Rejected: setting the mode as
