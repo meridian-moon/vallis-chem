@@ -310,12 +310,6 @@ std::map<std::string, std::string> author_names(
     return names;
 }
 
-/// One chain's parsed SEQRES block.
-struct SeqresBlock {
-    std::string chain;
-    std::vector<std::string> names;
-};
-
 /// Groups SEQRES records into per-chain blocks, or nothing when a chain is
 /// split over two blocks (the writer gives each chain one).
 std::optional<std::vector<SeqresBlock>> parse_seqres(const std::vector<PdbRecord>& records) {
@@ -536,6 +530,14 @@ std::map<std::string, std::string> seqres_names(const Structure& s) {
         }
     }
     return out;
+}
+
+std::vector<SeqresBlock> seqres_blocks(const std::vector<PdbRecord>& records) {
+    std::vector<PdbRecord> seqres;
+    for (const PdbRecord& r : records) {
+        if (col(r.first, 1, 6) == "SEQRES") seqres.push_back(r);
+    }
+    return parse_seqres(seqres).value_or(std::vector<SeqresBlock>{});
 }
 
 void write_seq(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids) {

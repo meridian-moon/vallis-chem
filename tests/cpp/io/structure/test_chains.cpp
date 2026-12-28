@@ -2185,9 +2185,9 @@ void PrintTo(const EntityCase& c, std::ostream* out) { *out << name_of(c); }
 /// edits that move or remove chains elsewhere.
 std::vector<EntityCase> entity_cases() {
     return {
-        {"4INS_pdb", "SEQRES", "one", "FMLWRDA", false},
+        {"4INS_pdb", "SEQRES", "one", "FMLWRDACSBPTUVGIK", false},
         {"4INS_pdb", "SEQRES", "two", "FMLWRDA", true},
-        {"4INS_pdb", "SEQRES", "all", "FMLWRDA", false},
+        {"4INS_pdb", "SEQRES", "all", "FMWAPUGIK", false},
         {"4INS_sorted", "SEQRES", "two", "FW", false},
         {"4INS_pdb", "COMPND_SEQRES", "two", "FMWA", false},
         {"4INS_pdb", "COMPND", "all", "FWR", false},
@@ -2298,7 +2298,53 @@ struct EntityEdit {
     /// with one-character names every sequence goes, and an entity whose chains all have long ids
     /// keeps the one of the block, which no pair could say.
     bool same_sequences = true;
+    /// False where the edit gives a residue another name than its sequence has for it.
+    bool names_as_sequenced = true;
 };
+
+/// Gives the chains of \p mol the names of \p names by hand, without rename_chains: in the atoms
+/// and in SEQRES, as a caller with OEChem alone would. The names have one character.
+void call_chains_by_hand(OEChem::OEMolBase& mol, const Names& names) {
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        OEChem::OEResidue r = OEChem::OEAtomGetResidue(a);
+        const auto name = names.find(r.GetExtChainID());
+        if (name == names.end()) continue;
+        r.SetExtChainID(name->second);
+        OEChem::OEAtomSetResidue(a, r);
+    }
+    const std::vector<PdbRecord> records = pair_records(mol);
+    OEChem::OEClearPDBData(mol);
+    for (PdbRecord r : records) {
+        if (join_line(r).starts_with("SEQRES")) {
+            const auto name = names.find(std::string(1, r.second[5]));
+            if (name != names.end()) r.second[5] = name->second[0];
+        }
+        OEChem::OEAddPDBData(mol, r.first, r.second);
+    }
+}
+
+/// Gives the polymer residues of \p chain another name: those at the places \p renamed has, counted
+/// from 0 along the chain, or every residue called by a key of \p variants.
+void name_residues(OEChem::OEMolBase& mol, const std::string& chain,
+                   const std::map<int, std::string>& renamed, const Names& variants = {}) {
+    int place = -1;
+    int last_number = 0;
+    char last_code = 0;
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        OEChem::OEResidue r = OEChem::OEAtomGetResidue(a);
+        if (r.GetExtChainID() != chain || r.IsHetAtom()) continue;
+        if (place < 0 || r.GetResidueNumber() != last_number || r.GetInsertCode() != last_code) {
+            ++place;
+            last_number = r.GetResidueNumber();
+            last_code = r.GetInsertCode();
+        }
+        const auto at = renamed.find(place);
+        const auto variant = variants.find(r.GetName());
+        if (at == renamed.end() && variant == variants.end()) continue;
+        r.SetName(at != renamed.end() ? at->second : variant->second);
+        OEChem::OEAtomSetResidue(a, r);
+    }
+}
 
 const std::vector<EntityEdit>& entity_edits() {
     static const std::vector<EntityEdit> EDITS = {
@@ -2350,6 +2396,98 @@ const std::vector<EntityEdit>& entity_edits() {
                  mol, [&](const OEChem::OEResidue& r) { return r.GetExtChainID() == chains[1]; });
          },
          false, false},
+        {'C', "a chain deleted and the next one called by its name, by hand",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             delete_atoms(
+                 mol, [&](const OEChem::OEResidue& r) { return r.GetExtChainID() == chains[2]; });
+             remove_pairs(mol, [&](const std::string& line) {
+                 return line.starts_with("SEQRES") && line[11] == chains[2][0];
+             });
+             call_chains_by_hand(mol, {{chains[3], chains[2]}});
+         },
+         false},
+        {'S', "the last two chains change names by hand",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             call_chains_by_hand(mol, {{chains[2], chains[3]}, {chains[3], chains[2]}});
+         },
+         false},
+        {'B', "the middle chains change names by hand",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             call_chains_by_hand(mol, {{chains[1], chains[2]}, {chains[2], chains[1]}});
+         },
+         false},
+        {'P', "a residue called by a protonation name",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             name_residues(mol, chains[0], {{5, "CYX"}});
+             name_residues(mol, chains[1], {{4, "HIP"}});
+         },
+         false, true, false},
+        {'T', "every cysteine and histidine called by a protonation name",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             for (const std::string& chain : chains)
+                 name_residues(mol, chain, {}, {{"CYS", "CYX"}, {"HIS", "HID"}});
+         },
+         false, true, false},
+        {'U', "a residue mutated",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             name_residues(mol, chains[0], {{2, "ALA"}});
+             name_residues(mol, chains[1], {{9, "ALA"}});
+         },
+         false, true, false},
+        {'V', "two residues mutated",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             name_residues(mol, chains[0], {{2, "ALA"}, {12, "TRP"}});
+         },
+         false, true, false},
+        {'G', "several residues in a row deleted",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             int first = 0;
+             for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+                 const OEChem::OEResidue& r = OEChem::OEAtomGetResidue(a);
+                 if (r.GetExtChainID() == chains.front() && !r.IsHetAtom()) {
+                     first = r.GetResidueNumber();
+                     break;
+                 }
+             }
+             delete_atoms(mol, [&](const OEChem::OEResidue& r) {
+                 return r.GetExtChainID() == chains.front() && r.GetResidueNumber() >= first + 7 &&
+                        r.GetResidueNumber() < first + 12;
+             });
+         },
+         false},
+        {'I', "a residue inserted",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             // A tryptophan of one atom beside the first C-alpha atom of the chain, under its
+             // number with an insertion code.
+             for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+                 OEChem::OEResidue r = OEChem::OEAtomGetResidue(a);
+                 if (r.GetExtChainID() != chains.front() || r.IsHetAtom() ||
+                     std::string(a->GetName()).find("CA") == std::string::npos)
+                     continue;
+                 std::array<float, 3> xyz{};
+                 mol.GetCoords(a, xyz.data());
+                 xyz[0] += 1.5F;
+                 OEChem::OEAtomBase* added = mol.NewAtom(6);
+                 added->SetName(" CA ");
+                 r.SetName("TRP");
+                 r.SetInsertCode('A');
+                 OEChem::OEAtomSetResidue(added, r);
+                 mol.SetCoords(added, xyz.data());
+                 break;
+             }
+         },
+         false, true, false},
+        {'K', "only the C-alpha atoms of a chain left, and a REMARK added",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+                 const OEChem::OEResidue& r = OEChem::OEAtomGetResidue(a);
+                 if (r.GetExtChainID() == chains.front() && !r.IsHetAtom() &&
+                     std::string(a->GetName()).find("CA") == std::string::npos)
+                     mol.DeleteAtom(a);
+             }
+             OEChem::OEAddPDBData(mol, "REMARK", " 999 EDITED");
+         },
+         false},
     };
     return EDITS;
 }
@@ -2405,7 +2543,7 @@ TEST_P(EntityOfAChain, IsTheSameWithLongAndWithOneCharacterNames) {
             OEChem::OEGraphMol mol(renamed[k]);
             edit.apply(mol, renamed_chains[k]);
             const Structure s = from_oemol(mol);
-            EXPECT_EQ(chains_that_misfit(s), "");
+            if (edit.names_as_sequenced) EXPECT_EQ(chains_that_misfit(s), "");
             found[k] = entities_of(s, original[k], edit.same_sequences);
         }
         EXPECT_EQ(found[0], found[1]) << what;
@@ -2477,6 +2615,195 @@ TEST(EntityOfALongChain, BlockThatDoesNotNameTheChainsLeavesThemToTheResidues) {
     ASSERT_NE(derived, nullptr);
     EXPECT_EQ(derived->strand_ids, std::vector<std::string>{"Cx"});
     EXPECT_TRUE(derived->sequence.empty());
+}
+
+TEST(EntityOfALongChain, ChainsCalledByHandAreReadAsWithOneCharacterNames) {
+    // Each case renames one chain, to a long name or to Q, and then edits by hand. A chain that
+    // the block no longer knows by its name has SEQRES, which says its entity as it does without
+    // a long name; and what is read is written so that a later edit reads it again.
+    struct Case {
+        const char* what;
+        const char* renamed;
+        std::function<void(OEChem::OEMolBase&, const std::string& name)> edit;
+        bool names_as_sequenced = true; ///< false where SEQRES gets a name no residue has
+    };
+    const auto mutate_seqres = [](OEChem::OEMolBase& mol, char chain) {
+        const std::vector<PdbRecord> records = pair_records(mol);
+        OEChem::OEClearPDBData(mol);
+        for (PdbRecord r : records) {
+            if (join_line(r).starts_with(std::string("SEQRES   1 ") + chain))
+                r.second.replace(13, 3, "ALA");
+            OEChem::OEAddPDBData(mol, r.first, r.second);
+        }
+    };
+    const std::vector<Case> cases = {
+        {"B called Z, the renamed chain removed", "A",
+         [](OEChem::OEMolBase& mol, const std::string& name) {
+             call_chains_by_hand(mol, {{"B", "Z"}});
+             io::remove_chains(mol, {name});
+         }},
+        {"B called Z, C removed", "A",
+         [](OEChem::OEMolBase& mol, const std::string&) {
+             call_chains_by_hand(mol, {{"B", "Z"}});
+             io::remove_chains(mol, {"C"});
+         }},
+        {"A and C change names, B removed", "D",
+         [](OEChem::OEMolBase& mol, const std::string&) {
+             call_chains_by_hand(mol, {{"A", "C"}, {"C", "A"}});
+             io::remove_chains(mol, {"B"});
+         }},
+        {"B and D change names, the renamed chain removed", "C",
+         [](OEChem::OEMolBase& mol, const std::string& name) {
+             call_chains_by_hand(mol, {{"B", "D"}, {"D", "B"}});
+             io::remove_chains(mol, {name});
+         }},
+        {"B called Z with another first residue in SEQRES", "A",
+         [&](OEChem::OEMolBase& mol, const std::string&) {
+             call_chains_by_hand(mol, {{"B", "Z"}});
+             mutate_seqres(mol, 'Z');
+         },
+         false},
+        {"B and D called Y and Z with another first residue in SEQRES", "A",
+         [&](OEChem::OEMolBase& mol, const std::string&) {
+             call_chains_by_hand(mol, {{"B", "Y"}, {"D", "Z"}});
+             mutate_seqres(mol, 'Y');
+             mutate_seqres(mol, 'Z');
+         },
+         false},
+    };
+    for (const Case& c : cases) {
+        SCOPED_TRACE(c.what);
+        std::array<std::vector<std::string>, 2> found;
+        for (std::size_t k = 0; k < 2; ++k) {
+            const std::string name = k == 0 ? std::string(c.renamed) + "-2" : "Q";
+            OEChem::OEGraphMol mol;
+            load_renamed_insulin({{c.renamed, name}}, mol);
+            c.edit(mol, name);
+            const Structure s = from_oemol(mol);
+            if (c.names_as_sequenced) EXPECT_EQ(chains_that_misfit(s), "") << name;
+            found[k] = entities_of(s, {{name, c.renamed}});
+        }
+        EXPECT_EQ(found[0], found[1]);
+    }
+}
+
+TEST(EntityOfALongChain, SequenceOfAnotherChainThatDoesNotFitIsNotTaken) {
+    // A-2 and C are alike, and only C has SEQRES. The caller gives C the SEQRES of D and leaves
+    // the atoms: what SEQRES now says of C is not the sequence of A-2, which parts from C as a
+    // chain with SEQRES of its own would.
+    OEChem::OEGraphMol mol;
+    load_renamed_insulin({{"A", "A-2"}}, mol);
+    const std::vector<PdbRecord> records = pair_records(mol);
+    const auto seqres_of = [](const PdbRecord& r, char chain) {
+        return join_line(r).starts_with("SEQRES") && r.second[5] == chain;
+    };
+    OEChem::OEClearPDBData(mol);
+    bool copied = false;
+    for (const PdbRecord& r : records) {
+        if (seqres_of(r, 'C')) continue;
+        if (seqres_of(r, 'D') && !copied) {
+            for (PdbRecord copy : records) {
+                if (!seqres_of(copy, 'D')) continue;
+                copy.second[5] = 'C';
+                OEChem::OEAddPDBData(mol, copy.first, copy.second);
+            }
+            copied = true;
+        }
+        OEChem::OEAddPDBData(mol, r.first, r.second);
+    }
+    const Structure s = from_oemol(mol);
+    // SEQRES was read.
+    ASSERT_TRUE(
+        std::none_of(s.extra_pdb_records.begin(), s.extra_pdb_records.end(),
+                     [](const PdbRecord& r) { return join_line(r).starts_with("SEQRES"); }));
+    const Entity* entity = entity_with(s, "A-2");
+    ASSERT_NE(entity, nullptr);
+    EXPECT_EQ(entity->strand_ids, std::vector<std::string>{"A-2"});
+    EXPECT_TRUE(entity->sequence.empty());
+    const Entity* sequenced = entity_with(s, "C");
+    ASSERT_NE(sequenced, nullptr);
+    EXPECT_EQ(sequenced->sequence.size(), 30u);
+    OEChem::OEGraphMol again;
+    to_oemol(s, 0, again);
+    EXPECT_EQ(strands_of(from_oemol(again)), strands_of(s));
+}
+
+/// 1BNA.pdb, two strands of one sequence, with SEQRES and without COMPND, once through from_oemol
+/// and to_oemol, with strand A called \p name.
+void load_renamed_dna(const std::string& name, OEChem::OEMolBase& mol) {
+    read_pdb(io::test::read_text_gz(fixture_path("1bna.pdb.gz")), mol);
+    remove_pairs(mol, [](const std::string& line) { return line.starts_with("COMPND"); });
+    const Structure settled = from_oemol(mol);
+    to_oemol(settled, 0, mol);
+    io::rename_chains(mol, {{"A", name}});
+}
+
+TEST(EntityOfALongChain, NucleicAcidStaysWithItsEntity) {
+    const std::vector<std::pair<const char*, std::function<void(OEChem::OEMolBase&)>>> edits = {
+        {"a REMARK added",
+         [](OEChem::OEMolBase& mol) { OEChem::OEAddPDBData(mol, "REMARK", " 999 EDITED"); }},
+        {"waters deleted",
+         [](OEChem::OEMolBase& mol) {
+             delete_atoms(mol, [](const OEChem::OEResidue& r) {
+                 return std::string(r.GetName()).find("HOH") != std::string::npos;
+             });
+         }},
+        {"a residue deleted",
+         [](OEChem::OEMolBase& mol) {
+             delete_atoms(mol, [](const OEChem::OEResidue& r) {
+                 return r.GetResidueNumber() == 5 && !r.IsHetAtom();
+             });
+         }},
+        {"a residue mutated",
+         [](OEChem::OEMolBase& mol) {
+             for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+                 OEChem::OEResidue r = OEChem::OEAtomGetResidue(a);
+                 if (r.GetResidueNumber() != 6 || r.IsHetAtom()) continue;
+                 r.SetName("DT");
+                 OEChem::OEAtomSetResidue(a, r);
+             }
+         }},
+    };
+    for (const auto& [what, edit] : edits) {
+        SCOPED_TRACE(what);
+        std::array<std::vector<std::string>, 2> found;
+        const std::array<std::string, 2> names = {"A-2", "Q"};
+        for (std::size_t k = 0; k < 2; ++k) {
+            OEChem::OEGraphMol mol;
+            load_renamed_dna(names[k], mol);
+            edit(mol);
+            found[k] = entities_of(from_oemol(mol), {{names[k], "A"}});
+        }
+        EXPECT_EQ(found[0], found[1]);
+        EXPECT_EQ(found[0],
+                  std::vector<std::string>{"{A B } 12: DC DG DC DG DA DA DT DT DC DG DC DG"});
+    }
+}
+
+TEST(EntityOfALongChain, NucleicAcidOfOtherNucleotidesIsDerivedAnew) {
+    // Nucleotides are compared by their names: a strand of other ones is not the one that the
+    // block recorded, although both are nucleic acids of one length.
+    OEChem::OEGraphMol mol;
+    load_renamed_dna("A-2", mol);
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        OEChem::OEResidue r = OEChem::OEAtomGetResidue(a);
+        // OEChem pads a short name.
+        const std::string name = r.GetName();
+        const bool cytosine = name.find("DC") != std::string::npos;
+        if (r.GetExtChainID() != "A-2" || (!cytosine && name.find("DG") == std::string::npos))
+            continue;
+        r.SetName(cytosine ? "DG" : "DC");
+        OEChem::OEAtomSetResidue(a, r);
+    }
+    const Structure s = from_oemol(mol);
+    const Entity* edited = entity_with(s, "A-2");
+    ASSERT_NE(edited, nullptr);
+    EXPECT_EQ(edited->strand_ids, std::vector<std::string>{"A-2"});
+    EXPECT_TRUE(edited->sequence.empty());
+    const Entity* other = entity_with(s, "B");
+    ASSERT_NE(other, nullptr);
+    EXPECT_EQ(other->strand_ids, std::vector<std::string>{"B"});
+    EXPECT_EQ(other->sequence.size(), 12u);
 }
 
 } // namespace

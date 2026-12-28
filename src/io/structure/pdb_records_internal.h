@@ -156,6 +156,15 @@ std::map<std::string, std::string> seqres_names(const Structure& s);
 /// them only to split a chain several entities list (spec 10.4).
 using SequenceHints = std::map<std::string, std::vector<std::string>>;
 
+/// \brief The SEQRES block of one chain.
+struct SeqresBlock {
+    std::string chain;
+    std::vector<std::string> names;
+};
+/// \brief The SEQRES blocks of \p records, which may hold other records too, in their order.
+/// None when a chain has two blocks: read_seq cannot read such records either.
+std::vector<SeqresBlock> seqres_blocks(const std::vector<PdbRecord>& records);
+
 void read_seq(const std::vector<PdbRecord>& records, Structure& s, const SequenceHints& hints = {});
 void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s,
                       const SequenceHints& hints);
