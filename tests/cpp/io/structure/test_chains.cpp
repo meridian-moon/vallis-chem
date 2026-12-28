@@ -2039,7 +2039,8 @@ TEST(LongChainIds, IdenticalChainsStayInOneEntity) {
         for (const Names& names : renamings) {
             const std::string a = names.at("A");
             const std::string c = names.count("C") != 0 ? names.at("C") : "C";
-            SCOPED_TRACE(std::string(id) + (sequenced ? " with SEQRES " : " ") + a + " " + c);
+            SCOPED_TRACE(::testing::Message()
+                         << id << (sequenced ? " with SEQRES " : " ") << a << " " << c);
             Structure renamed = read;
             structure::rename_chains(renamed, names);
             OEChem::OEGraphMol mol;
