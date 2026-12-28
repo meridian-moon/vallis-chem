@@ -183,7 +183,7 @@ TEST_F(FingerprintComparisonTest, IntegrationWithPDist) {
 }
 
 // SparseStorage is the only backend whose Data() is null, so it is the only one
-// that reaches TryPDist's fallback branch through the shared condensed_to_pair.
+// that reaches TryPDist's fallback branch through detail::condensed_to_pair_unchecked.
 TEST_F(FingerprintComparisonTest, IntegrationWithPDistSparseStorage) {
     FingerprintComparison comparison(mols_);
 

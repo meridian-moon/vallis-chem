@@ -65,7 +65,7 @@ bool is_fitted_metric(const std::string& metric) {
 
 /// Resolve the numeric subset of the requested selection, recording the rest.
 ///
-/// The non-numeric branch is reserved, not live. the distance module counts Bool, Int
+/// The non-numeric branch is reserved, not live: the distance module counts Bool, Int
 /// and Float as numeric, and every source make_descriptor_calculator can build
 /// emits only those kinds, so no schema reaches the branch and no test can
 /// drive it -- it is untested because it is unreachable, not because it was
