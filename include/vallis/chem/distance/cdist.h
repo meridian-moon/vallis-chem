@@ -45,8 +45,12 @@ struct CDistOptions {
  * :param output: Pre-allocated array of size n_a * (comparison.Size() - n_a).
  * :param options: Threading, chunking, cutoff, and progress options.
  * :raises ComparisonError: If ``n_a`` is larger than ``comparison.Size()``, or
- *     if ``options.cutoff > 0`` and the comparison reports similarities. Both
- *     are refused before anything is written to ``output``.
+ *     if ``options.cutoff > 0`` and the comparison reports similarities.
+ * :raises std::overflow_error: If n_a * (comparison.Size() - n_a) exceeds what
+ *     size_t can represent; the message names both counts.
+ *
+ * Each of these is refused before the bulk hook, any progress call, or any
+ * write to ``output``.
  */
 void cdist(Comparison& comparison, std::size_t n_a, double* output,
            const CDistOptions& options = {});

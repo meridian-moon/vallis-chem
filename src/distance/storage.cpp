@@ -6,6 +6,7 @@
 #include "vallis/chem/distance/storage.h"
 
 #include "storage_overflow.h"
+#include "vallis/chem/distance/condensed_index.h"
 #include "vallis/chem/distance/error.h"
 
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #ifdef _WIN32
 // Win32 has no POSIX mmap; use CreateFileMapping + MapViewOfFile instead.
@@ -172,38 +174,28 @@ namespace detail {
 
 // Declared in storage_overflow.h, which is where its contract is written.
 std::size_t checked_pair_count(std::size_t n, const char* backend) {
-    if (n < 2) {
-        return 0;
-    }
-    // Exactly one of {n, n - 1} is even, so halve that one before multiplying.
-    // Testing n * (n - 1) against SIZE_MAX directly would need the product
-    // this check exists to avoid, and dividing SIZE_MAX by n then doubling
-    // loses the remainder. That form accepts the same counts this one does,
-    // since the byte check below refuses everything between them anyway; what
-    // it gets wrong is the diagnosis, reporting a count near the ceiling as
-    // having too many pairs when what it has is too many bytes.
-    const bool n_even = (n % 2 == 0);
-    const std::size_t a = n_even ? n / 2 : n;
-    const std::size_t b = n_even ? n - 1 : (n - 1) / 2;
-    if (a > std::numeric_limits<std::size_t>::max() / b) {
+    // The pair count is condensed_index.h's, so the backends and the index
+    // helpers agree on which n has one.
+    const std::optional<std::size_t> pairs = condensed_pair_count(n);
+    if (!pairs) {
         throw std::overflow_error(std::string(backend) + ": sample count " + std::to_string(n) +
                                   " has more pairs than size_t can hold");
     }
-    const std::size_t pairs = a * b;
     // A pair count that fits can still have a byte count that does not, and
     // that product is the one the allocation actually uses.
-    if (pairs > std::numeric_limits<std::size_t>::max() / sizeof(double)) {
+    if (*pairs > std::numeric_limits<std::size_t>::max() / sizeof(double)) {
         throw std::overflow_error(std::string(backend) + ": sample count " + std::to_string(n) +
                                   " needs more than size_t bytes of storage");
     }
-    return pairs;
+    return *pairs;
 }
 
 // Declared in storage_overflow.h, which is where its contract is written.
 void check_condensed_product(std::size_t n, const char* backend) {
-    // n * (n - 1) fits exactly when n - 1 <= SIZE_MAX / n, the division
-    // rounding down; testing the product directly would need the product.
-    if (n > 1 && n - 1 > std::numeric_limits<std::size_t>::max() / n) {
+    // n * (n - 1) is twice the pair count, so it fits exactly when the pair
+    // count fits and is at most SIZE_MAX / 2, the division rounding down.
+    const std::optional<std::size_t> pairs = condensed_pair_count(n);
+    if (!pairs || *pairs > std::numeric_limits<std::size_t>::max() / 2) {
         throw std::overflow_error(std::string(backend) + ": sample count " + std::to_string(n) +
                                   " is too large for condensed index arithmetic in size_t");
     }
@@ -363,12 +355,14 @@ MMapStorage::MMapStorage(const std::string& path, std::size_t n)
             restored = SetFilePointerEx(fh, old_size, nullptr, FILE_BEGIN) && SetEndOfFile(fh);
         }
         CloseHandle(fh);
+        bool removed = true;
         if (created) {
-            DeleteFileA(path.c_str());
+            removed = DeleteFileA(path.c_str()) != 0;
         }
         return StorageError(std::string("MMapStorage: Failed to ") + step + " " + path + ": " +
                             win32_error_message(error) +
-                            (restored ? "" : "; its former size could not be restored"));
+                            (restored ? "" : "; its former size could not be restored") +
+                            (removed ? "" : "; the partly written file could not be removed"));
     };
 
     LARGE_INTEGER size_on_disk;
@@ -496,15 +490,17 @@ MMapStorage::MMapStorage(const std::string& path, std::size_t n)
             munmap(data_, file_size_);
         }
         bool restored = true;
+        bool removed = true;
         if (created) {
-            unlink(path.c_str());
+            removed = unlink(path.c_str()) == 0;
         } else if (resized && existing_size < file_size_) {
             restored = ftruncate(fd_, static_cast<off_t>(existing_size)) == 0;
         }
         close(fd_);
         return StorageError(std::string("MMapStorage: Failed to ") + step + " " + path + ": " +
                             std::strerror(error) +
-                            (restored ? "" : "; its former size could not be restored"));
+                            (restored ? "" : "; its former size could not be restored") +
+                            (removed ? "" : "; the partly written file could not be removed"));
     };
 
     // Check existing file size

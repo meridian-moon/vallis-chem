@@ -8,8 +8,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "thread_pool.h"
@@ -26,6 +29,13 @@ void cdist(Comparison& comparison, std::size_t n_a, double* output, const CDistO
         throw ComparisonError("cdist split index is out of range");
     }
     const std::size_t n_b = n_total - n_a;
+    // A wrapped product would score only the pairs below it, or none, and
+    // report that as the whole run.
+    if (n_b != 0 && n_a > std::numeric_limits<std::size_t>::max() / n_b) {
+        throw std::overflow_error("cdist: split of " + std::to_string(n_total) + " items at " +
+                                  std::to_string(n_a) + " gives " + std::to_string(n_a) + " x " +
+                                  std::to_string(n_b) + " pairs, more than size_t can hold");
+    }
     const std::size_t total_pairs = n_a * n_b;
 
     // A positive cutoff zeroes every value above it, which for a similarity

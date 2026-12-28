@@ -38,7 +38,8 @@ namespace vallis::chem::distance::detail {
  *
  * :param n: Number of items the backend was asked to store.
  * :param backend: Storage class name, used in the message.
- * :returns: n * (n - 1) / 2, which is 0 for fewer than two items.
+ * :returns: n * (n - 1) / 2, which is 0 for fewer than two items, as
+ *     condensed_index.h's detail::condensed_pair_count computes it.
  * :raises std::overflow_error: If that pair count, or the byte count it
  *     implies, exceeds what size_t can represent.
  */
@@ -47,13 +48,13 @@ std::size_t checked_pair_count(std::size_t n, const char* backend);
 /**
  * @brief Refuse a sample count too large for the condensed index arithmetic.
  *
- * The condensed formulas multiply before they divide, and each forms a product
- * no larger than n * (n - 1): the pair count n * (n - 1) / 2, the condensed
- * index n * i - i * (i + 1) / 2 + j - i - 1, condensed_to_pair's range check
- * and row search, and pdist's pair total. checked_pair_count bounds only the
- * quotient. That is enough for the contiguous backends, whose byte check
- * refuses every n large enough for the product to wrap. SparseStorage
- * allocates nothing per pair, so nothing else bounds its n.
+ * The storages' condensed formulas multiply before they divide, and each forms
+ * a product no larger than n * (n - 1): NumPairs' n * (n - 1) / 2, the
+ * condensed index n * i - i * (i + 1) / 2 + j - i - 1, and pdist's pair total.
+ * (condensed_index.h halves before it multiplies and checks its own n.)
+ * checked_pair_count bounds only the quotient. That is enough for the contiguous backends, whose
+ * byte check refuses every n large enough for the product to wrap. SparseStorage allocates nothing
+ * per pair, so nothing else bounds its n.
  *
  * :param n: Number of items the backend was asked to store.
  * :param backend: Storage class name, used in the message.

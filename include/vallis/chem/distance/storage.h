@@ -181,8 +181,9 @@ public:
      * was not extended has holes, or when the file system compresses the zeros
      * or copies blocks on write.
      *
-     * When the constructor fails, it removes the file if it created it. A file
-     * that existed before stays. One that was being extended gets its former
+     * When the constructor fails, it removes the file if it created it, and the
+     * message says so when the file cannot be removed. A file that existed
+     * before stays. One that was being extended gets its former
      * size back, and its values are intact unless the failure came in the last
      * step, which overwrites them with zeros; the message says so when the
      * former size cannot be given back. One that was cut stays cut.

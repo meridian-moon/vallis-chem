@@ -5,10 +5,12 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -225,6 +227,117 @@ TEST_F(CDistTest, ASplitAtEitherEndHasNoPairs) {
         TableComparison comparison(N, false, bulk);
         EXPECT_NO_THROW(cdist(comparison, 0, nullptr));
         EXPECT_NO_THROW(cdist(comparison, N, nullptr));
+    }
+}
+
+namespace {
+
+/// Thrown by HugeComparison::Compare, so a run that got past the checks shows
+/// it without scoring 2^64 pairs.
+class CompareCalled : public std::runtime_error {
+public:
+    CompareCalled() : std::runtime_error("Compare was called") {}
+};
+
+/// Stands in for more items than any test could score. Compare throws
+/// CompareCalled; with ``bulk``, TryCDist records the split it was given and
+/// claims the run without writing anything.
+class HugeComparison : public Comparison {
+public:
+    HugeComparison(std::size_t size, bool bulk)
+        : size_(size), bulk_(bulk), bulk_splits_(std::make_shared<std::vector<std::size_t>>()) {}
+
+    double Compare(std::size_t, std::size_t) override { throw CompareCalled(); }
+
+    bool TryCDist(std::size_t n_a, double*, const CDistOptions&) override {
+        if (!bulk_) {
+            return false;
+        }
+        bulk_splits_->push_back(n_a);
+        return true;
+    }
+
+    std::unique_ptr<Comparison> Clone() const override {
+        return std::make_unique<HugeComparison>(*this);
+    }
+
+    std::size_t Size() const override { return size_; }
+    std::string ComparisonName() const override { return "huge"; }
+
+    const std::vector<std::size_t>& BulkSplits() const { return *bulk_splits_; }
+
+private:
+    std::size_t size_;
+    bool bulk_;
+    std::shared_ptr<std::vector<std::size_t>> bulk_splits_;
+};
+
+constexpr std::size_t TWO_32 = std::size_t{1} << 32;
+
+} // namespace
+
+TEST_F(CDistTest, APairCountPastSizeMaxThrows) {
+    if (sizeof(std::size_t) != 8) {
+        GTEST_SKIP() << "the boundary constants are for a 64-bit size_t";
+    }
+    // 2^32 x 2^32 wraps to 0, which returned success having scored nothing;
+    // (2^32 + 1) x (2^32 + 1) wraps to 2^33 + 1, which scored that many pairs
+    // and reported them as the whole run.
+    struct Case {
+        std::size_t size;
+        std::size_t n_a;
+        const char* message;
+    };
+    const std::array<Case, 2> cases = {{
+        {2 * TWO_32, TWO_32,
+         "cdist: split of 8589934592 items at 4294967296 gives 4294967296 x 4294967296 pairs, "
+         "more than size_t can hold"},
+        {2 * TWO_32 + 2, TWO_32 + 1,
+         "cdist: split of 8589934594 items at 4294967297 gives 4294967297 x 4294967297 pairs, "
+         "more than size_t can hold"},
+    }};
+    for (const bool bulk : {false, true}) {
+        for (const Case& c : cases) {
+            SCOPED_TRACE(testing::Message() << "bulk = " << bulk << ", n_a = " << c.n_a);
+            HugeComparison comparison(c.size, bulk);
+            std::vector<double> output(4, -1.0);
+            std::size_t progress_calls = 0;
+            CDistOptions opts;
+            opts.num_threads = 1;
+            opts.progress = [&](std::size_t, std::size_t) { ++progress_calls; };
+            try {
+                cdist(comparison, c.n_a, output.data(), opts);
+                ADD_FAILURE() << "Expected std::overflow_error";
+            } catch (const std::overflow_error& e) {
+                EXPECT_STREQ(e.what(), c.message);
+            }
+            EXPECT_TRUE(comparison.BulkSplits().empty());
+            EXPECT_EQ(progress_calls, 0u);
+            for (const double value : output) {
+                EXPECT_EQ(value, -1.0);
+            }
+        }
+    }
+}
+
+TEST_F(CDistTest, TheLargestSplitsThatFitRun) {
+    if (sizeof(std::size_t) != 8) {
+        GTEST_SKIP() << "the boundary constants are for a 64-bit size_t";
+    }
+    // Either side of the middle of 2^33 items, the pair count is 2^64 - 1.
+    for (const std::size_t n_a : {TWO_32 - 1, TWO_32 + 1}) {
+        SCOPED_TRACE(testing::Message() << "n_a = " << n_a);
+        std::vector<double> output(4, -1.0);
+        CDistOptions opts;
+        opts.num_threads = 1;
+
+        HugeComparison bulk(2 * TWO_32, true);
+        EXPECT_NO_THROW(cdist(bulk, n_a, output.data(), opts));
+        EXPECT_EQ(bulk.BulkSplits(), std::vector<std::size_t>{n_a});
+
+        // The generic loop starts scoring, which is as far as a test can follow it.
+        HugeComparison generic(2 * TWO_32, false);
+        EXPECT_THROW(cdist(generic, n_a, output.data(), opts), CompareCalled);
     }
 }
 
