@@ -2161,4 +2161,322 @@ TEST(LongChainIds, HetFingerprintGoesWithTheResidues) {
     }
 }
 
+// --- the entity of a chain after an edit, with long and with one-character names
+// ------------------------------------------------------------------------------
+
+/// One source of the matrix: a file, the families its header has, the chains that get a name, and
+/// the edits to make.
+struct EntityCase {
+    const char* source;   ///< 4INS_pdb, 4INS_cif, 4INS_sorted or 1IGT
+    const char* header;   ///< COMPND_SEQRES, SEQRES, COMPND or none
+    const char* renaming; ///< one, two (alike) or all
+    const char* edits;    ///< EntityEdit::key of each
+    bool earlier_pairs;   ///< also with pairs as an earlier version stored them
+};
+
+std::string name_of(const EntityCase& c) {
+    return std::string(c.source) + "_" + c.header + "_" + c.renaming;
+}
+
+void PrintTo(const EntityCase& c, std::ostream* out) { *out << name_of(c); }
+
+/// The matrix, thinned where cases repeat each other: every edit where only SEQRES says which
+/// chains are alike, since only there a chain with a long id has no record of its own, and the
+/// edits that move or remove chains elsewhere.
+std::vector<EntityCase> entity_cases() {
+    return {
+        {"4INS_pdb", "SEQRES", "one", "FMLWRDA", false},
+        {"4INS_pdb", "SEQRES", "two", "FMLWRDA", true},
+        {"4INS_pdb", "SEQRES", "all", "FMLWRDA", false},
+        {"4INS_sorted", "SEQRES", "two", "FW", false},
+        {"4INS_pdb", "COMPND_SEQRES", "two", "FMWA", false},
+        {"4INS_pdb", "COMPND", "all", "FWR", false},
+        {"4INS_pdb", "none", "two", "MWD", false},
+        {"4INS_cif", "COMPND_SEQRES", "all", "FWA", false},
+        {"4INS_cif", "none", "two", "MRD", false},
+        // 1IGT has no water, and is slow.
+        {"1IGT", "SEQRES", "two", "F", false},
+    };
+}
+
+/// 4INS.pdb with the waters and ligands of each chain right after its residues.
+std::string insulin_sorted_by_chain() {
+    std::istringstream in(
+        io::test::read_text_gz(std::string(VALLIS_IO_TEST_DATA_DIR) + "/4INS.pdb"));
+    std::string header;
+    std::map<char, std::string> atoms;
+    for (std::string line; std::getline(in, line);) {
+        if (line.starts_with("ATOM  ") || line.starts_with("HETATM")) {
+            atoms[line[21]] += line + "\n";
+        } else if (atoms.empty()) {
+            header += line + "\n";
+        }
+    }
+    for (const auto& [chain, lines] : atoms) header += lines;
+    return header + "END\n";
+}
+
+/// The molecule of \p c, once through from_oemol and to_oemol, so that it has a block.
+void load_entity_case(const EntityCase& c, OEChem::OEMolBase& mol) {
+    const std::string source = c.source;
+    if (source == "4INS_sorted") {
+        read_pdb(insulin_sorted_by_chain(), mol);
+    } else if (source == "4INS_cif") {
+        load("cif", mol);
+    } else {
+        load_molecule(source.substr(0, 4), mol);
+    }
+    const std::string header = c.header;
+    remove_pairs(mol, [&header](const std::string& line) {
+        return (line.starts_with("COMPND") && header.find("COMPND") == std::string::npos) ||
+               (line.starts_with("SEQRES") && header.find("SEQRES") == std::string::npos);
+    });
+    const Structure settled = from_oemol(mol);
+    to_oemol(settled, 0, mol);
+}
+
+/// The chains and the sequence of each entity that has either, with the chains under the names
+/// \p original gives them, in one order. Without the sequences when not \p with_sequences.
+std::vector<std::string> entities_of(const Structure& s, const Names& original,
+                                     bool with_sequences = true) {
+    std::vector<std::string> out;
+    for (const Entity& e : s.entities) {
+        if (e.strand_ids.empty() && e.sequence.empty()) continue;
+        std::set<std::string> chains;
+        for (const std::string& chain : e.strand_ids) {
+            const auto name = original.find(chain);
+            chains.insert(name == original.end() ? chain : name->second);
+        }
+        std::string text = "{";
+        for (const std::string& chain : chains) text.append(chain).append(" ");
+        text.append("}");
+        if (with_sequences) {
+            text.append(" ").append(std::to_string(e.sequence.size())).append(":");
+            for (const std::string& residue : e.sequence) text.append(" ").append(residue);
+        }
+        out.push_back(std::move(text));
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+/// The chains whose polymer residues do not fit the sequence of their entity, or that it does not
+/// list. Empty when every chain has the entity it belongs to.
+std::string chains_that_misfit(const Structure& s) {
+    std::set<std::string> out;
+    for (const Chain& c : s.models[0].chains) {
+        for (const Residue& r : c.residues) {
+            const auto e = std::find_if(s.entities.begin(), s.entities.end(),
+                                        [&r](const Entity& x) { return x.id == r.entity_id; });
+            if (e == s.entities.end()) {
+                out.insert(c.auth_id + " (no entity)");
+                continue;
+            }
+            if (e->type != "polymer") continue;
+            if (std::find(e->strand_ids.begin(), e->strand_ids.end(), c.auth_id) ==
+                e->strand_ids.end())
+                out.insert(c.auth_id + " (not listed by entity " + e->id + ")");
+            if (e->sequence.empty()) continue;
+            const int n = r.label_seq_id.value_or(0);
+            if (n < 1 || std::cmp_greater(n, e->sequence.size()) ||
+                e->sequence[static_cast<std::size_t>(n - 1)] != r.name)
+                out.insert(c.auth_id + " (sequence of entity " + e->id + ")");
+        }
+    }
+    std::string text;
+    for (const std::string& chain : out) text.append(chain).append("; ");
+    return text;
+}
+
+/// An edit of a molecule whose polymer chains are \p chains, in the order of the file.
+struct EntityEdit {
+    char key;
+    const char* name;
+    std::function<void(OEChem::OEMolBase&, const std::vector<std::string>& chains)> apply;
+    bool with_earlier_pairs; ///< whether pairs as an earlier version stored them are worth a run
+    /// False where the pairs keep the SEQRES of a chain without atoms, which cannot be read then:
+    /// with one-character names every sequence goes, and an entity whose chains all have long ids
+    /// keeps the one of the block, which no pair could say.
+    bool same_sequences = true;
+};
+
+const std::vector<EntityEdit>& entity_edits() {
+    static const std::vector<EntityEdit> EDITS = {
+        {'F', "remove_chains of the first chain",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             io::remove_chains(mol, {chains.front()});
+         },
+         true},
+        {'M', "remove_chains of a middle chain",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             io::remove_chains(mol, {chains[1]});
+         },
+         false},
+        {'L', "remove_chains of the last chain",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             io::remove_chains(mol, {chains.back()});
+         },
+         false},
+        {'W', "waters deleted",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>&) {
+             delete_atoms(mol, [](const OEChem::OEResidue& r) {
+                 return std::string(r.GetName()).find("HOH") != std::string::npos;
+             });
+         },
+         true},
+        {'R', "a REMARK added",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>&) {
+             OEChem::OEAddPDBData(mol, "REMARK", " 999 EDITED");
+         },
+         true},
+        {'D', "a residue deleted",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             int number = 0;
+             for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+                 const OEChem::OEResidue& r = OEChem::OEAtomGetResidue(a);
+                 if (r.GetExtChainID() == chains.front() && !r.IsHetAtom()) {
+                     number = r.GetResidueNumber() + 3;
+                     break;
+                 }
+             }
+             delete_atoms(mol, [&](const OEChem::OEResidue& r) {
+                 return r.GetExtChainID() == chains.front() && r.GetResidueNumber() == number;
+             });
+         },
+         false},
+        {'A', "the atoms of a chain deleted",
+         [](OEChem::OEMolBase& mol, const std::vector<std::string>& chains) {
+             delete_atoms(
+                 mol, [&](const OEChem::OEResidue& r) { return r.GetExtChainID() == chains[1]; });
+         },
+         false, false},
+    };
+    return EDITS;
+}
+
+class EntityOfAChain : public ::testing::TestWithParam<EntityCase> {};
+
+TEST_P(EntityOfAChain, IsTheSameWithLongAndWithOneCharacterNames) {
+    // A chain keeps its entity through an edit whatever it is called: a name that no PDB record
+    // can hold must give the chains and sequences that a one-character name gives.
+    const EntityCase& c = GetParam();
+    OEChem::OEGraphMol source;
+    load_entity_case(c, source);
+    std::vector<std::string> chains;
+    {
+        const Structure s = from_oemol(source);
+        for (const Chain& chain : s.models[0].chains) {
+            const bool polymer = std::any_of(chain.residues.begin(), chain.residues.end(),
+                                             [](const Residue& r) { return !r.het; });
+            if (polymer && std::find(chains.begin(), chains.end(), chain.auth_id) == chains.end())
+                chains.push_back(chain.auth_id);
+        }
+        ASSERT_EQ(chains_that_misfit(s), "");
+    }
+    ASSERT_EQ(chains.size(), 4u);
+    // Chains 0 and 2 are alike in both files.
+    const std::string renaming = c.renaming;
+    const std::size_t step = renaming == "all" ? 1 : 2;
+    const std::size_t count = renaming == "one" ? 1 : renaming == "two" ? 2 : 4;
+    const std::array<const char*, 4> suffixes = {"-2", "x", "10", "d"};
+    const std::array<const char*, 4> letters = {"Q", "Z", "Y", "X"};
+    // [0] the long names, [1] the one-character names.
+    std::array<Names, 2> names;
+    std::array<Names, 2> original;
+    std::array<std::vector<std::string>, 2> renamed_chains = {chains, chains};
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::string& chain = chains[i * step];
+        const std::array<std::string, 2> to = {chain + suffixes[i * step], letters[i * step]};
+        for (std::size_t k = 0; k < 2; ++k) {
+            names[k][chain] = to[k];
+            original[k][to[k]] = chain;
+            renamed_chains[k][i * step] = to[k];
+        }
+    }
+    std::array<OEChem::OEGraphMol, 2> renamed = {source, source};
+    for (std::size_t k = 0; k < 2; ++k) io::rename_chains(renamed[k], names[k]);
+
+    for (const EntityEdit& edit : entity_edits()) {
+        if (std::string(c.edits).find(edit.key) == std::string::npos) continue;
+        const std::string what = edit.name;
+        std::array<std::vector<std::string>, 2> found;
+        for (std::size_t k = 0; k < 2; ++k) {
+            SCOPED_TRACE(what + (k == 0 ? ", long names" : ", one-character names"));
+            OEChem::OEGraphMol mol(renamed[k]);
+            edit.apply(mol, renamed_chains[k]);
+            const Structure s = from_oemol(mol);
+            EXPECT_EQ(chains_that_misfit(s), "");
+            found[k] = entities_of(s, original[k], edit.same_sequences);
+        }
+        EXPECT_EQ(found[0], found[1]) << what;
+
+        if (!edit.with_earlier_pairs || !c.earlier_pairs) continue;
+        SCOPED_TRACE(what + ", pairs of an earlier version");
+        OEChem::OEGraphMol old(renamed[0]);
+        use_pairs_of_earlier_versions(old, from_oemol(old));
+        edit.apply(old, renamed_chains[0]);
+        const Structure s = from_oemol(old);
+        EXPECT_EQ(chains_that_misfit(s), "");
+        EXPECT_EQ(entities_of(s, original[0]), found[1]);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Matrix, EntityOfAChain, ::testing::ValuesIn(entity_cases()),
+                         [](const auto& test) { return name_of(test.param); });
+
+/// 4INS.pdb without COMPND, once through from_oemol and to_oemol, with \p names.
+void load_renamed_insulin(const Names& names, OEChem::OEMolBase& mol) {
+    load_entity_case({"4INS_pdb", "SEQRES", "", "", false}, mol);
+    io::rename_chains(mol, names);
+}
+
+TEST(EntityOfALongChain, ChainThatIsAnotherOneByNowIsDerivedAnew) {
+    // The block says which chains each entity had. Two of them changed places since, without
+    // rename_chains, so the residues of each are not in the sequence its name stands for.
+    OEChem::OEGraphMol mol;
+    load_renamed_insulin({{"A", "A-2"}, {"B", "Bx"}, {"C", "C10"}, {"D", "Dd"}}, mol);
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        OEChem::OEResidue r = OEChem::OEAtomGetResidue(a);
+        const std::string chain = r.GetExtChainID();
+        if (chain != "Bx" && chain != "C10") continue;
+        r.SetExtChainID(chain == "Bx" ? "C10" : "Bx");
+        OEChem::OEAtomSetResidue(a, r);
+    }
+    const Structure s = from_oemol(mol);
+    EXPECT_EQ(chains_that_misfit(s), "");
+    for (const auto& [chain, length] :
+         {std::pair{"A-2", 21u}, std::pair{"Dd", 30u}, std::pair{"Bx", 0u}, std::pair{"C10", 0u}}) {
+        SCOPED_TRACE(chain);
+        const Entity* entity = entity_with(s, chain);
+        ASSERT_NE(entity, nullptr);
+        EXPECT_EQ(entity->strand_ids, std::vector<std::string>{chain});
+        EXPECT_EQ(entity->sequence.size(), length);
+    }
+}
+
+TEST(EntityOfALongChain, BlockThatDoesNotNameTheChainsLeavesThemToTheResidues) {
+    // A block written before the chains of sequenced entities were recorded: SEQRES names the
+    // chains it can, and the others are alike by their residues, without a sequence.
+    OEChem::OEGraphMol mol;
+    load_renamed_insulin({{"A", "A-2"}, {"C", "Cx"}}, mol);
+    std::string block = OEChem::OEGetMMCIFData(mol);
+    const std::size_t begin = block.find("loop_\n_vallis_entity_atom_chains.");
+    ASSERT_NE(begin, std::string::npos) << block;
+    block.erase(begin, block.find("#\n", begin) + 2 - begin);
+    OEChem::OESetMMCIFData(mol, block);
+    ASSERT_EQ(strands_of(from_oemol(mol)), (Strands{{"A-2", "Cx"}, {"B", "D"}}));
+
+    delete_atoms(mol, [](const OEChem::OEResidue& r) { return r.GetExtChainID() == "A-2"; });
+    const Structure s = from_oemol(mol);
+    EXPECT_EQ(chains_that_misfit(s), "");
+    const Entity* sequenced = entity_with(s, "B");
+    ASSERT_NE(sequenced, nullptr);
+    EXPECT_EQ(sequenced->strand_ids, (std::vector<std::string>{"B", "D"}));
+    EXPECT_EQ(sequenced->sequence.size(), 30u);
+    const Entity* derived = entity_with(s, "Cx");
+    ASSERT_NE(derived, nullptr);
+    EXPECT_EQ(derived->strand_ids, std::vector<std::string>{"Cx"});
+    EXPECT_TRUE(derived->sequence.empty());
+}
+
 } // namespace

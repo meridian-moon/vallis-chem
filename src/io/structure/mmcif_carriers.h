@@ -424,7 +424,8 @@ public:
     /// \brief Entity id -> the author chains `_vallis_entity_atom_chains`
     /// recorded as holding the entity's atoms when the OEChem block was
     /// written (spec 10.3); an empty list for a null value. Empty for a block
-    /// without the category, which 0.7.2 and older wrote.
+    /// without the category, which 0.7.2 and older wrote. The rows are those of
+    /// entity_atom_chains_table: sequenced entities have one only beside a long chain id.
     std::map<std::string, std::vector<std::string>> EntityAtomChains() const;
 
     /// \brief Label component id -> the name the OEChem block's SEQRES pairs

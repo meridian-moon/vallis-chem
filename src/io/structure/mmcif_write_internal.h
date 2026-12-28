@@ -101,6 +101,12 @@ OutTable plain_table(const std::string& category, const std::vector<Row>& rows);
 /// the block names such an entity's atomless strands, and from_oemol reads
 /// no atoms from the block, so it needs this to tell an unedited strand list from
 /// one whose atoms moved.
+///
+/// When a polymer chain has an id longer than one character, the sequenced entities without
+/// COMPND tokens have a row too. The block otherwise ties such an entity to its chains through
+/// the subchains of the residues alone, which from_oemol names by their place in the molecule, and
+/// SEQRES pairs cannot name the chain. So after an edit of the residues only this row says, by
+/// author id, which entity the chain had.
 OutTable entity_atom_chains_table(const Structure& s);
 
 /// \brief `_vallis_seqres_names` for the OEChem MMCIF block (spec 10.5): one

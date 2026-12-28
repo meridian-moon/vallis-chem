@@ -1097,20 +1097,56 @@ bool rederive_label_ids(const ParsedMetadata& parsed, const std::vector<PdbRecor
     return false;
 }
 
-/// The strand ids that the molecule's MMCIF block gives its tokenless polymer entities. A block of
-/// derived label ids leaves the lists to the residues of the entities, and those of \p model have
-/// no label ids, so it is read against ones that have.
-EntityChains strands_of_block(const ParsedMetadata& parsed, const std::vector<Entity>& entities,
-                              const Built& b, const Model& model) {
-    Structure labelled;
-    labelled.models = {model};
-    label_from_block(entities, b, labelled.models);
-    parsed.ReadInto(labelled);
-    EntityChains out;
-    for (Entity& e : labelled.entities) {
-        if (is_polymer_entity(e) && e.compnd.empty()) out.emplace(e.id, std::move(e.strand_ids));
+/// True when nothing in the polymer residues of author chain \p chain speaks against \p sequence,
+/// that of the entity the MMCIF block gave the chain: they appear in it in their order, under the
+/// names \p seqres_names gives its entries (label id -> author name), or the chain has none.
+bool fits_block_sequence(Model& model, const Built& b, const std::string& chain,
+                         const std::vector<std::string>& sequence,
+                         const std::map<std::string, std::string>& seqres_names) {
+    std::vector<Residue*> residues;
+    for (std::size_t ci = 0; ci < model.chains.size(); ++ci) {
+        if (model.chains[ci].auth_id != chain) continue;
+        for (std::size_t ri = 0; ri < model.chains[ci].residues.size(); ++ri) {
+            if (b.kind[ci][ri] == Kind::POLYMER) residues.push_back(&model.chains[ci].residues[ri]);
+        }
     }
-    return out;
+    if (residues.empty()) return true;
+    std::vector<std::string> names = sequence;
+    for (std::string& name : names) {
+        const auto author = seqres_names.find(name);
+        if (author != seqres_names.end()) name = author->second;
+    }
+    return !align_to_sequence(residues, names).empty();
+}
+
+/// Adds to \p listed, the strand lists of the tokenless polymer entities of \p s, the chains that
+/// \p recorded says had the atoms of each (ParsedMetadata::EntityAtomChains) and that still have
+/// polymer residues, and takes out those that have none any more, as strands_after_move does.
+void add_recorded_chains(const Structure& s, const Built& b, const EntityChains& recorded,
+                         EntityChains& listed) {
+    const std::vector<Chain>& chains = s.models[0].chains;
+    std::set<std::string> polymers;
+    bool null_is_blank = true;
+    for (std::size_t ci = 0; ci < chains.size(); ++ci) {
+        null_is_blank = null_is_blank && chains[ci].auth_id != BLANK_CHAIN_NAME;
+        if (std::find(b.kind[ci].begin(), b.kind[ci].end(), Kind::POLYMER) != b.kind[ci].end())
+            polymers.insert(chains[ci].auth_id);
+    }
+    for (const Entity& e : s.entities) {
+        const auto row = recorded.find(e.id);
+        if (!is_polymer_entity(e) || !e.compnd.empty() || row == recorded.end()) continue;
+        std::vector<std::string> had_atoms = row->second;
+        if (null_is_blank) null_to_blank(had_atoms);
+        std::vector<std::string>& list = listed[e.id];
+        std::erase_if(list, [&](const std::string& c) {
+            return polymers.count(c) == 0 &&
+                   std::find(had_atoms.begin(), had_atoms.end(), c) != had_atoms.end();
+        });
+        for (const std::string& c : had_atoms) {
+            if (polymers.count(c) != 0 && std::find(list.begin(), list.end(), c) == list.end())
+                list.push_back(c);
+        }
+    }
 }
 
 /// The entries of \p components whose entity \p s describes: the kept
@@ -1455,7 +1491,16 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
     // does. The pass-2 seed below needs the same membership to tell atomless
     // chains apart.
     const bool polymers_labelled = polymer_labelled(built);
-    if (parsed && polymers_labelled) recorded = parsed->EntityAtomChains();
+    // Every row of the block: the author chains that had the atoms of an entity. The rule is for
+    // the unsequenced entities, the only ones with a row unless a chain id is long.
+    EntityChains block_chains;
+    if (parsed) block_chains = parsed->EntityAtomChains();
+    if (polymers_labelled) {
+        recorded = block_chains;
+        for (const Entity& e : s.entities) {
+            if (!e.sequence.empty()) recorded.erase(e.id);
+        }
+    }
     // The two lists of an entity are compared, so both have the blank chain alike.
     if (std::any_of(s.entities.begin(), s.entities.end(), [](const Entity& e) {
             return std::find(e.strand_ids.begin(), e.strand_ids.end(), "") != e.strand_ids.end();
@@ -1515,10 +1560,10 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
             for_each_family(block, s, [](auto& to, const auto& from) { to = from; });
             block.entities = s.entities;
             block.meta = s.meta;
-            if (stale && from_block.long_ids) {
-                for (auto& [id, chains] : strands_of_block(*parsed, s.entities, built, s.models[0]))
-                    listed[id] = std::move(chains);
-            }
+            // Residues without label ids were edited, so the subchains no longer say which
+            // entity a chain has: they are named by their place in the molecule. The rows of
+            // the block name the chains by author id, which an edit of other residues leaves.
+            if (stale && from_block.long_ids) add_recorded_chains(s, built, block_chains, listed);
         }
         // The block's sequences, which clear_mapped_families drops, let SEQRES
         // split a chain several entities list when it is unedited (spec 10.4).
@@ -1563,9 +1608,18 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
                     std::any_of(chains.begin(), chains.end(), in_seqres) ||
                     (hints.count(e.id) != 0 &&
                      std::none_of(chains.begin(), chains.end(), fits_chain_column));
+                // The list is as old as the block, and the chain may be another one by now: a long
+                // chain whose residues are not in the sequence the entity had is left to a fresh
+                // derivation.
+                const auto hint = hints.find(e.id);
+                const auto fits = [&](const std::string& c) {
+                    return hint == hints.end() ||
+                           fits_block_sequence(s.models[0], built, c, hint->second,
+                                               s.meta.seqres_names);
+                };
                 for (const std::string& c : chains) {
                     if (occupied.count(c) == 0 &&
-                        (in_seqres(c) || (seed_long && !fits_chain_column(c))) &&
+                        (in_seqres(c) || (seed_long && !fits_chain_column(c) && fits(c))) &&
                         std::find(seed.begin(), seed.end(), c) == seed.end())
                         seed.push_back(c);
                 }

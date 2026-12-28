@@ -965,8 +965,14 @@ std::vector<Row> atom_type_rows(const Structure& s) {
 
 OutTable entity_atom_chains_table(const Structure& s) {
     OutTable t{"_vallis_entity_atom_chains", {"entity_id", "auth_asym_ids"}, {}};
+    const auto has_long_id = [](const std::vector<std::string>& chains) {
+        return !std::all_of(chains.begin(), chains.end(), fits_chain_column);
+    };
+    const bool any_long_id = std::any_of(
+        s.entities.begin(), s.entities.end(),
+        [&](const Entity& e) { return is_polymer(e) && has_long_id(atom_strands(s, e.id)); });
     for (const Entity& e : s.entities) {
-        if (!is_polymer(e) || !e.compnd.empty() || !e.sequence.empty()) continue;
+        if (!is_polymer(e) || !e.compnd.empty() || (!e.sequence.empty() && !any_long_id)) continue;
         const std::vector<std::string> chains = atom_strands(s, e.id);
         t.rows.push_back({cif_quote(e.id, "_vallis_entity_atom_chains.entity_id"),
                           chains.empty() ? "?"
