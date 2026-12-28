@@ -251,7 +251,7 @@ private:
     /// ``OEOverlay`` from; the name is left from when this held the overlay
     /// itself. On the three color-bearing score types, a non-null
     /// ``prep_target`` additionally has color atoms assigned to the molecules
-    /// it holds; on ``Shape``, which never reads the color term, the target is
+    /// it holds; on ``SHAPE``, which never reads the color term, the target is
     /// ignored. Only the constructor that owns the snapshot passes a target;
     /// clones inherit an already-prepared set.
     void InitOverlay(SharedData* prep_target);

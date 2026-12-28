@@ -312,8 +312,8 @@ TEST(ComparisonRepeatabilityTest, MCS) {
 // Since every search builds its own overlay, that is no longer true, and this
 // test now pins the property that replaced it. It covers parts (a) and (b) of
 // the instrument above, clone histories, over the pathological fixture, a
-// multiconformer one, and all four score types. Part (c), whole graphs under
-// several thread and chunk settings, is the half that cannot run: the builders
+// multiconformer one, and all four score types. The threshold-graph check in
+// tests/cpp/cluster/test_comparison_repeatability.cpp cannot run: the builders
 // refuse ROCS, which does not declare IsRepeatable(), before it starts. That
 // gap is why the refusal in src/cluster/diversity_validation.h stands even
 // though the evidence it originally cited is gone -- ROCS is uncertified here,

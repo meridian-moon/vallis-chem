@@ -253,8 +253,8 @@ private:
     /// Unlike the other uses of ``#ifndef SWIG`` in this header, the guard
     /// around this line is belt-and-braces rather than load-bearing: SWIG
     /// discards this ``private:`` section regardless, and deleting the guard
-    /// was measured in oecluster, where this class came from, to leave its
-    /// generated wrapper and Python module byte-identical.
+    /// was measured before the port to leave the generated wrapper and
+    /// Python module byte-identical.
     friend struct MCSComparisonSnapshotAccess;
 #endif
 
