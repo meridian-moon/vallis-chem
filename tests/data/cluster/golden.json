@@ -68,6 +68,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.morgan.binary.tanimoto.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "tanimoto"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.atom_pair.binary.tanimoto": {
    "rule": "exact",
    "tolerance": null,
@@ -82,6 +105,29 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.atom_pair.binary.tanimoto.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "atom_pair",
+    "metric": "tanimoto"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.topological_torsion.binary.tanimoto": {
    "rule": "exact",
@@ -98,6 +144,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.topological_torsion.binary.tanimoto.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "topological_torsion",
+    "metric": "tanimoto"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.circular.binary.tanimoto": {
    "rule": "exact",
    "tolerance": null,
@@ -112,6 +181,29 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.circular.binary.tanimoto.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "circular",
+    "metric": "tanimoto"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.tree.binary.tanimoto": {
    "rule": "exact",
@@ -128,6 +220,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.tree.binary.tanimoto.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "tree",
+    "metric": "tanimoto"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.path.binary.tanimoto": {
    "rule": "exact",
    "tolerance": null,
@@ -143,6 +258,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.path.binary.tanimoto.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "path",
+    "metric": "tanimoto"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.maccs.binary.tanimoto": {
    "rule": "exact",
    "tolerance": null,
@@ -157,6 +295,29 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.maccs.binary.tanimoto.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "maccs",
+    "metric": "tanimoto"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.morgan.sparse.tanimoto": {
    "rule": "exact",
@@ -174,6 +335,30 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.morgan.sparse.tanimoto.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "storage": "sparse",
+    "metric": "tanimoto"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.morgan.count.bray_curtis": {
    "rule": "exact",
    "tolerance": null,
@@ -189,6 +374,30 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.morgan.count.bray_curtis.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "storage": "count",
+    "metric": "bray_curtis"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.morgan.count.manhattan": {
    "rule": "exact",
@@ -206,6 +415,30 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.morgan.count.manhattan.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "storage": "count",
+    "metric": "manhattan"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.morgan.binary.jaccard": {
    "rule": "exact",
    "tolerance": null,
@@ -220,6 +453,29 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.morgan.binary.jaccard.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "jaccard"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.morgan.binary.dice": {
    "rule": "exact",
@@ -236,6 +492,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.morgan.binary.dice.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "dice"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.morgan.binary.sokal_sneath": {
    "rule": "exact",
    "tolerance": null,
@@ -250,6 +529,29 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.morgan.binary.sokal_sneath.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "sokal_sneath"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.morgan.binary.matching": {
    "rule": "exact",
@@ -266,6 +568,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.morgan.binary.matching.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "matching"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.morgan.binary.rogers_tanimoto": {
    "rule": "exact",
    "tolerance": null,
@@ -280,6 +605,29 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.morgan.binary.rogers_tanimoto.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "rogers_tanimoto"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.morgan.binary.russell_rao": {
    "rule": "exact",
@@ -296,6 +644,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.morgan.binary.russell_rao.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "russell_rao"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.morgan.binary.kulsinski": {
    "rule": "exact",
    "tolerance": null,
@@ -310,6 +681,29 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.morgan.binary.kulsinski.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "kulsinski"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.morgan.binary.sokal_michener": {
    "rule": "exact",
@@ -326,6 +720,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.morgan.binary.sokal_michener.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "sokal_michener"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.morgan.binary.euclidean": {
    "rule": "exact",
    "tolerance": null,
@@ -340,6 +757,29 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.morgan.binary.euclidean.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "euclidean"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.morgan.binary.manhattan": {
    "rule": "exact",
@@ -356,6 +796,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.morgan.binary.manhattan.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "manhattan"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.morgan.binary.chebyshev": {
    "rule": "exact",
    "tolerance": null,
@@ -370,6 +833,29 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.morgan.binary.chebyshev.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "chebyshev"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.morgan.binary.hamming": {
    "rule": "exact",
@@ -386,6 +872,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.morgan.binary.hamming.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "hamming"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.morgan.binary.canberra": {
    "rule": "exact",
    "tolerance": null,
@@ -400,6 +909,29 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.morgan.binary.canberra.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "canberra"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.morgan.binary.bray_curtis": {
    "rule": "exact",
@@ -416,6 +948,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.morgan.binary.bray_curtis.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "bray_curtis"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.fingerprint.morgan.binary.minkowski": {
    "rule": "exact",
    "tolerance": null,
@@ -431,6 +986,30 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.fingerprint.morgan.binary.minkowski.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "minkowski",
+    "p": 3.0
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.fingerprint.morgan.binary.tversky": {
    "rule": "exact",
@@ -450,6 +1029,32 @@
    ],
    "dtype": "float64"
   },
+  "distance.fingerprint.morgan.binary.tversky.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "tversky",
+    "tversky_alpha": 0.7,
+    "tversky_beta": 0.7,
+    "similarity": true
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.descriptor.euclidean": {
    "rule": "relative",
    "tolerance": 1e-12,
@@ -464,6 +1069,28 @@
    ],
    "dtype": "float64"
   },
+  "distance.descriptor.euclidean.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "descriptor",
+    "metric": "euclidean"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.descriptor.mahalanobis": {
    "rule": "relative",
    "tolerance": 1e-12,
@@ -477,6 +1104,28 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.descriptor.mahalanobis.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "descriptor",
+    "metric": "mahalanobis"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.descriptor.minkowski": {
    "rule": "relative",
@@ -493,6 +1142,29 @@
    ],
    "dtype": "float64"
   },
+  "distance.descriptor.minkowski.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "descriptor",
+    "metric": "minkowski",
+    "p": 3.0
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.mcs": {
    "rule": "relative",
    "tolerance": 1e-12,
@@ -505,6 +1177,27 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "distance.mcs.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "mcs"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.rocs.combo_norm": {
    "rule": "absolute",
@@ -520,6 +1213,28 @@
    ],
    "dtype": "float64"
   },
+  "distance.rocs.combo_norm.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "rocs",
+    "score_type": "combo_norm"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.rocs.combo": {
    "rule": "absolute",
    "tolerance": 1e-06,
@@ -533,6 +1248,28 @@
     780
    ],
    "dtype": "float64"
+  },
+  "distance.rocs.combo.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "rocs",
+    "score_type": "combo"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "distance.rocs.shape": {
    "rule": "absolute",
@@ -548,6 +1285,28 @@
    ],
    "dtype": "float64"
   },
+  "distance.rocs.shape.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "rocs",
+    "score_type": "shape"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.rocs.color": {
    "rule": "absolute",
    "tolerance": 1e-06,
@@ -562,6 +1321,28 @@
    ],
    "dtype": "float64"
   },
+  "distance.rocs.color.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "rocs",
+    "score_type": "color"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
   "distance.rmsd": {
    "rule": "relative",
    "tolerance": 1e-12,
@@ -575,7 +1356,96 @@
    ],
    "dtype": "float64"
   },
+  "distance.rmsd.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "rmsd"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
+  "distance.fingerprint.every_fifth": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "tanimoto"
+   },
+   "fields": [],
+   "shape": [
+    4950
+   ],
+   "dtype": "float64"
+  },
+  "distance.fingerprint.every_fifth.facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 8,
+   "settings": {
+    "comparison": "fingerprint",
+    "fp_type": "morgan",
+    "metric": "tanimoto"
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
+  },
+  "fingerprint.morgan_batch": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "radius": 2,
+    "num_bits": 2048
+   },
+   "fields": [],
+   "shape": [
+    500,
+    32
+   ],
+   "dtype": "int64"
+  },
   "labels.butina.matrix.1": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "source": "matrix",
+    "threshold": 0.4
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.butina.matrix.1.members": {
    "rule": "exact",
    "tolerance": null,
    "threads": 1,
@@ -605,7 +1475,38 @@
    ],
    "dtype": "int64"
   },
+  "clustering.butina.comparison.1.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "source": "comparison",
+    "threshold": 0.4
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
   "labels.butina.matrix.2": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "source": "matrix",
+    "threshold": 0.6,
+    "reordering": true
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.butina.matrix.2.members": {
    "rule": "exact",
    "tolerance": null,
    "threads": 1,
@@ -637,6 +1538,22 @@
    ],
    "dtype": "int64"
   },
+  "clustering.butina.comparison.2.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "source": "comparison",
+    "threshold": 0.6,
+    "reordering": true
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
   "labels.dbscan.matrix.1": {
    "rule": "exact",
    "tolerance": null,
@@ -650,6 +1567,22 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.dbscan.matrix.1.core_sample_indices": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "dbscan",
+    "source": "matrix",
+    "eps": 0.4,
+    "min_samples": 5
+   },
+   "fields": [],
+   "shape": [
+    300
    ],
    "dtype": "int64"
   },
@@ -669,6 +1602,22 @@
    ],
    "dtype": "int64"
   },
+  "clustering.dbscan.comparison.1.core_sample_indices": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "dbscan",
+    "source": "comparison",
+    "eps": 0.4,
+    "min_samples": 5
+   },
+   "fields": [],
+   "shape": [
+    300
+   ],
+   "dtype": "int64"
+  },
   "labels.dbscan.matrix.2": {
    "rule": "exact",
    "tolerance": null,
@@ -682,6 +1631,22 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.dbscan.matrix.2.core_sample_indices": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "dbscan",
+    "source": "matrix",
+    "eps": 0.3,
+    "min_samples": 3
+   },
+   "fields": [],
+   "shape": [
+    281
    ],
    "dtype": "int64"
   },
@@ -701,6 +1666,22 @@
    ],
    "dtype": "int64"
   },
+  "clustering.dbscan.comparison.2.core_sample_indices": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "dbscan",
+    "source": "comparison",
+    "eps": 0.3,
+    "min_samples": 3
+   },
+   "fields": [],
+   "shape": [
+    281
+   ],
+   "dtype": "int64"
+  },
   "labels.hdbscan.matrix.1": {
    "rule": "exact",
    "tolerance": null,
@@ -716,6 +1697,21 @@
    ],
    "dtype": "int64"
   },
+  "clustering.hdbscan.matrix.1.probabilities": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "hdbscan",
+    "source": "matrix",
+    "min_cluster_size": 5
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "float64"
+  },
   "labels.hdbscan.comparison.1": {
    "rule": "exact",
    "tolerance": null,
@@ -730,6 +1726,21 @@
     500
    ],
    "dtype": "int64"
+  },
+  "clustering.hdbscan.comparison.1.probabilities": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "hdbscan",
+    "source": "comparison",
+    "min_cluster_size": 5
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "float64"
   },
   "labels.hdbscan.matrix.2": {
    "rule": "exact",
@@ -748,6 +1759,23 @@
    ],
    "dtype": "int64"
   },
+  "clustering.hdbscan.matrix.2.probabilities": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "hdbscan",
+    "source": "matrix",
+    "min_cluster_size": 8,
+    "min_samples": 2,
+    "cluster_selection_method": "leaf"
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "float64"
+  },
   "labels.hdbscan.comparison.2": {
    "rule": "exact",
    "tolerance": null,
@@ -765,6 +1793,23 @@
    ],
    "dtype": "int64"
   },
+  "clustering.hdbscan.comparison.2.probabilities": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "hdbscan",
+    "source": "comparison",
+    "min_cluster_size": 8,
+    "min_samples": 2,
+    "cluster_selection_method": "leaf"
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "float64"
+  },
   "labels.k_medoids.matrix.1": {
    "rule": "exact",
    "tolerance": null,
@@ -779,6 +1824,56 @@
     500
    ],
    "dtype": "int64"
+  },
+  "clustering.k_medoids.matrix.1.medoids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "matrix",
+    "n_clusters": 6
+   },
+   "fields": [],
+   "shape": [
+    6
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.matrix.1.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "matrix",
+    "n_clusters": 6
+   },
+   "fields": [
+    "n_iterations",
+    "converged"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.matrix.1.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "matrix",
+    "n_clusters": 6
+   },
+   "fields": [
+    "cost"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "float64"
   },
   "labels.k_medoids.comparison.1": {
    "rule": "exact",
@@ -795,6 +1890,56 @@
    ],
    "dtype": "int64"
   },
+  "clustering.k_medoids.comparison.1.medoids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "comparison",
+    "n_clusters": 6
+   },
+   "fields": [],
+   "shape": [
+    6
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.comparison.1.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "comparison",
+    "n_clusters": 6
+   },
+   "fields": [
+    "n_iterations",
+    "converged"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.comparison.1.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "comparison",
+    "n_clusters": 6
+   },
+   "fields": [
+    "cost"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "float64"
+  },
   "labels.k_medoids.matrix.2": {
    "rule": "exact",
    "tolerance": null,
@@ -809,6 +1954,56 @@
     500
    ],
    "dtype": "int64"
+  },
+  "clustering.k_medoids.matrix.2.medoids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "matrix",
+    "n_clusters": 20
+   },
+   "fields": [],
+   "shape": [
+    20
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.matrix.2.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "matrix",
+    "n_clusters": 20
+   },
+   "fields": [
+    "n_iterations",
+    "converged"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.matrix.2.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "matrix",
+    "n_clusters": 20
+   },
+   "fields": [
+    "cost"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "float64"
   },
   "labels.k_medoids.comparison.2": {
    "rule": "exact",
@@ -825,6 +2020,194 @@
    ],
    "dtype": "int64"
   },
+  "clustering.k_medoids.comparison.2.medoids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "comparison",
+    "n_clusters": 20
+   },
+   "fields": [],
+   "shape": [
+    20
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.comparison.2.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "comparison",
+    "n_clusters": 20
+   },
+   "fields": [
+    "n_iterations",
+    "converged"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.comparison.2.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "comparison",
+    "n_clusters": 20
+   },
+   "fields": [
+    "cost"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "float64"
+  },
+  "labels.k_medoids.matrix.3": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "matrix",
+    "n_clusters": 20,
+    "max_iterations": 1
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.matrix.3.medoids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "matrix",
+    "n_clusters": 20,
+    "max_iterations": 1
+   },
+   "fields": [],
+   "shape": [
+    20
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.matrix.3.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "matrix",
+    "n_clusters": 20,
+    "max_iterations": 1
+   },
+   "fields": [
+    "n_iterations",
+    "converged"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.matrix.3.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "matrix",
+    "n_clusters": 20,
+    "max_iterations": 1
+   },
+   "fields": [
+    "cost"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "float64"
+  },
+  "labels.k_medoids.comparison.3": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "comparison",
+    "n_clusters": 20,
+    "max_iterations": 1
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.comparison.3.medoids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "comparison",
+    "n_clusters": 20,
+    "max_iterations": 1
+   },
+   "fields": [],
+   "shape": [
+    20
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.comparison.3.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "comparison",
+    "n_clusters": 20,
+    "max_iterations": 1
+   },
+   "fields": [
+    "n_iterations",
+    "converged"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.k_medoids.comparison.3.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "source": "comparison",
+    "n_clusters": 20,
+    "max_iterations": 1
+   },
+   "fields": [
+    "cost"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "float64"
+  },
   "labels.sphere_exclusion.matrix.1": {
    "rule": "exact",
    "tolerance": null,
@@ -840,6 +2223,51 @@
    ],
    "dtype": "int64"
   },
+  "clustering.sphere_exclusion.matrix.1.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "matrix",
+    "threshold": 0.5
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.matrix.1.centers": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "matrix",
+    "threshold": 0.5
+   },
+   "fields": [],
+   "shape": [
+    133
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.matrix.1.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "matrix",
+    "threshold": 0.5
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
+  },
   "labels.sphere_exclusion.comparison.1": {
    "rule": "exact",
    "tolerance": null,
@@ -852,6 +2280,51 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.comparison.1.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "comparison",
+    "threshold": 0.5
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.comparison.1.centers": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "comparison",
+    "threshold": 0.5
+   },
+   "fields": [],
+   "shape": [
+    133
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.comparison.1.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "comparison",
+    "threshold": 0.5
+   },
+   "fields": [],
+   "shape": [
+    0
    ],
    "dtype": "int64"
   },
@@ -872,6 +2345,57 @@
    ],
    "dtype": "int64"
   },
+  "clustering.sphere_exclusion.matrix.2.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "matrix",
+    "threshold": 0.6,
+    "order": "neighbors",
+    "assignment": "nearest"
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.matrix.2.centers": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "matrix",
+    "threshold": 0.6,
+    "order": "neighbors",
+    "assignment": "nearest"
+   },
+   "fields": [],
+   "shape": [
+    88
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.matrix.2.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "matrix",
+    "threshold": 0.6,
+    "order": "neighbors",
+    "assignment": "nearest"
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
+  },
   "labels.sphere_exclusion.comparison.2": {
    "rule": "exact",
    "tolerance": null,
@@ -886,6 +2410,57 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.comparison.2.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "comparison",
+    "threshold": 0.6,
+    "order": "neighbors",
+    "assignment": "nearest"
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.comparison.2.centers": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "comparison",
+    "threshold": 0.6,
+    "order": "neighbors",
+    "assignment": "nearest"
+   },
+   "fields": [],
+   "shape": [
+    88
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.comparison.2.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "comparison",
+    "threshold": 0.6,
+    "order": "neighbors",
+    "assignment": "nearest"
+   },
+   "fields": [],
+   "shape": [
+    0
    ],
    "dtype": "int64"
   },
@@ -905,6 +2480,41 @@
    ],
    "dtype": "int64"
   },
+  "clustering.jarvis_patrick.matrix.1.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "matrix",
+    "k": 12,
+    "kmin": 5
+   },
+   "fields": [
+    "k",
+    "kmin"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.jarvis_patrick.matrix.1.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "matrix",
+    "k": 12,
+    "kmin": 5
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
+  },
   "labels.jarvis_patrick.comparison.1": {
    "rule": "exact",
    "tolerance": null,
@@ -918,6 +2528,41 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.jarvis_patrick.comparison.1.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "comparison",
+    "k": 12,
+    "kmin": 5
+   },
+   "fields": [
+    "k",
+    "kmin"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.jarvis_patrick.comparison.1.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "comparison",
+    "k": 12,
+    "kmin": 5
+   },
+   "fields": [],
+   "shape": [
+    0
    ],
    "dtype": "int64"
   },
@@ -937,6 +2582,41 @@
    ],
    "dtype": "int64"
   },
+  "clustering.jarvis_patrick.matrix.2.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "matrix",
+    "k": 16,
+    "kmin": 8
+   },
+   "fields": [
+    "k",
+    "kmin"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.jarvis_patrick.matrix.2.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "matrix",
+    "k": 16,
+    "kmin": 8
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
+  },
   "labels.jarvis_patrick.comparison.2": {
    "rule": "exact",
    "tolerance": null,
@@ -950,6 +2630,41 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.jarvis_patrick.comparison.2.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "comparison",
+    "k": 16,
+    "kmin": 8
+   },
+   "fields": [
+    "k",
+    "kmin"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.jarvis_patrick.comparison.2.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "comparison",
+    "k": 16,
+    "kmin": 8
+   },
+   "fields": [],
+   "shape": [
+    0
    ],
    "dtype": "int64"
   },
@@ -970,6 +2685,63 @@
    ],
    "dtype": "int64"
   },
+  "clustering.leiden.matrix.1.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "matrix",
+    "k": 10,
+    "resolution": 2.0,
+    "seed": 0
+   },
+   "fields": [
+    "k",
+    "iterations"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.leiden.matrix.1.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "matrix",
+    "k": 10,
+    "resolution": 2.0,
+    "seed": 0
+   },
+   "fields": [
+    "quality",
+    "resolution"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "float64"
+  },
+  "clustering.leiden.matrix.1.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "matrix",
+    "k": 10,
+    "resolution": 2.0,
+    "seed": 0
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
+  },
   "labels.leiden.comparison.1": {
    "rule": "exact",
    "tolerance": null,
@@ -984,6 +2756,63 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.leiden.comparison.1.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "comparison",
+    "k": 10,
+    "resolution": 2.0,
+    "seed": 0
+   },
+   "fields": [
+    "k",
+    "iterations"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.leiden.comparison.1.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "comparison",
+    "k": 10,
+    "resolution": 2.0,
+    "seed": 0
+   },
+   "fields": [
+    "quality",
+    "resolution"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "float64"
+  },
+  "clustering.leiden.comparison.1.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "comparison",
+    "k": 10,
+    "resolution": 2.0,
+    "seed": 0
+   },
+   "fields": [],
+   "shape": [
+    0
    ],
    "dtype": "int64"
   },
@@ -1005,6 +2834,66 @@
    ],
    "dtype": "int64"
   },
+  "clustering.leiden.matrix.2.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "matrix",
+    "k": 10,
+    "objective": "cpm",
+    "resolution": 0.1,
+    "seed": 7
+   },
+   "fields": [
+    "k",
+    "iterations"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.leiden.matrix.2.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "matrix",
+    "k": 10,
+    "objective": "cpm",
+    "resolution": 0.1,
+    "seed": 7
+   },
+   "fields": [
+    "quality",
+    "resolution"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "float64"
+  },
+  "clustering.leiden.matrix.2.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "matrix",
+    "k": 10,
+    "objective": "cpm",
+    "resolution": 0.1,
+    "seed": 7
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
+  },
   "labels.leiden.comparison.2": {
    "rule": "exact",
    "tolerance": null,
@@ -1020,6 +2909,66 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.leiden.comparison.2.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "comparison",
+    "k": 10,
+    "objective": "cpm",
+    "resolution": 0.1,
+    "seed": 7
+   },
+   "fields": [
+    "k",
+    "iterations"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.leiden.comparison.2.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "comparison",
+    "k": 10,
+    "objective": "cpm",
+    "resolution": 0.1,
+    "seed": 7
+   },
+   "fields": [
+    "quality",
+    "resolution"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "float64"
+  },
+  "clustering.leiden.comparison.2.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "comparison",
+    "k": 10,
+    "objective": "cpm",
+    "resolution": 0.1,
+    "seed": 7
+   },
+   "fields": [],
+   "shape": [
+    0
    ],
    "dtype": "int64"
   },
@@ -1039,6 +2988,55 @@
    ],
    "dtype": "int64"
   },
+  "clustering.agglomerative.single.matrix.1.children": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "single",
+    "n_clusters": 150
+   },
+   "fields": [],
+   "shape": [
+    499,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.single.matrix.1.distances": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "single",
+    "n_clusters": 150
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "float64"
+  },
+  "clustering.agglomerative.single.matrix.1.merge_sizes": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "single",
+    "n_clusters": 150
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "int64"
+  },
   "labels.agglomerative.single.comparison.1": {
    "rule": "exact",
    "tolerance": null,
@@ -1052,6 +3050,55 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.single.comparison.1.children": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "comparison",
+    "linkage": "single",
+    "n_clusters": 150
+   },
+   "fields": [],
+   "shape": [
+    499,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.single.comparison.1.distances": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "comparison",
+    "linkage": "single",
+    "n_clusters": 150
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "float64"
+  },
+  "clustering.agglomerative.single.comparison.1.merge_sizes": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "comparison",
+    "linkage": "single",
+    "n_clusters": 150
+   },
+   "fields": [],
+   "shape": [
+    499
    ],
    "dtype": "int64"
   },
@@ -1071,6 +3118,55 @@
    ],
    "dtype": "int64"
   },
+  "clustering.agglomerative.single.matrix.2.children": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "single",
+    "distance_threshold": 0.45
+   },
+   "fields": [],
+   "shape": [
+    499,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.single.matrix.2.distances": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "single",
+    "distance_threshold": 0.45
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "float64"
+  },
+  "clustering.agglomerative.single.matrix.2.merge_sizes": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "single",
+    "distance_threshold": 0.45
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "int64"
+  },
   "labels.agglomerative.single.comparison.2": {
    "rule": "exact",
    "tolerance": null,
@@ -1084,6 +3180,55 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.single.comparison.2.children": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "comparison",
+    "linkage": "single",
+    "distance_threshold": 0.45
+   },
+   "fields": [],
+   "shape": [
+    499,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.single.comparison.2.distances": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "comparison",
+    "linkage": "single",
+    "distance_threshold": 0.45
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "float64"
+  },
+  "clustering.agglomerative.single.comparison.2.merge_sizes": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "comparison",
+    "linkage": "single",
+    "distance_threshold": 0.45
+   },
+   "fields": [],
+   "shape": [
+    499
    ],
    "dtype": "int64"
   },
@@ -1103,6 +3248,55 @@
    ],
    "dtype": "int64"
   },
+  "clustering.agglomerative.complete.matrix.1.children": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "complete",
+    "n_clusters": 20
+   },
+   "fields": [],
+   "shape": [
+    499,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.complete.matrix.1.distances": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "complete",
+    "n_clusters": 20
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "float64"
+  },
+  "clustering.agglomerative.complete.matrix.1.merge_sizes": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "complete",
+    "n_clusters": 20
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "int64"
+  },
   "labels.agglomerative.complete.matrix.2": {
    "rule": "exact",
    "tolerance": null,
@@ -1116,6 +3310,55 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.complete.matrix.2.children": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "complete",
+    "distance_threshold": 0.8
+   },
+   "fields": [],
+   "shape": [
+    499,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.complete.matrix.2.distances": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "complete",
+    "distance_threshold": 0.8
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "float64"
+  },
+  "clustering.agglomerative.complete.matrix.2.merge_sizes": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "complete",
+    "distance_threshold": 0.8
+   },
+   "fields": [],
+   "shape": [
+    499
    ],
    "dtype": "int64"
   },
@@ -1135,6 +3378,55 @@
    ],
    "dtype": "int64"
   },
+  "clustering.agglomerative.average.matrix.1.children": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "average",
+    "n_clusters": 20
+   },
+   "fields": [],
+   "shape": [
+    499,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.average.matrix.1.distances": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "average",
+    "n_clusters": 20
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "float64"
+  },
+  "clustering.agglomerative.average.matrix.1.merge_sizes": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "average",
+    "n_clusters": 20
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "int64"
+  },
   "labels.agglomerative.average.matrix.2": {
    "rule": "exact",
    "tolerance": null,
@@ -1148,6 +3440,55 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.average.matrix.2.children": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "average",
+    "distance_threshold": 0.7
+   },
+   "fields": [],
+   "shape": [
+    499,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.average.matrix.2.distances": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "average",
+    "distance_threshold": 0.7
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "float64"
+  },
+  "clustering.agglomerative.average.matrix.2.merge_sizes": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "average",
+    "distance_threshold": 0.7
+   },
+   "fields": [],
+   "shape": [
+    499
    ],
    "dtype": "int64"
   },
@@ -1167,6 +3508,55 @@
    ],
    "dtype": "int64"
   },
+  "clustering.agglomerative.weighted.matrix.1.children": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "weighted",
+    "n_clusters": 20
+   },
+   "fields": [],
+   "shape": [
+    499,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.weighted.matrix.1.distances": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "weighted",
+    "n_clusters": 20
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "float64"
+  },
+  "clustering.agglomerative.weighted.matrix.1.merge_sizes": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "weighted",
+    "n_clusters": 20
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "int64"
+  },
   "labels.agglomerative.weighted.matrix.2": {
    "rule": "exact",
    "tolerance": null,
@@ -1183,6 +3573,55 @@
    ],
    "dtype": "int64"
   },
+  "clustering.agglomerative.weighted.matrix.2.children": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "weighted",
+    "distance_threshold": 0.7
+   },
+   "fields": [],
+   "shape": [
+    499,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.agglomerative.weighted.matrix.2.distances": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "weighted",
+    "distance_threshold": 0.7
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "float64"
+  },
+  "clustering.agglomerative.weighted.matrix.2.merge_sizes": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "agglomerative",
+    "source": "matrix",
+    "linkage": "weighted",
+    "distance_threshold": 0.7
+   },
+   "fields": [],
+   "shape": [
+    499
+   ],
+   "dtype": "int64"
+  },
   "labels.bitbirch.1": {
    "rule": "exact",
    "tolerance": null,
@@ -1195,6 +3634,37 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.bitbirch.1.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch",
+    "source": "batch",
+    "threshold": 0.4
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.bitbirch.1.centroids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch",
+    "source": "batch",
+    "threshold": 0.4
+   },
+   "fields": [],
+   "shape": [
+    83,
+    32
    ],
    "dtype": "int64"
   },
@@ -1214,6 +3684,39 @@
    ],
    "dtype": "int64"
   },
+  "clustering.bitbirch.2.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch",
+    "source": "batch",
+    "threshold": 0.3,
+    "merge_criterion": "radius"
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.bitbirch.2.centroids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch",
+    "source": "batch",
+    "threshold": 0.3,
+    "merge_criterion": "radius"
+   },
+   "fields": [],
+   "shape": [
+    30,
+    32
+   ],
+   "dtype": "int64"
+  },
   "labels.bitbirch_recluster.1": {
    "rule": "exact",
    "tolerance": null,
@@ -1227,6 +3730,39 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.bitbirch_recluster.1.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch_recluster",
+    "source": "batch",
+    "initial_threshold": 0.3,
+    "second_threshold": 0.4
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.bitbirch_recluster.1.centroids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch_recluster",
+    "source": "batch",
+    "initial_threshold": 0.3,
+    "second_threshold": 0.4
+   },
+   "fields": [],
+   "shape": [
+    95,
+    32
    ],
    "dtype": "int64"
   },
@@ -1246,6 +3782,39 @@
    ],
    "dtype": "int64"
   },
+  "clustering.bitbirch_recluster.2.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch_recluster",
+    "source": "batch",
+    "initial_threshold": 0.4,
+    "second_threshold": 0.5
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.bitbirch_recluster.2.centroids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch_recluster",
+    "source": "batch",
+    "initial_threshold": 0.4,
+    "second_threshold": 0.5
+   },
+   "fields": [],
+   "shape": [
+    105,
+    32
+   ],
+   "dtype": "int64"
+  },
   "labels.bitbirch_refine.1": {
    "rule": "exact",
    "tolerance": null,
@@ -1259,6 +3828,39 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.bitbirch_refine.1.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch_refine",
+    "source": "batch",
+    "threshold": 0.3,
+    "reassign_top_clusters": 5
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.bitbirch_refine.1.centroids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch_refine",
+    "source": "batch",
+    "threshold": 0.3,
+    "reassign_top_clusters": 5
+   },
+   "fields": [],
+   "shape": [
+    55,
+    32
    ],
    "dtype": "int64"
   },
@@ -1278,6 +3880,39 @@
    ],
    "dtype": "int64"
   },
+  "clustering.bitbirch_refine.2.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch_refine",
+    "source": "batch",
+    "threshold": 0.4,
+    "redistribute_largest_cluster": true
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.bitbirch_refine.2.centroids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "bitbirch_refine",
+    "source": "batch",
+    "threshold": 0.4,
+    "redistribute_largest_cluster": true
+   },
+   "fields": [],
+   "shape": [
+    83,
+    32
+   ],
+   "dtype": "int64"
+  },
   "labels.murcko.framework": {
    "rule": "exact",
    "tolerance": null,
@@ -1293,6 +3928,36 @@
    ],
    "dtype": "int64"
   },
+  "clustering.murcko.framework.scaffolds": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "murcko",
+    "source": "molecules",
+    "scaffold": "framework"
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "clustering.murcko.framework.cluster_scaffolds": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "murcko",
+    "source": "molecules",
+    "scaffold": "framework"
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
   "labels.murcko.generic": {
    "rule": "exact",
    "tolerance": null,
@@ -1305,6 +3970,264 @@
    "fields": [],
    "shape": [
     500
+   ],
+   "dtype": "int64"
+  },
+  "clustering.murcko.generic.scaffolds": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "murcko",
+    "source": "molecules",
+    "scaffold": "generic"
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "clustering.murcko.generic.cluster_scaffolds": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "murcko",
+    "source": "molecules",
+    "scaffold": "generic"
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "labels.sphere_exclusion.dropped": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "descriptor",
+    "threshold": 2.0
+   },
+   "fields": [],
+   "shape": [
+    101
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.dropped.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "descriptor",
+    "threshold": 2.0
+   },
+   "fields": [],
+   "shape": [
+    100
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.dropped.centers": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "descriptor",
+    "threshold": 2.0
+   },
+   "fields": [],
+   "shape": [
+    36
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.dropped.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "descriptor",
+    "threshold": 2.0
+   },
+   "fields": [],
+   "shape": [
+    1
+   ],
+   "dtype": "int64"
+  },
+  "clustering.sphere_exclusion.dropped.excluded_reasons": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "sphere_exclusion",
+    "source": "descriptor",
+    "threshold": 2.0
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "labels.jarvis_patrick.dropped": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "descriptor",
+    "k": 8,
+    "kmin": 4
+   },
+   "fields": [],
+   "shape": [
+    101
+   ],
+   "dtype": "int64"
+  },
+  "clustering.jarvis_patrick.dropped.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "descriptor",
+    "k": 8,
+    "kmin": 4
+   },
+   "fields": [
+    "k",
+    "kmin"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.jarvis_patrick.dropped.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "descriptor",
+    "k": 8,
+    "kmin": 4
+   },
+   "fields": [],
+   "shape": [
+    1
+   ],
+   "dtype": "int64"
+  },
+  "clustering.jarvis_patrick.dropped.excluded_reasons": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "jarvis_patrick",
+    "source": "descriptor",
+    "k": 8,
+    "kmin": 4
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "labels.leiden.dropped": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "descriptor",
+    "k": 8,
+    "seed": 0
+   },
+   "fields": [],
+   "shape": [
+    101
+   ],
+   "dtype": "int64"
+  },
+  "clustering.leiden.dropped.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "descriptor",
+    "k": 8,
+    "seed": 0
+   },
+   "fields": [
+    "k",
+    "iterations"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "clustering.leiden.dropped.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "descriptor",
+    "k": 8,
+    "seed": 0
+   },
+   "fields": [
+    "quality",
+    "resolution"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "float64"
+  },
+  "clustering.leiden.dropped.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "descriptor",
+    "k": 8,
+    "seed": 0
+   },
+   "fields": [],
+   "shape": [
+    1
+   ],
+   "dtype": "int64"
+  },
+  "clustering.leiden.dropped.excluded_reasons": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "leiden",
+    "source": "descriptor",
+    "k": 8,
+    "seed": 0
+   },
+   "fields": [],
+   "shape": [
+    4
    ],
    "dtype": "int64"
   },
@@ -1386,6 +4309,24 @@
     3
    ],
    "dtype": "float64"
+  },
+  "scores.report.requested": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "boundary_threshold": 0.4,
+    "compute_pair_rank_indices": true,
+    "compute_per_cluster_records": true
+   },
+   "fields": [
+    "requested.pair_rank_indices",
+    "requested.per_cluster_records"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
   },
   "scores.report.record_counts": {
    "rule": "exact",
@@ -1501,6 +4442,23 @@
    ],
    "dtype": "float64"
   },
+  "scores.isim_report.requested": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "compute_centroid_indices": true,
+    "compute_per_cluster_records": true
+   },
+   "fields": [
+    "requested.centroid_indices",
+    "requested.per_cluster_records"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
   "scores.isim_report.record_counts": {
    "rule": "exact",
    "tolerance": null,
@@ -1557,6 +4515,21 @@
    ],
    "shape": [
     3
+   ],
+   "dtype": "int64"
+  },
+  "scores.partition_agreement.requested": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "adjusted_mutual_information": true
+   },
+   "fields": [
+    "requested.adjusted_mutual_information"
+   ],
+   "shape": [
+    1
    ],
    "dtype": "int64"
   },
@@ -1783,6 +4756,17 @@
    ],
    "dtype": "float64"
   },
+  "scores.modelability.class_labels": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {},
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
   "scores.modelability.class_counts": {
    "rule": "exact",
    "tolerance": null,
@@ -1846,6 +4830,20 @@
    ],
    "dtype": "float64"
   },
+  "scores.vendi_score.complement.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "order": 1,
+    "kernel": "complement"
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
+  },
   "scores.vendi_score.laplacian.counts": {
    "rule": "exact",
    "tolerance": null,
@@ -1883,6 +4881,21 @@
    ],
    "dtype": "float64"
   },
+  "scores.vendi_score.laplacian.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "order": 1,
+    "kernel": "laplacian",
+    "bandwidth": 0.5
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
+  },
   "scores.vendi_score.order_2.counts": {
    "rule": "exact",
    "tolerance": null,
@@ -1918,6 +4931,20 @@
    ],
    "dtype": "float64"
   },
+  "scores.vendi_score.order_2.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "order": 2,
+    "kernel": "complement"
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
+  },
   "scores.logdet_diversity.complement.counts": {
    "rule": "exact",
    "tolerance": null,
@@ -1952,6 +4979,20 @@
     3
    ],
    "dtype": "float64"
+  },
+  "scores.logdet_diversity.complement.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "kernel": "complement",
+    "ridge": 0.0
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
   },
   "scores.logdet_diversity.laplacian.counts": {
    "rule": "exact",
@@ -1989,6 +5030,21 @@
     3
    ],
    "dtype": "float64"
+  },
+  "scores.logdet_diversity.laplacian.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "kernel": "laplacian",
+    "bandwidth": 0.3,
+    "ridge": 0.1
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
   },
   "scores.circles.maxmin.counts": {
    "rule": "exact",
@@ -2033,6 +5089,20 @@
    "fields": [],
    "shape": [
     78
+   ],
+   "dtype": "int64"
+  },
+  "scores.circles.maxmin.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "threshold": 0.7,
+    "method": "maxmin"
+   },
+   "fields": [],
+   "shape": [
+    0
    ],
    "dtype": "int64"
   },
@@ -2082,6 +5152,20 @@
    ],
    "dtype": "int64"
   },
+  "scores.circles.sequential.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "threshold": 0.7,
+    "method": "sequential"
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
+  },
   "scores.maxmin_select.count.indices": {
    "rule": "exact",
    "tolerance": null,
@@ -2107,6 +5191,32 @@
     25
    ],
    "dtype": "float64"
+  },
+  "scores.maxmin_select.count.stop": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "count": 25
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "scores.maxmin_select.count.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "count": 25
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
   },
   "scores.maxmin_select.threshold.indices": {
    "rule": "exact",
@@ -2135,6 +5245,320 @@
     78
    ],
    "dtype": "float64"
+  },
+  "scores.maxmin_select.threshold.stop": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "threshold": 0.7,
+    "seed": 3
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "scores.maxmin_select.threshold.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "threshold": 0.7,
+    "seed": 3
+   },
+   "fields": [],
+   "shape": [
+    0
+   ],
+   "dtype": "int64"
+  },
+  "scores.vendi_score.dropped.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "order": 1,
+    "kernel": "laplacian",
+    "bandwidth": 2.0
+   },
+   "fields": [
+    "size",
+    "order"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "scores.vendi_score.dropped.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "order": 1,
+    "kernel": "laplacian",
+    "bandwidth": 2.0
+   },
+   "fields": [
+    "score",
+    "min_eigenvalue",
+    "negative_mass"
+   ],
+   "shape": [
+    3
+   ],
+   "dtype": "float64"
+  },
+  "scores.vendi_score.dropped.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "order": 1,
+    "kernel": "laplacian",
+    "bandwidth": 2.0
+   },
+   "fields": [],
+   "shape": [
+    1
+   ],
+   "dtype": "int64"
+  },
+  "scores.vendi_score.dropped.excluded_reasons": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "order": 1,
+    "kernel": "laplacian",
+    "bandwidth": 2.0
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "scores.logdet_diversity.dropped.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "kernel": "laplacian",
+    "bandwidth": 2.0,
+    "ridge": 0.1
+   },
+   "fields": [
+    "size",
+    "nonpositive_count"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "scores.logdet_diversity.dropped.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "kernel": "laplacian",
+    "bandwidth": 2.0,
+    "ridge": 0.1
+   },
+   "fields": [
+    "score",
+    "min_eigenvalue",
+    "ridge"
+   ],
+   "shape": [
+    3
+   ],
+   "dtype": "float64"
+  },
+  "scores.logdet_diversity.dropped.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "kernel": "laplacian",
+    "bandwidth": 2.0,
+    "ridge": 0.1
+   },
+   "fields": [],
+   "shape": [
+    1
+   ],
+   "dtype": "int64"
+  },
+  "scores.logdet_diversity.dropped.excluded_reasons": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "kernel": "laplacian",
+    "bandwidth": 2.0,
+    "ridge": 0.1
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "scores.circles.dropped.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "threshold": 3.0
+   },
+   "fields": [
+    "count"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "int64"
+  },
+  "scores.circles.dropped.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "threshold": 3.0
+   },
+   "fields": [
+    "threshold"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "float64"
+  },
+  "scores.circles.dropped.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "threshold": 3.0
+   },
+   "fields": [],
+   "shape": [
+    16
+   ],
+   "dtype": "int64"
+  },
+  "scores.circles.dropped.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "threshold": 3.0
+   },
+   "fields": [],
+   "shape": [
+    1
+   ],
+   "dtype": "int64"
+  },
+  "scores.circles.dropped.excluded_reasons": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "threshold": 3.0
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "scores.maxmin_select.dropped.indices": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "count": 10
+   },
+   "fields": [],
+   "shape": [
+    10
+   ],
+   "dtype": "int64"
+  },
+  "scores.maxmin_select.dropped.pick_distances": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "count": 10
+   },
+   "fields": [],
+   "shape": [
+    10
+   ],
+   "dtype": "float64"
+  },
+  "scores.maxmin_select.dropped.stop": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "count": 10
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "scores.maxmin_select.dropped.excluded": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "count": 10
+   },
+   "fields": [],
+   "shape": [
+    1
+   ],
+   "dtype": "int64"
+  },
+  "scores.maxmin_select.dropped.excluded_reasons": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "comparison": "descriptor",
+    "count": 10
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
   },
   "scores.stability.counts": {
    "rule": "exact",
@@ -2265,6 +5689,59 @@
     500
    ],
    "dtype": "int64"
+  },
+  "scores.stability.reference_medoids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 0
+   },
+   "fields": [],
+   "shape": [
+    6
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.reference_counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 0
+   },
+   "fields": [
+    "reference.n_iterations",
+    "reference.converged"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.reference_values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 0
+   },
+   "fields": [
+    "reference.cost"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "float64"
   },
   "scores.stability.indices": {
    "rule": "exact",
@@ -2437,6 +5914,62 @@
    ],
    "dtype": "int64"
   },
+  "scores.stability.fraction.reference_medoids": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [],
+   "shape": [
+    6
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.fraction.reference_counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [
+    "reference.n_iterations",
+    "reference.converged"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.fraction.reference_values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [
+    "reference.cost"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "float64"
+  },
   "scores.stability.fraction.indices": {
    "rule": "exact",
    "tolerance": null,
@@ -2545,6 +6078,27 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "scores.consensus.threshold.matrix_facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "threshold": 0.5
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "scores.consensus.threshold.item_consensus": {
    "rule": "relative",
@@ -2687,6 +6241,29 @@
     124750
    ],
    "dtype": "float64"
+  },
+  "scores.consensus.average_linkage.matrix_facts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "linkage": "average",
+    "n_clusters": 6,
+    "allow_nonmetric": true
+   },
+   "fields": [
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled"
+   ],
+   "shape": [
+    7
+   ],
+   "dtype": "int64"
   },
   "scores.consensus.average_linkage.item_consensus": {
    "rule": "relative",
@@ -2839,6 +6416,31 @@
    ],
    "dtype": "int64"
   },
+  "scores.select_parameter.row_rejections": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    }
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
   "scores.select_parameter.row_report_counts": {
    "rule": "exact",
    "tolerance": null,
@@ -2951,6 +6553,35 @@
    ],
    "dtype": "float64"
   },
+  "scores.select_parameter.row_report_requested": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    }
+   },
+   "fields": [
+    "report.requested.pair_rank_indices",
+    "report.requested.per_cluster_records"
+   ],
+   "shape": [
+    5,
+    2
+   ],
+   "dtype": "int64"
+  },
   "scores.select_parameter.row_labels": {
    "rule": "exact",
    "tolerance": null,
@@ -2969,6 +6600,354 @@
      "boundary_threshold": 0.4,
      "compute_pair_rank_indices": true
     }
+   },
+   "fields": [],
+   "shape": [
+    5,
+    500
+   ],
+   "dtype": "int64"
+  },
+  "scores.select_parameter.row_members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    }
+   },
+   "fields": [],
+   "shape": [
+    5,
+    500
+   ],
+   "dtype": "int64"
+  },
+  "scores.select_parameter.bounded.winner": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    },
+    "min_clusters": 100,
+    "max_clusters": 200
+   },
+   "fields": [
+    "winner_index"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "int64"
+  },
+  "scores.select_parameter.bounded.rows": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    },
+    "min_clusters": 100,
+    "max_clusters": 200
+   },
+   "fields": [
+    "value",
+    "score"
+   ],
+   "shape": [
+    5,
+    2
+   ],
+   "dtype": "float64"
+  },
+  "scores.select_parameter.bounded.row_flags": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    },
+    "min_clusters": 100,
+    "max_clusters": 200
+   },
+   "fields": [
+    "eligible"
+   ],
+   "shape": [
+    5,
+    1
+   ],
+   "dtype": "int64"
+  },
+  "scores.select_parameter.bounded.row_rejections": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    },
+    "min_clusters": 100,
+    "max_clusters": 200
+   },
+   "fields": [],
+   "shape": [
+    4
+   ],
+   "dtype": "int64"
+  },
+  "scores.select_parameter.bounded.row_report_counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    },
+    "min_clusters": 100,
+    "max_clusters": 200
+   },
+   "fields": [
+    "report.num_samples",
+    "report.num_clusters",
+    "report.num_noise",
+    "report.num_singletons",
+    "report.boundary_violations"
+   ],
+   "shape": [
+    5,
+    5
+   ],
+   "dtype": "int64"
+  },
+  "scores.select_parameter.bounded.row_report_values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    },
+    "min_clusters": 100,
+    "max_clusters": 200
+   },
+   "fields": [
+    "report.noise_fraction",
+    "report.singleton_fraction",
+    "report.largest_cluster_fraction",
+    "report.cluster_size_median",
+    "report.cluster_size_p90",
+    "report.size_gini",
+    "report.size_entropy",
+    "report.mean_intra_distance",
+    "report.median_intra_distance",
+    "report.median_radius",
+    "report.p95_diameter",
+    "report.silhouette",
+    "report.dunn_index",
+    "report.median_medoid_member_distance",
+    "report.representative_redundancy",
+    "report.calinski_harabasz_medoid",
+    "report.davies_bouldin_medoid",
+    "report.dunn_mean_separation_mean_diameter",
+    "report.dunn_medoid_separation_medoid_spread",
+    "report.point_biserial",
+    "report.c_index",
+    "report.baker_hubert_gamma"
+   ],
+   "shape": [
+    5,
+    22
+   ],
+   "dtype": "float64"
+  },
+  "scores.select_parameter.bounded.row_report_coverage": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    },
+    "min_clusters": 100,
+    "max_clusters": 200
+   },
+   "fields": [
+    "coverage_thresholds",
+    "coverage_at",
+    "noise_coverage_at"
+   ],
+   "shape": [
+    5,
+    3,
+    3
+   ],
+   "dtype": "float64"
+  },
+  "scores.select_parameter.bounded.row_report_requested": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    },
+    "min_clusters": 100,
+    "max_clusters": 200
+   },
+   "fields": [
+    "report.requested.pair_rank_indices",
+    "report.requested.per_cluster_records"
+   ],
+   "shape": [
+    5,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "scores.select_parameter.bounded.row_labels": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    },
+    "min_clusters": 100,
+    "max_clusters": 200
+   },
+   "fields": [],
+   "shape": [
+    5,
+    500
+   ],
+   "dtype": "int64"
+  },
+  "scores.select_parameter.bounded.row_members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    },
+    "min_clusters": 100,
+    "max_clusters": 200
    },
    "fields": [],
    "shape": [

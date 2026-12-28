@@ -204,6 +204,24 @@ def conformers() -> list[Any]:
 
 
 @functools.cache
+def _distinct_molecules() -> list[Any]:
+    return molecules()[::5]
+
+
+@functools.cache
+def _molecules_with_gap() -> list[Any]:
+    """Return 100 molecules and, at position 10, an empty one, which has no descriptors.
+
+    A named descriptor comparison drops it, so that a result has an excluded item to report.
+    """
+    from openeye import oechem
+
+    mols = list(_distinct_molecules())
+    mols.insert(10, oechem.OEGraphMol())
+    return mols
+
+
+@functools.cache
 def activities() -> list[float]:
     """Return the pIC50 of each molecule of :func:`molecules`, in the same order."""
     with (DATA / "activities.csv").open(encoding="utf-8", newline="") as stream:
@@ -225,20 +243,24 @@ def activity_classes() -> list[str]:
 
 
 @functools.cache
+def _distances(
+    api: Api, items: Callable[[], Sequence[Any]], comparison: str, **options: Any
+) -> Any:
+    """Call ``pdist`` once, so that a score starts from the very matrix that a case records."""
+    return api.pdist(items(), comparison, num_threads=DISTANCE_THREADS, **options)
+
+
 def _matrix(api: Api) -> Any:
-    return api.pdist(molecules(), "fingerprint", fp_type="morgan", num_threads=DISTANCE_THREADS)
+    return _distances(api, molecules, "fingerprint", fp_type="morgan", metric="tanimoto")
 
 
-@functools.cache
 def _distinct_matrix(api: Api) -> Any:
     """Return the matrix of every fifth molecule.
 
     The full set has pairs at distance zero, whose kernel is singular. Its smallest eigenvalue is
     then rounding noise around zero, which no relative tolerance can judge.
     """
-    return api.pdist(
-        molecules()[::5], "fingerprint", fp_type="morgan", num_threads=DISTANCE_THREADS
-    )
+    return _distances(api, _distinct_molecules, "fingerprint", fp_type="morgan", metric="tanimoto")
 
 
 @functools.cache
@@ -247,13 +269,36 @@ def _batch(api: Api) -> Any:
 
 
 @functools.cache
+def _clustering(api: Api, algorithm: str, source: str, **options: Any) -> Any:
+    """Run an algorithm once, so that a score starts from the very result that a case records."""
+    items: Any
+    comparison: dict[str, Any] = {}
+    if source == "matrix":
+        items = _matrix(api)
+    elif source == "batch":
+        items = _batch(api)
+    else:
+        items = molecules()
+        if source == "comparison":
+            comparison = {"comparison": "fingerprint", "fp_type": "morgan"}
+        elif source == "descriptor":
+            items = _molecules_with_gap()
+            comparison = {"comparison": "descriptor"}
+    return getattr(api, algorithm)(items, num_threads=THREADS, **comparison, **options)
+
+
 def _with_noise(api: Api) -> Any:
-    return api.dbscan(_matrix(api), eps=0.4, num_threads=THREADS)
+    return _clustering(api, "dbscan", "matrix", eps=0.4, min_samples=5)
+
+
+def _without_noise(api: Api) -> Any:
+    return _clustering(api, "butina", "matrix", threshold=0.4)
 
 
 @functools.cache
-def _without_noise(api: Api) -> Any:
-    return api.butina(_matrix(api), threshold=0.4, num_threads=THREADS)
+def _stability(api: Api, algorithm: str, n_clusters: int, **options: Any) -> Any:
+    spec = api.spec(algorithm, n_clusters=n_clusters, num_threads=THREADS)
+    return api.stability(spec, _matrix(api), num_threads=THREADS, **options)
 
 
 # --- The cases ----------------------------------------------------------------
@@ -283,187 +328,8 @@ class Case:
         return self.compute(api)
 
 
-def _distance_case(
-    items: Callable[[], Sequence[Any]],
-    comparison: str,
-    *,
-    tolerance: float | None,
-    absolute: bool = False,
-    **options: Any,
-) -> Case:
-    def compute(api: Api) -> np.ndarray:
-        matrix = api.pdist(items(), comparison, num_threads=DISTANCE_THREADS, **options)
-        return np.array(matrix.condensed, dtype=np.float64)
-
-    return Case(
-        compute,
-        tolerance=tolerance,
-        absolute=absolute,
-        threads=DISTANCE_THREADS,
-        settings={"comparison": comparison, **options},
-    )
-
-
-def _one_flexible_molecule() -> Sequence[Any]:
-    """Return the first molecule with five conformers, which ``rmsd`` compares pairwise."""
-    return [next(mol for mol in conformers() if mol.NumConfs() == 5)]
-
-
-def _distance_cases() -> dict[str, Case]:
-    cases = {}
-
-    def fingerprint(name: str, **options: Any) -> None:
-        cases[f"distance.fingerprint.{name}"] = _distance_case(
-            molecules, "fingerprint", tolerance=None, **options
-        )
-
-    for fp_type in (
-        "morgan",
-        "atom_pair",
-        "topological_torsion",
-        "circular",
-        "tree",
-        "path",
-        "maccs",
-    ):
-        fingerprint(f"{fp_type}.binary.tanimoto", fp_type=fp_type, metric="tanimoto")
-    fingerprint("morgan.sparse.tanimoto", fp_type="morgan", storage="sparse", metric="tanimoto")
-    # Counted storage refuses tanimoto, a metric on bit sets, so it takes two metrics on counts.
-    for metric in ("bray_curtis", "manhattan"):
-        fingerprint(f"morgan.count.{metric}", fp_type="morgan", storage="count", metric=metric)
-    metrics: dict[str, dict[str, Any]] = {
-        "jaccard": {},
-        "dice": {},
-        "sokal_sneath": {},
-        "matching": {},
-        "rogers_tanimoto": {},
-        "russell_rao": {},
-        "kulsinski": {},
-        "sokal_michener": {},
-        "euclidean": {},
-        "manhattan": {},
-        "chebyshev": {},
-        "hamming": {},
-        "canberra": {},
-        "bray_curtis": {},
-        "minkowski": {"p": 3.0},
-        # Tversky has no distance form, and pdist takes it only with equal weights.
-        "tversky": {"tversky_alpha": 0.7, "tversky_beta": 0.7, "similarity": True},
-    }
-    for metric, options in metrics.items():
-        fingerprint(f"morgan.binary.{metric}", fp_type="morgan", metric=metric, **options)
-
-    descriptor_metrics: dict[str, dict[str, Any]] = {
-        "euclidean": {},
-        "mahalanobis": {},
-        "minkowski": {"p": 3.0},
-    }
-    for metric, options in descriptor_metrics.items():
-        cases[f"distance.descriptor.{metric}"] = _distance_case(
-            molecules, "descriptor", tolerance=RELATIVE_TOLERANCE, metric=metric, **options
-        )
-    cases["distance.mcs"] = _distance_case(molecules, "mcs", tolerance=RELATIVE_TOLERANCE)
-    for score_type in ("combo_norm", "combo", "shape", "color"):
-        cases[f"distance.rocs.{score_type}"] = _distance_case(
-            conformers, "rocs", tolerance=ROCS_TOLERANCE, absolute=True, score_type=score_type
-        )
-    cases["distance.rmsd"] = _distance_case(
-        _one_flexible_molecule, "rmsd", tolerance=RELATIVE_TOLERANCE
-    )
-    return cases
-
-
-# Two settings per algorithm. On the 500 molecules each gives several clusters of several
-# members, which generate_cluster_golden.py checks.
-_MATRIX_ALGORITHMS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
-    "butina": ({"threshold": 0.4}, {"threshold": 0.6, "reordering": True}),
-    "dbscan": ({"eps": 0.4, "min_samples": 5}, {"eps": 0.3, "min_samples": 3}),
-    "hdbscan": (
-        {"min_cluster_size": 5},
-        {"min_cluster_size": 8, "min_samples": 2, "cluster_selection_method": "leaf"},
-    ),
-    "k_medoids": ({"n_clusters": 6}, {"n_clusters": 20}),
-    "sphere_exclusion": (
-        {"threshold": 0.5},
-        {"threshold": 0.6, "order": "neighbors", "assignment": "nearest"},
-    ),
-    "jarvis_patrick": ({"k": 12, "kmin": 5}, {"k": 16, "kmin": 8}),
-    "leiden": (
-        {"k": 10, "resolution": 2.0, "seed": 0},
-        {"k": 10, "objective": "cpm", "resolution": 0.1, "seed": 7},
-    ),
-}
-
-# Each linkage from a matrix; only single linkage also runs straight from a comparison.
-_AGGLOMERATIVE: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
-    "single": ({"n_clusters": 150}, {"distance_threshold": 0.45}),
-    "complete": ({"n_clusters": 20}, {"distance_threshold": 0.8}),
-    "average": ({"n_clusters": 20}, {"distance_threshold": 0.7}),
-    "weighted": ({"n_clusters": 20}, {"distance_threshold": 0.7}),
-}
-
-_BATCH_ALGORITHMS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
-    "bitbirch": ({"threshold": 0.4}, {"threshold": 0.3, "merge_criterion": "radius"}),
-    "bitbirch_recluster": (
-        {"initial_threshold": 0.3, "second_threshold": 0.4},
-        {"initial_threshold": 0.4, "second_threshold": 0.5},
-    ),
-    "bitbirch_refine": (
-        {"threshold": 0.3, "reassign_top_clusters": 5},
-        {"threshold": 0.4, "redistribute_largest_cluster": True},
-    ),
-}
-
-
-def _label_cases() -> dict[str, Case]:
-    cases = {}
-
-    def add(name: str, algorithm: str, source: str, options: dict[str, Any]) -> None:
-        def compute(api: Api) -> np.ndarray:
-            run = getattr(api, algorithm)
-            if source == "matrix":
-                result = run(_matrix(api), num_threads=THREADS, **options)
-            elif source == "batch":
-                result = run(_batch(api), num_threads=THREADS, **options)
-            elif source == "molecules":
-                result = run(molecules(), num_threads=THREADS, **options)
-            else:
-                result = run(
-                    molecules(),
-                    comparison="fingerprint",
-                    fp_type="morgan",
-                    num_threads=THREADS,
-                    **options,
-                )
-            return np.asarray(result.labels).astype(np.int64)
-
-        cases[f"labels.{name}"] = Case(
-            compute, settings={"algorithm": algorithm, "source": source, **options}
-        )
-
-    for algorithm, settings in _MATRIX_ALGORITHMS.items():
-        for number, options in enumerate(settings, start=1):
-            for source in ("matrix", "comparison"):
-                add(f"{algorithm}.{source}.{number}", algorithm, source, options)
-    for linkage, settings in _AGGLOMERATIVE.items():
-        for number, options in enumerate(settings, start=1):
-            for source in ("matrix", "comparison") if linkage == "single" else ("matrix",):
-                add(
-                    f"agglomerative.{linkage}.{source}.{number}",
-                    "agglomerative",
-                    source,
-                    {"linkage": linkage, **options},
-                )
-    for algorithm, settings in _BATCH_ALGORITHMS.items():
-        for number, options in enumerate(settings, start=1):
-            add(f"{algorithm}.{number}", algorithm, "batch", options)
-    for scaffold in ("framework", "generic"):
-        add(f"murcko.{scaffold}", "murcko", "molecules", {"scaffold": scaffold})
-    return cases
-
-
 class Part(NamedTuple):
-    """One array read from a result; the numbers of a score are split into several cases.
+    """One array read from a result; the numbers of a result are split into several cases.
 
     Counts and floats are compared by different rules, so they never share an array.
     """
@@ -514,6 +380,330 @@ def _value_array(name: str) -> Part:
     return Part(lambda result: np.array(attrgetter(name)(result), dtype=np.float64), False)
 
 
+def _text(read: Callable[[Any], Sequence[str | None]]) -> Part:
+    """Read strings as the SHA-256 of their lines, in four integers. None is an empty line."""
+
+    def compute(result: Any) -> np.ndarray:
+        lines = "\n".join(line or "" for line in read(result))
+        words = np.frombuffer(hashlib.sha256(lines.encode()).digest(), dtype="<i8")
+        return words.astype(np.int64)
+
+    return Part(compute, True)
+
+
+def _member_array(result: Any) -> np.ndarray:
+    """Return the members in cluster order, which with the labels gives back the clusters."""
+    return np.concatenate(result.clusters).astype(np.int64)
+
+
+def _members() -> Part:
+    return Part(_member_array, True)
+
+
+def _excluded() -> Part:
+    """Read the positions of the dropped items; :func:`_excluded_reasons` reads the rest."""
+    return Part(
+        lambda result: np.array([position for position, _ in result.excluded], dtype=np.int64),
+        True,
+    )
+
+
+def _excluded_reasons() -> Part:
+    return _text(lambda result: [reason for _, reason in result.excluded])
+
+
+_FACT_CODES = {
+    False: 0,
+    True: 1,
+    "unknown": -1,
+    "complete": 0,
+    "nan_present": 1,
+    "subset_scored": 2,
+    "not_run": 0,
+    "no_violations_found": 1,
+    "violations_found": 2,
+}
+_FACTS = (
+    "is_distance",
+    "zero_self",
+    "triangle",
+    "data_integrity",
+    "metric_probe",
+    "probe_violations",
+    "probe_sampled",
+)
+
+
+def _facts(matrix: str = "") -> Part:
+    """Read what a matrix says about its distances, on which clustering it can depend.
+
+    :param matrix: Name of the attribute that holds the matrix; empty for the result itself.
+    """
+
+    def read(result: Any) -> np.ndarray:
+        facts = (getattr(result, matrix) if matrix else result).facts
+        codes = [_FACT_CODES.get(facts[name], facts[name]) for name in _FACTS]
+        return np.array(codes, dtype=np.int64)
+
+    return Part(read, True, _FACTS)
+
+
+def _one_flexible_molecule() -> Sequence[Any]:
+    """Return the first molecule with five conformers, which ``rmsd`` compares pairwise."""
+    return [next(mol for mol in conformers() if mol.NumConfs() == 5)]
+
+
+def _distance_cases() -> dict[str, Case]:
+    cases = {}
+
+    def add(
+        name: str,
+        items: Callable[[], Sequence[Any]],
+        comparison: str,
+        *,
+        tolerance: float | None,
+        absolute: bool = False,
+        **options: Any,
+    ) -> None:
+        """Add one case for the distances and one for what the matrix says about them."""
+        condensed = _value_array("condensed")
+        facts = _facts()
+        case = Case(
+            lambda api: condensed.read(_distances(api, items, comparison, **options)),
+            tolerance=tolerance,
+            absolute=absolute,
+            threads=DISTANCE_THREADS,
+            settings={"comparison": comparison, **options},
+        )
+        cases[f"distance.{name}"] = case
+        cases[f"distance.{name}.facts"] = Case(
+            lambda api: facts.read(_distances(api, items, comparison, **options)),
+            threads=case.threads,
+            settings=case.settings,
+            fields=facts.fields,
+        )
+
+    def fingerprint(name: str, **options: Any) -> None:
+        add(f"fingerprint.{name}", molecules, "fingerprint", tolerance=None, **options)
+
+    for fp_type in (
+        "morgan",
+        "atom_pair",
+        "topological_torsion",
+        "circular",
+        "tree",
+        "path",
+        "maccs",
+    ):
+        fingerprint(f"{fp_type}.binary.tanimoto", fp_type=fp_type, metric="tanimoto")
+    fingerprint("morgan.sparse.tanimoto", fp_type="morgan", storage="sparse", metric="tanimoto")
+    # Counted storage refuses tanimoto, a metric on bit sets, so it takes two metrics on counts.
+    for metric in ("bray_curtis", "manhattan"):
+        fingerprint(f"morgan.count.{metric}", fp_type="morgan", storage="count", metric=metric)
+    metrics: dict[str, dict[str, Any]] = {
+        "jaccard": {},
+        "dice": {},
+        "sokal_sneath": {},
+        "matching": {},
+        "rogers_tanimoto": {},
+        "russell_rao": {},
+        "kulsinski": {},
+        "sokal_michener": {},
+        "euclidean": {},
+        "manhattan": {},
+        "chebyshev": {},
+        "hamming": {},
+        "canberra": {},
+        "bray_curtis": {},
+        "minkowski": {"p": 3.0},
+        # Tversky has no distance form, and pdist takes it only with equal weights.
+        "tversky": {"tversky_alpha": 0.7, "tversky_beta": 0.7, "similarity": True},
+    }
+    for metric, options in metrics.items():
+        fingerprint(f"morgan.binary.{metric}", fp_type="morgan", metric=metric, **options)
+
+    descriptor_metrics: dict[str, dict[str, Any]] = {
+        "euclidean": {},
+        "mahalanobis": {},
+        "minkowski": {"p": 3.0},
+    }
+    for metric, options in descriptor_metrics.items():
+        add(
+            f"descriptor.{metric}",
+            molecules,
+            "descriptor",
+            tolerance=RELATIVE_TOLERANCE,
+            metric=metric,
+            **options,
+        )
+    add("mcs", molecules, "mcs", tolerance=RELATIVE_TOLERANCE)
+    for score_type in ("combo_norm", "combo", "shape", "color"):
+        add(
+            f"rocs.{score_type}",
+            conformers,
+            "rocs",
+            tolerance=ROCS_TOLERANCE,
+            absolute=True,
+            score_type=score_type,
+        )
+    add("rmsd", _one_flexible_molecule, "rmsd", tolerance=RELATIVE_TOLERANCE)
+    # The matrix that the Vendi and log-determinant scores start from.
+    add(
+        "fingerprint.every_fifth",
+        _distinct_molecules,
+        "fingerprint",
+        tolerance=None,
+        fp_type="morgan",
+        metric="tanimoto",
+    )
+    return cases
+
+
+# At least two settings per algorithm. On the 500 molecules each gives several clusters of
+# several members, which generate_cluster_golden.py checks.
+_MATRIX_ALGORITHMS: dict[str, tuple[dict[str, Any], ...]] = {
+    "butina": ({"threshold": 0.4}, {"threshold": 0.6, "reordering": True}),
+    "dbscan": ({"eps": 0.4, "min_samples": 5}, {"eps": 0.3, "min_samples": 3}),
+    "hdbscan": (
+        {"min_cluster_size": 5},
+        {"min_cluster_size": 8, "min_samples": 2, "cluster_selection_method": "leaf"},
+    ),
+    "k_medoids": (
+        {"n_clusters": 6},
+        {"n_clusters": 20},
+        # Stops before it converges.
+        {"n_clusters": 20, "max_iterations": 1},
+    ),
+    "sphere_exclusion": (
+        {"threshold": 0.5},
+        {"threshold": 0.6, "order": "neighbors", "assignment": "nearest"},
+    ),
+    "jarvis_patrick": ({"k": 12, "kmin": 5}, {"k": 16, "kmin": 8}),
+    "leiden": (
+        {"k": 10, "resolution": 2.0, "seed": 0},
+        {"k": 10, "objective": "cpm", "resolution": 0.1, "seed": 7},
+    ),
+}
+
+# Straight from a descriptor comparison, which drops an item.
+_WITH_DROPPED_ITEM: dict[str, dict[str, Any]] = {
+    "sphere_exclusion": {"threshold": 2.0},
+    "jarvis_patrick": {"k": 8, "kmin": 4},
+    "leiden": {"k": 8, "seed": 0},
+}
+
+# Each linkage from a matrix; only single linkage also runs straight from a comparison.
+_AGGLOMERATIVE: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
+    "single": ({"n_clusters": 150}, {"distance_threshold": 0.45}),
+    "complete": ({"n_clusters": 20}, {"distance_threshold": 0.8}),
+    "average": ({"n_clusters": 20}, {"distance_threshold": 0.7}),
+    "weighted": ({"n_clusters": 20}, {"distance_threshold": 0.7}),
+}
+
+_BATCH_ALGORITHMS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
+    "bitbirch": ({"threshold": 0.4}, {"threshold": 0.3, "merge_criterion": "radius"}),
+    "bitbirch_recluster": (
+        {"initial_threshold": 0.3, "second_threshold": 0.4},
+        {"initial_threshold": 0.4, "second_threshold": 0.5},
+    ),
+    "bitbirch_refine": (
+        {"threshold": 0.3, "reassign_top_clusters": 5},
+        {"threshold": 0.4, "redistribute_largest_cluster": True},
+    ),
+}
+
+
+_BITBIRCH_PARTS = {"members": _members(), "centroids": _index_array("centroids.words")}
+
+# What each clustering holds beside its labels, apart from what only restates them.
+_CLUSTERING_PARTS: dict[str, dict[str, Part]] = {
+    # The first member of a cluster is its representative.
+    "butina": {"members": _members()},
+    "dbscan": {"core_sample_indices": _index_array("core_sample_indices")},
+    "hdbscan": {"probabilities": _value_array("probabilities")},
+    "agglomerative": {
+        "children": _index_array("children"),
+        "distances": _value_array("distances"),
+        # The size each merge gives, not the size of a cluster of the labels.
+        "merge_sizes": _index_array("cluster_sizes"),
+    },
+    "k_medoids": {
+        "medoids": _index_array("medoids"),
+        "counts": _counts("n_iterations", "converged"),
+        "values": _values("cost"),
+    },
+    "sphere_exclusion": {
+        "members": _members(),
+        "centers": _index_array("centers"),
+        "excluded": _excluded(),
+    },
+    "jarvis_patrick": {"counts": _counts("k", "kmin"), "excluded": _excluded()},
+    "leiden": {
+        "counts": _counts("k", "iterations"),
+        "values": _values("quality", "resolution"),
+        "excluded": _excluded(),
+    },
+    "murcko": {
+        "scaffolds": _text(lambda result: result.scaffolds),
+        "cluster_scaffolds": _text(lambda result: result.cluster_scaffolds),
+    },
+    "bitbirch": _BITBIRCH_PARTS,
+    "bitbirch_recluster": _BITBIRCH_PARTS,
+    "bitbirch_refine": _BITBIRCH_PARTS,
+}
+
+
+def _clustering_cases() -> dict[str, Case]:
+    """Return the labels of each clustering as ``labels.*`` and the rest as ``clustering.*``."""
+    # The fingerprints that BitBirch and the iSIM report start from.
+    batch = _index_array("words")
+    cases = {
+        "fingerprint.morgan_batch": Case(
+            lambda api: batch.read(_batch(api)), settings={"radius": 2, "num_bits": 2048}
+        )
+    }
+
+    def add(name: str, algorithm: str, source: str, options: dict[str, Any]) -> None:
+        parts = {f"labels.{name}": _index_array("labels")}
+        for part_name, part in _CLUSTERING_PARTS[algorithm].items():
+            parts[f"clustering.{name}.{part_name}"] = part
+        if source == "descriptor":
+            parts[f"clustering.{name}.excluded_reasons"] = _excluded_reasons()
+        for case_name, part in parts.items():
+
+            def compute(api: Api, read: Callable[[Any], np.ndarray] = part.read) -> np.ndarray:
+                return read(_clustering(api, algorithm, source, **options))
+
+            cases[case_name] = Case(
+                compute,
+                tolerance=None if part.exact else RELATIVE_TOLERANCE,
+                settings={"algorithm": algorithm, "source": source, **options},
+                fields=part.fields,
+            )
+
+    for algorithm, settings in _MATRIX_ALGORITHMS.items():
+        for number, options in enumerate(settings, start=1):
+            for source in ("matrix", "comparison"):
+                add(f"{algorithm}.{source}.{number}", algorithm, source, options)
+    for linkage, settings in _AGGLOMERATIVE.items():
+        for number, options in enumerate(settings, start=1):
+            for source in ("matrix", "comparison") if linkage == "single" else ("matrix",):
+                add(
+                    f"agglomerative.{linkage}.{source}.{number}",
+                    "agglomerative",
+                    source,
+                    {"linkage": linkage, **options},
+                )
+    for algorithm, settings in _BATCH_ALGORITHMS.items():
+        for number, options in enumerate(settings, start=1):
+            add(f"{algorithm}.{number}", algorithm, "batch", options)
+    for scaffold in ("framework", "generic"):
+        add(f"murcko.{scaffold}", "murcko", "molecules", {"scaffold": scaffold})
+    for algorithm, options in _WITH_DROPPED_ITEM.items():
+        add(f"{algorithm}.dropped", algorithm, "descriptor", options)
+    return cases
+
+
 _COVERAGE = ("coverage_thresholds", "coverage_at", "noise_coverage_at")
 
 
@@ -558,11 +748,15 @@ _REPORT_VALUES = (
 )
 
 
+_REPORT_REQUESTED = ("requested.pair_rank_indices", "requested.per_cluster_records")
+
+
 def _report_parts() -> dict[str, Part]:
     return {
         "counts": _counts(*_REPORT_COUNTS),
         "values": _values(*_REPORT_VALUES),
         "coverage": _coverage(),
+        "requested": _counts(*_REPORT_REQUESTED),
         "record_counts": _row_counts(
             "records", "label", "size", "representative", "nearest_cluster", "boundary_violations"
         ),
@@ -600,6 +794,7 @@ def _isim_report_parts() -> dict[str, Part]:
             "dunn_medoid_separation_medoid_spread",
         ),
         "coverage": _coverage(),
+        "requested": _counts("requested.centroid_indices", "requested.per_cluster_records"),
         "record_counts": _row_counts("records", "label", "size", "medoid", "nearest_cluster"),
         "record_values": _row_values(
             "records",
@@ -613,15 +808,42 @@ def _isim_report_parts() -> dict[str, Part]:
     }
 
 
+_DIVERSITY_PARTS: dict[str, dict[str, Part]] = {
+    "vendi_score": {
+        "counts": _counts("size", "order"),
+        # Order 2 needs no eigenvalues, so the last two are None there.
+        "values": _values("score", "min_eigenvalue", "negative_mass"),
+        "excluded": _excluded(),
+    },
+    "logdet_diversity": {
+        "counts": _counts("size", "nonpositive_count"),
+        "values": _values("score", "min_eigenvalue", "ridge"),
+        "excluded": _excluded(),
+    },
+    "circles": {
+        "counts": _counts("count"),
+        "values": _values("threshold"),
+        "members": _index_array("members"),
+        "excluded": _excluded(),
+    },
+    "maxmin_select": {
+        "indices": _index_array("indices"),
+        "pick_distances": _value_array("pick_distances"),
+        "stop": _text(lambda selection: [selection.stop]),
+        "excluded": _excluded(),
+    },
+}
+
+
 def _consensus_parts() -> dict[str, Part]:
     return {
         "labels": _index_array("labels"),
-        # Members in cluster order; "record_counts" holds the sizes that divide them.
-        "members": Part(lambda result: np.concatenate(result.clusters).astype(np.int64), True),
+        "members": _members(),
         "counts": _counts("num_samples", "num_clusters", "num_partitions", "unobserved_pairs"),
         # A consensus made by another method has no threshold.
         "values": _values("threshold", "mean_agreement"),
         "matrix": _value_array("matrix.condensed"),
+        "matrix_facts": _facts("matrix"),
         "item_consensus": _value_array("item_consensus"),
         "agreement": _value_array("agreement"),
         "record_counts": _row_counts("records", "label", "size"),
@@ -629,9 +851,33 @@ def _consensus_parts() -> dict[str, Part]:
     }
 
 
-def _stability(api: Api, algorithm: str, n_clusters: int, **options: Any) -> Any:
-    spec = api.spec(algorithm, n_clusters=n_clusters, num_threads=THREADS)
-    return api.stability(spec, _matrix(api), num_threads=THREADS, **options)
+def _selection_parts() -> dict[str, Part]:
+    return {
+        "winner": _counts("winner_index"),
+        "rows": _row_values("rows", "value", "score"),
+        "row_flags": _row_counts("rows", "eligible"),
+        "row_rejections": _text(lambda selection: [row.rejection for row in selection.rows]),
+        "row_report_counts": _row_counts("rows", *(f"report.{name}" for name in _REPORT_COUNTS)),
+        "row_report_values": _row_values("rows", *(f"report.{name}" for name in _REPORT_VALUES)),
+        "row_report_coverage": Part(
+            lambda selection: np.array([_coverage_table(row.report) for row in selection.rows]),
+            exact=False,
+            fields=_COVERAGE,
+        ),
+        "row_report_requested": _row_counts(
+            "rows", *(f"report.{name}" for name in _REPORT_REQUESTED)
+        ),
+        "row_labels": Part(
+            lambda selection: np.array(
+                [np.asarray(row.result.labels) for row in selection.rows], dtype=np.int64
+            ),
+            exact=True,
+        ),
+        "row_members": Part(
+            lambda selection: np.array([_member_array(row.result) for row in selection.rows]),
+            exact=True,
+        ),
+    }
 
 
 _RESAMPLED: dict[str, Any] = {
@@ -691,6 +937,7 @@ def _score_cases() -> dict[str, Case]:
         {"adjusted_mutual_information": True},
         {
             "counts": _counts("num_samples", "num_clusters_a", "num_clusters_b"),
+            "requested": _counts("requested.adjusted_mutual_information"),
             "values": _values(
                 "adjusted_rand_index",
                 "fowlkes_mallows",
@@ -738,71 +985,53 @@ def _score_cases() -> dict[str, Case]:
         {
             "counts": _counts("num_samples", "num_scored", "num_classes"),
             "values": _values("modi"),
+            "class_labels": _text(lambda result: [row.label for row in result.classes]),
             "class_counts": _row_counts("classes", "num_members"),
             "class_values": _row_values("classes", "fraction_same_class"),
         },
     )
-    for name, options in {
-        "complement": {"order": 1, "kernel": "complement"},
-        "laplacian": {"order": 1, "kernel": "laplacian", "bandwidth": 0.5},
-    }.items():
-        add(
-            f"vendi_score.{name}",
-            lambda api, **options: api.vendi_score(
-                _distinct_matrix(api), num_threads=THREADS, **options
-            ),
-            options,
-            {
-                "counts": _counts("size", "order"),
-                "values": _values("score", "min_eigenvalue", "negative_mass"),
-            },
-        )
-    add(
-        "vendi_score.order_2",
-        lambda api, **options: api.vendi_score(_matrix(api), num_threads=THREADS, **options),
-        {"order": 2, "kernel": "complement"},
-        {
-            "counts": _counts("size", "order"),
-            # Order 2 needs no eigenvalues, so the last two are None.
-            "values": _values("score", "min_eigenvalue", "negative_mass"),
-        },
-    )
-    for name, options in {
-        "complement": {"kernel": "complement", "ridge": 0.0},
-        "laplacian": {"kernel": "laplacian", "bandwidth": 0.3, "ridge": 0.1},
-    }.items():
-        add(
-            f"logdet_diversity.{name}",
-            lambda api, **options: api.logdet_diversity(
-                _distinct_matrix(api), num_threads=THREADS, **options
-            ),
-            options,
-            {
-                "counts": _counts("size", "nonpositive_count"),
-                "values": _values("score", "min_eigenvalue", "ridge"),
-            },
-        )
-    for method in ("maxmin", "sequential"):
-        add(
-            f"circles.{method}",
-            lambda api, **options: api.circles(_matrix(api), num_threads=THREADS, **options),
-            {"threshold": 0.7, "method": method},
-            {
-                "counts": _counts("count"),
-                "values": _values("threshold"),
-                "members": _index_array("members"),
-            },
-        )
-    selections: dict[str, dict[str, Any]] = {
-        "count": {"count": 25},
-        "threshold": {"threshold": 0.7, "seed": 3},
+    diversities: dict[str, tuple[Callable[[Api], Any], dict[str, Any]]] = {
+        "vendi_score.complement": (_distinct_matrix, {"order": 1, "kernel": "complement"}),
+        "vendi_score.laplacian": (
+            _distinct_matrix,
+            {"order": 1, "kernel": "laplacian", "bandwidth": 0.5},
+        ),
+        "vendi_score.order_2": (_matrix, {"order": 2, "kernel": "complement"}),
+        "logdet_diversity.complement": (_distinct_matrix, {"kernel": "complement", "ridge": 0.0}),
+        "logdet_diversity.laplacian": (
+            _distinct_matrix,
+            {"kernel": "laplacian", "bandwidth": 0.3, "ridge": 0.1},
+        ),
+        "circles.maxmin": (_matrix, {"threshold": 0.7, "method": "maxmin"}),
+        "circles.sequential": (_matrix, {"threshold": 0.7, "method": "sequential"}),
+        "maxmin_select.count": (_matrix, {"count": 25}),
+        "maxmin_select.threshold": (_matrix, {"threshold": 0.7, "seed": 3}),
     }
-    for name, options in selections.items():
+    for name, (matrix, options) in diversities.items():
+        function = name.partition(".")[0]
         add(
-            f"maxmin_select.{name}",
-            lambda api, **options: api.maxmin_select(_matrix(api), num_threads=THREADS, **options),
+            name,
+            lambda api, function=function, matrix=matrix, **options: getattr(api, function)(
+                matrix(api), num_threads=THREADS, **options
+            ),
             options,
-            {"indices": _index_array("indices"), "pick_distances": _value_array("pick_distances")},
+            _DIVERSITY_PARTS[function],
+        )
+    # Straight from a descriptor comparison, which drops an item.
+    with_dropped_item: dict[str, dict[str, Any]] = {
+        "vendi_score": {"order": 1, "kernel": "laplacian", "bandwidth": 2.0},
+        "logdet_diversity": {"kernel": "laplacian", "bandwidth": 2.0, "ridge": 0.1},
+        "circles": {"threshold": 3.0},
+        "maxmin_select": {"count": 10},
+    }
+    for function, options in with_dropped_item.items():
+        add(
+            f"{function}.dropped",
+            lambda api, function=function, **options: getattr(api, function)(
+                _molecules_with_gap(), num_threads=THREADS, **options
+            ),
+            {"comparison": "descriptor", **options},
+            {**_DIVERSITY_PARTS[function], "excluded_reasons": _excluded_reasons()},
         )
     for name, options in {
         "stability": _RESAMPLED,
@@ -820,6 +1049,9 @@ def _score_cases() -> dict[str, Case]:
                 "record_counts": _row_counts("records", "label", "size", "evaluated"),
                 "record_values": _row_values("records", "mean_jaccard", "dissolved", "recovered"),
                 "reference_labels": _index_array("reference.labels"),
+                "reference_medoids": _index_array("reference.medoids"),
+                "reference_counts": _counts("reference.n_iterations", "reference.converged"),
+                "reference_values": _values("reference.cost"),
                 "indices": _index_array("indices"),
                 "resample_labels": _index_array("labels"),
             },
@@ -829,7 +1061,7 @@ def _score_cases() -> dict[str, Case]:
         lambda api, **options: api.consensus(
             [
                 _without_noise(api),
-                api.k_medoids(_matrix(api), n_clusters=20, num_threads=THREADS),
+                _clustering(api, "k_medoids", "matrix", n_clusters=20),
                 _with_noise(api),
             ],
             num_threads=THREADS,
@@ -849,48 +1081,36 @@ def _score_cases() -> dict[str, Case]:
         {"linkage": "average", "n_clusters": 6, "allow_nonmetric": True},
         _consensus_parts(),
     )
-    add(
-        "select_parameter",
-        lambda api, algorithm, parameter, values, report_options: api.select_parameter(
-            api.spec(algorithm, num_threads=THREADS),
-            _matrix(api),
-            parameter,
-            values,
-            report_options={"num_threads": THREADS, **report_options},
-        ),
-        {
-            "algorithm": "butina",
-            "parameter": "threshold",
-            "values": [0.3, 0.4, 0.5, 0.6, 0.7],
-            "report_options": {"boundary_threshold": 0.4, "compute_pair_rank_indices": True},
-        },
-        {
-            "winner": _counts("winner_index"),
-            "rows": _row_values("rows", "value", "score"),
-            "row_flags": _row_counts("rows", "eligible"),
-            "row_report_counts": _row_counts(
-                "rows", *(f"report.{name}" for name in _REPORT_COUNTS)
+    swept: dict[str, Any] = {
+        "algorithm": "butina",
+        "parameter": "threshold",
+        "values": [0.3, 0.4, 0.5, 0.6, 0.7],
+        "report_options": {"boundary_threshold": 0.4, "compute_pair_rank_indices": True},
+    }
+    for name, options in {
+        "select_parameter": swept,
+        # The bounds reject the row that would win without them.
+        "select_parameter.bounded": {**swept, "min_clusters": 100, "max_clusters": 200},
+    }.items():
+        add(
+            name,
+            lambda api, algorithm, parameter, values, report_options, **bounds: (
+                api.select_parameter(
+                    api.spec(algorithm, num_threads=THREADS),
+                    _matrix(api),
+                    parameter,
+                    values,
+                    report_options={"num_threads": THREADS, **report_options},
+                    **bounds,
+                )
             ),
-            "row_report_values": _row_values(
-                "rows", *(f"report.{name}" for name in _REPORT_VALUES)
-            ),
-            "row_report_coverage": Part(
-                lambda selection: np.array([_coverage_table(row.report) for row in selection.rows]),
-                exact=False,
-                fields=_COVERAGE,
-            ),
-            "row_labels": Part(
-                lambda selection: np.array(
-                    [np.asarray(row.result.labels) for row in selection.rows], dtype=np.int64
-                ),
-                exact=True,
-            ),
-        },
-    )
+            options,
+            _selection_parts(),
+        )
     return cases
 
 
-_CASES: dict[str, Case] = {**_distance_cases(), **_label_cases(), **_score_cases()}
+_CASES: dict[str, Case] = {**_distance_cases(), **_clustering_cases(), **_score_cases()}
 
 CASES: dict[str, Callable[[Api], np.ndarray]] = dict(_CASES)
 EXACT: frozenset[str] = frozenset(name for name, case in _CASES.items() if case.tolerance is None)

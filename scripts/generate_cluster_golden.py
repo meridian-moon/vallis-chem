@@ -17,14 +17,11 @@ from __future__ import annotations
 
 import argparse
 import csv
-import functools
 import json
 import platform
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterator
 from importlib.metadata import version
-from numbers import Real
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +32,8 @@ from openeye import oechem
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests" / "python"))
 
-from cluster import golden_cases
+from cluster import golden_cases, golden_coverage
+from cluster.golden_coverage import Exemption
 
 NUM_MOLECULES = 500
 NUM_CONFORMER_MOLECULES = 40
@@ -46,97 +44,9 @@ MATRIX_ROWS = slice(0, 20)
 CROSS_ROWS = slice(0, 8)
 CROSS_COLUMNS = slice(20, 32)
 
-# The selected row of a sweep, which ``rows`` holds as well.
-REPEATED = frozenset({"select_parameter.winner"})
-
-
-def _is_oecluster(value: Any) -> bool:
-    return type(value).__module__.partition(".")[0] == "oecluster"
-
-
-def _is_table(value: Any) -> bool:
-    return isinstance(value, (list, tuple)) and bool(value) and _is_oecluster(value[0])
-
-
-def _holds_numbers(value: Any) -> bool:
-    if isinstance(value, np.ndarray):
-        return value.dtype.kind in "iuf"
-    if isinstance(value, (list, tuple)):
-        return any(_holds_numbers(item) for item in value)
-    return isinstance(value, Real) and not isinstance(value, bool)
-
-
-def numeric_paths(result: Any, path: str) -> Iterator[str]:
-    """List the public attributes of a score's result that hold numbers.
-
-    A row of a table and a report inside a result are searched as well. A clustering or a matrix
-    inside one is a single entry, because other cases compare what those hold.
-
-    :param result: What a score function of oecluster returned.
-    :param path: Name of the function, the first component of every path.
-    :returns: Dotted paths; the rows of a table share theirs.
-    """
-    # The reports serve their scalars from ``__getattr__``, so dir() shows only the private copies.
-    for name in sorted({name.removeprefix("_") for name in dir(result)}):
-        if name.startswith("_") or not hasattr(result, name):
-            continue
-        value = getattr(result, name)
-        inner = f"{path}.{name}"
-        if callable(value) or inner in REPEATED:
-            continue
-        if isinstance(value, (oecluster.ClusteringResult, oecluster.DistanceMatrix)):
-            yield inner
-        elif _is_table(value):
-            for row in value:
-                yield from numeric_paths(row, inner)
-        elif _is_oecluster(value):
-            yield from numeric_paths(value, inner)
-        elif _holds_numbers(value):
-            yield inner
-
-
-class RecordedResult:
-    """A score's result that notes which attributes the cases read from it.
-
-    :ivar wrapped: The result itself.
-    """
-
-    def __init__(self, wrapped: Any, path: str, reads: set[str]) -> None:
-        self.wrapped = wrapped
-        self._path = path
-        self._reads = reads
-
-    def __getattr__(self, name: str) -> Any:
-        value = getattr(self.wrapped, name)
-        path = f"{self._path}.{name}"
-        self._reads.add(path)
-        if _is_table(value):
-            return [RecordedResult(row, path, self._reads) for row in value]
-        return RecordedResult(value, path, self._reads) if _is_oecluster(value) else value
-
-
-def _score(method: Callable[..., Any]) -> Callable[..., Any]:
-    """Let an :class:`OeclusterApi` compare the numbers a score holds with those the cases read."""
-
-    @functools.wraps(method)
-    def call(self: OeclusterApi, *args: Any, **options: Any) -> RecordedResult:
-        result = method(self, *args, **options)
-        self.numbers.update(numeric_paths(result, method.__name__))
-        return RecordedResult(result, method.__name__, self.reads)
-
-    return call
-
 
 class OeclusterApi(golden_cases.Api):
-    """The cases' calls, made to oecluster 5.30.0 under its own names.
-
-    :ivar numbers: Path of every number in the scores returned so far.
-    :ivar reads: Path of every attribute the cases have read from them.
-    """
-
-    def __init__(self) -> None:
-        self.numbers: set[str] = set()
-        self.reads: set[str] = set()
+    """The cases' calls, made to oecluster 5.30.0 under its own names."""
 
     def morgan_batch(self, mols: Any, *, radius: int, num_bits: int) -> Any:
         generator = oefp.MorganGenerator(radius=radius, num_bits=num_bits)
@@ -185,64 +95,167 @@ class OeclusterApi(golden_cases.Api):
     def murcko(self, mols: Any, **options: Any) -> Any:
         return oecluster.murcko(mols, **options)
 
-    @_score
     def report(self, result: Any, items: Any, **options: Any) -> Any:
         return oecluster.cluster_report(result, items, **options)
 
-    @_score
     def isim_report(self, result: Any, batch: Any, **options: Any) -> Any:
         return oecluster.isim_report(result, batch, **options)
 
-    @_score
     def partition_agreement(self, a: Any, b: Any, **options: Any) -> Any:
         return oecluster.partition_agreement(a, b, **options)
 
-    @_score
     def sar_coherence(self, result: Any, activity: Any, **options: Any) -> Any:
         return oecluster.sar_coherence(result, activity, **options)
 
-    @_score
     def activity_landscape(self, items: Any, activity: Any, **options: Any) -> Any:
         return oecluster.activity_landscape(items, activity, **options)
 
-    @_score
     def modelability(self, items: Any, activity_classes: Any, **options: Any) -> Any:
         return oecluster.modelability(items, activity_classes, **options)
 
-    @_score
     def vendi_score(self, items: Any, **options: Any) -> Any:
         return oecluster.vendi_score(items, **options)
 
-    @_score
     def logdet_diversity(self, items: Any, **options: Any) -> Any:
         return oecluster.logdet_diversity(items, **options)
 
-    @_score
     def circles(self, items: Any, **options: Any) -> Any:
         return oecluster.circles(items, **options)
 
-    @_score
     def maxmin_select(self, items: Any, **options: Any) -> Any:
         return oecluster.maxmin_select(items, **options)
 
     def spec(self, algorithm: str, **options: Any) -> Any:
         return oecluster.ClusteringSpec(algorithm, **options)
 
-    @_score
     def stability(self, spec: Any, items: Any, **options: Any) -> Any:
         return oecluster.cluster_stability(spec, items, **options)
 
-    @_score
     def consensus(self, ensemble: Any, **options: Any) -> Any:
-        if isinstance(ensemble, RecordedResult):
-            ensemble = ensemble.wrapped
         return oecluster.consensus(ensemble, **options)
 
-    @_score
     def select_parameter(
         self, spec: Any, items: Any, parameter: str, values: Any, **options: Any
     ) -> Any:
         return oecluster.select_parameter(spec, items, parameter, values, **options)
+
+
+def is_result(value: Any) -> bool:
+    """Tell whether oecluster or oefp computed ``value``, so that the cases must read it."""
+    package = type(value).__module__.partition(".")[0]
+    # A spec only holds the options of a call, and a storage backend the buffer of a matrix.
+    held = (oecluster.ClusteringSpec, oecluster.DenseStorage, oefp.FingerprintSpec)
+    return package in ("oecluster", "oefp") and not isinstance(value, held)
+
+
+_PROBE = ("probe_violations", "probe_sampled")
+
+
+def _pair_count(matrix: Any) -> int:
+    return int(matrix.num_samples * (matrix.num_samples - 1) // 2)
+
+
+# What the cases need not read, each with a condition that the generator checks on every result.
+EXEMPTIONS = (
+    *golden_coverage.clustering_exemptions(oecluster.ClusteringResult),
+    Exemption(
+        oecluster.BitBirchResult,
+        ("cluster_sizes",),
+        "they count the items of each label",
+        lambda result: list(result.cluster_sizes) == np.bincount(result.labels).tolist(),
+    ),
+    Exemption(
+        oecluster.SymmetricDistanceMatrix,
+        ("num_pairs", "num_samples", "shape"),
+        "they follow from the number of distances",
+        lambda matrix: (
+            matrix.condensed.shape == (matrix.num_pairs,) == (_pair_count(matrix),)
+            and matrix.shape == (matrix.num_samples, matrix.num_samples)
+        ),
+    ),
+    Exemption(
+        oecluster.SymmetricDistanceMatrix,
+        ("sparse", "storage"),
+        "they are other forms of the distances",
+        lambda matrix: (
+            np.array_equal(matrix.sparse.toarray(), np.triu(matrix.squareform()))
+            and matrix.storage._data_ptr() == matrix.condensed.ctypes.data
+        ),
+    ),
+    Exemption(
+        oecluster.SymmetricDistanceMatrix,
+        ("is_distance", "metric_capabilities", "probe_violations", "probe_sampled"),
+        "they are entries of the facts",
+        lambda matrix: (
+            {name: getattr(matrix, name) for name in ("is_distance", *_PROBE)}.items()
+            <= matrix.facts.items()
+            and matrix.metric_capabilities.items() <= matrix.facts.items()
+        ),
+    ),
+    Exemption(
+        oecluster.SymmetricDistanceMatrix,
+        ("params",),
+        "they are options of the call, or the number of partitions that the consensus holds too",
+        lambda matrix: (
+            matrix.params.keys() <= {"comparison_type", "similarity", "missing", "num_partitions"}
+        ),
+    ),
+    Exemption(
+        oecluster.SymmetricDistanceMatrix,
+        ("labels",),
+        "they are the titles of the molecules, and a consensus has none",
+        lambda matrix: (
+            not matrix.labels
+            if matrix.comparison_name == "consensus"
+            else len(matrix.labels) == matrix.num_samples
+        ),
+    ),
+    Exemption(
+        oefp.OEFPBatch,
+        ("num_bits", "popcounts", "size"),
+        "they follow from the words",
+        lambda batch: (
+            batch.words.shape == (batch.size, batch.num_bits // 64)
+            and np.array_equal(batch.popcounts, np.bitwise_count(batch.words).sum(axis=1))
+        ),
+    ),
+    Exemption(
+        oefp.OEFPBatch,
+        ("spec",),
+        "it names the fingerprint that the cases ask for",
+        lambda batch: batch.spec.source_type == "Morgan",
+    ),
+    Exemption(
+        oecluster.ClusterReport,
+        ("records",),
+        "they are empty because the call did not ask for them",
+        lambda report: not report.records and not report.requested.per_cluster_records,
+    ),
+    Exemption(
+        oecluster.ParameterSelection,
+        ("winner",),
+        "it is the row that winner_index names",
+        lambda selection: selection.winner is selection.rows[selection.winner_index],
+    ),
+    Exemption(
+        oecluster.ParameterSelection,
+        ("spec",),
+        "it is an argument of the call",
+        lambda selection: isinstance(selection.spec, oecluster.ClusteringSpec),
+    ),
+    Exemption(
+        oecluster.ClusterStability,
+        ("spec",),
+        "it is an argument of the call",
+        lambda stability: isinstance(stability.spec, oecluster.ClusteringSpec),
+    ),
+    Exemption(
+        oecluster.ConsensusResult,
+        ("spec",),
+        "it is an argument of the call, given exactly where there is no threshold",
+        lambda consensus: (consensus.spec is None) == (consensus.threshold is not None),
+    ),
+)
 
 
 def write_inputs(bender: Path, output: Path) -> None:
@@ -297,6 +310,21 @@ def check_clustering(name: str, labels: np.ndarray) -> None:
         raise ValueError(f"{name} is trivial: cluster sizes {sorted(sizes, reverse=True)[:10]}")
 
 
+def check_members(name: str, labels: np.ndarray, members: np.ndarray) -> None:
+    """Refuse a consensus whose clusters are not those of its labels.
+
+    The exemption of ``num_clusters`` checks this for the other clusterings, whose cases do not
+    record that number.
+
+    :param name: Name of the case with the labels.
+    :param labels: Its labels, negative for noise.
+    :param members: The members in cluster order.
+    :raises ValueError: When the two disagree.
+    """
+    if not np.array_equal(labels[members], np.sort(labels[labels >= 0])):
+        raise ValueError(f"{name}: the clusters are not those of the labels")
+
+
 def write_matrices(output: Path) -> dict[str, dict[str, Any]]:
     """Save one matrix of each kind with oecluster's own writers.
 
@@ -341,9 +369,9 @@ def write_golden(output: Path) -> None:
     """Run every case and write ``golden.npz``, ``golden.json`` and the saved matrices.
 
     :param output: Directory that receives the files.
-    :raises ValueError: When a score holds a number that no case records.
+    :raises ValueError: When a result holds a number that no case records.
     """
-    api = OeclusterApi()
+    api = golden_coverage.RecordedApi(OeclusterApi(), is_result, EXEMPTIONS)
     results = {}
     cases = {}
     for name, case in golden_cases.CASES.items():
@@ -356,8 +384,11 @@ def write_golden(output: Path) -> None:
             "shape": list(array.shape),
             "dtype": str(array.dtype),
         }
-    if unread := sorted(api.numbers - api.reads):
-        raise ValueError(f"no case records {', '.join(unread)}")
+    for name in results:
+        if name.endswith(".labels"):
+            check_members(name, results[name], results[name.removesuffix("labels") + "members"])
+    if unread := api.unread():
+        raise ValueError("no case records\n" + "\n".join(unread))
     golden_cases.save_golden(output / "golden.npz", results)
     record = {
         "versions": {
