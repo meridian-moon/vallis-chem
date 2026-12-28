@@ -1,46 +1,47 @@
 #include <gtest/gtest.h>
-#include <oefp/oefp.h>
 #include <limits>
 #include <string>
 #include <utility>
 #include <vector>
-#include "../../src/comparisons/MetricTable.h"
-#include "oecluster/Error.h"
+#include "distance/metric_table.h"
+#include "vallis/chem/distance/error.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
+namespace similarity = vallis::chem::similarity;
 
-// The 17 metrics probed against OEFP 0.3.0. These rows are the oracle: if OEFP
-// changes a capability, this test must fail loudly rather than let the gate
+// The 17 metrics as oecluster's fingerprint library reported them, unchanged in
+// the similarity module. These rows are the oracle: if a
+// metric changes a capability, this test must fail loudly rather than let the gate
 // silently start admitting or refusing different matrices.
-TEST(MetricTableTest, OEFPCapabilityTableIsUnchanged) {
+TEST(MetricTableTest, FingerprintCapabilityTableIsUnchanged) {
     const std::vector<double> variances{1.0, 2.0, 3.0};
     const std::vector<double> inverse_covariance{1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
 
     struct Row {
         const char* label;
-        OEFP::Metric metric;
+        similarity::Metric metric;
         bool zero_self;
         bool triangle;
     };
 
     const std::vector<Row> rows{
-        {"jaccard", OEFP::Metric::Jaccard(), true, true},
-        {"tanimoto", OEFP::Metric::Tanimoto(), false, false},
-        {"dice", OEFP::Metric::Dice(), true, false},
-        {"manhattan", OEFP::Metric::Manhattan(), true, true},
-        {"euclidean", OEFP::Metric::Euclidean(), true, true},
-        {"bray_curtis", OEFP::Metric::BrayCurtis(), true, false},
-        {"canberra", OEFP::Metric::Canberra(), true, true},
-        {"hamming", OEFP::Metric::Hamming(), true, true},
-        {"sokal_sneath", OEFP::Metric::SokalSneath(), true, true},
-        {"matching", OEFP::Metric::Matching(), true, true},
-        {"rogers_tanimoto", OEFP::Metric::RogersTanimoto(), true, true},
-        {"russell_rao", OEFP::Metric::RussellRao(), false, true},
-        {"kulsinski", OEFP::Metric::Kulsinski(), false, true},
-        {"sokal_michener", OEFP::Metric::SokalMichener(), true, true},
-        {"seuclidean", OEFP::Metric::StandardizedEuclidean(variances), true, true},
-        {"mahalanobis", OEFP::Metric::Mahalanobis(inverse_covariance), true, true},
-        {"chebyshev", OEFP::Metric::Chebyshev(), true, true},
+        {"jaccard", similarity::Metric::Jaccard(), true, true},
+        {"tanimoto", similarity::Metric::Tanimoto(), false, false},
+        {"dice", similarity::Metric::Dice(), true, false},
+        {"manhattan", similarity::Metric::Manhattan(), true, true},
+        {"euclidean", similarity::Metric::Euclidean(), true, true},
+        {"bray_curtis", similarity::Metric::BrayCurtis(), true, false},
+        {"canberra", similarity::Metric::Canberra(), true, true},
+        {"hamming", similarity::Metric::Hamming(), true, true},
+        {"sokal_sneath", similarity::Metric::SokalSneath(), true, true},
+        {"matching", similarity::Metric::Matching(), true, true},
+        {"rogers_tanimoto", similarity::Metric::RogersTanimoto(), true, true},
+        {"russell_rao", similarity::Metric::RussellRao(), false, true},
+        {"kulsinski", similarity::Metric::Kulsinski(), false, true},
+        {"sokal_michener", similarity::Metric::SokalMichener(), true, true},
+        {"seuclidean", similarity::Metric::StandardizedEuclidean(variances), true, true},
+        {"mahalanobis", similarity::Metric::Mahalanobis(inverse_covariance), true, true},
+        {"chebyshev", similarity::Metric::Chebyshev(), true, true},
     };
 
     ASSERT_EQ(rows.size(), 17u);
@@ -52,16 +53,18 @@ TEST(MetricTableTest, OEFPCapabilityTableIsUnchanged) {
 
 TEST(MetricTableTest, DefaultFingerprintPathResolvesToJaccard) {
     MetricParams params;
-    const OEFP::Metric metric = resolve_metric("tanimoto", false, params, MetricSurface::Fingerprint);
-    EXPECT_EQ(metric.Name(), OEFP::MetricName::Jaccard);
+    const similarity::Metric metric =
+        resolve_metric("tanimoto", false, params, MetricSurface::Fingerprint);
+    EXPECT_EQ(metric.Name(), similarity::MetricName::JACCARD);
     EXPECT_TRUE(metric.HasZeroSelfDistance());
     EXPECT_TRUE(metric.SatisfiesTriangleInequality());
 }
 
 TEST(MetricTableTest, TanimotoSimilarityResolvesToTanimoto) {
     MetricParams params;
-    const OEFP::Metric metric = resolve_metric("tanimoto", true, params, MetricSurface::Fingerprint);
-    EXPECT_EQ(metric.Name(), OEFP::MetricName::Tanimoto);
+    const similarity::Metric metric =
+        resolve_metric("tanimoto", true, params, MetricSurface::Fingerprint);
+    EXPECT_EQ(metric.Name(), similarity::MetricName::TANIMOTO);
 }
 
 // Only ASCII case is folded. Camel case such as "BrayCurtis" is not a
@@ -69,7 +72,7 @@ TEST(MetricTableTest, TanimotoSimilarityResolvesToTanimoto) {
 TEST(MetricTableTest, UpperCaseSnakeNameIsAccepted) {
     MetricParams params;
     EXPECT_EQ(resolve_metric("BRAY_CURTIS", false, params, MetricSurface::Fingerprint).Name(),
-              OEFP::MetricName::BrayCurtis);
+              similarity::MetricName::BRAY_CURTIS);
 }
 
 TEST(MetricTableTest, EuclideanIsNowSupportedOnFingerprints) {
@@ -91,49 +94,54 @@ TEST(MetricTableTest, EveryTableRowResolvesToItsOwnMetric) {
         const char* name;
         MetricSurface surface;
         bool similarity;
-        OEFP::MetricName expected;
+        similarity::MetricName expected;
     };
 
     const std::vector<Row> rows{
         // Fingerprint surface, similarity=false (16 rows). tversky is absent:
         // it is similarity-only, and TverskyHasNoDistanceForm covers its refusal.
-        {"jaccard", MetricSurface::Fingerprint, false, OEFP::MetricName::Jaccard},
-        {"tanimoto", MetricSurface::Fingerprint, false, OEFP::MetricName::Jaccard},
-        {"dice", MetricSurface::Fingerprint, false, OEFP::MetricName::Dice},
-        {"sokal_sneath", MetricSurface::Fingerprint, false, OEFP::MetricName::SokalSneath},
-        {"matching", MetricSurface::Fingerprint, false, OEFP::MetricName::Matching},
-        {"rogers_tanimoto", MetricSurface::Fingerprint, false, OEFP::MetricName::RogersTanimoto},
-        {"russell_rao", MetricSurface::Fingerprint, false, OEFP::MetricName::RussellRao},
-        {"kulsinski", MetricSurface::Fingerprint, false, OEFP::MetricName::Kulsinski},
-        {"sokal_michener", MetricSurface::Fingerprint, false, OEFP::MetricName::SokalMichener},
-        {"euclidean", MetricSurface::Fingerprint, false, OEFP::MetricName::Euclidean},
-        {"manhattan", MetricSurface::Fingerprint, false, OEFP::MetricName::Manhattan},
-        {"chebyshev", MetricSurface::Fingerprint, false, OEFP::MetricName::Chebyshev},
-        {"hamming", MetricSurface::Fingerprint, false, OEFP::MetricName::Hamming},
-        {"canberra", MetricSurface::Fingerprint, false, OEFP::MetricName::Canberra},
-        {"bray_curtis", MetricSurface::Fingerprint, false, OEFP::MetricName::BrayCurtis},
-        {"minkowski", MetricSurface::Fingerprint, false, OEFP::MetricName::Minkowski},
+        {"jaccard", MetricSurface::Fingerprint, false, similarity::MetricName::JACCARD},
+        {"tanimoto", MetricSurface::Fingerprint, false, similarity::MetricName::JACCARD},
+        {"dice", MetricSurface::Fingerprint, false, similarity::MetricName::DICE},
+        {"sokal_sneath", MetricSurface::Fingerprint, false, similarity::MetricName::SOKAL_SNEATH},
+        {"matching", MetricSurface::Fingerprint, false, similarity::MetricName::MATCHING},
+        {"rogers_tanimoto", MetricSurface::Fingerprint, false,
+         similarity::MetricName::ROGERS_TANIMOTO},
+        {"russell_rao", MetricSurface::Fingerprint, false, similarity::MetricName::RUSSELL_RAO},
+        {"kulsinski", MetricSurface::Fingerprint, false, similarity::MetricName::KULSINSKI},
+        {"sokal_michener", MetricSurface::Fingerprint, false,
+         similarity::MetricName::SOKAL_MICHENER},
+        {"euclidean", MetricSurface::Fingerprint, false, similarity::MetricName::EUCLIDEAN},
+        {"manhattan", MetricSurface::Fingerprint, false, similarity::MetricName::MANHATTAN},
+        {"chebyshev", MetricSurface::Fingerprint, false, similarity::MetricName::CHEBYSHEV},
+        {"hamming", MetricSurface::Fingerprint, false, similarity::MetricName::HAMMING},
+        {"canberra", MetricSurface::Fingerprint, false, similarity::MetricName::CANBERRA},
+        {"bray_curtis", MetricSurface::Fingerprint, false, similarity::MetricName::BRAY_CURTIS},
+        {"minkowski", MetricSurface::Fingerprint, false, similarity::MetricName::MINKOWSKI},
         // Fingerprint surface, similarity=true (2 rows)
-        {"tanimoto", MetricSurface::Fingerprint, true, OEFP::MetricName::Tanimoto},
-        {"tversky", MetricSurface::Fingerprint, true, OEFP::MetricName::Tversky},
+        {"tanimoto", MetricSurface::Fingerprint, true, similarity::MetricName::TANIMOTO},
+        {"tversky", MetricSurface::Fingerprint, true, similarity::MetricName::TVERSKY},
         // Descriptor surface, similarity=false (10 rows)
-        {"euclidean", MetricSurface::Descriptor, false, OEFP::MetricName::Euclidean},
-        {"manhattan", MetricSurface::Descriptor, false, OEFP::MetricName::Manhattan},
-        {"chebyshev", MetricSurface::Descriptor, false, OEFP::MetricName::Chebyshev},
-        {"hamming", MetricSurface::Descriptor, false, OEFP::MetricName::Hamming},
-        {"canberra", MetricSurface::Descriptor, false, OEFP::MetricName::Canberra},
-        {"bray_curtis", MetricSurface::Descriptor, false, OEFP::MetricName::BrayCurtis},
-        {"minkowski", MetricSurface::Descriptor, false, OEFP::MetricName::Minkowski},
-        {"standardized_euclidean", MetricSurface::Descriptor, false, OEFP::MetricName::StandardizedEuclidean},
-        {"seuclidean", MetricSurface::Descriptor, false, OEFP::MetricName::StandardizedEuclidean},
-        {"mahalanobis", MetricSurface::Descriptor, false, OEFP::MetricName::Mahalanobis},
+        {"euclidean", MetricSurface::Descriptor, false, similarity::MetricName::EUCLIDEAN},
+        {"manhattan", MetricSurface::Descriptor, false, similarity::MetricName::MANHATTAN},
+        {"chebyshev", MetricSurface::Descriptor, false, similarity::MetricName::CHEBYSHEV},
+        {"hamming", MetricSurface::Descriptor, false, similarity::MetricName::HAMMING},
+        {"canberra", MetricSurface::Descriptor, false, similarity::MetricName::CANBERRA},
+        {"bray_curtis", MetricSurface::Descriptor, false, similarity::MetricName::BRAY_CURTIS},
+        {"minkowski", MetricSurface::Descriptor, false, similarity::MetricName::MINKOWSKI},
+        {"standardized_euclidean", MetricSurface::Descriptor, false,
+         similarity::MetricName::STANDARDIZED_EUCLIDEAN},
+        {"seuclidean", MetricSurface::Descriptor, false,
+         similarity::MetricName::STANDARDIZED_EUCLIDEAN},
+        {"mahalanobis", MetricSurface::Descriptor, false, similarity::MetricName::MAHALANOBIS},
     };
 
     ASSERT_EQ(rows.size(), 28u);
     for (const Row& row : rows) {
         SCOPED_TRACE(std::string(row.name) + " on " +
                      (row.surface == MetricSurface::Fingerprint ? "Fingerprint" : "Descriptor"));
-        const OEFP::Metric metric = resolve_metric(row.name, row.similarity, params, row.surface);
+        const similarity::Metric metric =
+            resolve_metric(row.name, row.similarity, params, row.surface);
         EXPECT_EQ(metric.Name(), row.expected);
     }
 }
@@ -141,8 +149,9 @@ TEST(MetricTableTest, EveryTableRowResolvesToItsOwnMetric) {
 TEST(MetricTableTest, MinkowskiUsesTheSuppliedExponent) {
     MetricParams params;
     params.p = 0.5;
-    const OEFP::Metric metric = resolve_metric("minkowski", false, params, MetricSurface::Descriptor);
-    EXPECT_EQ(metric.Name(), OEFP::MetricName::Minkowski);
+    const similarity::Metric metric =
+        resolve_metric("minkowski", false, params, MetricSurface::Descriptor);
+    EXPECT_EQ(metric.Name(), similarity::MetricName::MINKOWSKI);
     EXPECT_DOUBLE_EQ(metric.P(), 0.5);
     EXPECT_FALSE(metric.SatisfiesTriangleInequality());
 }
@@ -150,7 +159,8 @@ TEST(MetricTableTest, MinkowskiUsesTheSuppliedExponent) {
 TEST(MetricTableTest, MinkowskiAboveOneSatisfiesTheTriangleInequality) {
     MetricParams params;
     params.p = 3.0;
-    const OEFP::Metric metric = resolve_metric("minkowski", false, params, MetricSurface::Descriptor);
+    const similarity::Metric metric =
+        resolve_metric("minkowski", false, params, MetricSurface::Descriptor);
     EXPECT_DOUBLE_EQ(metric.P(), 3.0);
     EXPECT_TRUE(metric.SatisfiesTriangleInequality());
 }
@@ -177,8 +187,9 @@ TEST(MetricTableTest, TverskyIsNotAMetricSpace) {
     MetricParams params;
     params.tversky_alpha = 0.3;
     params.tversky_beta = 0.7;
-    const OEFP::Metric metric = resolve_metric("tversky", true, params, MetricSurface::Fingerprint);
-    EXPECT_EQ(metric.Name(), OEFP::MetricName::Tversky);
+    const similarity::Metric metric =
+        resolve_metric("tversky", true, params, MetricSurface::Fingerprint);
+    EXPECT_EQ(metric.Name(), similarity::MetricName::TVERSKY);
     EXPECT_FALSE(metric.HasZeroSelfDistance());
     // Tversky is asymmetric. Swapping the weights changes which side of the
     // comparison is penalised while leaving every capability flag identical,
@@ -216,9 +227,9 @@ TEST(MetricTableTest, TverskyRejectsWeightsOutsideTheUnitInterval) {
 TEST(MetricTableTest, SeuclideanIsAnAliasOfStandardizedEuclidean) {
     MetricParams params;
     params.variances = {1.0, 2.0};
-    const OEFP::Metric alias =
+    const similarity::Metric alias =
         resolve_metric("seuclidean", false, params, MetricSurface::Descriptor);
-    const OEFP::Metric canonical =
+    const similarity::Metric canonical =
         resolve_metric("standardized_euclidean", false, params, MetricSurface::Descriptor);
     EXPECT_EQ(alias.Name(), canonical.Name());
     // Name() is StandardizedEuclidean whatever was forwarded, so the variances
@@ -234,9 +245,9 @@ TEST(MetricTableTest, MahalanobisForwardsTheInverseCovariance) {
     MetricParams params;
     params.variances = {9.0, 9.0};
     params.inverse_covariance = {1.0, 0.0, 0.0, 1.0};
-    const OEFP::Metric metric =
+    const similarity::Metric metric =
         resolve_metric("mahalanobis", false, params, MetricSurface::Descriptor);
-    EXPECT_EQ(metric.Name(), OEFP::MetricName::Mahalanobis);
+    EXPECT_EQ(metric.Name(), similarity::MetricName::MAHALANOBIS);
     EXPECT_EQ(metric.InverseCovariance(), params.inverse_covariance);
     EXPECT_TRUE(metric.Variances().empty());
 }
@@ -282,7 +293,7 @@ TEST(MetricTableTest, SimilarityOnAMetricWithoutASimilarityFormIsRejected) {
 
 TEST(MetricTableTest, TverskyHasNoDistanceForm) {
     // The mirror of the rule above. Before this, similarity=False resolved to
-    // the same OEFP::Metric as similarity=True and the flag vanished: the
+    // the same similarity::Metric as similarity=True and the flag vanished: the
     // matrix was a similarity either way, and only the stamp knew.
     MetricParams params;
     try {
@@ -334,7 +345,7 @@ TEST(MetricTableTest, UnknownMetricListsTheSupportedNames) {
 }
 
 // Pinned in full rather than by sampled needles. A single flipped surface flag
-// routes a metric to an OEFP path that refuses it with a bare
+// routes a metric to a similarity path that refuses it with a bare
 // std::invalid_argument, bypassing this layer's ComparisonError contract. A
 // later task adding a metric is expected to update this expectation
 // deliberately.

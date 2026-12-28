@@ -11,9 +11,11 @@
 
 #include <gtest/gtest.h>
 
+#include <oechem.h>
 #include <oesystem.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -28,6 +30,7 @@
 #include "vallis/chem/distance/cdist.h"
 #include "vallis/chem/distance/comparison.h"
 #include "vallis/chem/distance/detail/pool_mode.h"
+#include "vallis/chem/distance/fingerprint_comparison.h"
 #include "vallis/chem/distance/pdist.h"
 #include "vallis/chem/distance/storage.h"
 
@@ -198,4 +201,58 @@ TEST(WorkerGateTest, ProgressStaysOnTheCallingThreadWhenTheCallerAsks) {
             EXPECT_EQ(seen.count(caller), 0u);
         }
     }
+}
+
+namespace {
+
+/// A real FingerprintComparison that records the worker count its own bulk
+/// hook receives, then runs that hook.
+class RecordingFingerprint : public FingerprintComparison {
+public:
+    using FingerprintComparison::FingerprintComparison;
+
+    bool TryPDist(StorageBackend& storage, const PDistOptions& options) override {
+        pdist_threads = options.num_threads;
+        return FingerprintComparison::TryPDist(storage, options);
+    }
+
+    bool TryCDist(std::size_t n_a, double* output, const CDistOptions& options) override {
+        cdist_threads = options.num_threads;
+        return FingerprintComparison::TryCDist(n_a, output, options);
+    }
+
+    std::size_t pdist_threads = 99;
+    std::size_t cdist_threads = 99;
+};
+
+} // namespace
+
+TEST(WorkerGateTest, AFingerprintComparisonKeepsItsRequestUnderAnUnsafePool) {
+    // Fingerprint scoring runs no OpenEye code, so its similarity kernel gets
+    // the caller's request whatever the mode. How the kernel then threads that
+    // request is the similarity module's contract; what the distance module
+    // owes is the count it hands over.
+    std::vector<OEChem::OEGraphMol> owned(6);
+    const std::array smiles = {"c1ccccc1", "Cc1ccccc1", "CCO",
+                               "c1ccncc1", "CC(=O)O",   "c1ccc2ccccc2c1"};
+    std::vector<OEChem::OEMolBase*> mols;
+    mols.reserve(owned.size());
+    for (std::size_t i = 0; i < owned.size(); ++i) {
+        OEChem::OESmilesToMol(owned[i], smiles[i]);
+        mols.push_back(&static_cast<OEChem::OEMolBase&>(owned[i]));
+    }
+    CallerPoolModeScope scope(UNSAFE);
+    RecordingFingerprint fingerprint(mols);
+
+    DenseStorage storage(6);
+    PDistOptions pdist_options;
+    pdist_options.num_threads = 8;
+    pdist(fingerprint, storage, pdist_options);
+    EXPECT_EQ(fingerprint.pdist_threads, 8u);
+
+    std::vector<double> output(std::size_t{3} * 3);
+    CDistOptions cdist_options;
+    cdist_options.num_threads = 8;
+    cdist(fingerprint, 3, output.data(), cdist_options);
+    EXPECT_EQ(fingerprint.cdist_threads, 8u);
 }

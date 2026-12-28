@@ -1,14 +1,15 @@
-#include <algorithm>
-#include <cmath>
-#include <limits>
-#include <string>
 #include <gtest/gtest.h>
 #include <oechem.h>
-#include "oecluster/DescriptorStatistics.h"
-#include "oecluster/Error.h"
-#include "../../src/DescriptorBuild.h"
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <string>
+#include "distance/descriptor_build.h"
+#include "vallis/chem/distance/descriptor_statistics.h"
+#include "vallis/chem/distance/error.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
 
 class DescriptorStatisticsTest : public ::testing::Test {
 protected:
@@ -46,7 +47,7 @@ TEST_F(DescriptorStatisticsTest, DefaultSourceIsOpenEye) {
 TEST_F(DescriptorStatisticsTest, SurvivingColumnsAllHavePositiveVariance) {
     DescriptorStatisticsOptions options;
     const DescriptorStatisticsResult stats = descriptor_statistics(mols_, options);
-    for (size_t i = 0; i < stats.columns.size(); ++i) {
+    for (std::size_t i = 0; i < stats.columns.size(); ++i) {
         EXPECT_TRUE(std::isfinite(stats.variance[i])) << stats.columns[i];
         EXPECT_GT(stats.variance[i], 0.0) << stats.columns[i];
     }
@@ -64,6 +65,7 @@ TEST_F(DescriptorStatisticsTest, ZeroVarianceColumnsAreDroppedAndReported) {
     OEChem::OESmilesToMol(ring_mols[2], "Cc1ccccc1");
     OEChem::OESmilesToMol(ring_mols[3], "Nc1ccccc1");
     std::vector<OEChem::OEMolBase*> rings;
+    rings.reserve(ring_mols.size());
     for (auto& gm : ring_mols) {
         rings.push_back(&static_cast<OEChem::OEMolBase&>(gm));
     }
@@ -80,8 +82,7 @@ TEST_F(DescriptorStatisticsTest, ZeroVarianceColumnsAreDroppedAndReported) {
             << name;
         // A dropped column must be gone from the surviving vectors, not merely
         // named in the report.
-        EXPECT_EQ(std::find(stats.columns.begin(), stats.columns.end(), name),
-                  stats.columns.end())
+        EXPECT_EQ(std::find(stats.columns.begin(), stats.columns.end(), name), stats.columns.end())
             << name;
     }
     for (const std::string& reason : stats.dropped_reasons) {
@@ -107,7 +108,7 @@ TEST_F(DescriptorStatisticsTest, InverseCovarianceIsSquareOverSurvivingColumns) 
     DescriptorStatisticsOptions options;
     options.inverse_covariance = true;
     const DescriptorStatisticsResult stats = descriptor_statistics(mols_, options);
-    // Measured against OEFP 0.3.0: the OpenEye source has 11 columns, all
+    // Measured against oecluster's descriptor library: the OpenEye source has 11 columns, all
     // surviving on this fixture, and four rows give a rank-3 centred matrix.
     // Pinning 121 and 3 is what makes this bite -- k*k restates whatever k is,
     // and rank > 0 passes for 1, 2 or 3 alike.
@@ -147,18 +148,17 @@ TEST_F(DescriptorStatisticsTest, TooFewMoleculesIsRejectedByCount) {
     // it now names the causes present, and under two molecules every column
     // trips present_count < 2, so the cause would be insufficient-data. Both
     // refusals throw ComparisonError, so match on the count, not the type.
-    for (size_t n : {size_t{0}, size_t{1}}) {
-        const std::vector<OEChem::OEMolBase*> few(mols_.begin(), mols_.begin() + n);
+    for (std::size_t n : {std::size_t{0}, std::size_t{1}}) {
+        const std::vector<OEChem::OEMolBase*> few(mols_.begin(),
+                                                  mols_.begin() + static_cast<std::ptrdiff_t>(n));
         DescriptorStatisticsOptions options;
         try {
             descriptor_statistics(few, options);
             ADD_FAILURE() << "expected a throw for " << n << " molecules";
         } catch (const ComparisonError& err) {
-            EXPECT_NE(std::string(err.what()).find("at least two molecules"),
-                      std::string::npos)
+            EXPECT_NE(std::string(err.what()).find("at least two molecules"), std::string::npos)
                 << n << ": " << err.what();
-            EXPECT_NE(std::string(err.what()).find("got " + std::to_string(n)),
-                      std::string::npos)
+            EXPECT_NE(std::string(err.what()).find("got " + std::to_string(n)), std::string::npos)
                 << n << ": " << err.what();
         }
     }
@@ -202,7 +202,7 @@ TEST_F(DescriptorStatisticsTest, StatisticPayloadMatchesKnownValues) {
     EXPECT_NEAR(stats.minimum[2], 0.0, 1e-9);
     EXPECT_NEAR(stats.maximum[2], 1.0, 1e-9);
 
-    for (size_t k = 0; k < stats.columns.size(); ++k) {
+    for (std::size_t k = 0; k < stats.columns.size(); ++k) {
         EXPECT_EQ(stats.present_count[k], 4u) << stats.columns[k];
     }
 }
@@ -259,6 +259,7 @@ TEST(DescriptorStatisticsNonFiniteTest, NonFiniteVarianceColumnsAreDropped) {
     OEChem::OESmilesToMol(graph_mols[0], "c1ccccc1");
     OEChem::OESmilesToMol(graph_mols[1], "[Na+]");
     std::vector<OEChem::OEMolBase*> mols;
+    mols.reserve(graph_mols.size());
     for (auto& gm : graph_mols) {
         mols.push_back(&static_cast<OEChem::OEMolBase&>(gm));
     }
@@ -292,6 +293,7 @@ TEST(DescriptorStatisticsEmptySelectionTest, TheAllDroppedRefusalNamesTheCauses)
     OEChem::OESmilesToMol(ion_mols[2], "[Li+]");
     OEChem::OESmilesToMol(ion_mols[3], "CCO");
     std::vector<OEChem::OEMolBase*> ions;
+    ions.reserve(ion_mols.size());
     for (auto& gm : ion_mols) {
         ions.push_back(&static_cast<OEChem::OEMolBase&>(gm));
     }
@@ -318,6 +320,7 @@ TEST(DescriptorStatisticsEmptySelectionTest, TheAllDroppedRefusalNamesTheCauses)
     OEChem::OESmilesToMol(identical_mols[0], "CCO");
     OEChem::OESmilesToMol(identical_mols[1], "CCO");
     std::vector<OEChem::OEMolBase*> identical;
+    identical.reserve(identical_mols.size());
     for (auto& gm : identical_mols) {
         identical.push_back(&static_cast<OEChem::OEMolBase&>(gm));
     }
@@ -368,8 +371,7 @@ TEST(JoinDropReasonsTest, DeduplicatesAndOrdersCanonically) {
     // schema drift, and a message that over-claims the moment it first fires
     // is the defect this helper exists to prevent.
     EXPECT_EQ(join_drop_reasons({"non-numeric"}), "non-numeric");
-    EXPECT_EQ(join_drop_reasons({"non-numeric", "zero-variance"}),
-              "zero-variance, non-numeric");
+    EXPECT_EQ(join_drop_reasons({"non-numeric", "zero-variance"}), "zero-variance, non-numeric");
     EXPECT_EQ(join_drop_reasons({"non-numeric", "insufficient-data", "non-numeric"}),
               "insufficient-data, non-numeric");
 }

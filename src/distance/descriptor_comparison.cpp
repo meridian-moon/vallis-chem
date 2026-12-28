@@ -1,79 +1,90 @@
 /**
- * @file DescriptorComparison.cpp
+ * @file descriptor_comparison.cpp
  * @brief Implementation of descriptor-space pairwise comparison.
  */
 
-#include "oecluster/comparisons/DescriptorComparison.h"
+#include "vallis/chem/distance/descriptor_comparison.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
+#include <memory>
 #include <stdexcept>
-#include <oechem.h>
-#include <oefp/oefp.h>
-#include "../DescriptorBuild.h"
-#include "IndexRange.h"
-#include "KernelOptions.h"
-#include "MetricTable.h"
-#include "oecluster/CDist.h"
-#include "oecluster/CondensedIndex.h"
-#include "oecluster/Error.h"
-#include "oecluster/PDist.h"
-#include "oecluster/StorageBackend.h"
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
-namespace OECluster {
+#include <oechem.h>
+
+#include "descriptor_build.h"
+#include "index_range.h"
+#include "kernel_options.h"
+#include "metric_table.h"
+#include "vallis/chem/descriptor/selection.h"
+#include "vallis/chem/descriptor/statistics.h"
+#include "vallis/chem/distance/cdist.h"
+#include "vallis/chem/distance/condensed_index.h"
+#include "vallis/chem/distance/error.h"
+#include "vallis/chem/distance/pdist.h"
+#include "vallis/chem/distance/storage.h"
+#include "vallis/chem/similarity/descriptor_compare.h"
+#include "vallis/chem/similarity/kernel_options.h"
+#include "vallis/chem/similarity/metric.h"
+
+namespace vallis::chem::distance {
 
 namespace {
 
 /// Resolve the missing-value policy, reporting complete_case separately because
-/// it uses OEFP's Propagate kernel over an input the constructor has verified.
-OEFP::DescriptorMissingPolicy normalize_missing(const std::string& missing,
-                                                bool& out_complete_case) {
+/// it uses the similarity module's PROPAGATE kernel over an input the constructor has verified.
+similarity::MissingPolicy normalize_missing(const std::string& missing, bool& out_complete_case) {
     const std::string key = to_lower(missing);
     if (key == "complete_case") {
         out_complete_case = true;
-        return OEFP::DescriptorMissingPolicy::Propagate;
+        return similarity::MissingPolicy::PROPAGATE;
     }
     out_complete_case = false;
     if (key == "propagate") {
-        return OEFP::DescriptorMissingPolicy::Propagate;
+        return similarity::MissingPolicy::PROPAGATE;
     }
     if (key == "ignore") {
-        return OEFP::DescriptorMissingPolicy::Ignore;
+        return similarity::MissingPolicy::IGNORE_MISSING;
     }
     throw ComparisonError("Unknown missing-value policy: " + missing +
                           ". Supported policies are 'complete_case', 'propagate', 'ignore'");
 }
 
 bool is_fitted_metric(const std::string& metric) {
-    return metric == "standardized_euclidean" || metric == "seuclidean" ||
-           metric == "mahalanobis";
+    return metric == "standardized_euclidean" || metric == "seuclidean" || metric == "mahalanobis";
 }
 
 /// Resolve the numeric subset of the requested selection, recording the rest.
 ///
-/// The non-numeric branch is reserved, not live. oecluster counts Bool, Int
+/// The non-numeric branch is reserved, not live. the distance module counts Bool, Int
 /// and Float as numeric, and every source make_descriptor_calculator can build
 /// emits only those kinds, so no schema reaches the branch and no test can
 /// drive it -- it is untested because it is unreachable, not because it was
-/// overlooked. It is kept against OEFP adding a source that emits another
+/// overlooked. It is kept against the descriptor module adding a source that emits another
 /// kind, where rebuilding the handling would cost more than carrying it.
-std::vector<size_t> numeric_selection(const OEFP::DescriptorSchema& schema,
-                                      const DescriptorOptions& opts,
-                                      std::vector<std::string>& dropped_columns,
-                                      std::vector<std::string>& dropped_reasons) {
-    const std::vector<size_t> requested =
+std::vector<std::size_t> numeric_selection(const descriptor::Schema& schema,
+                                           const DescriptorOptions& opts,
+                                           std::vector<std::string>& dropped_columns,
+                                           std::vector<std::string>& dropped_reasons) {
+    const std::vector<std::size_t> requested =
         resolve_column_indices(schema, opts.columns, opts.groups);
-    std::vector<size_t> numeric;
-    for (size_t index : requested) {
-        const OEFP::DescriptorDefinition& definition = schema.Definition(index);
+    std::vector<std::size_t> numeric;
+    for (std::size_t index : requested) {
+        const descriptor::Definition& definition = schema.Definition(index);
         if (is_numeric_kind(definition.value_kind)) {
             numeric.push_back(index);
         } else {
             dropped_columns.push_back(definition.name);
-            dropped_reasons.push_back("non-numeric");
+            dropped_reasons.emplace_back("non-numeric");
         }
     }
     // Reserved along with the filter above: the loop can only empty a
@@ -91,15 +102,14 @@ std::vector<size_t> numeric_selection(const OEFP::DescriptorSchema& schema,
 }
 
 /// Reject any row with an absent or non-finite value under missing='complete_case'.
-void require_complete_rows(const OEFP::DescriptorNumericMatrix& matrix) {
-    for (size_t row = 0; row < matrix.rows; ++row) {
-        for (size_t col = 0; col < matrix.columns; ++col) {
-            const size_t offset = row * matrix.columns + col;
+void require_complete_rows(const descriptor::NumericMatrix& matrix) {
+    for (std::size_t row = 0; row < matrix.rows; ++row) {
+        for (std::size_t col = 0; col < matrix.columns; ++col) {
+            const std::size_t offset = row * matrix.columns + col;
             if (matrix.validity[offset] == 0 || !std::isfinite(matrix.values[offset])) {
                 throw ComparisonError(
                     "missing='complete_case' but molecule " + std::to_string(row) +
-                    " has an absent or non-finite value for descriptor '" +
-                    matrix.names[col] +
+                    " has an absent or non-finite value for descriptor '" + matrix.names[col] +
                     "'; call descriptor_excluded_indices first and pass only the "
                     "retained molecules");
             }
@@ -117,8 +127,8 @@ void require_complete_rows(const OEFP::DescriptorNumericMatrix& matrix) {
 /// The split is on where the selection becomes available, not on what each
 /// rule reads, so that ``validate_descriptor_options`` shows in one glance
 /// where it starts paying for a schema.
-void check_override_against_selection(const OEFP::DescriptorSchema& schema,
-                                      const std::vector<size_t>& selection,
+void check_override_against_selection(const descriptor::Schema& schema,
+                                      const std::vector<std::size_t>& selection,
                                       const DescriptorOptions& opts) {
     const std::string metric_name = to_lower(opts.metric);
     const bool is_seuclidean =
@@ -130,14 +140,14 @@ void check_override_against_selection(const OEFP::DescriptorSchema& schema,
     // score silently wrong distances, so require the caller's own ordering to
     // already agree.
     if (!opts.columns.empty()) {
-        std::vector<size_t> requested;
+        std::vector<std::size_t> requested;
         requested.reserve(opts.columns.size());
         for (const std::string& name : opts.columns) {
             requested.push_back(schema.IndexOf(name));
         }
         if (!std::is_sorted(requested.begin(), requested.end())) {
             std::string expected;
-            for (const size_t index : selection) {
+            for (const std::size_t index : selection) {
                 if (!expected.empty()) {
                     expected += ", ";
                 }
@@ -147,7 +157,9 @@ void check_override_against_selection(const OEFP::DescriptorSchema& schema,
                 "columns must be in ascending schema order when variances or "
                 "inverse_covariance is supplied, because those values are matched to "
                 "columns by position; got the requested names in a different order. "
-                "Use columns={" + expected + "}, or pass columns=stats.columns from "
+                "Use columns={" +
+                expected +
+                "}, or pass columns=stats.columns from "
                 "descriptor_statistics, which is already in this order");
         }
     }
@@ -156,25 +168,24 @@ void check_override_against_selection(const OEFP::DescriptorSchema& schema,
     // dropped under it: a second drop would silently desync the selection from
     // the supplied numbers.
     if (is_seuclidean && opts.variances.size() != selection.size()) {
-        throw ComparisonError(
-            "variances has " + std::to_string(opts.variances.size()) + " entries but " +
-            std::to_string(selection.size()) +
-            " columns are selected; pass columns=stats.columns alongside "
-            "variances=stats.variance");
+        throw ComparisonError("variances has " + std::to_string(opts.variances.size()) +
+                              " entries but " + std::to_string(selection.size()) +
+                              " columns are selected; pass columns=stats.columns alongside "
+                              "variances=stats.variance");
     }
     if (metric_name == "mahalanobis" &&
         opts.inverse_covariance.size() != selection.size() * selection.size()) {
         throw ComparisonError(
             "inverse_covariance has " + std::to_string(opts.inverse_covariance.size()) +
             " entries but " + std::to_string(selection.size()) +
-            " columns are selected, which needs a square " +
-            std::to_string(selection.size()) + "x" + std::to_string(selection.size()) +
+            " columns are selected, which needs a square " + std::to_string(selection.size()) +
+            "x" + std::to_string(selection.size()) +
             " matrix; pass columns=stats.columns alongside "
             "inverse_covariance=stats.inverse_covariance");
     }
-    // OEFP rejects these on the first scoring call. Checking here reports the
+    // The similarity module rejects these on the first scoring call. Checking here reports the
     // mistake where it was made, with the column named.
-    for (size_t k = 0; k < opts.variances.size(); ++k) {
+    for (std::size_t k = 0; k < opts.variances.size(); ++k) {
         if (!std::isfinite(opts.variances[k]) || opts.variances[k] <= 0.0) {
             throw ComparisonError("variances[" + std::to_string(k) + "] for column '" +
                                   schema.Definition(selection[k]).name +
@@ -182,7 +193,7 @@ void check_override_against_selection(const OEFP::DescriptorSchema& schema,
                                   std::to_string(opts.variances[k]));
         }
     }
-    for (size_t k = 0; k < opts.inverse_covariance.size(); ++k) {
+    for (std::size_t k = 0; k < opts.inverse_covariance.size(); ++k) {
         if (!std::isfinite(opts.inverse_covariance[k])) {
             throw ComparisonError("inverse_covariance[" + std::to_string(k) +
                                   "] must be finite, got " +
@@ -190,7 +201,7 @@ void check_override_against_selection(const OEFP::DescriptorSchema& schema,
         }
     }
 
-    // The semidefinite verdict is read off an eigendecomposition inside OEFP's
+    // The semidefinite verdict is read off an eigendecomposition inside the similarity module's
     // scoring path, so there is no rule here to restate: this is a two-row
     // scoring call made only for the refusal it can raise. Without it a
     // non-semidefinite matrix that is finite, square and correctly ordered
@@ -201,9 +212,9 @@ void check_override_against_selection(const OEFP::DescriptorSchema& schema,
     if (metric_name == "mahalanobis") {
         const std::vector<double> probe(2 * selection.size(), 0.0);
         try {
-            OEFP::PDistNumeric(probe.data(), nullptr, 2, selection.size(),
-                               OEFP::Metric::Mahalanobis(opts.inverse_covariance),
-                               OEFP::DescriptorMissingPolicy::Propagate);
+            similarity::pdist_numeric(probe.data(), nullptr, 2, selection.size(),
+                                      similarity::Metric::Mahalanobis(opts.inverse_covariance),
+                                      similarity::MissingPolicy::PROPAGATE);
         } catch (const std::invalid_argument& exc) {
             throw ComparisonError("inverse_covariance was rejected: " + std::string(exc.what()) +
                                   " Pass inverse_covariance=stats.inverse_covariance from "
@@ -212,7 +223,7 @@ void check_override_against_selection(const OEFP::DescriptorSchema& schema,
     }
 }
 
-}  // namespace
+} // namespace
 
 void validate_descriptor_options(const DescriptorOptions& opts) {
     const std::string metric_name = to_lower(opts.metric);
@@ -229,15 +240,15 @@ void validate_descriptor_options(const DescriptorOptions& opts) {
                               opts.metric + "'");
     }
     if (!opts.inverse_covariance.empty() && metric_name != "mahalanobis") {
-        throw ComparisonError(
-            "inverse_covariance applies only to metric='mahalanobis', not '" + opts.metric + "'");
+        throw ComparisonError("inverse_covariance applies only to metric='mahalanobis', not '" +
+                              opts.metric + "'");
     }
 
     // normalize_missing validates by mapping, so calling it is what keeps the
     // policy names in one place rather than in a check and a table that drift.
     bool complete_case = false;
-    const OEFP::DescriptorMissingPolicy missing = normalize_missing(opts.missing, complete_case);
-    if (missing == OEFP::DescriptorMissingPolicy::Ignore && is_fitted_metric(metric_name)) {
+    const similarity::MissingPolicy missing = normalize_missing(opts.missing, complete_case);
+    if (missing == similarity::MissingPolicy::IGNORE_MISSING && is_fitted_metric(metric_name)) {
         throw ComparisonError(
             "missing='ignore' is not available for metric='" + opts.metric +
             "'; its whitening transform mixes columns, so a per-pair column subset is "
@@ -269,33 +280,32 @@ void validate_descriptor_options(const DescriptorOptions& opts) {
         return;
     }
 
-    const std::shared_ptr<const OEFP::DescriptorCalculator> calculator =
+    const std::shared_ptr<const descriptor::Calculator> calculator =
         make_descriptor_calculator(opts.sources);
     // numeric_selection reports dropped columns through out-parameters the
     // caller is expected to keep; a verdict-only caller has nowhere to put them.
     std::vector<std::string> ignored_columns;
     std::vector<std::string> ignored_reasons;
-    const std::vector<size_t> selection =
+    const std::vector<std::size_t> selection =
         numeric_selection(calculator->Schema(), opts, ignored_columns, ignored_reasons);
     check_override_against_selection(calculator->Schema(), selection, opts);
 }
 
 struct DescriptorComparison::Impl {
-    OEFP::DescriptorNumericMatrix matrix;
+    descriptor::NumericMatrix matrix;
     std::vector<std::string> dropped_columns;
     std::vector<std::string> dropped_reasons;
     std::vector<double> variances;
     std::vector<double> inverse_covariance;
-    OEFP::DescriptorMissingPolicy missing = OEFP::DescriptorMissingPolicy::Propagate;
+    similarity::MissingPolicy missing = similarity::MissingPolicy::PROPAGATE;
     bool complete_case = true;
-    OEFP::Metric metric = OEFP::Metric::Euclidean();
+    similarity::Metric metric = similarity::Metric::Euclidean();
 
     /// Set when a produced distance is not finite. Shared across clones through
     /// pimpl_ so the complete_case stamp cannot outlive the evidence against it,
     /// and wrapped in shared_ptr to supply mutability through the
     /// shared_ptr<const Impl> that every access path holds.
-    std::shared_ptr<std::atomic<bool>> non_finite_seen =
-        std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<bool>> non_finite_seen = std::make_shared<std::atomic<bool>>(false);
 };
 
 DescriptorComparison::DescriptorComparison(const std::vector<OEChem::OEMolBase*>& mols,
@@ -336,20 +346,22 @@ DescriptorComparison::DescriptorComparison(const std::vector<OEChem::OEMolBase*>
     // change. descriptor_statistics guards the same failure the same way.
     if (is_fitted_metric(metric_name) && !has_override && mols.size() < 2) {
         throw ComparisonError(
-            "metric='" + metric_name + "' fits variances from the input and needs at least two "
-            "molecules, got " + std::to_string(mols.size()) +
+            "metric='" + metric_name +
+            "' fits variances from the input and needs at least two "
+            "molecules, got " +
+            std::to_string(mols.size()) +
             "; pass variances= from descriptor_statistics, or use an unfitted metric such as "
             "'euclidean'");
     }
 
-    const std::shared_ptr<const OEFP::DescriptorCalculator> calculator =
+    const std::shared_ptr<const descriptor::Calculator> calculator =
         make_descriptor_calculator(opts.sources);
-    const OEFP::DescriptorSchema& schema = calculator->Schema();
-    std::vector<size_t> selection =
+    const descriptor::Schema& schema = calculator->Schema();
+    std::vector<std::size_t> selection =
         numeric_selection(schema, opts, impl->dropped_columns, impl->dropped_reasons);
 
     try {
-        OEFP::DescriptorBatch batch = detail::calculate_descriptor_batch(*calculator, inputs);
+        descriptor::Batch batch = detail::calculate_descriptor_batch(*calculator, inputs);
         // The matrix is materialized over the selection as requested and
         // complete_case is enforced against it here, before any column is
         // dropped below. A column whose gaps are present-and-NaN rather than
@@ -360,7 +372,7 @@ DescriptorComparison::DescriptorComparison(const std::vector<OEChem::OEMolBase*>
         // constructor would then silently score molecules that
         // descriptor_excluded_indices excludes, and the filtered and unfiltered
         // paths would disagree. Validating first is what keeps them in step.
-        impl->matrix = batch.ToNumericMatrix(OEFP::DescriptorSelection::Indices(selection));
+        impl->matrix = batch.ToNumericMatrix(descriptor::Selection::Indices(selection));
         if (impl->complete_case) {
             require_complete_rows(impl->matrix);
         }
@@ -368,23 +380,23 @@ DescriptorComparison::DescriptorComparison(const std::vector<OEChem::OEMolBase*>
         if (has_override) {
             // validate_descriptor_options ran above against the selection this
             // same schema resolves, semidefinite verdict included -- it gets
-            // that one by handing OEFP a two-row probe rather than by owning a
+            // that one by handing the similarity module a two-row probe rather than by owning a
             // copy of the rule. Restating any of them here would be the second
             // copy that later drifts, so the values are taken as given.
             impl->variances = opts.variances;
             impl->inverse_covariance = opts.inverse_covariance;
         } else if (is_fitted_metric(metric_name)) {
-            const OEFP::DescriptorColumnStatistics stats =
-                OEFP::ColumnStatistics(batch, OEFP::DescriptorSelection::Indices(selection));
-            std::vector<size_t> surviving;
+            const descriptor::ColumnStatistics stats =
+                descriptor::column_statistics(batch, descriptor::Selection::Indices(selection));
+            std::vector<std::size_t> surviving;
             std::vector<double> variances;
-            for (size_t k = 0; k < selection.size(); ++k) {
+            for (std::size_t k = 0; k < selection.size(); ++k) {
                 const double variance = stats.variance[k];
-                const std::string reason = variance_drop_reason(
-                    variance, static_cast<size_t>(stats.present_count[k]));
+                const std::string_view reason = variance_drop_reason(
+                    variance, static_cast<std::size_t>(stats.present_count[k]));
                 if (!reason.empty()) {
                     impl->dropped_columns.push_back(schema.Definition(selection[k]).name);
-                    impl->dropped_reasons.push_back(reason);
+                    impl->dropped_reasons.emplace_back(reason);
                     continue;
                 }
                 surviving.push_back(selection[k]);
@@ -404,32 +416,31 @@ DescriptorComparison::DescriptorComparison(const std::vector<OEChem::OEMolBase*>
                 // numeric_selection records its own above: a selection half
                 // emptied there and half here would otherwise be explained
                 // by half its causes.
-                throw ComparisonError("Every selected descriptor column was dropped over these "
-                                      "molecules (" +
-                                      join_drop_reasons(impl->dropped_reasons) +
-                                      "); there is no distance to compute");
+                throw ComparisonError(
+                    "Every selected descriptor column was dropped over these "
+                    "molecules (" +
+                    join_drop_reasons(impl->dropped_reasons) +
+                    "); there is no distance to compute");
             }
             if (surviving.size() != selection.size()) {
                 // Only rematerialize when the selection actually narrowed. The
                 // rows were already validated above, so this second pass costs
                 // a copy and changes no verdict.
-                selection = surviving;
-                impl->matrix =
-                    batch.ToNumericMatrix(OEFP::DescriptorSelection::Indices(selection));
+                selection = std::move(surviving);
+                impl->matrix = batch.ToNumericMatrix(descriptor::Selection::Indices(selection));
             }
             if (is_seuclidean) {
-                impl->variances = variances;
+                impl->variances = std::move(variances);
             } else {
-                const OEFP::DescriptorInverseCovariance inverse = OEFP::InverseCovarianceMatrix(
-                    batch, OEFP::DescriptorSelection::Indices(selection));
+                const descriptor::InverseCovariance inverse = descriptor::inverse_covariance_matrix(
+                    batch, descriptor::Selection::Indices(selection));
                 impl->inverse_covariance = inverse.matrix;
             }
         }
     } catch (const ComparisonError&) {
         throw;
     } catch (const std::exception& exc) {
-        throw ComparisonError("Failed to build descriptor comparison: " +
-                              std::string(exc.what()));
+        throw ComparisonError("Failed to build descriptor comparison: " + std::string(exc.what()));
     }
 
     MetricParams params;
@@ -448,8 +459,8 @@ namespace {
 
 /// Record any non-finite distance so a complete_case stamp cannot survive an
 /// accumulator overflow the input check could not have predicted.
-void note_non_finite(const double* values, size_t count, std::atomic<bool>& flag) {
-    for (size_t i = 0; i < count; ++i) {
+void note_non_finite(const double* values, std::size_t count, std::atomic<bool>& flag) {
+    for (std::size_t i = 0; i < count; ++i) {
         if (!std::isfinite(values[i])) {
             flag.store(true);
             return;
@@ -457,15 +468,15 @@ void note_non_finite(const double* values, size_t count, std::atomic<bool>& flag
     }
 }
 
-}  // namespace
+} // namespace
 
-double DescriptorComparison::Compare(size_t i, size_t j) {
+double DescriptorComparison::Compare(std::size_t i, std::size_t j) {
     detail::check_compare_index_range("DescriptorComparison", i, j, pimpl_->matrix.rows);
 
-    const size_t columns = pimpl_->matrix.columns;
+    const std::size_t columns = pimpl_->matrix.columns;
     std::vector<double> values(2 * columns);
     std::vector<std::uint8_t> validity(2 * columns);
-    for (size_t col = 0; col < columns; ++col) {
+    for (std::size_t col = 0; col < columns; ++col) {
         values[col] = pimpl_->matrix.values[i * columns + col];
         validity[col] = pimpl_->matrix.validity[i * columns + col];
         values[columns + col] = pimpl_->matrix.values[j * columns + col];
@@ -473,7 +484,7 @@ double DescriptorComparison::Compare(size_t i, size_t j) {
     }
 
     try {
-        const std::vector<double> result = OEFP::PDistNumeric(
+        const std::vector<double> result = similarity::pdist_numeric(
             values.data(), validity.data(), 2, columns, pimpl_->metric, pimpl_->missing);
         const double value = result.empty() ? 0.0 : result[0];
         note_non_finite(&value, 1, *pimpl_->non_finite_seen);
@@ -484,31 +495,33 @@ double DescriptorComparison::Compare(size_t i, size_t j) {
 }
 
 bool DescriptorComparison::TryPDist(StorageBackend& storage, const PDistOptions& options) {
-    const size_t n = pimpl_->matrix.rows;
-    const size_t total_pairs = n * (n - 1) / 2;
+    const std::size_t n = pimpl_->matrix.rows;
     if (storage.NumSamples() != n) {
         throw ComparisonError("DescriptorComparison pdist storage size mismatch");
     }
+    // Validates n once, so the fallback loop below can decode without checks.
+    const std::size_t total_pairs = detail::checked_condensed_pair_count(n);
 
-    const OEFP::BatchKernelOptions kernel_options =
+    const similarity::KernelOptions kernel_options =
         make_kernel_options(options.num_threads, options.chunk_size);
 
     try {
         double* data = storage.Data();
         if (data != nullptr) {
-            OEFP::PDistNumericInto(pimpl_->matrix.values.data(), pimpl_->matrix.validity.data(),
-                                   n, pimpl_->matrix.columns, pimpl_->metric, pimpl_->missing,
-                                   data, storage.NumPairs(), kernel_options);
+            similarity::detail::pdist_numeric_into(
+                pimpl_->matrix.values.data(), pimpl_->matrix.validity.data(), n,
+                pimpl_->matrix.columns, pimpl_->metric, pimpl_->missing, data, storage.NumPairs(),
+                kernel_options);
             note_non_finite(data, storage.NumPairs(), *pimpl_->non_finite_seen);
         } else {
-            const std::vector<double> values = OEFP::PDistNumeric(
+            const std::vector<double> values = similarity::pdist_numeric(
                 pimpl_->matrix.values.data(), pimpl_->matrix.validity.data(), n,
                 pimpl_->matrix.columns, pimpl_->metric, pimpl_->missing, kernel_options);
             note_non_finite(values.data(), values.size(), *pimpl_->non_finite_seen);
-            for (size_t k = 0; k < values.size(); ++k) {
-                size_t i = 0;
-                size_t j = 0;
-                condensed_to_pair(k, n, i, j);
+            for (std::size_t k = 0; k < values.size(); ++k) {
+                std::size_t i = 0;
+                std::size_t j = 0;
+                detail::condensed_to_pair_unchecked(k, n, i, j);
                 storage.Set(i, j, values[k]);
             }
         }
@@ -522,35 +535,35 @@ bool DescriptorComparison::TryPDist(StorageBackend& storage, const PDistOptions&
     return true;
 }
 
-bool DescriptorComparison::TryCDist(size_t n_a, double* output, const CDistOptions& options) {
-    const size_t n_total = pimpl_->matrix.rows;
+bool DescriptorComparison::TryCDist(std::size_t n_a, double* output, const CDistOptions& options) {
+    const std::size_t n_total = pimpl_->matrix.rows;
     if (n_a > n_total) {
         throw ComparisonError("DescriptorComparison cdist split index is out of range");
     }
-    const size_t n_b = n_total - n_a;
-    const size_t total_pairs = n_a * n_b;
+    const std::size_t n_b = n_total - n_a;
+    const std::size_t total_pairs = n_a * n_b;
     if (total_pairs == 0) {
         return true;
     }
 
-    const size_t columns = pimpl_->matrix.columns;
+    const std::size_t columns = pimpl_->matrix.columns;
     const double* a_values = pimpl_->matrix.values.data();
     const std::uint8_t* a_validity = pimpl_->matrix.validity.data();
 
-    const OEFP::BatchKernelOptions kernel_options =
+    const similarity::KernelOptions kernel_options =
         make_kernel_options(options.num_threads, options.chunk_size);
 
     try {
-        OEFP::CDistNumericInto(a_values, a_validity, n_a, a_values + n_a * columns,
-                               a_validity + n_a * columns, n_b, columns, pimpl_->metric,
-                               pimpl_->missing, output, total_pairs, kernel_options);
+        similarity::detail::cdist_numeric_into(
+            a_values, a_validity, n_a, a_values + n_a * columns, a_validity + n_a * columns, n_b,
+            columns, pimpl_->metric, pimpl_->missing, output, total_pairs, kernel_options);
         note_non_finite(output, total_pairs, *pimpl_->non_finite_seen);
     } catch (const std::exception& exc) {
         throw ComparisonError("Failed to compute descriptor cdist: " + std::string(exc.what()));
     }
 
     if (options.cutoff > 0.0) {
-        for (size_t i = 0; i < total_pairs; ++i) {
+        for (std::size_t i = 0; i < total_pairs; ++i) {
             if (output[i] > options.cutoff) {
                 output[i] = 0.0;
             }
@@ -563,53 +576,44 @@ bool DescriptorComparison::TryCDist(size_t n_a, double* output, const CDistOptio
     return true;
 }
 
-std::unique_ptr<PairwiseComparison> DescriptorComparison::Clone() const {
-    return std::unique_ptr<PairwiseComparison>(new DescriptorComparison(pimpl_));
+std::unique_ptr<Comparison> DescriptorComparison::Clone() const {
+    return std::unique_ptr<Comparison>(new DescriptorComparison(pimpl_));
 }
 
-size_t DescriptorComparison::Size() const {
-    return pimpl_->matrix.rows;
-}
+std::size_t DescriptorComparison::Size() const { return pimpl_->matrix.rows; }
 
-std::string DescriptorComparison::ComparisonName() const {
-    return "descriptor";
-}
+std::string DescriptorComparison::ComparisonName() const { return "descriptor"; }
 
-GateFacts DescriptorComparison::Facts() const {
-    GateFacts facts;
-    // OEFP's Type() is the authoritative orientation; HasZeroSelfDistance()
+distance::Facts DescriptorComparison::Facts() const {
+    distance::Facts facts;
+    // The metric's Type() is the authoritative orientation; HasZeroSelfDistance()
     // documents that it answers about the returned number, not the intent, so
     // the two facts must be read from two different accessors.
-    facts.is_distance = (pimpl_->metric.Type() == OEFP::MetricType::Distance)
-                            ? Capability::Yes
-                            : Capability::No;
-    facts.zero_self =
-        pimpl_->metric.HasZeroSelfDistance() ? Capability::Yes : Capability::No;
+    facts.is_distance = (pimpl_->metric.Type() == similarity::MetricType::DISTANCE)
+                            ? Capability::YES
+                            : Capability::NO;
+    facts.zero_self = pimpl_->metric.HasZeroSelfDistance() ? Capability::YES : Capability::NO;
     facts.triangle =
-        pimpl_->metric.SatisfiesTriangleInequality() ? Capability::Yes : Capability::No;
+        pimpl_->metric.SatisfiesTriangleInequality() ? Capability::YES : Capability::NO;
     // Observed NaN outranks the policy declaration. `ignore` skips a cell only
     // when its validity bit is clear, so a present-and-NaN value still reaches
     // the matrix under that policy; stamping SubsetScored there would downgrade
     // a hard refusal into a tier-2 one that allow_nonmetric can override.
-    if (pimpl_->non_finite_seen->load()) {
-        facts.data_integrity = DataIntegrity::NaNPresent;
-    } else if (pimpl_->missing == OEFP::DescriptorMissingPolicy::Ignore) {
-        facts.data_integrity = DataIntegrity::SubsetScored;
-    } else if (!pimpl_->complete_case) {
-        facts.data_integrity = DataIntegrity::NaNPresent;
+    // propagate (no complete-case check) declares NaN possible before any is seen.
+    const bool ignore = pimpl_->missing == similarity::MissingPolicy::IGNORE_MISSING;
+    if (pimpl_->non_finite_seen->load() || (!ignore && !pimpl_->complete_case)) {
+        facts.data_integrity = DataIntegrity::NAN_PRESENT;
+    } else if (ignore) {
+        facts.data_integrity = DataIntegrity::SUBSET_SCORED;
     } else {
-        facts.data_integrity = DataIntegrity::Complete;
+        facts.data_integrity = DataIntegrity::COMPLETE;
     }
     return facts;
 }
 
-bool DescriptorComparison::IsRepeatable() const {
-    return true;
-}
+bool DescriptorComparison::IsRepeatable() const { return true; }
 
-bool DescriptorComparison::RunsOpenEyeCode() const {
-    return false;
-}
+bool DescriptorComparison::RunsOpenEyeCode() const { return false; }
 
 const std::vector<std::string>& DescriptorComparison::Columns() const {
     return pimpl_->matrix.names;
@@ -623,16 +627,14 @@ const std::vector<std::string>& DescriptorComparison::DroppedReasons() const {
     return pimpl_->dropped_reasons;
 }
 
-const std::vector<double>& DescriptorComparison::Variances() const {
-    return pimpl_->variances;
-}
+const std::vector<double>& DescriptorComparison::Variances() const { return pimpl_->variances; }
 
 const std::vector<double>& DescriptorComparison::InverseCovariance() const {
     return pimpl_->inverse_covariance;
 }
 
-std::vector<size_t> descriptor_excluded_indices(const std::vector<OEChem::OEMolBase*>& mols,
-                                                const DescriptorOptions& opts) {
+std::vector<std::size_t> descriptor_excluded_indices(const std::vector<OEChem::OEMolBase*>& mols,
+                                                     const DescriptorOptions& opts) {
     const std::vector<const OEChem::OEMolBase*> inputs =
         checked_inputs(mols, "descriptor_excluded_indices");
 
@@ -644,27 +646,27 @@ std::vector<size_t> descriptor_excluded_indices(const std::vector<OEChem::OEMolB
     // that were never going to build.
     validate_descriptor_options(opts);
 
-    const std::shared_ptr<const OEFP::DescriptorCalculator> calculator =
+    const std::shared_ptr<const descriptor::Calculator> calculator =
         make_descriptor_calculator(opts.sources);
 
     std::vector<std::string> ignored_columns;
     std::vector<std::string> ignored_reasons;
-    const std::vector<size_t> selection =
+    const std::vector<std::size_t> selection =
         numeric_selection(calculator->Schema(), opts, ignored_columns, ignored_reasons);
 
-    OEFP::DescriptorNumericMatrix matrix;
+    descriptor::NumericMatrix matrix;
     try {
-        matrix = detail::calculate_descriptor_batch(*calculator, inputs).ToNumericMatrix(
-            OEFP::DescriptorSelection::Indices(selection));
+        matrix = detail::calculate_descriptor_batch(*calculator, inputs)
+                     .ToNumericMatrix(descriptor::Selection::Indices(selection));
     } catch (const std::exception& exc) {
         throw ComparisonError("Failed to compute descriptors for complete-case filtering: " +
                               std::string(exc.what()));
     }
 
-    std::vector<size_t> excluded;
-    for (size_t row = 0; row < matrix.rows; ++row) {
-        for (size_t col = 0; col < matrix.columns; ++col) {
-            const size_t offset = row * matrix.columns + col;
+    std::vector<std::size_t> excluded;
+    for (std::size_t row = 0; row < matrix.rows; ++row) {
+        for (std::size_t col = 0; col < matrix.columns; ++col) {
+            const std::size_t offset = row * matrix.columns + col;
             if (matrix.validity[offset] == 0 || !std::isfinite(matrix.values[offset])) {
                 excluded.push_back(row);
                 break;
@@ -674,4 +676,4 @@ std::vector<size_t> descriptor_excluded_indices(const std::vector<OEChem::OEMolB
     return excluded;
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance

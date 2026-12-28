@@ -1,20 +1,22 @@
 /**
- * @file DescriptorComparison.h
+ * @file descriptor_comparison.h
  * @brief Pairwise comparison over numeric molecular descriptors.
  */
 
-#ifndef OECLUSTER_COMPARISONS_DESCRIPTORCOMPARISON_H
-#define OECLUSTER_COMPARISONS_DESCRIPTORCOMPARISON_H
+#ifndef VALLIS_DISTANCE_DESCRIPTOR_COMPARISON_H
+#define VALLIS_DISTANCE_DESCRIPTOR_COMPARISON_H
 
 #include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
-#include "oecluster/PairwiseComparison.h"
+#include "vallis/chem/distance/comparison.h"
 
-namespace OEChem { class OEMolBase; }
+namespace OEChem {
+class OEMolBase;
+}
 
-namespace OECluster {
+namespace vallis::chem::distance {
 
 /**
  * @brief Descriptor source, column selection, metric, and missing-value policy.
@@ -24,11 +26,11 @@ namespace OECluster {
  * variance drop, so the selection is used exactly as given.
  */
 struct DescriptorOptions {
-    std::vector<std::string> sources;  ///< Empty selects {"openeye"}.
-    std::vector<std::string> columns;  ///< Explicit column names; empty selects all.
-    std::vector<std::string> groups;   ///< Group names, unioned with ``columns``.
+    std::vector<std::string> sources; ///< Empty selects {"openeye"}.
+    std::vector<std::string> columns; ///< Explicit column names; empty selects all.
+    std::vector<std::string> groups;  ///< Group names, unioned with ``columns``.
     std::string metric = "standardized_euclidean";
-    std::vector<double> variances;          ///< standardized_euclidean override.
+    std::vector<double> variances; ///< standardized_euclidean override.
     /// mahalanobis override, row-major square. Scored as (M + M^T) / 2, so an
     /// asymmetric matrix is reinterpreted rather than refused. No tolerance can
     /// separate a caller's mistake from the round-off of a real inverse: a
@@ -43,12 +45,12 @@ struct DescriptorOptions {
     /// 1e10. A C++ caller who wants the same report must compare against
     /// (M + M^T) / 2 itself.
     std::vector<double> inverse_covariance;
-    std::string missing = "complete_case";  ///< complete_case | propagate | ignore.
-    double p = 2.0;                         ///< Minkowski order.
+    std::string missing = "complete_case"; ///< complete_case | propagate | ignore.
+    double p = 2.0;                        ///< Minkowski order.
 };
 
 /**
- * @brief Descriptor-space pairwise comparison backed by OEFP numeric kernels.
+ * @brief Descriptor-space pairwise comparison backed by the similarity module's numeric kernels.
  *
  * Descriptors are computed once during construction and shared across clones
  * through ``std::shared_ptr``, matching FingerprintComparison.
@@ -69,7 +71,7 @@ struct DescriptorOptions {
  * distance is actually produced, whatever the policy -- including under
  * ``ignore``, where the declared stamp would otherwise be ``SubsetScored``.
  */
-class DescriptorComparison : public PairwiseComparison {
+class DescriptorComparison : public Comparison {
 public:
     using Options = DescriptorOptions;
 
@@ -88,13 +90,13 @@ public:
     explicit DescriptorComparison(const std::vector<OEChem::OEMolBase*>& mols,
                                   const Options& opts = Options());
 
-    double Compare(size_t i, size_t j) override;
+    double Compare(std::size_t i, std::size_t j) override;
     bool TryPDist(StorageBackend& storage, const PDistOptions& options) override;
-    bool TryCDist(size_t n_a, double* output, const CDistOptions& options) override;
-    std::unique_ptr<PairwiseComparison> Clone() const override;
-    size_t Size() const override;
+    bool TryCDist(std::size_t n_a, double* output, const CDistOptions& options) override;
+    std::unique_ptr<Comparison> Clone() const override;
+    std::size_t Size() const override;
     std::string ComparisonName() const override;
-    GateFacts Facts() const override;
+    distance::Facts Facts() const override;
     /// Certified by ComparisonRepeatabilityTest.Descriptor: a score does not
     /// depend on what the clone scored before, so the comparison-built
     /// clustering paths accept it.
@@ -147,8 +149,8 @@ private:
  * :raises ComparisonError: When a molecule pointer is null, or for any reason
  *     ``validate_descriptor_options`` refuses these options.
  */
-std::vector<size_t> descriptor_excluded_indices(const std::vector<OEChem::OEMolBase*>& mols,
-                                                const DescriptorOptions& opts);
+std::vector<std::size_t> descriptor_excluded_indices(const std::vector<OEChem::OEMolBase*>& mols,
+                                                     const DescriptorOptions& opts);
 
 /**
  * @brief Refuse option mistakes before any molecule is read.
@@ -167,7 +169,7 @@ std::vector<size_t> descriptor_excluded_indices(const std::vector<OEChem::OEMolB
  * override, because this function builds no calculator on that path and so
  * resolves no schema.
  *
- * The semidefinite verdict on a ``mahalanobis`` override is OEFP's own,
+ * The semidefinite verdict on a ``mahalanobis`` override is the similarity module's own,
  * obtained by scoring a two-row probe rather than by keeping a second copy of
  * the rule here. It costs an eigendecomposition of the supplied matrix, so it
  * runs last and is skipped whenever a cheaper rule has already refused.
@@ -192,6 +194,6 @@ std::vector<size_t> descriptor_excluded_indices(const std::vector<OEChem::OEMolB
  */
 void validate_descriptor_options(const DescriptorOptions& opts);
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_COMPARISONS_DESCRIPTORCOMPARISON_H
+#endif // VALLIS_DISTANCE_DESCRIPTOR_COMPARISON_H

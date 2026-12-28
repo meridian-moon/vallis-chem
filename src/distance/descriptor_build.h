@@ -1,35 +1,34 @@
 /**
- * @file DescriptorBuild.h
- * @brief Shared construction of OEFP descriptor calculators and column selections.
+ * @file descriptor_build.h
+ * @brief Shared construction of descriptor calculators and column selections.
  *
  * Private to the descriptor implementations: not installed, not exposed through SWIG.
  */
 
-#ifndef OECLUSTER_DESCRIPTORBUILD_H
-#define OECLUSTER_DESCRIPTORBUILD_H
+#ifndef VALLIS_DISTANCE_SRC_DESCRIPTOR_BUILD_H
+#define VALLIS_DISTANCE_SRC_DESCRIPTOR_BUILD_H
 
-#include <oefp/descriptor_batch.h>
-#include <oefp/descriptor_calculator.h>
-#include <oefp/descriptor_schema.h>
-#include <oefp/descriptor_source.h>
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
-namespace OEChem { class OEMolBase; }
+#include "vallis/chem/descriptor/batch.h"
+#include "vallis/chem/descriptor/calculator.h"
+#include "vallis/chem/descriptor/schema.h"
 
-namespace OECluster {
+namespace vallis::chem::distance {
 
 /**
  * @brief Build a descriptor calculator over the named sources.
  *
  * :param sources: Source names; an empty list selects ``{"openeye"}``.
  * :returns: A calculator over the merged, deduplicated schema.
- * :raises ComparisonError: When a source name is not recognized or OEFP rejects
+ * :raises ComparisonError: When a source name is not recognized or the descriptor module rejects
  *     the merged schema.
  */
-std::shared_ptr<const OEFP::DescriptorCalculator> make_descriptor_calculator(
+std::shared_ptr<const descriptor::Calculator> make_descriptor_calculator(
     const std::vector<std::string>& sources);
 
 /**
@@ -48,9 +47,9 @@ std::shared_ptr<const OEFP::DescriptorCalculator> make_descriptor_calculator(
  * :returns: Schema indices in ascending order.
  * :raises ComparisonError: When a name or group is not present in the schema.
  */
-std::vector<size_t> resolve_column_indices(const OEFP::DescriptorSchema& schema,
-                                           const std::vector<std::string>& columns,
-                                           const std::vector<std::string>& groups);
+std::vector<std::size_t> resolve_column_indices(const descriptor::Schema& schema,
+                                                const std::vector<std::string>& columns,
+                                                const std::vector<std::string>& groups);
 
 /**
  * @brief Report whether a descriptor value kind is a numeric scalar.
@@ -58,7 +57,7 @@ std::vector<size_t> resolve_column_indices(const OEFP::DescriptorSchema& schema,
  * :param kind: Schema value kind.
  * :returns: ``true`` for Bool, Int, and Float.
  */
-bool is_numeric_kind(OEFP::DescriptorValueKind kind);
+bool is_numeric_kind(descriptor::ValueKind kind);
 
 /**
  * @brief Name why a column's variance disqualifies it, or "" if it does not.
@@ -73,12 +72,12 @@ bool is_numeric_kind(OEFP::DescriptorValueKind kind);
  * because -inf is both non-finite and negative, and would otherwise be
  * reported as a variance that was computed and came out negative.
  *
- * :param variance: The column variance as OEFP reported it.
+ * :param variance: The column variance as descriptor::column_statistics reported it.
  * :param present_count: Rows in which the column had a value.
  * :returns: ``"insufficient-data"``, ``"non-finite-variance"``,
  *     ``"zero-variance"``, or ``""`` when the column is usable.
  */
-std::string variance_drop_reason(double variance, size_t present_count);
+std::string_view variance_drop_reason(double variance, std::size_t present_count);
 
 /**
  * @brief Join drop reasons into the phrase a refusal reports.
@@ -122,29 +121,30 @@ std::string to_lower(const std::string& value);
  * :returns: Const-qualified molecule pointers.
  * :raises ComparisonError: When a null pointer is found.
  */
-std::vector<const OEChem::OEMolBase*> checked_inputs(
-    const std::vector<OEChem::OEMolBase*>& mols, const char* caller);
+std::vector<const OEChem::OEMolBase*> checked_inputs(const std::vector<OEChem::OEMolBase*>& mols,
+                                                     const char* caller);
 
 namespace detail {
 
 /**
  * @brief Compute descriptor rows, serially when the memory-pool mode is unsafe.
  *
- * oefp's DescriptorCalculator::CalculateBatch always runs a ParallelFor at
- * hardware concurrency, and its workers normalize molecules through OEChem.
- * Under a memory-pool mode that is not thread-safe (oecluster/PoolMode.h) this
- * does what CalculateBatch does on the calling thread instead.
+ * descriptor::Calculator::CalculateBatch keeps its work on the calling thread
+ * only when the process's own memory-pool mode is unsafe; it does not see a
+ * mode a caller recorded with CallerPoolModeScope (distance/detail/pool_mode.h).
+ * Under an unsafe effective_pool_mode() this computes the rows on the calling
+ * thread instead. Either way a molecule that fails is an error, not a row left
+ * out, so the batch has one row per input.
  *
  * :param calculator: The calculator to run.
  * :param inputs: Molecules, none null (checked_inputs guarantees it).
  * :returns: One row per molecule, in input order.
  */
-OEFP::DescriptorBatch calculate_descriptor_batch(
-    const OEFP::DescriptorCalculator& calculator,
-    const std::vector<const OEChem::OEMolBase*>& inputs);
+descriptor::Batch calculate_descriptor_batch(const descriptor::Calculator& calculator,
+                                             const std::vector<const OEChem::OEMolBase*>& inputs);
 
-}  // namespace detail
+} // namespace detail
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_DESCRIPTORBUILD_H
+#endif // VALLIS_DISTANCE_SRC_DESCRIPTOR_BUILD_H

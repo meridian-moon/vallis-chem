@@ -1,32 +1,34 @@
 /**
- * @file KernelOptions.h
- * @brief Translation of OECluster threading options into OEFP batch kernel options.
+ * @file kernel_options.h
+ * @brief Translation of the distance module's threading options into similarity's kernel options.
  *
  * Private to the comparison implementations: not installed, not exposed through SWIG.
  */
 
-#ifndef OECLUSTER_COMPARISONS_KERNELOPTIONS_H
-#define OECLUSTER_COMPARISONS_KERNELOPTIONS_H
+#ifndef VALLIS_DISTANCE_SRC_KERNEL_OPTIONS_H
+#define VALLIS_DISTANCE_SRC_KERNEL_OPTIONS_H
 
-#include <oefp/oefp.h>
 #include <cstddef>
 
-namespace OECluster {
+#include "vallis/chem/similarity/kernel_options.h"
+
+namespace vallis::chem::distance {
 
 /**
- * @brief Build OEFP batch kernel options from OECluster threading options.
+ * @brief Build similarity's kernel options from the distance module's threading options.
  *
- * :param num_threads: Worker count; 0 lets OEFP choose.
+ * :param num_threads: Worker count; 0 lets the kernel choose.
  * :param chunk_size: Pairs per work unit; 0 selects the 256-pair default.
  * :returns: Populated kernel options.
  */
-inline OEFP::BatchKernelOptions make_kernel_options(size_t num_threads, size_t chunk_size) {
-    OEFP::BatchKernelOptions options;
+inline similarity::KernelOptions make_kernel_options(std::size_t num_threads,
+                                                     std::size_t chunk_size) {
+    similarity::KernelOptions options;
     options.num_threads = num_threads;
     options.chunk_size = chunk_size > 0 ? chunk_size : 256;
     return options;
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_COMPARISONS_KERNELOPTIONS_H
+#endif // VALLIS_DISTANCE_SRC_KERNEL_OPTIONS_H

@@ -1,25 +1,25 @@
 /**
- * @file IndexRange.h
+ * @file index_range.h
  * @brief Index-range refusal shared by the concrete comparison classes.
  *
  * Private to the comparison implementations: not installed, not exposed through SWIG.
  */
 
-#ifndef OECLUSTER_COMPARISONS_INDEXRANGE_H
-#define OECLUSTER_COMPARISONS_INDEXRANGE_H
+#ifndef VALLIS_DISTANCE_SRC_INDEX_RANGE_H
+#define VALLIS_DISTANCE_SRC_INDEX_RANGE_H
 
 #include <cstddef>
 #include <string>
 
-#include "oecluster/Error.h"
+#include "vallis/chem/distance/error.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::distance::detail {
 
 /**
  * @brief Build and throw the out-of-range diagnostic for a bad Compare index.
  *
  * Deliberately out of line, for the reason ``report_index_out_of_range`` in
- * StorageBackend.cpp records: the message temporaries would otherwise force
+ * storage.cpp records: the message temporaries would otherwise force
  * exception cleanup paths into every Compare.
  *
  * :param comparison: Comparison class name, used in the message.
@@ -27,8 +27,8 @@ namespace OECluster::detail {
  * :param n: Number of items the comparison holds.
  * :raises ComparisonError: Always.
  */
-[[noreturn]] inline void report_compare_index_out_of_range(const char* comparison, size_t index,
-                                                           size_t n) {
+[[noreturn]] inline void report_compare_index_out_of_range(const char* comparison,
+                                                           std::size_t index, std::size_t n) {
     throw ComparisonError(std::string(comparison) + " index " + std::to_string(index) +
                           " is outside the comparison range of " + std::to_string(n) + " items");
 }
@@ -46,7 +46,7 @@ namespace OECluster::detail {
  * mapping. The bulk paths need no such guard: ``pdist`` and ``cdist`` derive
  * every index they pass from ``Size()``.
  *
- * The message follows ``check_index_range`` in StorageBackend.cpp, which
+ * The message follows ``check_index_range`` in storage.cpp, which
  * refuses the same class of mistake one layer down.
  *
  * :param comparison: Comparison class name, used in the message.
@@ -55,12 +55,13 @@ namespace OECluster::detail {
  * :param n: Number of items the comparison holds.
  * :raises ComparisonError: If either index is at or beyond n.
  */
-inline void check_compare_index_range(const char* comparison, size_t i, size_t j, size_t n) {
+inline void check_compare_index_range(const char* comparison, std::size_t i, std::size_t j,
+                                      std::size_t n) {
     if (i >= n || j >= n) {
         report_compare_index_out_of_range(comparison, i >= n ? i : j, n);
     }
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::distance::detail
 
-#endif  // OECLUSTER_COMPARISONS_INDEXRANGE_H
+#endif // VALLIS_DISTANCE_SRC_INDEX_RANGE_H

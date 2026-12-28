@@ -55,3 +55,30 @@ TEST(UmbrellaHeaderTest, ReachesTheSubsetHeader) {
     distance::take_pairs(source, {1, 0}, destination);
     EXPECT_DOUBLE_EQ(destination.Get(0, 1), 0.25);
 }
+
+TEST(UmbrellaHeaderTest, ReachesDescriptorStatistics) {
+    const distance::DescriptorStatisticsOptions options;
+    EXPECT_TRUE(options.sources.empty());
+    EXPECT_FALSE(options.inverse_covariance);
+
+    const distance::DescriptorStatisticsResult result;
+    EXPECT_EQ(result.num_rows, 0u);
+    EXPECT_TRUE(result.columns.empty());
+}
+
+TEST(UmbrellaHeaderTest, ReachesDescriptorComparison) {
+    const distance::DescriptorOptions options;
+    EXPECT_TRUE(options.sources.empty());
+    EXPECT_EQ(options.metric, "standardized_euclidean");
+    EXPECT_EQ(options.missing, "complete_case");
+
+    // The type name is the assertion; cannot construct without molecules.
+    const distance::DescriptorComparison* ptr = nullptr;
+    EXPECT_EQ(ptr, nullptr);
+}
+
+// The fingerprint half of oecluster's test. Task 9 adds the ROCS options; the
+// Superpose options moved to vallis-bio.
+TEST(UmbrellaHeaderTest, ReachesTheRemainingComparisons) {
+    EXPECT_NE(definition_size<distance::FingerprintOptions>(), 0u);
+}

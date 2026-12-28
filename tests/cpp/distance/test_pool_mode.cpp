@@ -5,17 +5,25 @@
 
 #include <gtest/gtest.h>
 
+#include <oechem.h>
 #include <oesystem.h>
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
 #include <thread>
 #include <type_traits>
+#include <vector>
 
+#include "distance/descriptor_build.h"
+#include "vallis/chem/descriptor/batch.h"
+#include "vallis/chem/descriptor/selection.h"
 #include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/descriptor_comparison.h"
 #include "vallis/chem/distance/detail/pool_mode.h"
+#include "vallis/chem/distance/fingerprint_comparison.h"
 
 using vallis::chem::distance::detail::callbacks_on_calling_thread;
 using vallis::chem::distance::detail::CallerPoolModeScope;
@@ -197,4 +205,55 @@ TEST(PoolModeTest, SafeWorkerCountCapsOnlyOpenEyeWorkUnderAnUnsafeMode) {
 
 TEST(PoolModeTest, AComparisonIsAssumedToRunOpenEyeCode) {
     EXPECT_TRUE(SilentComparison().RunsOpenEyeCode());
+}
+
+TEST(PoolModeTest, FingerprintAndDescriptorScoringRunNoOpenEyeCode) {
+    std::vector<OEChem::OEGraphMol> owned(2);
+    OEChem::OESmilesToMol(owned[0], "c1ccccc1");
+    OEChem::OESmilesToMol(owned[1], "Cc1ccccc1");
+    // OEGraphMol reaches OEMolBase through a conversion, not inheritance, as
+    // test_descriptor_comparison.cpp spells it.
+    std::vector<OEChem::OEMolBase*> mols = {&static_cast<OEChem::OEMolBase&>(owned[0]),
+                                            &static_cast<OEChem::OEMolBase&>(owned[1])};
+
+    const vallis::chem::distance::FingerprintComparison fingerprint(mols);
+    EXPECT_FALSE(fingerprint.RunsOpenEyeCode());
+
+    // The OpenEye types run OEGraphSim in the constructor only; scoring compares
+    // the stored bits as the other types do.
+    for (const char* openeye : {"circular", "maccs"}) {
+        vallis::chem::distance::FingerprintOptions options;
+        options.fp_type = openeye;
+        const vallis::chem::distance::FingerprintComparison graphsim(mols, options);
+        EXPECT_FALSE(graphsim.RunsOpenEyeCode()) << openeye;
+    }
+
+    vallis::chem::distance::DescriptorOptions options;
+    options.metric = "euclidean";
+    const vallis::chem::distance::DescriptorComparison descriptor(mols, options);
+    EXPECT_FALSE(descriptor.RunsOpenEyeCode());
+}
+
+TEST(PoolModeTest, DescriptorRowsAreTheSameUnderAnUnsafePool) {
+    std::vector<OEChem::OEGraphMol> owned(4);
+    const std::array smiles = {"c1ccccc1", "Cc1ccccc1", "CCO", "c1ccncc1"};
+    std::vector<const OEChem::OEMolBase*> inputs;
+    inputs.reserve(owned.size());
+    for (std::size_t i = 0; i < owned.size(); ++i) {
+        OEChem::OESmilesToMol(owned[i], smiles[i]);
+        inputs.push_back(&static_cast<const OEChem::OEMolBase&>(owned[i]));
+    }
+    const auto calculator = vallis::chem::distance::make_descriptor_calculator({"openeye"});
+    const auto selection = vallis::chem::descriptor::Selection::Names({"MolecularWeight"});
+    const vallis::chem::descriptor::NumericMatrix parallel =
+        calculator->CalculateBatch(inputs).ToNumericMatrix(selection);
+
+    CallerPoolModeScope scope(UNSAFE);
+    const vallis::chem::descriptor::NumericMatrix serial =
+        vallis::chem::distance::detail::calculate_descriptor_batch(*calculator, inputs)
+            .ToNumericMatrix(selection);
+
+    EXPECT_EQ(serial.rows, inputs.size());
+    EXPECT_EQ(serial.values, parallel.values);
+    EXPECT_EQ(serial.validity, parallel.validity);
 }

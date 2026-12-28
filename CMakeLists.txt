@@ -449,7 +449,12 @@ set(VALLIS_CHEM_distance_SOURCES
     src/distance/cdist.cpp
     src/distance/compare_unordered.cpp
     src/distance/cross_matrix.cpp
+    src/distance/descriptor_build.cpp
+    src/distance/descriptor_comparison.cpp
+    src/distance/descriptor_statistics.cpp
+    src/distance/fingerprint_comparison.cpp
     src/distance/matrix.cpp
+    src/distance/metric_table.cpp
     src/distance/pdist.cpp
     src/distance/pool_mode.cpp
     src/distance/storage.cpp

@@ -1,19 +1,20 @@
+#include <gtest/gtest.h>
+#include <oechem.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 #include <limits>
 #include <string>
 #include <utility>
 #include <vector>
-#include <gtest/gtest.h>
-#include <oechem.h>
-#include "oecluster/CDist.h"
-#include "oecluster/Error.h"
-#include "oecluster/PDist.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/comparisons/DescriptorComparison.h"
+#include "vallis/chem/distance/cdist.h"
+#include "vallis/chem/distance/descriptor_comparison.h"
+#include "vallis/chem/distance/error.h"
+#include "vallis/chem/distance/pdist.h"
+#include "vallis/chem/distance/storage.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
 
 namespace {
 
@@ -23,9 +24,9 @@ std::string refusal_message(Callable&& call) {
     try {
         call();
     } catch (const ComparisonError& exc) {
-        return std::string(exc.what());
+        return {exc.what()};
     }
-    return std::string();
+    return {};
 }
 
 /// Option mistakes ``validate_descriptor_options`` refuses, paired with options
@@ -91,7 +92,7 @@ std::vector<std::pair<std::string, DescriptorOptions>> molecule_independent_mist
     cases.emplace_back("inverse_covariance under euclidean", inverse_on_euclidean);
 
     DescriptorOptions ignore_on_fitted;
-    ignore_on_fitted.missing = "ignore";  // metric defaults to standardized_euclidean
+    ignore_on_fitted.missing = "ignore"; // metric defaults to standardized_euclidean
     cases.emplace_back("ignore under a fitted metric", ignore_on_fitted);
 
     // The seven cases below cover the six rules applied once the selection is
@@ -151,9 +152,10 @@ struct ConstructorOnlyMistake {
     std::string message;
 };
 
-/// Every refusal oecluster's own code makes only in the constructor, plus the two
-/// oefp preconditions that surface through it (the source name collision and the
-/// covariance row count); any other oefp exception would arrive through the generic
+/// Every refusal the distance module's own code makes only in the constructor, plus
+/// the two descriptor-module preconditions that surface through it (the source name
+/// collision and the covariance row count); any other exception of those modules would
+/// arrive through the generic
 /// "Failed to build descriptor comparison" wrapper. The null molecule pointer, which
 /// a SMILES table cannot express, has its own test. A constructor rule that merely
 /// repeats a validator rule is not tabled: the validator refuses first, so no test
@@ -178,27 +180,35 @@ std::vector<ConstructorOnlyMistake> constructor_only_mistakes() {
     cases.push_back({"unknown group without an override", unknown_group, drug_like,
                      "Unknown or empty descriptor group: nosuchgroup"});
 
-    cases.push_back({"fitted metric over one molecule", DescriptorOptions(), {"c1ccccc1"},
-                     "metric='standardized_euclidean' fits variances from the input and needs at least two "
-                     "molecules, got 1; pass variances= from descriptor_statistics, or use an unfitted "
-                     "metric such as 'euclidean'"});
+    cases.push_back(
+        {"fitted metric over one molecule",
+         DescriptorOptions(),
+         {"c1ccccc1"},
+         "metric='standardized_euclidean' fits variances from the input and needs at least two "
+         "molecules, got 1; pass variances= from descriptor_statistics, or use an unfitted "
+         "metric such as 'euclidean'"});
 
     // Water carries a present-and-NaN FractionCsp3, which complete_case refuses.
     DescriptorOptions complete_case;
     complete_case.missing = "complete_case";
-    cases.push_back({"complete_case over a molecule with a non-finite value", complete_case,
-                     {"O", "c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC", "CC(=O)Oc1ccccc1C(=O)O",
-                      "CCN(CC)CCOC(=O)c1ccccc1"},
-                     "missing='complete_case' but molecule 0 has an absent or non-finite value for descriptor "
-                     "'FractionCsp3'; call descriptor_excluded_indices first and pass only the "
-                     "retained molecules"});
+    cases.push_back(
+        {"complete_case over a molecule with a non-finite value",
+         complete_case,
+         {"O", "c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC", "CC(=O)Oc1ccccc1C(=O)O",
+          "CCN(CC)CCOC(=O)c1ccccc1"},
+         "missing='complete_case' but molecule 0 has an absent or non-finite value for descriptor "
+         "'FractionCsp3'; call descriptor_excluded_indices first and pass only the "
+         "retained molecules"});
 
     // Identical molecules have no spread, so the only selected column is dropped.
     DescriptorOptions single_column;
     single_column.columns = {"MolecularWeight"};
-    cases.push_back({"every selected column dropped", single_column, {"CCO", "CCO"},
-                     "Every selected descriptor column was dropped over these molecules (zero-variance); there "
-                     "is no distance to compute"});
+    cases.push_back(
+        {"every selected column dropped",
+         single_column,
+         {"CCO", "CCO"},
+         "Every selected descriptor column was dropped over these molecules (zero-variance); there "
+         "is no distance to compute"});
 
     DescriptorOptions duplicate_sources;
     duplicate_sources.sources = {"openeye", "openeye"};
@@ -213,7 +223,8 @@ std::vector<ConstructorOnlyMistake> constructor_only_mistakes() {
     sparse_mahalanobis.metric = "mahalanobis";
     sparse_mahalanobis.missing = "propagate";
     sparse_mahalanobis.sources = {"mordred"};
-    cases.push_back({"mahalanobis fit with too few complete rows", sparse_mahalanobis,
+    cases.push_back({"mahalanobis fit with too few complete rows",
+                     sparse_mahalanobis,
                      {"[Na+]", "O", "C", "CC"},
                      "Failed to build descriptor comparison: Covariance requires at least two rows "
                      "with every selected column present."});
@@ -221,13 +232,13 @@ std::vector<ConstructorOnlyMistake> constructor_only_mistakes() {
     return cases;
 }
 
-}  // namespace
+} // namespace
 
 class DescriptorComparisonTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        const char* smiles[] = {"c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC",
-                                "CC(=O)Oc1ccccc1C(=O)O", "CCN(CC)CCOC(=O)c1ccccc1"};
+        const std::array smiles = {"c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC", "CC(=O)Oc1ccccc1C(=O)O",
+                                   "CCN(CC)CCOC(=O)c1ccccc1"};
         for (const char* smi : smiles) {
             graph_mols_.emplace_back();
             OEChem::OESmilesToMol(graph_mols_.back(), smi);
@@ -252,7 +263,7 @@ TEST_F(DescriptorComparisonTest, DefaultsToStandardizedEuclidean) {
 
 TEST_F(DescriptorComparisonTest, SelfDistanceIsZero) {
     DescriptorComparison comparison(mols_);
-    for (size_t i = 0; i < mols_.size(); ++i) {
+    for (std::size_t i = 0; i < mols_.size(); ++i) {
         EXPECT_NEAR(comparison.Compare(i, i), 0.0, 1e-12);
     }
 }
@@ -277,8 +288,8 @@ TEST_F(DescriptorComparisonTest, PDistAgreesWithCompare) {
     DescriptorComparison comparison(mols_);
     DenseStorage storage(mols_.size());
     ASSERT_TRUE(comparison.TryPDist(storage, PDistOptions()));
-    for (size_t i = 0; i < mols_.size(); ++i) {
-        for (size_t j = i + 1; j < mols_.size(); ++j) {
+    for (std::size_t i = 0; i < mols_.size(); ++i) {
+        for (std::size_t j = i + 1; j < mols_.size(); ++j) {
             EXPECT_NEAR(storage.Get(i, j), comparison.Compare(i, j), 1e-9);
         }
     }
@@ -286,12 +297,12 @@ TEST_F(DescriptorComparisonTest, PDistAgreesWithCompare) {
 
 TEST_F(DescriptorComparisonTest, CDistAgreesWithCompare) {
     DescriptorComparison comparison(mols_);
-    const size_t n_a = 2;
-    const size_t n_b = mols_.size() - n_a;
+    const std::size_t n_a = 2;
+    const std::size_t n_b = mols_.size() - n_a;
     std::vector<double> output(n_a * n_b, -1.0);
     ASSERT_TRUE(comparison.TryCDist(n_a, output.data(), CDistOptions()));
-    for (size_t i = 0; i < n_a; ++i) {
-        for (size_t j = 0; j < n_b; ++j) {
+    for (std::size_t i = 0; i < n_a; ++i) {
+        for (std::size_t j = 0; j < n_b; ++j) {
             EXPECT_NEAR(output[i * n_b + j], comparison.Compare(i, n_a + j), 1e-9);
         }
     }
@@ -299,11 +310,11 @@ TEST_F(DescriptorComparisonTest, CDistAgreesWithCompare) {
 
 TEST_F(DescriptorComparisonTest, DefaultFactsAreCompleteAndMetric) {
     DescriptorComparison comparison(mols_);
-    const GateFacts facts = comparison.Facts();
-    EXPECT_EQ(facts.is_distance, Capability::Yes);
-    EXPECT_EQ(facts.zero_self, Capability::Yes);
-    EXPECT_EQ(facts.triangle, Capability::Yes);
-    EXPECT_EQ(facts.data_integrity, DataIntegrity::Complete);
+    const Facts facts = comparison.Facts();
+    EXPECT_EQ(facts.is_distance, Capability::YES);
+    EXPECT_EQ(facts.zero_self, Capability::YES);
+    EXPECT_EQ(facts.triangle, Capability::YES);
+    EXPECT_EQ(facts.data_integrity, DataIntegrity::COMPLETE);
 }
 
 TEST_F(DescriptorComparisonTest, OverflowingDistancesDowngradeTheIntegrityStamp) {
@@ -316,12 +327,12 @@ TEST_F(DescriptorComparisonTest, OverflowingDistancesDowngradeTheIntegrityStamp)
     opts.metric = "minkowski";
     opts.p = 400.0;
     DescriptorComparison comparison(mols_, opts);
-    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::Complete);
+    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::COMPLETE);
 
     DenseStorage storage(mols_.size());
     ASSERT_TRUE(comparison.TryPDist(storage, PDistOptions()));
     EXPECT_FALSE(std::isfinite(storage.Get(0, 4)));
-    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::NaNPresent);
+    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::NAN_PRESENT);
 }
 
 TEST_F(DescriptorComparisonTest, CompareFeedsTheIntegrityStamp) {
@@ -332,11 +343,11 @@ TEST_F(DescriptorComparisonTest, CompareFeedsTheIntegrityStamp) {
     opts.metric = "minkowski";
     opts.p = 400.0;
     DescriptorComparison comparison(mols_, opts);
-    ASSERT_EQ(comparison.Facts().data_integrity, DataIntegrity::Complete);
+    ASSERT_EQ(comparison.Facts().data_integrity, DataIntegrity::COMPLETE);
 
     bool saw_non_finite = false;
-    for (size_t i = 0; i < comparison.Size() && !saw_non_finite; ++i) {
-        for (size_t j = i + 1; j < comparison.Size(); ++j) {
+    for (std::size_t i = 0; i < comparison.Size() && !saw_non_finite; ++i) {
+        for (std::size_t j = i + 1; j < comparison.Size(); ++j) {
             if (!std::isfinite(comparison.Compare(i, j))) {
                 saw_non_finite = true;
                 break;
@@ -344,7 +355,7 @@ TEST_F(DescriptorComparisonTest, CompareFeedsTheIntegrityStamp) {
         }
     }
     ASSERT_TRUE(saw_non_finite) << "fixture no longer overflows; pick a larger p";
-    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::NaNPresent);
+    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::NAN_PRESENT);
 }
 
 TEST_F(DescriptorComparisonTest, PropagateStampsNaNPresent) {
@@ -352,7 +363,7 @@ TEST_F(DescriptorComparisonTest, PropagateStampsNaNPresent) {
     opts.metric = "euclidean";
     opts.missing = "propagate";
     DescriptorComparison comparison(mols_, opts);
-    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::NaNPresent);
+    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::NAN_PRESENT);
 }
 
 TEST_F(DescriptorComparisonTest, IgnoreStampsSubsetScored) {
@@ -360,12 +371,12 @@ TEST_F(DescriptorComparisonTest, IgnoreStampsSubsetScored) {
     opts.metric = "euclidean";
     opts.missing = "ignore";
     DescriptorComparison comparison(mols_, opts);
-    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::SubsetScored);
+    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::SUBSET_SCORED);
 }
 
 TEST_F(DescriptorComparisonTest, IgnoreIsRejectedForFittedMetrics) {
     DescriptorOptions opts;
-    opts.missing = "ignore";  // metric defaults to standardized_euclidean
+    opts.missing = "ignore"; // metric defaults to standardized_euclidean
     EXPECT_THROW(DescriptorComparison(mols_, opts), ComparisonError);
 
     DescriptorOptions mahalanobis;
@@ -432,7 +443,8 @@ TEST_F(DescriptorComparisonTest, NaNInInverseCovarianceIsRejected) {
     DescriptorOptions opts;
     opts.metric = "mahalanobis";
     opts.columns = fitted.Columns();
-    opts.inverse_covariance = std::vector<double>(fitted.Columns().size() * fitted.Columns().size(), 0.0);
+    opts.inverse_covariance =
+        std::vector<double>(fitted.Columns().size() * fitted.Columns().size(), 0.0);
     opts.inverse_covariance[0] = std::numeric_limits<double>::quiet_NaN();
     try {
         DescriptorComparison comparison(mols_, opts);
@@ -483,12 +495,12 @@ TEST_F(DescriptorComparisonTest, TheSuppliedInverseCovarianceIsTheMatrixTheScore
     opts.inverse_covariance = {4.0, 0.0, 0.0, 9.0};
     DescriptorComparison scored(mols_, opts);
 
-    for (size_t i = 0; i < mols_.size(); ++i) {
-        for (size_t j = i + 1; j < mols_.size(); ++j) {
+    for (std::size_t i = 0; i < mols_.size(); ++i) {
+        for (std::size_t j = i + 1; j < mols_.size(); ++j) {
             const double weight_delta = weight_gap.Compare(i, j);
             const double logp_delta = logp_gap.Compare(i, j);
-            const double expected = std::sqrt(4.0 * weight_delta * weight_delta +
-                                              9.0 * logp_delta * logp_delta);
+            const double expected =
+                std::sqrt(4.0 * weight_delta * weight_delta + 9.0 * logp_delta * logp_delta);
             ASSERT_GT(expected, 0.0) << "pair (" << i << ", " << j << ") is degenerate";
             EXPECT_NEAR(scored.Compare(i, j), expected, 1e-9 * expected)
                 << "pair (" << i << ", " << j << ")";
@@ -513,6 +525,7 @@ TEST_F(DescriptorComparisonTest, DropReportIsParallel) {
     OEChem::OESmilesToMol(ring_mols[2], "Cc1ccccc1");
     OEChem::OESmilesToMol(ring_mols[3], "Nc1ccccc1");
     std::vector<OEChem::OEMolBase*> rings;
+    rings.reserve(ring_mols.size());
     for (auto& gm : ring_mols) {
         rings.push_back(&static_cast<OEChem::OEMolBase&>(gm));
     }
@@ -551,13 +564,14 @@ TEST_F(DescriptorComparisonTest, AscendingColumnsWithAVarianceOverrideAreAccepte
 
 TEST_F(DescriptorComparisonTest, CloneScoresIdentically) {
     DescriptorComparison comparison(mols_);
-    const std::unique_ptr<PairwiseComparison> clone = comparison.Clone();
+    const std::unique_ptr<Comparison> clone = comparison.Clone();
     EXPECT_EQ(clone->Size(), comparison.Size());
     EXPECT_NEAR(clone->Compare(0, 2), comparison.Compare(0, 2), 1e-12);
 }
 
 TEST_F(DescriptorComparisonTest, ExcludedIndicesIsEmptyForCompleteInput) {
-    const std::vector<size_t> excluded = descriptor_excluded_indices(mols_, DescriptorOptions());
+    const std::vector<std::size_t> excluded =
+        descriptor_excluded_indices(mols_, DescriptorOptions());
     EXPECT_TRUE(excluded.empty());
 }
 
@@ -586,8 +600,7 @@ TEST(DescriptorOptionValidationTest, EveryTabledMistakeIsRefusedWithoutMolecules
 TEST(DescriptorOptionValidationTest, TheUnknownMetricMessageNamesTheSurfacesMetrics) {
     DescriptorOptions opts;
     opts.metric = "bogus";
-    const std::string message =
-        refusal_message([&] { validate_descriptor_options(opts); });
+    const std::string message = refusal_message([&] { validate_descriptor_options(opts); });
     EXPECT_NE(message.find("Unknown metric 'bogus'"), std::string::npos) << message;
     EXPECT_NE(message.find("standardized_euclidean"), std::string::npos) << message;
     // The fingerprint-only names must not be advertised here.
@@ -600,8 +613,7 @@ TEST(DescriptorOptionValidationTest, TheMetricNameIsFoldedBeforeItIsReported) {
     // depending on which check reached it first.
     DescriptorOptions opts;
     opts.metric = "BOGUS";
-    const std::string message =
-        refusal_message([&] { validate_descriptor_options(opts); });
+    const std::string message = refusal_message([&] { validate_descriptor_options(opts); });
     EXPECT_NE(message.find("Unknown metric 'bogus'"), std::string::npos) << message;
 }
 
@@ -627,23 +639,26 @@ TEST(DescriptorOptionValidationTest, TheSchemaIsResolvedOnlyWhenAnOverrideNeedsI
     // With an override the schema has to be resolved, so the same names are
     // reported here instead. Same message either way; only the messenger moves.
     unknown_source.variances = {1.0};
-    EXPECT_NE(refusal_message([&] { validate_descriptor_options(unknown_source); })
-                  .find("Unknown descriptor source: nosuchsource"),
+    EXPECT_NE(refusal_message([&] {
+                  validate_descriptor_options(unknown_source);
+              }).find("Unknown descriptor source: nosuchsource"),
               std::string::npos);
 
     unknown_column.variances = {1.0};
-    EXPECT_NE(refusal_message([&] { validate_descriptor_options(unknown_column); })
-                  .find("Unknown descriptor column: NoSuchColumn"),
+    EXPECT_NE(refusal_message([&] {
+                  validate_descriptor_options(unknown_column);
+              }).find("Unknown descriptor column: NoSuchColumn"),
               std::string::npos);
 
     unknown_group.variances = {1.0};
-    EXPECT_NE(refusal_message([&] { validate_descriptor_options(unknown_group); })
-                  .find("Unknown or empty descriptor group: nosuchgroup"),
+    EXPECT_NE(refusal_message([&] {
+                  validate_descriptor_options(unknown_group);
+              }).find("Unknown or empty descriptor group: nosuchgroup"),
               std::string::npos);
 }
 
 TEST(DescriptorOptionValidationTest, ANonSemidefiniteInverseCovarianceIsRefusedWithoutMolecules) {
-    // The verdict is read off an eigendecomposition, which only OEFP performs,
+    // The verdict is read off an eigendecomposition, which only the similarity module performs,
     // so the validator obtains it by scoring a probe rather than by keeping a
     // copy of the rule. Left to the first real scoring call it would surface
     // long after the call that supplied the matrix, and through a wrapper that
@@ -652,16 +667,16 @@ TEST(DescriptorOptionValidationTest, ANonSemidefiniteInverseCovarianceIsRefusedW
     opts.metric = "mahalanobis";
     opts.columns = {"MolecularWeight", "XLogP"};
     opts.inverse_covariance = {-1.0, 0.0, 0.0, -1.0};
-    EXPECT_NE(refusal_message([&] { validate_descriptor_options(opts); })
-                  .find("positive semidefinite"),
-              std::string::npos);
+    EXPECT_NE(
+        refusal_message([&] { validate_descriptor_options(opts); }).find("positive semidefinite"),
+        std::string::npos);
 
     // Indefinite with a positive diagonal, so a diagonal-only screen would wave
     // it through; separating it takes a verdict on the matrix as a whole.
     opts.inverse_covariance = {1.0, 2.0, 2.0, 1.0};
-    EXPECT_NE(refusal_message([&] { validate_descriptor_options(opts); })
-                  .find("positive semidefinite"),
-              std::string::npos);
+    EXPECT_NE(
+        refusal_message([&] { validate_descriptor_options(opts); }).find("positive semidefinite"),
+        std::string::npos);
 
     // An asymmetric matrix is read as (M + M^T) / 2 rather than refused, so it
     // is accepted whenever that symmetric part qualifies. The asymmetry is
@@ -755,8 +770,7 @@ TEST(DescriptorOptionValidationTest, TheAllColumnsDroppedRuleIsLeftToTheConstruc
     OEChem::OESmilesToMol(graph_mols[1], "CCO");
     std::vector<OEChem::OEMolBase*> mols{&static_cast<OEChem::OEMolBase&>(graph_mols[0]),
                                          &static_cast<OEChem::OEMolBase&>(graph_mols[1])};
-    const std::string message =
-        refusal_message([&] { DescriptorComparison(mols, single_column); });
+    const std::string message = refusal_message([&] { DescriptorComparison(mols, single_column); });
     EXPECT_NE(message.find("Every selected descriptor column was dropped over these "
                            "molecules (zero-variance); there is no distance to compute"),
               std::string::npos)
@@ -782,6 +796,7 @@ TEST(DescriptorOptionValidationTest, TheAllDroppedRefusalNamesWhyTheSelectionEmp
     OEChem::OESmilesToMol(graph_mols[2], "[Li+]");
     OEChem::OESmilesToMol(graph_mols[3], "CCO");
     std::vector<OEChem::OEMolBase*> mols;
+    mols.reserve(graph_mols.size());
     for (auto& gm : graph_mols) {
         mols.push_back(&static_cast<OEChem::OEMolBase&>(gm));
     }
@@ -789,8 +804,7 @@ TEST(DescriptorOptionValidationTest, TheAllDroppedRefusalNamesWhyTheSelectionEmp
     DescriptorOptions logp_only;
     logp_only.columns = {"XLogP"};
     logp_only.missing = "propagate";
-    const std::string message =
-        refusal_message([&] { DescriptorComparison(mols, logp_only); });
+    const std::string message = refusal_message([&] { DescriptorComparison(mols, logp_only); });
     EXPECT_NE(message.find("Every selected descriptor column was dropped over these "
                            "molecules (insufficient-data); there is no distance to compute"),
               std::string::npos)
@@ -821,7 +835,7 @@ TEST(DescriptorOptionValidationTest, OnlyTheConstructorRefusesEachConstructorOnl
 
         std::vector<OEChem::OEGraphMol> graph_mols(entry.smiles.size());
         std::vector<OEChem::OEMolBase*> mols;
-        for (size_t i = 0; i < entry.smiles.size(); ++i) {
+        for (std::size_t i = 0; i < entry.smiles.size(); ++i) {
             ASSERT_TRUE(OEChem::OESmilesToMol(graph_mols[i], entry.smiles[i]));
             mols.push_back(&static_cast<OEChem::OEMolBase&>(graph_mols[i]));
         }
@@ -880,13 +894,13 @@ TEST(DescriptorComparisonMinimumInputTest, AnUnfittedMetricAcceptsOneMolecule) {
 // Spec section 2.4's measured missingness set: 19 molecules, of which OpenEye
 // cannot assign XLogP types to 6. The empty-mask test above proves the mask is
 // not over-eager; only a set with real gaps proves it fires at all. Verified
-// against OEFP 0.3.0 and OpenEye 2026.1.0: the 11-column OpenEye default has
+// against oecluster's descriptor library and OpenEye 2026.1.0: the 11-column OpenEye default has
 // two gapped columns, XLogP and FractionCsp3, and both are gapped on exactly
 // the same 6 rows, leaving 13 complete molecules.
 class DescriptorMissingnessTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        const std::pair<const char*, const char*> molecules[] = {
+        const std::vector<std::pair<const char*, const char*>> molecules = {
             {"benzene", "c1ccccc1"},
             {"phenol", "c1ccc(O)cc1"},
             {"octane", "CCCCCCCC"},
@@ -920,19 +934,21 @@ protected:
         }
     }
 
-    std::vector<std::string> TitlesAt(const std::vector<size_t>& indices) const {
+    std::vector<std::string> TitlesAt(const std::vector<std::size_t>& indices) const {
         std::vector<std::string> titles;
-        for (const size_t index : indices) {
+        titles.reserve(indices.size());
+        for (const std::size_t index : indices) {
             titles.emplace_back(mols_[index]->GetTitle());
         }
         return titles;
     }
 
     std::vector<OEChem::OEMolBase*> Retained() const {
-        const std::vector<size_t> excluded =
+        const std::vector<std::size_t> excluded =
             descriptor_excluded_indices(mols_, DescriptorOptions());
         std::vector<OEChem::OEMolBase*> kept;
-        for (size_t i = 0; i < mols_.size(); ++i) {
+        kept.reserve(mols_.size());
+        for (std::size_t i = 0; i < mols_.size(); ++i) {
             if (std::find(excluded.begin(), excluded.end(), i) == excluded.end()) {
                 kept.push_back(mols_[i]);
             }
@@ -945,14 +961,13 @@ protected:
 };
 
 TEST_F(DescriptorMissingnessTest, ExcludedIndicesNamesTheSixUntypedSpecies) {
-    const std::vector<size_t> excluded =
+    const std::vector<std::size_t> excluded =
         descriptor_excluded_indices(mols_, DescriptorOptions());
     // Compared by title rather than by count. A count-only assertion still
     // passes when the mask slides onto the wrong rows, and tells the reader
     // nothing when it fails.
-    EXPECT_EQ(TitlesAt(excluded),
-              (std::vector<std::string>{"sodium", "iron", "helium", "platinum",
-                                        "uranium", "silicon"}));
+    EXPECT_EQ(TitlesAt(excluded), (std::vector<std::string>{"sodium", "iron", "helium", "platinum",
+                                                            "uranium", "silicon"}));
 }
 
 TEST_F(DescriptorMissingnessTest, TheRetainedSubsetScoresCompletely) {
@@ -962,12 +977,12 @@ TEST_F(DescriptorMissingnessTest, TheRetainedSubsetScoresCompletely) {
     DescriptorComparison comparison(kept);
     DenseStorage storage(kept.size());
     ASSERT_TRUE(comparison.TryPDist(storage, PDistOptions()));
-    for (size_t i = 0; i < kept.size(); ++i) {
-        for (size_t j = i + 1; j < kept.size(); ++j) {
+    for (std::size_t i = 0; i < kept.size(); ++i) {
+        for (std::size_t j = i + 1; j < kept.size(); ++j) {
             EXPECT_TRUE(std::isfinite(storage.Get(i, j)));
         }
     }
-    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::Complete);
+    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::COMPLETE);
 }
 
 TEST_F(DescriptorMissingnessTest, UnfilteredCompleteCaseInputIsRejected) {
@@ -977,8 +992,7 @@ TEST_F(DescriptorMissingnessTest, UnfilteredCompleteCaseInputIsRejected) {
         DescriptorComparison comparison(mols_, DescriptorOptions());
         FAIL() << "expected ComparisonError";
     } catch (const ComparisonError& exc) {
-        EXPECT_NE(std::string(exc.what()).find("descriptor_excluded_indices"),
-                  std::string::npos);
+        EXPECT_NE(std::string(exc.what()).find("descriptor_excluded_indices"), std::string::npos);
     }
 }
 
@@ -992,16 +1006,16 @@ TEST_F(DescriptorMissingnessTest, PropagateReproducesTheMeasuredNaNCount) {
     DenseStorage storage(mols_.size());
     ASSERT_TRUE(comparison.TryPDist(storage, PDistOptions()));
 
-    size_t nan_pairs = 0;
-    for (size_t i = 0; i < mols_.size(); ++i) {
-        for (size_t j = i + 1; j < mols_.size(); ++j) {
+    std::size_t nan_pairs = 0;
+    for (std::size_t i = 0; i < mols_.size(); ++i) {
+        for (std::size_t j = i + 1; j < mols_.size(); ++j) {
             if (std::isnan(storage.Get(i, j))) {
                 ++nan_pairs;
             }
         }
     }
     EXPECT_EQ(nan_pairs, 93u);
-    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::NaNPresent);
+    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::NAN_PRESENT);
 }
 
 TEST_F(DescriptorMissingnessTest, IgnoreScoresEveryPairAndStampsSubsetScored) {
@@ -1009,7 +1023,7 @@ TEST_F(DescriptorMissingnessTest, IgnoreScoresEveryPairAndStampsSubsetScored) {
     // scoring different pairs over different dimension subsets. Nothing in the
     // values reveals it, which is why the gate reads the integrity stamp.
     //
-    // The selection is deliberate. OEFP treats missingness as a property of
+    // The selection is deliberate. The similarity module treats missingness as a property of
     // the validity mask and never of the value, so ignore can only skip a cell
     // whose validity bit is clear. Over this fixture the six untyped species
     // have exactly two gaps each: XLogP is absent, and FractionCsp3 is present
@@ -1025,18 +1039,18 @@ TEST_F(DescriptorMissingnessTest, IgnoreScoresEveryPairAndStampsSubsetScored) {
     DenseStorage storage(mols_.size());
     ASSERT_TRUE(comparison.TryPDist(storage, PDistOptions()));
 
-    for (size_t i = 0; i < mols_.size(); ++i) {
-        for (size_t j = i + 1; j < mols_.size(); ++j) {
+    for (std::size_t i = 0; i < mols_.size(); ++i) {
+        for (std::size_t j = i + 1; j < mols_.size(); ++j) {
             EXPECT_TRUE(std::isfinite(storage.Get(i, j)));
         }
     }
-    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::SubsetScored);
+    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::SUBSET_SCORED);
 }
 
 TEST_F(DescriptorMissingnessTest, IgnoreEscalatesToNaNPresentWhenNaNActuallyReaches) {
     // ignore is a tier-2 stamp only while it stays NaN-free. Over the full
     // default selection it does not: FractionCsp3 is present-and-NaN for the
-    // untyped species, and OEFP never drops a present value, so NaN reaches the
+    // untyped species, and the similarity module never drops a present value, so NaN reaches the
     // matrix. Stamping SubsetScored here would let allow_nonmetric=True admit a
     // matrix with NaN in it.
     DescriptorOptions opts;
@@ -1045,13 +1059,13 @@ TEST_F(DescriptorMissingnessTest, IgnoreEscalatesToNaNPresentWhenNaNActuallyReac
     DescriptorComparison comparison(mols_, opts);
 
     // Before scoring, the declared stamp stands.
-    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::SubsetScored);
+    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::SUBSET_SCORED);
 
     DenseStorage storage(mols_.size());
     ASSERT_TRUE(comparison.TryPDist(storage, PDistOptions()));
-    size_t nan_count = 0;
-    for (size_t i = 0; i < mols_.size(); ++i) {
-        for (size_t j = i + 1; j < mols_.size(); ++j) {
+    std::size_t nan_count = 0;
+    for (std::size_t i = 0; i < mols_.size(); ++i) {
+        for (std::size_t j = i + 1; j < mols_.size(); ++j) {
             if (!std::isfinite(storage.Get(i, j))) {
                 ++nan_count;
             }
@@ -1060,7 +1074,7 @@ TEST_F(DescriptorMissingnessTest, IgnoreEscalatesToNaNPresentWhenNaNActuallyReac
     ASSERT_GT(nan_count, 0u) << "fixture no longer produces NaN under ignore; "
                                 "the escalation is untested";
 
-    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::NaNPresent);
+    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::NAN_PRESENT);
 }
 
 // A gap that is present-and-NaN rather than absent, on the direct constructor
@@ -1072,7 +1086,7 @@ TEST_F(DescriptorMissingnessTest, IgnoreEscalatesToNaNPresentWhenNaNActuallyReac
 // removes FractionCsp3. Isolating the ordering needs a fixture whose only gap
 // is the present-and-NaN one, which is what this one is.
 //
-// Measured against OEFP 0.3.0 and OpenEye 2026.1.0 over water plus the five
+// Measured against oecluster's descriptor library and OpenEye 2026.1.0 over water plus the five
 // organics: zero absent cells, exactly one present-and-NaN cell (FractionCsp3
 // on water), and FractionCsp3 is the only one of the 11 columns whose variance
 // is non-finite. Validate after the variance filter and that column is gone,
@@ -1081,8 +1095,12 @@ TEST_F(DescriptorMissingnessTest, IgnoreEscalatesToNaNPresentWhenNaNActuallyReac
 class DescriptorPresentNaNTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        const char* smiles[] = {"O", "c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC",
-                                "CC(=O)Oc1ccccc1C(=O)O", "CCN(CC)CCOC(=O)c1ccccc1"};
+        const std::array smiles = {"O",
+                                   "c1ccccc1",
+                                   "c1ccc(O)cc1",
+                                   "CCCCCCCC",
+                                   "CC(=O)Oc1ccccc1C(=O)O",
+                                   "CCN(CC)CCOC(=O)c1ccccc1"};
         for (const char* smi : smiles) {
             graph_mols_.emplace_back();
             OEChem::OESmilesToMol(graph_mols_.back(), smi);
@@ -1098,7 +1116,7 @@ protected:
 
 TEST_F(DescriptorPresentNaNTest, WaterIsExcludedForAPresentButNonFiniteValue) {
     EXPECT_EQ(descriptor_excluded_indices(mols_, DescriptorOptions()),
-              (std::vector<size_t>{0}));
+              (std::vector<std::size_t>{0}));
 }
 
 TEST_F(DescriptorPresentNaNTest, TheConstructorRefusesItBeforeFittingDropsTheColumn) {
@@ -1109,8 +1127,7 @@ TEST_F(DescriptorPresentNaNTest, TheConstructorRefusesItBeforeFittingDropsTheCol
     } catch (const ComparisonError& exc) {
         const std::string message(exc.what());
         EXPECT_NE(message.find("FractionCsp3"), std::string::npos) << message;
-        EXPECT_NE(message.find("descriptor_excluded_indices"), std::string::npos)
-            << message;
+        EXPECT_NE(message.find("descriptor_excluded_indices"), std::string::npos) << message;
     }
 }
 
@@ -1121,11 +1138,11 @@ TEST_F(DescriptorPresentNaNTest, TheRetainedFiveKeepEveryColumn) {
     DescriptorComparison comparison(kept, DescriptorOptions());
     EXPECT_EQ(comparison.Columns().size(), 11u);
     EXPECT_TRUE(comparison.DroppedColumns().empty());
-    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::Complete);
+    EXPECT_EQ(comparison.Facts().data_integrity, DataIntegrity::COMPLETE);
 }
 
 TEST(DescriptorComparisonNonFiniteTest, NonFiniteVarianceColumnsAreDropped) {
-    // OEFP's RDKit source emits a *present* NaN for BCUT2D and partial-charge
+    // The descriptor module's RDKit source emits a *present* NaN for BCUT2D and partial-charge
     // descriptors on elements with no Gasteiger parameters, which makes those
     // columns' variances NaN while they still count as present. Present is
     // what separates this from the insufficient-data reason: both rows have
@@ -1141,6 +1158,7 @@ TEST(DescriptorComparisonNonFiniteTest, NonFiniteVarianceColumnsAreDropped) {
     OEChem::OESmilesToMol(graph_mols[0], "c1ccccc1");
     OEChem::OESmilesToMol(graph_mols[1], "[Na+]");
     std::vector<OEChem::OEMolBase*> mols;
+    mols.reserve(graph_mols.size());
     for (auto& gm : graph_mols) {
         mols.push_back(&static_cast<OEChem::OEMolBase&>(gm));
     }
@@ -1154,14 +1172,75 @@ TEST(DescriptorComparisonNonFiniteTest, NonFiniteVarianceColumnsAreDropped) {
     ASSERT_EQ(comparison.Columns().size(), 1u);
     EXPECT_EQ(comparison.Columns()[0], "MaxPartialCharge");
     ASSERT_EQ(comparison.DroppedColumns().size(), 2u);
-    EXPECT_NE(std::find(comparison.DroppedColumns().begin(),
-                        comparison.DroppedColumns().end(), "BCUT2D_MWHI"),
+    EXPECT_NE(std::find(comparison.DroppedColumns().begin(), comparison.DroppedColumns().end(),
+                        "BCUT2D_MWHI"),
               comparison.DroppedColumns().end());
-    EXPECT_NE(std::find(comparison.DroppedColumns().begin(),
-                        comparison.DroppedColumns().end(), "BCUT2D_LOGPLOW"),
+    EXPECT_NE(std::find(comparison.DroppedColumns().begin(), comparison.DroppedColumns().end(),
+                        "BCUT2D_LOGPLOW"),
               comparison.DroppedColumns().end());
     for (const std::string& reason : comparison.DroppedReasons()) {
         EXPECT_EQ(reason, "non-finite-variance") << reason;
     }
     EXPECT_TRUE(std::isfinite(comparison.Compare(0, 1)));
+}
+
+namespace {
+
+/// The same comparison with its bulk cdist hook switched off, so cdist scores
+/// every pair through Compare: the generic path the bulk kernel must match.
+class GenericCDistDescriptor : public DescriptorComparison {
+public:
+    using DescriptorComparison::DescriptorComparison;
+
+    bool TryCDist(std::size_t /*n_a*/, double* /*output*/,
+                  const CDistOptions& /*options*/) override {
+        return false;
+    }
+};
+
+} // namespace
+
+TEST_F(DescriptorComparisonTest, CDistCutoffOnTheBulkKernelMatchesTheGenericPath) {
+    const std::size_t n_a = 2;
+    const std::size_t pairs = n_a * (mols_.size() - n_a);
+
+    // A fitted metric and an unfitted one: the bulk kernel whitens the rows
+    // for the first, the generic Compare scores one pair at a time.
+    for (const char* metric : {"standardized_euclidean", "euclidean", "manhattan"}) {
+        SCOPED_TRACE(metric);
+        DescriptorOptions opts;
+        opts.metric = metric;
+        DescriptorComparison bulk(mols_, opts);
+        GenericCDistDescriptor generic(mols_, opts);
+
+        // A cutoff between the smallest and the largest value, so the run
+        // both cuts and keeps.
+        std::vector<double> uncut(pairs, -1.0);
+        cdist(bulk, n_a, uncut.data(), CDistOptions{});
+        const auto [low, high] = std::minmax_element(uncut.begin(), uncut.end());
+        ASSERT_LT(*low, *high);
+        CDistOptions cut;
+        cut.cutoff = (*low + *high) / 2.0;
+
+        std::vector<double> bulk_out(pairs, -1.0);
+        std::vector<double> generic_out(pairs, -1.0);
+        cdist(bulk, n_a, bulk_out.data(), cut);
+        cdist(generic, n_a, generic_out.data(), cut);
+
+        std::size_t cut_count = 0;
+        std::size_t kept_count = 0;
+        for (std::size_t k = 0; k < pairs; ++k) {
+            EXPECT_NEAR(bulk_out[k], generic_out[k], 1e-12 * std::max(1.0, uncut[k])) << k;
+            if (uncut[k] > cut.cutoff) {
+                EXPECT_EQ(bulk_out[k], 0.0) << k;
+                EXPECT_EQ(generic_out[k], 0.0) << k;
+                ++cut_count;
+            } else {
+                EXPECT_EQ(bulk_out[k], uncut[k]) << k;
+                ++kept_count;
+            }
+        }
+        EXPECT_GT(cut_count, 0u);
+        EXPECT_GT(kept_count, 0u);
+    }
 }
