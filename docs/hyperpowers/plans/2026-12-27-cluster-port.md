@@ -533,7 +533,7 @@ void map_to_positions(std::vector<ClusterLabel>& labels, Clusters& members,
 **Depends on:** Task 11
 
 **Files:**
-- Modify: `include/vallis/chem/cluster/{agglomerative,hdbscan,kmedoids,bitbirch,murcko_scaffold}.h`, the sources in `src/cluster/` that implement or serve them (`prim_mst`, `agglomerative_*`, `hdbscan_*`, `kmedoids*`, `bitbirch_*`, `murcko_*`), `include/vallis/chem/cluster.h`, `CMakeLists.txt`, `tests/cpp/cluster/CMakeLists.txt`
+- Modify: `include/vallis/chem/cluster/{agglomerative,hdbscan,k_medoids,bitbirch,murcko_scaffold}.h`, the sources in `src/cluster/` that implement or serve them (`prim_mst`, `agglomerative_*`, `hdbscan_*`, `k_medoids*`, `bitbirch_*`, `murcko_*`), `include/vallis/chem/cluster.h`, `CMakeLists.txt`, `tests/cpp/cluster/CMakeLists.txt`
 - Test: the imported C++ tests and support headers of these algorithms
 
 **Interfaces:**
