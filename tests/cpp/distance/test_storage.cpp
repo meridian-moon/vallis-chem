@@ -7,6 +7,18 @@
 #include <stdexcept>
 #include <string>
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <array>
+#include <cerrno>
+#include <csignal>
+#include <cstring>
+#include <functional>
+#endif
+
 #include "distance/storage_overflow.h"
 #include "distance_test_support.h"
 #include "vallis/chem/distance/error.h"
@@ -15,6 +27,9 @@
 using namespace vallis::chem::distance;
 using vallis::chem::distance::detail::check_condensed_product;
 using vallis::chem::distance::detail::checked_pair_count;
+#ifndef _WIN32
+using vallis::chem::distance::detail::write_zeros;
+#endif
 using vallis::chem::distance::test::TempFile;
 
 TEST(DenseStorageTest, ConstructorSetsSize) {
@@ -307,6 +322,205 @@ TEST(MMapStorageTest, ASizeTheSystemRefusesIsAStorageError) {
     } catch (const StorageError& e) {
         EXPECT_NE(std::string(e.what()).find(path), std::string::npos) << e.what();
     }
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+#ifndef _WIN32
+
+namespace {
+
+/// The file size cap of run_under_a_file_size_cap, and a sample count whose
+/// file is 8 times as large.
+constexpr rlim_t FILE_SIZE_CAP = 100001;
+constexpr std::size_t N_PAST_THE_CAP = 448; // 100128 pairs, 801024 bytes
+
+/// Runs \p body in a child process whose files may not grow past
+/// FILE_SIZE_CAP, and returns the text it gives back, "<no cap>" when the cap
+/// cannot be set, or a text in angle brackets that says what went wrong.
+///
+/// A write past the cap fails with EFBIG the way one on a full disk fails
+/// with ENOSPC, and no portable test can fill a disk. The cap is a limit of
+/// the whole process, so a child keeps it off the test runner's own output.
+/// SIGXFSZ, which would end the child, is ignored there. The child starts no
+/// thread, calls no gtest code and leaves with _exit, so the runner's atexit
+/// handlers and buffered output do not run twice.
+std::string run_under_a_file_size_cap(const std::function<std::string()>& body) {
+    std::array<int, 2> pipe_fds{};
+    if (pipe(pipe_fds.data()) != 0) {
+        const int error = errno;
+        return std::string("<pipe failed: ") + std::strerror(error) + ">";
+    }
+    const pid_t pid = fork();
+    if (pid == -1) {
+        const int error = errno;
+        close(pipe_fds[0]);
+        close(pipe_fds[1]);
+        return std::string("<fork failed: ") + std::strerror(error) + ">";
+    }
+    if (pid == 0) {
+        close(pipe_fds[0]);
+        std::string text = "<no cap>";
+        rlimit limit{};
+        if (std::signal(SIGXFSZ, SIG_IGN) != SIG_ERR && getrlimit(RLIMIT_FSIZE, &limit) == 0) {
+            limit.rlim_cur = FILE_SIZE_CAP;
+            if (setrlimit(RLIMIT_FSIZE, &limit) == 0) {
+                try {
+                    text = body();
+                } catch (const std::exception& e) {
+                    text = std::string("<unexpected exception: ") + e.what() + ">";
+                }
+            }
+        }
+        std::size_t sent = 0;
+        while (sent < text.size()) {
+            const ssize_t count = write(pipe_fds[1], text.data() + sent, text.size() - sent);
+            if (count == -1 && errno == EINTR) {
+                continue;
+            }
+            if (count <= 0) {
+                _exit(1);
+            }
+            sent += static_cast<std::size_t>(count);
+        }
+        _exit(0);
+    }
+
+    close(pipe_fds[1]);
+    std::string text;
+    std::array<char, 256> buffer{};
+    for (;;) {
+        const ssize_t count = read(pipe_fds[0], buffer.data(), buffer.size());
+        if (count == -1 && errno == EINTR) {
+            continue;
+        }
+        if (count <= 0) {
+            break;
+        }
+        text.append(buffer.data(), static_cast<std::size_t>(count));
+    }
+    close(pipe_fds[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) == -1) {
+        if (errno != EINTR) {
+            return "<waitpid failed>";
+        }
+    }
+    if (WIFSIGNALED(status)) {
+        return "<child ended by signal " + std::to_string(WTERMSIG(status)) + ">";
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        return "<child could not send its result>";
+    }
+    return text;
+}
+
+/// The message of the StorageError that MMapStorage(path, n) throws, or a
+/// text in angle brackets when it throws none.
+std::string storage_error_of(const std::string& path, std::size_t n) {
+    try {
+        const MMapStorage storage(path, n);
+    } catch (const StorageError& e) {
+        return e.what();
+    }
+    return "<threw nothing>";
+}
+
+} // namespace
+
+TEST(MMapStorageTest, AFileThatCannotBeFilledIsAStorageErrorAndIsRemoved) {
+    const TempFile file("mmap_capped.bin");
+    const std::string path = file.String();
+    const std::string message =
+        run_under_a_file_size_cap([&] { return storage_error_of(path, N_PAST_THE_CAP); });
+    if (message == "<no cap>") {
+        GTEST_SKIP() << "the file size limit cannot be set here";
+    }
+    // macOS and Linux refuse the size already; another system may refuse
+    // only the write.
+    EXPECT_TRUE(message.starts_with("MMapStorage: Failed to resize file " + path + ": ") ||
+                message.starts_with("MMapStorage: Failed to write zeros to file " + path + ": "))
+        << message;
+    EXPECT_TRUE(message.ends_with(std::string(": ") + std::strerror(EFBIG))) << message;
+    EXPECT_FALSE(std::filesystem::exists(file.Path()));
+}
+
+TEST(MMapStorageTest, AnExistingFileSurvivesAFailedExtension) {
+    const TempFile file("mmap_capped_existing.bin");
+    const std::string path = file.String();
+    {
+        MMapStorage storage(path, 3);
+        for (std::size_t k = 0; k < storage.NumPairs(); ++k) {
+            storage.Data()[k] = static_cast<double>(k + 1);
+        }
+    }
+    const std::string message =
+        run_under_a_file_size_cap([&] { return storage_error_of(path, N_PAST_THE_CAP); });
+    if (message == "<no cap>") {
+        GTEST_SKIP() << "the file size limit cannot be set here";
+    }
+    EXPECT_TRUE(message.ends_with(std::string(": ") + std::strerror(EFBIG))) << message;
+
+    ASSERT_TRUE(std::filesystem::exists(file.Path()));
+    ASSERT_EQ(std::filesystem::file_size(file.Path()), 3 * sizeof(double));
+    const MMapStorage storage(path, 3);
+    for (std::size_t k = 0; k < storage.NumPairs(); ++k) {
+        EXPECT_EQ(storage.Data()[k], static_cast<double>(k + 1)) << "pair " << k;
+    }
+}
+
+TEST(MMapStorageTest, ZerosPastTheCapAreTheWritesErrorAfterAShortWrite) {
+    // The write that crosses the cap is cut short at it, and only the next one
+    // fails: the file ends exactly at the cap if the short write was continued.
+    const TempFile file("zeros_capped.bin");
+    const std::string path = file.String();
+    const std::string result = run_under_a_file_size_cap([&] {
+        const int fd = open(path.c_str(), O_RDWR | O_CREAT | O_EXCL, 0644);
+        if (fd == -1) {
+            return std::string("<open failed>");
+        }
+        const int error = write_zeros(fd, 0, 2 * FILE_SIZE_CAP);
+        close(fd);
+        return std::to_string(error);
+    });
+    if (result == "<no cap>") {
+        GTEST_SKIP() << "the file size limit cannot be set here";
+    }
+    EXPECT_EQ(result, std::to_string(EFBIG));
+    ASSERT_TRUE(std::filesystem::exists(file.Path()));
+    EXPECT_EQ(std::filesystem::file_size(file.Path()), FILE_SIZE_CAP);
+}
+
+#endif // !_WIN32
+
+TEST(MMapStorageTest, AnExistingFileSurvivesARefusedSize) {
+    // Just under 8 EiB, as in ASizeTheSystemRefusesIsAStorageError, and just
+    // under 16 PiB, which APFS lets a file grow to and no address space maps
+    // without a hint, so that the file is extended before the mapping fails
+    // and must get its former size back.
+    for (const std::size_t n : {std::size_t{1518500250}, std::size_t{67108864}}) {
+        SCOPED_TRACE(testing::Message() << "n = " << n);
+        const TempFile file("mmap_huge_existing.bin");
+        {
+            MMapStorage storage(file.String(), 2);
+            storage.Set(0, 1, 0.5);
+        }
+        EXPECT_THROW(MMapStorage(file.String(), n), StorageError);
+        ASSERT_TRUE(std::filesystem::exists(file.Path()));
+        ASSERT_EQ(std::filesystem::file_size(file.Path()), sizeof(double));
+        const MMapStorage storage(file.String(), 2);
+        EXPECT_EQ(storage.Get(0, 1), 0.5);
+    }
+}
+
+TEST(MMapStorageTest, ANewFileLargerThanTheZeroBufferIsAllZeros) {
+    const TempFile file("mmap_zeros.bin");
+    const MMapStorage storage(file.String(), 1000); // 499500 pairs, 4.0 MB
+    EXPECT_EQ(std::filesystem::file_size(file.Path()), storage.NumPairs() * sizeof(double));
+    std::size_t nonzero = 0;
+    for (std::size_t k = 0; k < storage.NumPairs(); ++k) {
+        nonzero += storage.Data()[k] != 0.0 ? 1 : 0;
+    }
+    EXPECT_EQ(nonzero, 0u);
 }
 
 TEST(SparseStorageTest, StoresOnlyBelowCutoff) {

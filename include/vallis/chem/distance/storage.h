@@ -153,6 +153,8 @@ private:
  * MMapStorage uses the same condensed indexing as DenseStorage but backs the
  * data with a memory-mapped file for out-of-core operation. The file persists
  * after the object is destroyed, allowing data to be reused across sessions.
+ * The operating system writes the data back when it chooses to; there is no
+ * flush, so a power loss can lose it.
  *
  * Example::
  *
@@ -173,13 +175,25 @@ public:
      * items there are no pairs: the file is sized to 0 bytes, nothing is
      * mapped, and Data() returns nullptr.
      *
+     * The zeros are written to the file, so a disk or quota too small for a
+     * new or extended file is a StorageError here. Disk space can still run
+     * out later, which on POSIX ends the process with SIGBUS, when a file that
+     * was not extended has holes, or when the file system compresses the zeros
+     * or copies blocks on write.
+     *
+     * When the constructor fails, it removes the file if it created it. A file
+     * that existed before stays. One that was being extended gets its former
+     * size back, and its values are intact unless the failure came in the last
+     * step, which overwrites them with zeros; the message says so when the
+     * former size cannot be given back. One that was cut stays cut.
+     *
      * :param path: File path for the memory-mapped file.
      * :param n: Number of items.
      * :raises std::overflow_error: If n names more pairs than size_t can hold,
      *     more pair bytes than size_t can address, or more bytes than this
      *     platform's file size limit. The message names n and which limit it
      *     crossed, and the refusal happens before the file is created.
-     * :raises StorageError: If opening, sizing or mapping the file
+     * :raises StorageError: If opening, sizing, mapping or filling the file
      *     fails. The message names the path and the operating system's error.
      */
     MMapStorage(const std::string& path, std::size_t n);

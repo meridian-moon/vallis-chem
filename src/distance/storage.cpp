@@ -9,6 +9,7 @@
 #include "vallis/chem/distance/error.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -162,6 +163,9 @@ void check_file_size_fits_offset(std::size_t bytes, std::size_t n) {
     }
 }
 
+/// Bytes of zeros written at a time; small enough for the stack of any thread.
+constexpr std::size_t ZERO_BLOCK_BYTES = std::size_t{64} * 1024;
+
 } // namespace
 
 namespace detail {
@@ -282,6 +286,35 @@ std::string win32_error_message(DWORD code) {
     return msg + " (code " + std::to_string(code) + ")";
 }
 
+/**
+ * @brief Write zeros over the bytes [begin, end) of a file.
+ *
+ * :param file: Handle open for writing; its file pointer is moved.
+ * :param begin: First byte to write.
+ * :param end: One past the last byte to write.
+ * :returns: ERROR_SUCCESS, or the error of the call that failed.
+ */
+DWORD write_zeros(HANDLE file, std::size_t begin, std::size_t end) {
+    const std::array<char, ZERO_BLOCK_BYTES> zeros{};
+    LARGE_INTEGER offset;
+    offset.QuadPart = static_cast<LONGLONG>(begin);
+    if (!SetFilePointerEx(file, offset, nullptr, FILE_BEGIN)) {
+        return GetLastError();
+    }
+    while (begin < end) {
+        const DWORD count = static_cast<DWORD>(std::min(end - begin, zeros.size()));
+        DWORD written = 0;
+        if (!WriteFile(file, zeros.data(), count, &written, nullptr)) {
+            return GetLastError();
+        }
+        if (written == 0) {
+            return ERROR_WRITE_FAULT;
+        }
+        begin += written;
+    }
+    return ERROR_SUCCESS;
+}
+
 } // namespace
 
 MMapStorage::MMapStorage(const std::string& path, std::size_t n)
@@ -298,33 +331,61 @@ MMapStorage::MMapStorage(const std::string& path, std::size_t n)
     // matching the POSIX O_RDWR|O_CREAT behavior used on other platforms.
     HANDLE fh = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr,
                             OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    // OPEN_ALWAYS sets the last error on success too, to say whether the file
+    // was there.
+    const DWORD open_error = GetLastError();
     if (fh == INVALID_HANDLE_VALUE) {
         throw StorageError("MMapStorage: Failed to open file " + path + ": " +
-                           win32_error_message(GetLastError()));
+                           win32_error_message(open_error));
     }
     file_handle_ = fh;
+    const bool created = open_error != ERROR_ALREADY_EXISTS;
 
-    LARGE_INTEGER existing_size;
-    if (!GetFileSizeEx(fh, &existing_size)) {
-        DWORD err = GetLastError();
+    std::size_t existing_size = 0;
+    bool resized = false;
+
+    // No destructor runs when this constructor throws, so every failure from
+    // here on goes through this: it releases the handles, removes a file this
+    // call created and gives an extended one its former size back. The caller
+    // passes the error, because the calls in here replace the last one.
+    const auto abandon = [&](const char* step, DWORD error) {
+        // A mapped file cannot be cut, so the mapping goes first.
+        if (data_ != nullptr) {
+            UnmapViewOfFile(data_);
+        }
+        if (mapping_handle_ != nullptr) {
+            CloseHandle(mapping_handle_);
+        }
+        bool restored = true;
+        if (!created && resized && existing_size < file_size_) {
+            LARGE_INTEGER old_size;
+            old_size.QuadPart = static_cast<LONGLONG>(existing_size);
+            restored = SetFilePointerEx(fh, old_size, nullptr, FILE_BEGIN) && SetEndOfFile(fh);
+        }
         CloseHandle(fh);
-        file_handle_ = INVALID_HANDLE_VALUE;
-        throw StorageError("MMapStorage: Failed to stat file " + path + ": " +
-                           win32_error_message(err));
+        if (created) {
+            DeleteFileA(path.c_str());
+        }
+        return StorageError(std::string("MMapStorage: Failed to ") + step + " " + path + ": " +
+                            win32_error_message(error) +
+                            (restored ? "" : "; its former size could not be restored"));
+    };
+
+    LARGE_INTEGER size_on_disk;
+    if (!GetFileSizeEx(fh, &size_on_disk)) {
+        const DWORD error = GetLastError();
+        throw abandon("stat file", error);
     }
+    existing_size = static_cast<std::size_t>(size_on_disk.QuadPart);
 
-    const bool needs_extend = static_cast<std::size_t>(existing_size.QuadPart) < file_size_;
-
-    if (static_cast<std::size_t>(existing_size.QuadPart) != file_size_) {
+    if (existing_size != file_size_) {
         LARGE_INTEGER new_size;
         new_size.QuadPart = static_cast<LONGLONG>(file_size_);
         if (!SetFilePointerEx(fh, new_size, nullptr, FILE_BEGIN) || !SetEndOfFile(fh)) {
-            DWORD err = GetLastError();
-            CloseHandle(fh);
-            file_handle_ = INVALID_HANDLE_VALUE;
-            throw StorageError("MMapStorage: Failed to resize file " + path + ": " +
-                               win32_error_message(err));
+            const DWORD error = GetLastError();
+            throw abandon("resize file", error);
         }
+        resized = true;
     }
 
     // A zero-length mapping fails on POSIX and Win32; no pairs need no memory.
@@ -335,32 +396,29 @@ MMapStorage::MMapStorage(const std::string& path, std::size_t n)
     const DWORD size_high =
         static_cast<DWORD>((static_cast<uint64_t>(file_size_) >> 32) & 0xFFFFFFFFu);
     const DWORD size_low = static_cast<DWORD>(static_cast<uint64_t>(file_size_) & 0xFFFFFFFFu);
-    HANDLE mh = CreateFileMappingA(fh, nullptr, PAGE_READWRITE, size_high, size_low, nullptr);
-    if (mh == nullptr) {
-        DWORD err = GetLastError();
-        CloseHandle(fh);
-        file_handle_ = INVALID_HANDLE_VALUE;
-        throw StorageError("MMapStorage: Failed to create file mapping " + path + ": " +
-                           win32_error_message(err));
+    mapping_handle_ = CreateFileMappingA(fh, nullptr, PAGE_READWRITE, size_high, size_low, nullptr);
+    if (mapping_handle_ == nullptr) {
+        const DWORD error = GetLastError();
+        throw abandon("create file mapping", error);
     }
-    mapping_handle_ = mh;
 
-    void* view = MapViewOfFile(mh, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, file_size_);
-    if (view == nullptr) {
-        DWORD err = GetLastError();
-        CloseHandle(mh);
-        CloseHandle(fh);
-        mapping_handle_ = nullptr;
-        file_handle_ = INVALID_HANDLE_VALUE;
-        throw StorageError("MMapStorage: Failed to map view of file " + path + ": " +
-                           win32_error_message(err));
+    data_ = static_cast<double*>(
+        MapViewOfFile(mapping_handle_, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, file_size_));
+    if (data_ == nullptr) {
+        const DWORD error = GetLastError();
+        throw abandon("map view of file", error);
     }
-    data_ = static_cast<double*>(view);
 
-    // SetEndOfFile leaves new bytes undefined on some filesystems; match the
-    // POSIX branch by zeroing the whole mapping when the file was extended.
-    if (needs_extend) {
-        std::memset(data_, 0, file_size_);
+    // As in the POSIX branch below, which says why it is written, not mapped,
+    // why it follows the mapping and why the added bytes go first.
+    if (existing_size < file_size_) {
+        DWORD error = write_zeros(fh, existing_size, file_size_);
+        if (error == ERROR_SUCCESS) {
+            error = write_zeros(fh, 0, existing_size);
+        }
+        if (error != ERROR_SUCCESS) {
+            throw abandon("write zeros to file", error);
+        }
     }
 }
 
@@ -378,6 +436,31 @@ MMapStorage::~MMapStorage() {
 
 #else // !_WIN32
 
+namespace detail {
+
+// Declared in storage_overflow.h, which is where its contract is written.
+int write_zeros(int fd, std::size_t begin, std::size_t end) {
+    const std::array<char, ZERO_BLOCK_BYTES> zeros{};
+    while (begin < end) {
+        const std::size_t count = std::min(end - begin, zeros.size());
+        const ssize_t written = pwrite(fd, zeros.data(), count, static_cast<off_t>(begin));
+        if (written == -1) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return errno;
+        }
+        if (written == 0) {
+            // Not expected of a file, and trying again could go on for ever.
+            return EIO;
+        }
+        begin += static_cast<std::size_t>(written);
+    }
+    return 0;
+}
+
+} // namespace detail
+
 MMapStorage::MMapStorage(const std::string& path, std::size_t n)
     : n_(n),
       num_pairs_(detail::checked_pair_count(n, "MMapStorage")),
@@ -387,30 +470,59 @@ MMapStorage::MMapStorage(const std::string& path, std::size_t n)
     // no file behind.
     check_file_size_fits_offset(file_size_, n);
 
-    // Open or create the file
-    fd_ = open(path.c_str(), O_RDWR | O_CREAT, 0644);
-    if (fd_ == -1) {
-        throw StorageError("MMapStorage: Failed to open file " + path + ": " +
-                           std::strerror(errno));
+    // O_EXCL first, because only that tells a file this call created, which a
+    // failure below removes, from one that was there.
+    fd_ = open(path.c_str(), O_RDWR | O_CREAT | O_EXCL, 0644);
+    const bool created = fd_ != -1;
+    if (!created && errno == EEXIST) {
+        fd_ = open(path.c_str(), O_RDWR | O_CREAT, 0644);
     }
+    if (fd_ == -1) {
+        const int error = errno;
+        throw StorageError("MMapStorage: Failed to open file " + path + ": " +
+                           std::strerror(error));
+    }
+
+    std::size_t existing_size = 0;
+    bool resized = false;
+
+    // No destructor runs when this constructor throws, so every failure from
+    // here on goes through this: it releases the descriptor and the mapping,
+    // removes a file this call created and gives an extended one its former
+    // size back. The caller passes the error, because the calls in here can
+    // replace errno.
+    const auto abandon = [&](const char* step, int error) {
+        if (data_ != nullptr) {
+            munmap(data_, file_size_);
+        }
+        bool restored = true;
+        if (created) {
+            unlink(path.c_str());
+        } else if (resized && existing_size < file_size_) {
+            restored = ftruncate(fd_, static_cast<off_t>(existing_size)) == 0;
+        }
+        close(fd_);
+        return StorageError(std::string("MMapStorage: Failed to ") + step + " " + path + ": " +
+                            std::strerror(error) +
+                            (restored ? "" : "; its former size could not be restored"));
+    };
 
     // Check existing file size
     struct stat st;
     if (fstat(fd_, &st) == -1) {
-        close(fd_);
-        throw StorageError("MMapStorage: Failed to stat file " + path + ": " +
-                           std::strerror(errno));
+        const int error = errno;
+        throw abandon("stat file", error);
     }
+    existing_size = static_cast<std::size_t>(st.st_size);
 
     // Resize file if needed. check_file_size_fits_offset has shown that the
     // size fits an off_t.
-    const auto existing_size = static_cast<std::size_t>(st.st_size);
     if (existing_size != file_size_) {
         if (ftruncate(fd_, static_cast<off_t>(file_size_)) == -1) {
-            close(fd_);
-            throw StorageError("MMapStorage: Failed to resize file " + path + ": " +
-                               std::strerror(errno));
+            const int error = errno;
+            throw abandon("resize file", error);
         }
+        resized = true;
     }
 
     // A zero-length mapping fails on POSIX and Win32; no pairs need no memory.
@@ -419,24 +531,35 @@ MMapStorage::MMapStorage(const std::string& path, std::size_t n)
     }
 
     // Memory map the file
-    data_ =
-        static_cast<double*>(mmap(nullptr, file_size_, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, 0));
-    if (data_ == MAP_FAILED) {
-        close(fd_);
-        throw StorageError("MMapStorage: Failed to mmap file " + path + ": " +
-                           std::strerror(errno));
+    void* mapping = mmap(nullptr, file_size_, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, 0);
+    if (mapping == MAP_FAILED) {
+        const int error = errno;
+        throw abandon("mmap file", error);
     }
+    data_ = static_cast<double*>(mapping);
 
     // A new or extended file is zero-filled across the whole mapping, not only
     // the bytes the resize added; a file that was already this size, or was
     // truncated to it, keeps its bytes.
+    //
+    // The zeros are written, not stored through the mapping: the resize leaves
+    // a hole, and a store that finds no disk space for it raises SIGBUS, while
+    // a write reports ENOSPC. They follow the mapping, so that a size no
+    // address space can map is refused before the disk is filled for it. The
+    // added bytes go first, so that a full disk leaves the old values alone.
     if (existing_size < file_size_) {
-        std::memset(data_, 0, file_size_);
+        int error = detail::write_zeros(fd_, existing_size, file_size_);
+        if (error == 0) {
+            error = detail::write_zeros(fd_, 0, existing_size);
+        }
+        if (error != 0) {
+            throw abandon("write zeros to file", error);
+        }
     }
 }
 
 MMapStorage::~MMapStorage() {
-    if (data_ != nullptr && data_ != MAP_FAILED) {
+    if (data_ != nullptr) {
         munmap(data_, file_size_);
     }
     if (fd_ != -1) {

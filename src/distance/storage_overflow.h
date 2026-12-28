@@ -1,6 +1,7 @@
 /**
  * @file storage_overflow.h
- * @brief Buffer-length arithmetic shared by the contiguous storage backends.
+ * @brief Buffer-length arithmetic shared by the contiguous storage backends,
+ *     and the zero fill of MMapStorage's file.
  *
  * Private to the storage implementation: not installed, not exposed through SWIG.
  *
@@ -60,6 +61,25 @@ std::size_t checked_pair_count(std::size_t n, const char* backend);
  *     represent.
  */
 void check_condensed_product(std::size_t n, const char* backend);
+
+#ifndef _WIN32
+/**
+ * @brief Write zeros over the bytes [begin, end) of a file.
+ *
+ * MMapStorage fills a new or extended file with this, not through its mapping:
+ * the resize leaves a hole, and a store into a hole that finds no disk space
+ * raises SIGBUS, while a write reports ENOSPC. A short write is continued and
+ * an interrupted one repeated. Declared here so that a test can make a write
+ * fail, which it cannot make the constructor's resize let through.
+ *
+ * :param fd: Descriptor open for writing.
+ * :param begin: First byte to write.
+ * :param end: One past the last byte to write.
+ * :returns: 0, or the errno of the write that failed, read before anything
+ *     else can replace it.
+ */
+int write_zeros(int fd, std::size_t begin, std::size_t end);
+#endif
 
 } // namespace vallis::chem::distance::detail
 
