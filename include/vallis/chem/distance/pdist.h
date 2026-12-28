@@ -47,6 +47,9 @@ struct PDistOptions {
  * :raises ComparisonError: If ``storage.NumSamples()`` differs from
  *     ``comparison.Size()``, or if the comparison reports similarities and
  *     ``storage`` is a SparseStorage.
+ * :raises std::overflow_error: If ``comparison.Size()`` has more pairs than
+ *     size_t can hold. The bundled backends refuse such a size when they are
+ *     built, so only another StorageBackend can reach this.
  */
 void pdist(Comparison& comparison, StorageBackend& storage, const PDistOptions& options = {});
 

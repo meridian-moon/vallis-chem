@@ -53,7 +53,9 @@ void pdist(Comparison& comparison, StorageBackend& storage, const PDistOptions& 
             "distances");
     }
 
-    const std::size_t total_pairs = n * (n - 1) / 2;
+    // Validates n once for the whole run, whatever the backend: the loop below
+    // decodes every offset with the unchecked helper, which assumes it.
+    const std::size_t total_pairs = detail::checked_condensed_pair_count(n);
 
     if (total_pairs == 0) {
         storage.Finalize();
@@ -111,7 +113,7 @@ void pdist(Comparison& comparison, StorageBackend& storage, const PDistOptions& 
 
             std::size_t i, j;
             for (std::size_t k = chunk_begin; k < chunk_end; ++k) {
-                condensed_to_pair(k, n, i, j);
+                detail::condensed_to_pair_unchecked(k, n, i, j);
                 // The unordered seam, not Compare: only one triangle is stored
                 // and every reader presents it as symmetric, so a directional
                 // comparison would otherwise make the matrix depend on the

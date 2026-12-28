@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -216,4 +217,69 @@ TEST(CondensedIndexTest, RefusesADomainWhosePairCountWouldWrapToAValidLookingOne
     EXPECT_EQ(overflow_message([&] { pair_to_condensed(0, 1, max); }),
               "Condensed index: item count 18446744073709551615 has more pairs than size_t can "
               "hold");
+}
+
+// The unchecked helpers serve loops whose n was validated once. Within their
+// precondition they must agree with the checked ones exactly.
+TEST(CondensedIndexTest, TheLargestItemCountIsTheLastWhosePairCountFits) {
+    EXPECT_TRUE(detail::condensed_pair_count(detail::MAX_CONDENSED_ITEMS).has_value());
+    EXPECT_FALSE(detail::condensed_pair_count(detail::MAX_CONDENSED_ITEMS + 1).has_value());
+    if (sizeof(std::size_t) == 8) {
+        EXPECT_EQ(detail::MAX_CONDENSED_ITEMS, LARGEST_N);
+    }
+}
+
+TEST(CondensedIndexTest, TheUncheckedPairCountMatchesTheCheckedOne) {
+    for (const std::size_t n :
+         {std::size_t{0}, std::size_t{1}, std::size_t{2}, std::size_t{3}, std::size_t{200},
+          detail::MAX_CONDENSED_ITEMS - 1, detail::MAX_CONDENSED_ITEMS}) {
+        EXPECT_EQ(detail::condensed_pair_count_unchecked(n), detail::condensed_pair_count(n))
+            << "n = " << n;
+        EXPECT_EQ(detail::checked_condensed_pair_count(n), detail::condensed_pair_count(n))
+            << "n = " << n;
+    }
+}
+
+TEST(CondensedIndexTest, TheUncheckedHelpersMatchTheCheckedOnesOnEveryPairOfSmallDomains) {
+    for (std::size_t n : {2, 3, 5, 6, 7, 12, 64, 200}) {
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t j = 0; j < n; ++j) {
+                if (i != j) {
+                    EXPECT_EQ(detail::pair_to_condensed_unchecked(i, j, n),
+                              pair_to_condensed(i, j, n))
+                        << "n=" << n << " i=" << i << " j=" << j;
+                }
+            }
+        }
+        for (std::size_t index = 0; index < n * (n - 1) / 2; ++index) {
+            std::size_t i = 0;
+            std::size_t j = 0;
+            detail::condensed_to_pair_unchecked(index, n, i, j);
+            EXPECT_EQ(Pair(i, j), decode(index, n)) << "n=" << n << " index=" << index;
+        }
+    }
+}
+
+TEST(CondensedIndexTest, TheUncheckedHelpersMatchTheCheckedOnesAtTheEndsOfTheLargestDomains) {
+    if (sizeof(std::size_t) != 8) {
+        GTEST_SKIP() << "the boundary constants are for a 64-bit size_t";
+    }
+    for (const auto& [n, pairs] :
+         {Pair{LARGEST_N, LARGEST_N_PAIRS}, Pair{LARGEST_ODD_N, LARGEST_ODD_N_PAIRS}}) {
+        SCOPED_TRACE(testing::Message() << "n = " << n);
+        const std::size_t mid = n / 2;
+        for (const auto& [a, b] : {Pair{0, 1}, Pair{0, n - 1}, Pair{1, 2}, Pair{mid, mid + 1},
+                                   Pair{mid, n - 1}, Pair{n - 3, n - 1}, Pair{n - 1, n - 2}}) {
+            EXPECT_EQ(detail::pair_to_condensed_unchecked(a, b, n), pair_to_condensed(a, b, n))
+                << "pair = " << a << ", " << b;
+        }
+        for (const std::size_t index :
+             {std::size_t{0}, n - 2, n - 1, pair_to_condensed(mid, mid + 1, n),
+              pair_to_condensed(mid, n - 1, n), pairs - 3, pairs - 2, pairs - 1}) {
+            std::size_t i = 0;
+            std::size_t j = 0;
+            detail::condensed_to_pair_unchecked(index, n, i, j);
+            EXPECT_EQ(Pair(i, j), decode(index, n)) << "index = " << index;
+        }
+    }
 }

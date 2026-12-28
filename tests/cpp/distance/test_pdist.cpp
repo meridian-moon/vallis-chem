@@ -157,6 +157,48 @@ TEST(PDistTest, RejectsStorageSizeMismatch) {
     EXPECT_THROW(pdist(comparison, too_large), ComparisonError);
 }
 
+namespace {
+
+/// A backend that only claims a size, as another StorageBackend could: the
+/// bundled ones refuse a size whose pair count does not fit when built.
+class ClaimedSizeStorage : public StorageBackend {
+public:
+    explicit ClaimedSizeStorage(std::size_t n) : n_(n) {}
+
+    void Set(std::size_t, std::size_t, double) override { ++sets; }
+    double Get(std::size_t, std::size_t) const override { return 0.0; }
+    std::size_t NumSamples() const override { return n_; }
+    std::size_t NumPairs() const override { return 0; }
+    double* Data() override { return nullptr; }
+    const double* Data() const override { return nullptr; }
+    void Finalize() override { ++finalizes; }
+
+    std::size_t sets = 0;
+    std::size_t finalizes = 0;
+
+private:
+    std::size_t n_;
+};
+
+} // namespace
+
+// The loop decodes offsets without checking n, so pdist validates it once
+// itself rather than trusting the backend. 6074001001 is the first n whose
+// pair count does not fit a 64-bit size_t; 2^63 + 1 wraps to 2^62 unchecked.
+TEST(PDistTest, ASizeWithMorePairsThanSizeTCanHoldThrows) {
+    if (sizeof(std::size_t) != 8) {
+        GTEST_SKIP() << "the boundary constants are for a 64-bit size_t";
+    }
+    for (const std::size_t n : {std::size_t{6074001001ULL}, (std::size_t{1} << 63) + 1}) {
+        SCOPED_TRACE(testing::Message() << "n = " << n);
+        MockComparison comparison(n);
+        ClaimedSizeStorage storage(n);
+        EXPECT_THROW(pdist(comparison, storage), std::overflow_error);
+        EXPECT_EQ(storage.sets, 0u);
+        EXPECT_EQ(storage.finalizes, 0u);
+    }
+}
+
 // A sparse backend keeps only values at or below its cutoff. For a similarity
 // that discards exactly the closest pairs, so the driver refuses the pairing
 // outright. A comparison with a bulk kernel writes into the same storage, so

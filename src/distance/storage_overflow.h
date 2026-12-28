@@ -49,9 +49,10 @@ std::size_t checked_pair_count(std::size_t n, const char* backend);
  * @brief Refuse a sample count too large for the condensed index arithmetic.
  *
  * The storages' condensed formulas multiply before they divide, and each forms
- * a product no larger than n * (n - 1): NumPairs' n * (n - 1) / 2, the
- * condensed index n * i - i * (i + 1) / 2 + j - i - 1, and pdist's pair total.
- * (condensed_index.h halves before it multiplies and checks its own n.)
+ * a product no larger than n * (n - 1): NumPairs' n * (n - 1) / 2 and the
+ * condensed index n * i - i * (i + 1) / 2 + j - i - 1. (condensed_index.h
+ * halves before it multiplies and checks its own n, and pdist takes its pair
+ * total from there.)
  * checked_pair_count bounds only the quotient. That is enough for the contiguous backends, whose
  * byte check refuses every n large enough for the product to wrap. SparseStorage allocates nothing
  * per pair, so nothing else bounds its n.
