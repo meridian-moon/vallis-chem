@@ -44,7 +44,10 @@
 #include "vallis/chem/distance/facts.h"
 #include "vallis/chem/distance/fingerprint_comparison.h"
 #include "vallis/chem/distance/matrix.h"
+#include "vallis/chem/distance/mcs_comparison.h"
 #include "vallis/chem/distance/pdist.h"
+#include "vallis/chem/distance/rmsd_comparison.h"
+#include "vallis/chem/distance/rocs_comparison.h"
 #include "vallis/chem/distance/storage.h"
 #include "vallis/chem/distance/subset.h"
 

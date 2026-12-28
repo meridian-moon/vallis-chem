@@ -21,7 +21,8 @@ endif()
 # calls pass the same list (oeio's and oehealth's merged) and the file does
 # not depend on which extension was built last. The runtime reads OpenEye
 # dependencies from the extensions alone, so a library that only
-# libvallis_chem links (OEMolProp, found in the top-level CMakeLists.txt)
+# libvallis_chem links (OEMolProp, found in the top-level CMakeLists.txt, and
+# OEShape with the OEHermite, OEMedChem, OESheffield and OEZap it loads)
 # reaches the alias cache only through this list.
 set(VALLIS_CHEM_EXPECTED_LIB_VARS
     OECHEM_LIBRARY OESYSTEM_LIBRARY OEPLATFORM_LIBRARY
@@ -29,6 +30,8 @@ set(VALLIS_CHEM_EXPECTED_LIB_VARS
     OEQUACPAC_LIBRARY OESZYBKI_LIBRARY OEMMFF_LIBRARY OEFF_LIBRARY
     OESMIRNOFF_LIBRARY OEAMBER_LIBRARY OEAM1BCC_LIBRARY OEAM1_LIBRARY
     OEMOLPOTENTIAL_LIBRARY OEOPT_LIBRARY OEMOLPROP_LIBRARY
+    OESHAPE_LIBRARY OEHERMITE_LIBRARY OEMEDCHEM_LIBRARY OESHEFFIELD_LIBRARY
+    OEZAP_LIBRARY
 )
 
 # openeye_add_swig_module assumes the extension sits directly in

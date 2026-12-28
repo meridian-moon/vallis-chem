@@ -1,20 +1,24 @@
 /**
- * @file RMSDComparison.h
+ * @file rmsd_comparison.h
  * @brief Pairwise comparison by root-mean-square deviation of coordinates.
  */
 
-#ifndef OECLUSTER_COMPARISONS_RMSDCOMPARISON_H
-#define OECLUSTER_COMPARISONS_RMSDCOMPARISON_H
+#ifndef VALLIS_DISTANCE_RMSD_COMPARISON_H
+#define VALLIS_DISTANCE_RMSD_COMPARISON_H
 
 #include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
-#include "oecluster/PairwiseComparison.h"
 
-namespace OEChem { class OEMol; }
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/facts.h"
 
-namespace OECluster {
+namespace OEChem {
+class OEMol;
+} // namespace OEChem
+
+namespace vallis::chem::distance {
 
 /**
  * @brief Configuration options for RMSD scoring.
@@ -24,7 +28,7 @@ namespace OECluster {
  * share a receptor frame. Conformer work sets ``overlay``.
  */
 struct RMSDOptions {
-    bool overlay = false;  ///< Superpose before measuring.
+    bool overlay = false; ///< Superpose before measuring.
     /**
      * Symmetry-aware atom matching. With it off, atoms are matched by index,
      * and the caller is asserting that index i names the same atom in every
@@ -44,7 +48,7 @@ struct RMSDOptions {
      * this true.
      */
     bool automorph = true;
-    bool heavy_only = true;  ///< Skip hydrogens.
+    bool heavy_only = true; ///< Skip hydrogens.
 };
 
 /**
@@ -77,7 +81,7 @@ struct RMSDOptions {
  * The cost is one copy of the input set: O(n) molecules against the O(n^2)
  * distance matrix this class exists to produce.
  */
-class RMSDComparison : public PairwiseComparison {
+class RMSDComparison : public Comparison {
 public:
     using Options = RMSDOptions;
 
@@ -108,11 +112,11 @@ public:
      * :raises ComparisonError: When ``OEChem::OERMSD`` reports a non-finite
      *     value or an atom-matching failure.
      */
-    double Compare(size_t i, size_t j) override;
-    std::unique_ptr<PairwiseComparison> Clone() const override;
-    size_t Size() const override;
+    double Compare(std::size_t i, std::size_t j) override;
+    std::unique_ptr<Comparison> Clone() const override;
+    std::size_t Size() const override;
     std::string ComparisonName() const override;
-    GateFacts Facts() const override;
+    distance::Facts Facts() const override;
     /// Certified by ComparisonRepeatabilityTest.RMSDInFrameAndOverlaid: a score
     /// does not depend on what the clone scored before, so the comparison-built
     /// clustering paths accept it.
@@ -127,6 +131,6 @@ private:
     RMSDComparison(std::shared_ptr<const SharedData> shared, const Options& opts);
 };
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_COMPARISONS_RMSDCOMPARISON_H
+#endif // VALLIS_DISTANCE_RMSD_COMPARISON_H

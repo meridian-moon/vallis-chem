@@ -1,39 +1,43 @@
 /**
- * @file ROCSComparison.h
+ * @file rocs_comparison.h
  * @brief Pairwise comparison based on OEShape overlay (ROCS-style).
  */
 
-#ifndef OECLUSTER_COMPARISONS_ROCSCOMPARISON_H
-#define OECLUSTER_COMPARISONS_ROCSCOMPARISON_H
+#ifndef VALLIS_DISTANCE_ROCS_COMPARISON_H
+#define VALLIS_DISTANCE_ROCS_COMPARISON_H
 
 #include <initializer_list>
 #include <memory>
 #include <string>
 #include <vector>
-#include "oecluster/PairwiseComparison.h"
 
-namespace OEChem { class OEMol; }
-namespace OEChem { class OEMolBase; }
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/facts.h"
 
-namespace OECluster {
+namespace OEChem {
+class OEMol;
+class OEMolBase;
+} // namespace OEChem
+
+namespace vallis::chem::distance {
 
 /**
  * @brief Score type for ROCS overlay distance computation.
  */
 enum class ROCSScoreType {
-    ComboNorm,  ///< TanimotoCombo normalized to [0,1]: distance = 1.0 - combo/2.0
-    Combo,      ///< TanimotoCombo with range [0,2]: distance = 2.0 - combo
-    Shape,      ///< Shape Tanimoto with range [0,1]: distance = 1.0 - shape
-    Color       ///< Color Tanimoto with range [0,1]: distance = 1.0 - color
+    COMBO_NORM, ///< TanimotoCombo normalized to [0,1]: distance = 1.0 - combo/2.0
+    COMBO,      ///< TanimotoCombo with range [0,2]: distance = 2.0 - combo
+    SHAPE,      ///< Shape Tanimoto with range [0,1]: distance = 1.0 - shape
+    COLOR       ///< Color Tanimoto with range [0,1]: distance = 1.0 - color
 };
 
 /**
  * @brief Configuration options for ROCS overlay scoring.
  */
 struct ROCSOptions {
-    ROCSScoreType score_type = ROCSScoreType::ComboNorm;  ///< Scoring method
-    unsigned int color_ff_type = 1;  ///< OEColorFFType (1=ImplicitMillsDean)
-    bool similarity = false;         ///< Return raw similarity instead of distance
+    ROCSScoreType score_type = ROCSScoreType::COMBO_NORM; ///< Scoring method
+    unsigned int color_ff_type = 1;                       ///< OEColorFFType (1=ImplicitMillsDean)
+    bool similarity = false; ///< Return raw similarity instead of distance
 };
 
 /**
@@ -44,10 +48,10 @@ struct ROCSOptions {
  * color term needs modifies the molecule, so the comparison must not work on
  * objects the caller still owns. Comparison output depends on score_type and
  * mode:
- *   - ComboNorm: ``1.0 - TanimotoCombo/2.0`` (range [0,1])
- *   - Combo: ``2.0 - TanimotoCombo`` (range [0,2])
- *   - Shape: ``1.0 - ShapeTanimoto`` (range [0,1])
- *   - Color: ``1.0 - ColorTanimoto`` (range [0,1])
+ *   - COMBO_NORM: ``1.0 - TanimotoCombo/2.0`` (range [0,1])
+ *   - COMBO: ``2.0 - TanimotoCombo`` (range [0,2])
+ *   - SHAPE: ``1.0 - ShapeTanimoto`` (range [0,1])
+ *   - COLOR: ``1.0 - ColorTanimoto`` (range [0,1])
  *
  * Every search builds and discards its own ``OEOverlay``, so clones share no
  * scorer state and Compare() can be called concurrently from different
@@ -85,7 +89,7 @@ struct ROCSOptions {
  * reads. The n self-overlays the constructor takes are unchanged. Building an overlay per
  * search costs on top of that, and the fraction falls as the search grows,
  * since the construction is fixed and the search is not:
- * ``benchmarks/rocs_overlay_reuse.py`` measures the two strategies against
+ * ``benchmarks/distance/rocs_overlay_reuse.py`` measures the two strategies against
  * each other in one process, and on 2026-10-16 put fresh over shared at a
  * median of 1.20 at one conformer, 1.09 to 1.11 at twenty and 1.06 at fifty.
  *
@@ -93,14 +97,14 @@ struct ROCSOptions {
  * ``pdist`` matrix that does not depend on input order and a set of lazy
  * readers that agree with it. Measured 2026-10-15: on three
  * flexible multiconformer molecules at twenty conformers each, the orientation
- * gap reaches 0.0355 on ComboNorm, 0.0710 on Combo, 0.0660 on Shape and 0.0010
- * on Color, and the forward-against-reversed residual is 0.0 on all four; on a
+ * gap reaches 0.0355 on COMBO_NORM, 0.0710 on COMBO, 0.0660 on SHAPE and 0.0010
+ * on COLOR, and the forward-against-reversed residual is 0.0 on all four; on a
  * phenol displaced to 200 angstroms with benzene and octane, all six
  * permutations give a residual of 0.0, against 0.4538 before the fresh
  * overlay. Two fixtures, not a proof: the tests assert 1e-6 rather than
  * equality, because nothing in the toolkit promises bit-reproducibility.
  */
-class ROCSComparison : public PairwiseComparison {
+class ROCSComparison : public Comparison {
 public:
     using Options = ROCSOptions;
 
@@ -120,12 +124,12 @@ public:
      * OEShape can find coordinates to overlay at all. Genuinely linear molecules
      * such as N#N, O=C=O and C#N overlay well -- self shape distances of 0.0,
      * 0.0132 and 0.0128, the latter two no further off than the diatomic
-     * chlorine that ROCSComparison.cpp already documents as not seating exactly
+     * chlorine that rocs_comparison.cpp already documents as not seating exactly
      * -- and a rank test would refuse all three. They are legitimate input in
      * the narrow sense that matters here, which is that this constructor should
      * admit them. It is not a claim about what happens afterwards: under the
-     * default ComboNorm distance their diagonals are 0.500, 0.507 and 0.0067,
-     * all nonzero, so all three stamp ``zero_self = No`` and the capability gate
+     * default COMBO_NORM distance their diagonals are 0.500, 0.507 and 0.0067,
+     * all nonzero, so all three stamp ``zero_self = NO`` and the capability gate
      * refuses them with no override available.
      *
      * Construction also measures the diagonal once -- one self-overlay per
@@ -140,7 +144,7 @@ public:
      *     infinite; or a conformer spans more than 1e4 angstroms on one axis.
      */
     explicit ROCSComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>& mols,
-                        const Options& opts = Options());
+                            const Options& opts = Options());
 
     /**
      * @brief Construct from molecules that need not be multiconformer.
@@ -159,8 +163,7 @@ public:
      * Not exposed to Python. The bindings take every molecule list through
      * the strict overload, converting each element by its own type -- an
      * ``OEMol`` with every conformer, anything else as one -- so an element
-     * is read the same wherever it sits in the list; see
-     * ``ANY_MOLECULE_LIST`` in ``swig/oecluster.i``.
+     * is read the same wherever it sits in the list.
      *
      * :param mols: Pointers to molecules with 3D coordinates.
      * :param opts: ROCS options.
@@ -186,8 +189,8 @@ public:
      * every multiconformer ``OEMol`` to its active pose and change the scores
      * such a call already returns.
      *
-     * Hidden from SWIG deliberately. ``swig/oecluster.i`` ``%include``s this
-     * header and exposes the strict overload alone, through one list
+     * Hidden from SWIG deliberately. The distance module's SWIG interface
+     * ``%include``s this header and exposes the strict overload alone, through one list
      * conversion. This is a C++ source-compatibility measure with no
      * bindings surface.
      *
@@ -200,16 +203,17 @@ public:
 
     ~ROCSComparison() override;
 
-    double Compare(size_t i, size_t j) override;
-    std::unique_ptr<PairwiseComparison> Clone() const override;
-    size_t Size() const override;
+    double Compare(std::size_t i, std::size_t j) override;
+    std::unique_ptr<Comparison> Clone() const override;
+    std::size_t Size() const override;
     std::string ComparisonName() const override;
-    GateFacts Facts() const override;
+    distance::Facts Facts() const override;
     /// Stated rather than inherited, because ROCS is the one comparison here
     /// left uncertified on purpose. Its scores no longer depend on clone
     /// history (ComparisonRepeatabilityTest.ROCSScoresDoNotDependOnCloneHistory),
     /// but the whole-graph half of the evidence has never been gathered, and
-    /// DiversityValidation.h's refuse_unrepeatable() records why that stands.
+    /// src/cluster/diversity_validation.h's refuse_unrepeatable() records why
+    /// that stands.
     bool IsRepeatable() const override { return false; }
 
 protected:
@@ -230,7 +234,7 @@ protected:
     /// agree exactly. The tests still assert a tolerance rather than equality,
     /// that being a measurement of this toolkit on these fixtures rather than
     /// a promise the toolkit makes.
-    double CompareUnordered(size_t i, size_t j) override;
+    double CompareUnordered(std::size_t i, std::size_t j) override;
 
 private:
     struct SharedData;
@@ -241,8 +245,7 @@ private:
 
     /// Private clone constructor -- shares molecule data, and takes its own
     /// copy of the options each of its searches builds an overlay from.
-    ROCSComparison(std::shared_ptr<const SharedData> shared,
-               const Options& opts);
+    ROCSComparison(std::shared_ptr<const SharedData> shared, const Options& opts);
 
     /// Build the ``OEOverlayOptions`` every search constructs its own
     /// ``OEOverlay`` from; the name is left from when this held the overlay
@@ -262,6 +265,6 @@ private:
     void MeasureDiagonal(SharedData& target);
 };
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_COMPARISONS_ROCSCOMPARISON_H
+#endif // VALLIS_DISTANCE_ROCS_COMPARISON_H

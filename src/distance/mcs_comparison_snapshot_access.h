@@ -1,19 +1,20 @@
 /**
- * @file MCSComparisonSnapshotAccess.h
+ * @file mcs_comparison_snapshot_access.h
  * @brief Test-only read access to an MCSComparison's molecule snapshots.
  *
  * Private to the comparison implementations: not installed, not exposed through SWIG.
  */
 
-#ifndef OECLUSTER_COMPARISONS_MCSCOMPARISONSNAPSHOTACCESS_H
-#define OECLUSTER_COMPARISONS_MCSCOMPARISONSNAPSHOTACCESS_H
+#ifndef VALLIS_DISTANCE_SRC_MCS_COMPARISON_SNAPSHOT_ACCESS_H
+#define VALLIS_DISTANCE_SRC_MCS_COMPARISON_SNAPSHOT_ACCESS_H
 
 #include <vector>
+
 #include <oechem.h>
 
-#include "oecluster/comparisons/MCSComparison.h"
+#include "vallis/chem/distance/mcs_comparison.h"
 
-namespace OECluster {
+namespace vallis::chem::distance {
 
 /// Test-only accessor for the molecule snapshots a comparison holds.
 ///
@@ -23,18 +24,18 @@ namespace OECluster {
 /// ``SharedData`` where it is complete.
 ///
 /// The declaration lives in this private header rather than in
-/// ``include/oecluster/comparisons/MCSComparison.h`` because that header is
+/// ``include/vallis/chem/distance/mcs_comparison.h`` because that header is
 /// installed. A declaration there is a callable, supported-looking entry point
 /// for any native consumer of the shipped library, handing out raw pointers
 /// into another object's private storage. Keeping it out of the installed tree
 /// also retires two name-based guards that were protecting the same hook one
 /// surface at a time: the ``#ifndef SWIG`` around the struct, since
-/// ``swig/oecluster.i`` ``%include``s only headers from ``include/oecluster``
-/// and never any from ``src``, and the ``EXCLUDE_SYMBOLS`` entry in
-/// ``docs/conf.py``, since Doxygen's ``INPUT`` is ``include/oecluster``.
+/// the SWIG interfaces ``%include`` only headers from ``include/vallis/chem``
+/// and never any from ``src``, and an ``EXCLUDE_SYMBOLS`` entry for Doxygen,
+/// since its ``INPUT`` (``docs/site/conf.py``) is ``include/vallis/chem``.
 /// Neither can now be defeated by renaming the struct.
 ///
-/// The mangled symbol still exists in the shipped archive; only a separate
+/// The mangled symbol still exists in the shipped library; only a separate
 /// test-only build configuration would remove it, and that would assert the
 /// thread-safety guarantee against a binary we do not ship. What this removes
 /// is any declaration a consumer could reach without hand-writing an extern.
@@ -55,6 +56,6 @@ struct MCSComparisonSnapshotAccess {
     static std::vector<const OEChem::OEMol*> SnapshotAddresses(const MCSComparison& cmp);
 };
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_COMPARISONS_MCSCOMPARISONSNAPSHOTACCESS_H
+#endif // VALLIS_DISTANCE_SRC_MCS_COMPARISON_SNAPSHOT_ACCESS_H

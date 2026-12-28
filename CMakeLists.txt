@@ -266,6 +266,14 @@ if(NOT TARGET OpenEye::OEMolProp)
     )
 endif()
 
+# The distance module's ROCS comparison overlays shapes with OEShape.
+# FindOpenEye defines the target only when it finds the library and the ones
+# it depends on (OEBio, OEGrid, OEOpt, OEMolPotential, OEHermite).
+if(NOT TARGET OpenEye::OEShape)
+    message(FATAL_ERROR
+        "OpenEye OEShape library is required for the distance module's ROCS comparison.")
+endif()
+
 # Private static Arrow for table I/O (io) and the descriptor module's Arrow code.
 include(cmake/VallisArrow.cmake)
 
@@ -454,9 +462,12 @@ set(VALLIS_CHEM_distance_SOURCES
     src/distance/descriptor_statistics.cpp
     src/distance/fingerprint_comparison.cpp
     src/distance/matrix.cpp
+    src/distance/mcs_comparison.cpp
     src/distance/metric_table.cpp
     src/distance/pdist.cpp
     src/distance/pool_mode.cpp
+    src/distance/rmsd_comparison.cpp
+    src/distance/rocs_comparison.cpp
     src/distance/storage.cpp
     src/distance/subset.cpp
 )
@@ -667,6 +678,9 @@ target_link_libraries(vallis_chem
         # The health module's ligand working copy uses QuacPac's hypervalent
         # normalization.
         OpenEye::OEQuacpac
+        # The distance module's ROCS comparison; no public header includes
+        # oeshape.h.
+        OpenEye::OEShape
         # The BUILD_INTERFACE wrapper keeps the header-only json target out of
         # the installed export set.
         $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>

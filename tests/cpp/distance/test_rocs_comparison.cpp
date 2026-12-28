@@ -1,24 +1,29 @@
 #include <gtest/gtest.h>
-#include "oecluster/oecluster.h"
-#include "oecluster/comparisons/ROCSComparison.h"
-// Private to the ROCS implementation and reached by relative path, as
-// test_storage.cpp reaches StorageOverflow.h: the test target has no ``src``
-// include directory, and the helper is deliberately given external linkage so
-// that its non-finite rule can be tested on numbers rather than on an overlay
-// fixture that may not be able to produce them.
-#include "../../src/comparisons/ROCSScoreCombine.h"
-#include <oechem.h>
-#include <oeomega2.h>
-#include <oeshape.h>
+
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-using namespace OECluster;
+#include <oechem.h>
+#include <oeomega2.h>
+
+// Private to the ROCS implementation and reached through the test target's
+// ``src`` include directory, as test_storage.cpp reaches storage_overflow.h.
+// The helper is deliberately given external linkage so that its non-finite
+// rule can be tested on numbers rather than on an overlay fixture that may not
+// be able to produce them.
+#include "distance/rocs_score_combine.h"
+#include "vallis/chem/distance.h"
+#include "vallis/chem/distance/rocs_comparison.h"
+
+using namespace vallis::chem::distance;
 
 class ROCSComparisonTest : public ::testing::Test {
 protected:
@@ -55,10 +60,10 @@ protected:
                 continue;
             }
             for (OESystem::OEIter<OEChem::OEAtomBase> atom = conf->GetAtoms(); atom; ++atom) {
-                float coords[3];
-                EXPECT_TRUE(conf->GetCoords(&*atom, coords));
+                std::array<float, 3> coords{};
+                EXPECT_TRUE(conf->GetCoords(&*atom, coords.data()));
                 coords[2] = 0.0f;
-                EXPECT_TRUE(conf->SetCoords(&*atom, coords));
+                EXPECT_TRUE(conf->SetCoords(&*atom, coords.data()));
             }
             // One non-active conformer is the whole point of that case; leave
             // the rest of the ensemble sound so the molecule still has a
@@ -79,8 +84,8 @@ protected:
     /// before this guard existed, the same 1e10 displacement crashed on x (exit
     /// 139) but returned a saturated 1.0 on y and on z. Neither outcome is a
     /// score, but only the x case proves the guard is what stops the crash.
-    static void StretchOneConformer(OEChem::OEMol& mol, bool stretch_active,
-                                    double offset, unsigned int axis = 0) {
+    static void StretchOneConformer(OEChem::OEMol& mol, bool stretch_active, double offset,
+                                    unsigned int axis = 0) {
         const OEChem::OEConfBase* const active = mol.GetActive();
         for (OESystem::OEIter<OEChem::OEConfBase> conf = mol.GetConfs(); conf; ++conf) {
             if ((&*conf == active) != stretch_active) {
@@ -88,18 +93,18 @@ protected:
             }
             OESystem::OEIter<OEChem::OEAtomBase> atom = conf->GetAtoms();
             EXPECT_TRUE(atom);
-            double coords[3];
-            EXPECT_TRUE(conf->GetCoords(&*atom, coords));
+            std::array<double, 3> coords{};
+            EXPECT_TRUE(conf->GetCoords(&*atom, coords.data()));
             coords[axis] = offset;
-            EXPECT_TRUE(conf->SetCoords(&*atom, coords));
+            EXPECT_TRUE(conf->SetCoords(&*atom, coords.data()));
             return;
         }
     }
 
     void SetUp() override {
-        mols_.push_back(MakeConformer("c1ccccc1"));     // benzene
-        mols_.push_back(MakeConformer("c1ccc(O)cc1"));  // phenol
-        mols_.push_back(MakeConformer("CCCCCCCC"));     // octane
+        mols_.push_back(MakeConformer("c1ccccc1"));    // benzene
+        mols_.push_back(MakeConformer("c1ccc(O)cc1")); // phenol
+        mols_.push_back(MakeConformer("CCCCCCCC"));    // octane
     }
 
     std::vector<std::shared_ptr<OEChem::OEMol>> mols_;
@@ -177,8 +182,8 @@ TEST_F(ROCSComparisonTest, CompareRefusesAnIndexPastTheEnd) {
 
 TEST_F(ROCSComparisonTest, DistanceRange) {
     ROCSComparison comparison(mols_);
-    for (size_t i = 0; i < 3; ++i) {
-        for (size_t j = i + 1; j < 3; ++j) {
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = i + 1; j < 3; ++j) {
             double d = comparison.Compare(i, j);
             // Default is ComboNorm: distance ∈ [0,1]
             EXPECT_GE(d, 0.0);
@@ -189,10 +194,10 @@ TEST_F(ROCSComparisonTest, DistanceRange) {
 
 TEST_F(ROCSComparisonTest, ShapeOnlyDistanceRange) {
     ROCSOptions opts;
-    opts.score_type = ROCSScoreType::Shape;
+    opts.score_type = ROCSScoreType::SHAPE;
     ROCSComparison comparison(mols_, opts);
-    for (size_t i = 0; i < 3; ++i) {
-        for (size_t j = i + 1; j < 3; ++j) {
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = i + 1; j < 3; ++j) {
             double d = comparison.Compare(i, j);
             // Shape Tanimoto is in [0,1], so distance is in [0, 1]
             EXPECT_GE(d, 0.0);
@@ -220,10 +225,10 @@ TEST_F(ROCSComparisonTest, IntegrationWithPDist) {
 
 TEST_F(ROCSComparisonTest, ComboNormScoreType) {
     ROCSOptions opts;
-    opts.score_type = ROCSScoreType::ComboNorm;
+    opts.score_type = ROCSScoreType::COMBO_NORM;
     ROCSComparison comparison(mols_, opts);
-    for (size_t i = 0; i < 3; ++i) {
-        for (size_t j = i + 1; j < 3; ++j) {
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = i + 1; j < 3; ++j) {
             double d = comparison.Compare(i, j);
             // ComboNorm: distance = 1.0 - combo/2.0 ∈ [0,1]
             EXPECT_GE(d, 0.0);
@@ -234,10 +239,10 @@ TEST_F(ROCSComparisonTest, ComboNormScoreType) {
 
 TEST_F(ROCSComparisonTest, ComboScoreType) {
     ROCSOptions opts;
-    opts.score_type = ROCSScoreType::Combo;
+    opts.score_type = ROCSScoreType::COMBO;
     ROCSComparison comparison(mols_, opts);
-    for (size_t i = 0; i < 3; ++i) {
-        for (size_t j = i + 1; j < 3; ++j) {
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = i + 1; j < 3; ++j) {
             double d = comparison.Compare(i, j);
             // Combo: distance = 2.0 - combo ∈ [0,2]
             EXPECT_GE(d, 0.0);
@@ -248,10 +253,10 @@ TEST_F(ROCSComparisonTest, ComboScoreType) {
 
 TEST_F(ROCSComparisonTest, ColorScoreType) {
     ROCSOptions opts;
-    opts.score_type = ROCSScoreType::Color;
+    opts.score_type = ROCSScoreType::COLOR;
     ROCSComparison comparison(mols_, opts);
-    for (size_t i = 0; i < 3; ++i) {
-        for (size_t j = i + 1; j < 3; ++j) {
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = i + 1; j < 3; ++j) {
             double d = comparison.Compare(i, j);
             // Color: distance = 1.0 - color ∈ [0,1]
             EXPECT_GE(d, 0.0);
@@ -262,8 +267,8 @@ TEST_F(ROCSComparisonTest, ColorScoreType) {
 
 TEST_F(ROCSComparisonTest, ColorForceFieldConfiguration) {
     ROCSOptions opts;
-    opts.score_type = ROCSScoreType::Color;
-    opts.color_ff_type = 2;  // ExplicitMillsDean
+    opts.score_type = ROCSScoreType::COLOR;
+    opts.color_ff_type = 2; // ExplicitMillsDean
     ROCSComparison comparison(mols_, opts);
     EXPECT_EQ(comparison.Size(), 3);
     // Just verify it constructs and runs without error
@@ -280,7 +285,7 @@ TEST_F(ROCSComparisonTest, ColorForceFieldConfiguration) {
 
 TEST_F(ROCSComparisonTest, ColorSelfSimilarityIsOne) {
     ROCSOptions opts;
-    opts.score_type = ROCSScoreType::Color;
+    opts.score_type = ROCSScoreType::COLOR;
     opts.similarity = true;
     ROCSComparison comparison(mols_, opts);
     EXPECT_NEAR(comparison.Compare(1, 1), 1.0, 1e-3);
@@ -288,7 +293,7 @@ TEST_F(ROCSComparisonTest, ColorSelfSimilarityIsOne) {
 
 TEST_F(ROCSComparisonTest, ComboSelfSimilarityIsTwo) {
     ROCSOptions opts;
-    opts.score_type = ROCSScoreType::Combo;
+    opts.score_type = ROCSScoreType::COMBO;
     opts.similarity = true;
     ROCSComparison comparison(mols_, opts);
     EXPECT_NEAR(comparison.Compare(1, 1), 2.0, 1e-3);
@@ -296,7 +301,7 @@ TEST_F(ROCSComparisonTest, ComboSelfSimilarityIsTwo) {
 
 TEST_F(ROCSComparisonTest, ComboSelfScoreIsZeroDistance) {
     ROCSOptions opts;
-    opts.score_type = ROCSScoreType::Combo;
+    opts.score_type = ROCSScoreType::COMBO;
     ROCSComparison comparison(mols_, opts);
     EXPECT_NEAR(comparison.Compare(1, 1), 0.0, 1e-3);
 }
@@ -316,7 +321,7 @@ TEST_F(ROCSComparisonTest, ZeroSelfIsNoWhenAMoleculeHasNoColorAtoms) {
     auto methane = MakeConformer("C");
     ROCSComparison comparison({methane}, ROCSOptions());
     EXPECT_NEAR(comparison.Compare(0, 0), 0.5, 1e-3);
-    EXPECT_EQ(comparison.Facts().zero_self, Capability::No);
+    EXPECT_EQ(comparison.Facts().zero_self, Capability::NO);
 }
 
 TEST_F(ROCSComparisonTest, ZeroSelfFollowsTheMeasurementNotTheSimilarityFlag) {
@@ -327,7 +332,7 @@ TEST_F(ROCSComparisonTest, ZeroSelfFollowsTheMeasurementNotTheSimilarityFlag) {
     // return No here and would be wrong.
     auto methane = MakeConformer("C");
     ROCSOptions opts;
-    opts.score_type = ROCSScoreType::Color;
+    opts.score_type = ROCSScoreType::COLOR;
     opts.similarity = true;
     ROCSComparison comparison({methane}, opts);
     // 1e-6, matching SELF_SCORE_TOLERANCE: at a looser tolerance a value in
@@ -335,7 +340,7 @@ TEST_F(ROCSComparisonTest, ZeroSelfFollowsTheMeasurementNotTheSimilarityFlag) {
     // and the two assertions would contradict each other. Color Tanimoto with no
     // color atoms is structurally exact, so the tighter bound costs nothing.
     EXPECT_NEAR(comparison.Compare(0, 0), 0.0, 1e-6);
-    EXPECT_EQ(comparison.Facts().zero_self, Capability::Yes);
+    EXPECT_EQ(comparison.Facts().zero_self, Capability::YES);
 }
 
 TEST_F(ROCSComparisonTest, TwoDimensionalInputIsRefused) {
@@ -355,13 +360,13 @@ TEST_F(ROCSComparisonTest, CloneInheritsTheMeasuredStamp) {
     auto methane = MakeConformer("C");
     ROCSComparison comparison({methane}, ROCSOptions());
     auto clone = comparison.Clone();
-    EXPECT_EQ(clone->Facts().zero_self, Capability::No);
+    EXPECT_EQ(clone->Facts().zero_self, Capability::NO);
 }
 
 TEST_F(ROCSComparisonTest, ANonFiniteCoordinateIsRefused) {
     // Admitted until the coordinate guard existed, and it scored: every pair
     // including the diagonal came back NaN, stamped honestly as
-    // DataIntegrity::NaNPresent but still handed to the caller as a matrix. The
+    // DataIntegrity::NAN_PRESENT but still handed to the caller as a matrix. The
     // guard turns that into a refusal at construction. MeasureDiagonal's own
     // non-finite branch stays as a backstop -- ``std::abs(NaN) > tol`` is false,
     // so a naive threshold there would stamp a tier-1 Yes on a matrix that is
@@ -370,10 +375,10 @@ TEST_F(ROCSComparisonTest, ANonFiniteCoordinateIsRefused) {
     auto mol = MakeConformer("c1ccc(O)cc1");
     OESystem::OEIter<OEChem::OEAtomBase> atom = mol->GetAtoms();
     ASSERT_TRUE(atom);
-    float coords[3];
-    ASSERT_TRUE(mol->GetCoords(&*atom, coords));
+    std::array<float, 3> coords{};
+    ASSERT_TRUE(mol->GetCoords(&*atom, coords.data()));
     coords[0] = std::numeric_limits<float>::quiet_NaN();
-    ASSERT_TRUE(mol->SetCoords(&*atom, coords));
+    ASSERT_TRUE(mol->SetCoords(&*atom, coords.data()));
     EXPECT_THROW(ROCSComparison({mol}, ROCSOptions()), ComparisonError);
 }
 
@@ -386,10 +391,10 @@ TEST_F(ROCSComparisonTest, ANonFiniteCoordinateRefusalNamesItsMoleculeIndex) {
     auto broken = MakeConformer("c1ccc(O)cc1");
     OESystem::OEIter<OEChem::OEAtomBase> atom = broken->GetAtoms();
     ASSERT_TRUE(atom);
-    float coords[3];
-    ASSERT_TRUE(broken->GetCoords(&*atom, coords));
+    std::array<float, 3> coords{};
+    ASSERT_TRUE(broken->GetCoords(&*atom, coords.data()));
     coords[0] = std::numeric_limits<float>::quiet_NaN();
-    ASSERT_TRUE(broken->SetCoords(&*atom, coords));
+    ASSERT_TRUE(broken->SetCoords(&*atom, coords.data()));
 
     try {
         ROCSComparison comparison({methane, broken}, ROCSOptions());
@@ -409,7 +414,7 @@ TEST_F(ROCSComparisonTest, RealCoordinatesWithAStaleDimensionAreAdmitted) {
     ASSERT_TRUE(mol->SetDimension(0));
     ROCSComparison comparison({mol}, ROCSOptions());
     EXPECT_NEAR(comparison.Compare(0, 0), 0.0, 1e-6);
-    EXPECT_EQ(comparison.Facts().zero_self, Capability::Yes);
+    EXPECT_EQ(comparison.Facts().zero_self, Capability::YES);
     // The refresh has to land on the comparison's snapshot. Moving
     // OESetDimensionFromCoords above the copy loop would still pass every other
     // test in this file: InputMoleculesAreNotMutated only compares NumAtoms().
@@ -421,9 +426,9 @@ TEST_F(ROCSComparisonTest, ZeroCoordinatesAreRefusedDespiteAThreeDimensionAttrib
     // scores 1.0 for every pair including the diagonal. The attribute alone
     // cannot catch it; recomputing from the coordinates can.
     auto mol = MakeConformer("c1ccc(O)cc1");
-    const float origin[3] = {0.0f, 0.0f, 0.0f};
+    const std::array<float, 3> origin = {0.0f, 0.0f, 0.0f};
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol->GetAtoms(); atom; ++atom) {
-        ASSERT_TRUE(mol->SetCoords(&*atom, origin));
+        ASSERT_TRUE(mol->SetCoords(&*atom, origin.data()));
     }
     ASSERT_TRUE(mol->SetDimension(3));
     EXPECT_THROW(ROCSComparison({mol}, ROCSOptions()), ComparisonError);
@@ -445,7 +450,7 @@ TEST_F(ROCSComparisonTest, OnlyTheActiveConformerDecidesTheDimensionRefusal) {
     FlattenOneConformer(*non_active_flat, false);
     ROCSComparison admitted({non_active_flat}, ROCSOptions());
     EXPECT_NEAR(admitted.Compare(0, 0), 0.0, 1e-6);
-    EXPECT_EQ(admitted.Facts().zero_self, Capability::Yes);
+    EXPECT_EQ(admitted.Facts().zero_self, Capability::YES);
 
     // A degenerate active conformer is refused, and the five sound conformers
     // behind it do not rescue the molecule: OEShape scores it 0.0 against
@@ -511,7 +516,7 @@ TEST_F(ROCSComparisonTest, ALargeButPhysicallyRealExtentIsAdmitted) {
 
     ROCSComparison comparison({stretched, benzene}, ROCSOptions());
     EXPECT_NEAR(comparison.Compare(0, 0), 0.0, 1e-6);
-    EXPECT_EQ(comparison.Facts().zero_self, Capability::Yes);
+    EXPECT_EQ(comparison.Facts().zero_self, Capability::YES);
 }
 
 TEST_F(ROCSComparisonTest, ARigidlyTranslatedFrameIsAdmitted) {
@@ -526,10 +531,10 @@ TEST_F(ROCSComparisonTest, ARigidlyTranslatedFrameIsAdmitted) {
     auto translated = std::make_shared<OEChem::OEMol>(*phenol);
     for (OESystem::OEIter<OEChem::OEConfBase> conf = translated->GetConfs(); conf; ++conf) {
         for (OESystem::OEIter<OEChem::OEAtomBase> atom = conf->GetAtoms(); atom; ++atom) {
-            double coords[3];
-            ASSERT_TRUE(conf->GetCoords(&*atom, coords));
+            std::array<double, 3> coords{};
+            ASSERT_TRUE(conf->GetCoords(&*atom, coords.data()));
             coords[0] += 1e6;
-            ASSERT_TRUE(conf->SetCoords(&*atom, coords));
+            ASSERT_TRUE(conf->SetCoords(&*atom, coords.data()));
         }
     }
 
@@ -558,14 +563,14 @@ TEST_F(ROCSComparisonTest, FactsCoverEveryScoreTypeAndDirection) {
         Capability zero_self;
     };
     const std::vector<Row> rows{
-        {ROCSScoreType::ComboNorm, false, Capability::Yes, Capability::Yes},
-        {ROCSScoreType::Combo, false, Capability::Yes, Capability::Yes},
-        {ROCSScoreType::Shape, false, Capability::Yes, Capability::Yes},
-        {ROCSScoreType::Color, false, Capability::Yes, Capability::Yes},
-        {ROCSScoreType::ComboNorm, true, Capability::No, Capability::No},
-        {ROCSScoreType::Combo, true, Capability::No, Capability::No},
-        {ROCSScoreType::Shape, true, Capability::No, Capability::No},
-        {ROCSScoreType::Color, true, Capability::No, Capability::No},
+        {ROCSScoreType::COMBO_NORM, false, Capability::YES, Capability::YES},
+        {ROCSScoreType::COMBO, false, Capability::YES, Capability::YES},
+        {ROCSScoreType::SHAPE, false, Capability::YES, Capability::YES},
+        {ROCSScoreType::COLOR, false, Capability::YES, Capability::YES},
+        {ROCSScoreType::COMBO_NORM, true, Capability::NO, Capability::NO},
+        {ROCSScoreType::COMBO, true, Capability::NO, Capability::NO},
+        {ROCSScoreType::SHAPE, true, Capability::NO, Capability::NO},
+        {ROCSScoreType::COLOR, true, Capability::NO, Capability::NO},
     };
 
     for (const Row& row : rows) {
@@ -573,14 +578,13 @@ TEST_F(ROCSComparisonTest, FactsCoverEveryScoreTypeAndDirection) {
         opts.score_type = row.score_type;
         opts.similarity = row.similarity;
         ROCSComparison comparison(mols_, opts);
-        const GateFacts facts = comparison.Facts();
-        const std::string label =
-            std::to_string(static_cast<int>(row.score_type)) +
-            (row.similarity ? " similarity" : " distance");
+        const Facts facts = comparison.Facts();
+        const std::string label = std::to_string(static_cast<int>(row.score_type)) +
+                                  (row.similarity ? " similarity" : " distance");
         EXPECT_EQ(facts.is_distance, row.is_distance) << label;
         EXPECT_EQ(facts.zero_self, row.zero_self) << label;
-        EXPECT_EQ(facts.triangle, Capability::Unknown) << label;
-        EXPECT_EQ(facts.data_integrity, DataIntegrity::Complete) << label;
+        EXPECT_EQ(facts.triangle, Capability::UNKNOWN) << label;
+        EXPECT_EQ(facts.data_integrity, DataIntegrity::COMPLETE) << label;
     }
 }
 
@@ -593,7 +597,7 @@ struct CompareUnorderedIsPublic : std::false_type {};
 
 template <typename T>
 struct CompareUnorderedIsPublic<
-    T, std::void_t<decltype(std::declval<T&>().CompareUnordered(size_t{0}, size_t{0}))>>
+    T, std::void_t<decltype(std::declval<T&>().CompareUnordered(std::size_t{0}, std::size_t{0}))>>
     : std::true_type {};
 
 // The seam must not become a second public way to compare two items, and the
@@ -602,8 +606,8 @@ struct CompareUnorderedIsPublic<
 // to be checked. Nothing else in this file catches a public one: re-exposing
 // the member through a derived class, as the probe below does, compiles
 // whatever access it had.
-static_assert(!CompareUnorderedIsPublic<PairwiseComparison>::value,
-              "PairwiseComparison::CompareUnordered must stay protected");
+static_assert(!CompareUnorderedIsPublic<Comparison>::value,
+              "Comparison::CompareUnordered must stay protected");
 static_assert(!CompareUnorderedIsPublic<ROCSComparison>::value,
               "ROCSComparison::CompareUnordered must stay protected");
 
@@ -612,8 +616,8 @@ static_assert(!CompareUnorderedIsPublic<ROCSComparison>::value,
 /// one ``pdist`` makes through its friendship. This says nothing about access
 /// on its own -- the assertions above are what say that.
 struct ROCSUnorderedProbe : ROCSComparison {
-    using ROCSComparison::ROCSComparison;
     using ROCSComparison::CompareUnordered;
+    using ROCSComparison::ROCSComparison;
 };
 
 TEST_F(ROCSComparisonTest, UnorderedKeepsTheBetterOverlayForEveryScoreType) {
@@ -643,8 +647,8 @@ TEST_F(ROCSComparisonTest, UnorderedKeepsTheBetterOverlayForEveryScoreType) {
     constexpr double tolerance = 1e-6;
     double largest_orientation_gap = 0.0;
 
-    for (ROCSScoreType score_type : {ROCSScoreType::ComboNorm, ROCSScoreType::Combo,
-                                     ROCSScoreType::Shape, ROCSScoreType::Color}) {
+    for (ROCSScoreType score_type : {ROCSScoreType::COMBO_NORM, ROCSScoreType::COMBO,
+                                     ROCSScoreType::SHAPE, ROCSScoreType::COLOR}) {
         for (bool similarity : {false, true}) {
             ROCSOptions opts;
             opts.score_type = score_type;
@@ -656,9 +660,8 @@ TEST_F(ROCSComparisonTest, UnorderedKeepsTheBetterOverlayForEveryScoreType) {
             const double forward = probe.Compare(0, 1);
             const double reverse = probe.Compare(1, 0);
 
-            const std::string label =
-                std::to_string(static_cast<int>(score_type)) +
-                (similarity ? " similarity" : " distance");
+            const std::string label = std::to_string(static_cast<int>(score_type)) +
+                                      (similarity ? " similarity" : " distance");
 
             EXPECT_NEAR(unordered, swapped, tolerance) << label;
             if (similarity) {
@@ -684,7 +687,7 @@ TEST_F(ROCSComparisonTest, UnorderedAgreesWithCompareOnTheDiagonal) {
     // nothing more. This reads returned values only, so it cannot see whether
     // the short-circuit ran one self-search or two -- an implementation that
     // scored both orientations of a self-pair and returned either one would
-    // pass. The cost argument for the short-circuit is in ROCSComparison.cpp,
+    // pass. The cost argument for the short-circuit is in rocs_comparison.cpp,
     // where it is a reading of the code rather than a claim about this test.
     //
     // Agreement to a tolerance rather than bit-equality: the two calls below
@@ -694,7 +697,7 @@ TEST_F(ROCSComparisonTest, UnorderedAgreesWithCompareOnTheDiagonal) {
     // fixture as of 2026-10-15, and asserting that would be asserting a
     // coincidence.
     ROCSUnorderedProbe probe(mols_, ROCSOptions());
-    for (size_t i = 0; i < mols_.size(); ++i) {
+    for (std::size_t i = 0; i < mols_.size(); ++i) {
         EXPECT_NEAR(probe.CompareUnordered(i, i), probe.Compare(i, i), 1e-6) << i;
     }
 }
@@ -722,8 +725,8 @@ TEST(ROCSScoreCombine, NonFiniteOperandsCollapseToOneCanonicalNaN) {
     };
 
     for (const Row& row : rows) {
-        EXPECT_TRUE(std::isnan(better_raw_score(row.a, row.b))) << row.why;
-        EXPECT_TRUE(std::isnan(better_raw_score(row.b, row.a))) << row.why;
+        EXPECT_TRUE(std::isnan(detail::better_raw_score(row.a, row.b))) << row.why;
+        EXPECT_TRUE(std::isnan(detail::better_raw_score(row.b, row.a))) << row.why;
     }
 }
 
@@ -731,9 +734,9 @@ TEST(ROCSScoreCombine, FiniteOperandsTakeTheLargerInEitherOrder) {
     // Larger is better for every ROCS raw score: all four are Tanimotos that
     // rise with overlay quality, which is what lets one combine serve the
     // distance and the similarity forms alike.
-    EXPECT_DOUBLE_EQ(better_raw_score(0.25, 0.75), 0.75);
-    EXPECT_DOUBLE_EQ(better_raw_score(0.75, 0.25), 0.75);
-    EXPECT_DOUBLE_EQ(better_raw_score(-1.0, -2.0), -1.0);
-    EXPECT_DOUBLE_EQ(better_raw_score(-2.0, -1.0), -1.0);
-    EXPECT_DOUBLE_EQ(better_raw_score(0.5, 0.5), 0.5);
+    EXPECT_DOUBLE_EQ(detail::better_raw_score(0.25, 0.75), 0.75);
+    EXPECT_DOUBLE_EQ(detail::better_raw_score(0.75, 0.25), 0.75);
+    EXPECT_DOUBLE_EQ(detail::better_raw_score(-1.0, -2.0), -1.0);
+    EXPECT_DOUBLE_EQ(detail::better_raw_score(-2.0, -1.0), -1.0);
+    EXPECT_DOUBLE_EQ(detail::better_raw_score(0.5, 0.5), 0.5);
 }

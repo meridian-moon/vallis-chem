@@ -1,21 +1,31 @@
 /**
- * @file ROCSComparison.cpp
+ * @file rocs_comparison.cpp
  * @brief Implementation of ROCS-style shape overlay comparison.
  */
 
-#include "oecluster/comparisons/ROCSComparison.h"
+#include "vallis/chem/distance/rocs_comparison.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <initializer_list>
 #include <limits>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include <oechem.h>
 #include <oeshape.h>
-#include "IndexRange.h"
-#include "ROCSScoreCombine.h"
-#include "oecluster/Error.h"
 
-namespace OECluster {
+#include "index_range.h"
+#include "rocs_score_combine.h"
+#include "vallis/chem/distance/error.h"
+#include "vallis/chem/distance/facts.h"
+
+namespace vallis::chem::distance {
 
 namespace {
 /// A recovered self-overlay currently lands on its saturation value exactly, so
@@ -48,7 +58,7 @@ constexpr double SELF_SCORE_TOLERANCE = 1e-6;
 /// build an overlay per search, so every search is a first use. What the
 /// first-use branch returns for such an input is still not a score this guard
 /// vouches for.
-constexpr double MAX_COORDINATE_EXTENT = 1e4;  // angstroms
+constexpr double MAX_COORDINATE_EXTENT = 1e4; // angstroms
 
 /// Snapshot raw molecule pointers so the shared_ptr<OEMol> constructor can own
 /// the validation. Null checking happens here because the conversion below
@@ -57,7 +67,7 @@ std::vector<std::shared_ptr<OEChem::OEMol>> to_oemol_snapshots(
     const std::vector<OEChem::OEMolBase*>& mols) {
     std::vector<std::shared_ptr<OEChem::OEMol>> out;
     out.reserve(mols.size());
-    for (size_t i = 0; i < mols.size(); ++i) {
+    for (std::size_t i = 0; i < mols.size(); ++i) {
         if (!mols[i]) {
             throw ComparisonError("ROCSComparison received null molecule pointer at index " +
                                   std::to_string(i));
@@ -74,12 +84,12 @@ std::vector<std::shared_ptr<OEChem::OEMol>> to_oemol_snapshots(
 /// quality, while half the converted forms fall.
 double raw_overlay_score(const OEShape::OEBestOverlayScore& score, ROCSScoreType type) {
     switch (type) {
-        case ROCSScoreType::ComboNorm:
-        case ROCSScoreType::Combo:
+        case ROCSScoreType::COMBO_NORM:
+        case ROCSScoreType::COMBO:
             return static_cast<double>(score.GetTanimotoCombo());
-        case ROCSScoreType::Shape:
+        case ROCSScoreType::SHAPE:
             return static_cast<double>(score.GetTanimoto());
-        case ROCSScoreType::Color:
+        case ROCSScoreType::COLOR:
             return static_cast<double>(score.GetColorTanimoto());
     }
     return 0.0;
@@ -98,9 +108,8 @@ double raw_overlay_score(const OEShape::OEBestOverlayScore& score, ROCSScoreType
 /// depended on where it fell in the input order, so a permutation moved the
 /// matrix by 0.45 even with both orientations scored. Nothing is retained
 /// here, so there is no second branch to land on.
-double fresh_overlay_raw_score(const OEShape::OEOverlayOptions& overlay_opts,
-                               ROCSScoreType type, OEChem::OEMol& reference,
-                               OEChem::OEMol& fit) {
+double fresh_overlay_raw_score(const OEShape::OEOverlayOptions& overlay_opts, ROCSScoreType type,
+                               OEChem::OEMol& reference, OEChem::OEMol& fit) {
     OEShape::OEOverlay overlay(overlay_opts);
     overlay.SetupRef(reference);
     OEShape::OEBestOverlayScore score;
@@ -113,31 +122,31 @@ double fresh_overlay_raw_score(const OEShape::OEOverlayOptions& overlay_opts,
 double convert_raw_score(double raw, const ROCSOptions& opts) {
     if (opts.similarity) {
         switch (opts.score_type) {
-            case ROCSScoreType::ComboNorm:
+            case ROCSScoreType::COMBO_NORM:
                 return raw / 2.0;
-            case ROCSScoreType::Combo:
-            case ROCSScoreType::Shape:
-            case ROCSScoreType::Color:
+            case ROCSScoreType::COMBO:
+            case ROCSScoreType::SHAPE:
+            case ROCSScoreType::COLOR:
                 return raw;
         }
     }
 
     switch (opts.score_type) {
-        case ROCSScoreType::ComboNorm:
+        case ROCSScoreType::COMBO_NORM:
             return 1.0 - raw / 2.0;
-        case ROCSScoreType::Combo:
+        case ROCSScoreType::COMBO:
             return 2.0 - raw;
-        case ROCSScoreType::Shape:
-        case ROCSScoreType::Color:
+        case ROCSScoreType::SHAPE:
+        case ROCSScoreType::COLOR:
             return 1.0 - raw;
     }
 
     return 0.0;
 }
-}  // namespace
+} // namespace
 
-// Declared in ROCSScoreCombine.h, which is where its contract is written.
-double better_raw_score(double a, double b) {
+// Declared in rocs_score_combine.h, which is where its contract is written.
+double detail::better_raw_score(double a, double b) {
     if (!std::isfinite(a) || !std::isfinite(b)) {
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -156,8 +165,8 @@ struct ROCSComparison::SharedData {
     /// caller of the constructor that accepts an existing SharedData, and it
     /// always passes the same options. If SharedData is ever shared across
     /// differing options, these fields have to move onto the object.
-    Capability zero_self = Capability::Unknown;
-    DataIntegrity data_integrity = DataIntegrity::Complete;
+    Capability zero_self = Capability::UNKNOWN;
+    DataIntegrity data_integrity = DataIntegrity::COMPLETE;
 };
 
 /// The options every search is run under, and nothing else. A long-lived
@@ -169,8 +178,7 @@ struct ROCSComparison::SharedData {
 struct ROCSComparison::ThreadLocalData {
     OEShape::OEOverlayOptions overlay_opts;
 
-    explicit ThreadLocalData(const OEShape::OEOverlayOptions& opts)
-        : overlay_opts(opts) {}
+    explicit ThreadLocalData(const OEShape::OEOverlayOptions& opts) : overlay_opts(opts) {}
 };
 
 ROCSComparison::~ROCSComparison() = default;
@@ -179,9 +187,8 @@ void ROCSComparison::InitOverlay(SharedData* prep_target) {
     OEShape::OEOverlayOptions overlay_opts;
 
     // Configure color force field if needed
-    if (opts_.score_type == ROCSScoreType::Color ||
-        opts_.score_type == ROCSScoreType::Combo ||
-        opts_.score_type == ROCSScoreType::ComboNorm) {
+    if (opts_.score_type == ROCSScoreType::COLOR || opts_.score_type == ROCSScoreType::COMBO ||
+        opts_.score_type == ROCSScoreType::COMBO_NORM) {
         OEShape::OEColorOptions color_opts;
         color_opts.SetColorForceField(opts_.color_ff_type);
         overlay_opts.SetColorOptions(color_opts);
@@ -218,11 +225,11 @@ void ROCSComparison::InitOverlay(SharedData* prep_target) {
 }
 
 ROCSComparison::ROCSComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>& mols,
-                       const Options& opts)
+                               const Options& opts)
     : opts_(opts) {
     // The null check has to come first: the snapshot below cannot copy through a
     // null pointer.
-    for (size_t i = 0; i < mols.size(); ++i) {
+    for (std::size_t i = 0; i < mols.size(); ++i) {
         if (!mols[i]) {
             throw ComparisonError("ROCSComparison received null molecule pointer at index " +
                                   std::to_string(i));
@@ -240,7 +247,7 @@ ROCSComparison::ROCSComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
         shared->mols.push_back(std::make_shared<OEChem::OEMol>(*mol));
     }
 
-    for (size_t i = 0; i < shared->mols.size(); ++i) {
+    for (std::size_t i = 0; i < shared->mols.size(); ++i) {
         // GetDimension() on its own reports a metadata attribute that OEShape
         // never reads, and the two disagree in both directions: SetCoords leaves
         // the attribute stale, so a sound conformer can report 0, while an SDF of
@@ -286,26 +293,25 @@ ROCSComparison::ROCSComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
         // exactly 0.0, so every pair -- the diagonal included -- comes back at
         // whichever value saturation puts it at for the configured score
         // type. The four distance forms saturate at
-        // ComboNorm 1.0, Combo 2.0, Shape 1.0 and Color 1.0, which
-        // MeasureDiagonal stamps No on. The four similarity forms saturate at
-        // 0.0 and stamp ``zero_self = Yes``, which is a pass
+        // COMBO_NORM 1.0, COMBO 2.0, SHAPE 1.0 and COLOR 1.0, which
+        // MeasureDiagonal stamps NO on. The four similarity forms saturate at
+        // 0.0 and stamp ``zero_self = YES``, which is a pass
         // -- but the gate refuses a similarity on ``is_distance`` before it
         // reads the diagonal at all, so both halves are refused there and the
         // similarity half is refused earlier.
         //
         // Refusing at construction is still the only way to catch this. The
-        // facts a saturated similarity reports -- ``is_distance = No,
-        // zero_self = Yes, triangle = Unknown, data_integrity = Complete`` --
+        // facts a saturated similarity reports -- ``is_distance = NO,
+        // zero_self = YES, triangle = UNKNOWN, data_integrity = COMPLETE`` --
         // are a clean bill of health with nothing in them marking the matrix as
         // pure saturation. The gated entry points refuse it for being a
         // similarity, not for being empty, and every other reader of Facts() is
         // told the numbers mean something.
         if (shared->mols[i]->GetDimension() < 3) {
-            throw ComparisonError(
-                "ROCSComparison requires 3D coordinates: molecule at index " +
-                std::to_string(i) + " has dimension " +
-                std::to_string(shared->mols[i]->GetDimension()) +
-                ". Generate conformers first, for example with OEOmega.");
+            throw ComparisonError("ROCSComparison requires 3D coordinates: molecule at index " +
+                                  std::to_string(i) + " has dimension " +
+                                  std::to_string(shared->mols[i]->GetDimension()) +
+                                  ". Generate conformers first, for example with OEOmega.");
         }
 
         // Coordinates the dimension attribute cannot speak for. Finite but
@@ -330,19 +336,19 @@ ROCSComparison::ROCSComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
         // over a NaN is NaN and ``NaN > MAX_COORDINATE_EXTENT`` is false, the
         // trap MeasureDiagonal documents below, so an unchecked coordinate would
         // slip past the very test that exists to refuse it.
-        for (OESystem::OEIter<OEChem::OEConfBase> conf = shared->mols[i]->GetConfs();
-             conf; ++conf) {
-            double lo[3] = {0.0, 0.0, 0.0};
-            double hi[3] = {0.0, 0.0, 0.0};
+        for (OESystem::OEIter<OEChem::OEConfBase> conf = shared->mols[i]->GetConfs(); conf;
+             ++conf) {
+            std::array<double, 3> lo = {0.0, 0.0, 0.0};
+            std::array<double, 3> hi = {0.0, 0.0, 0.0};
             bool have_bounds = false;
             for (OESystem::OEIter<OEChem::OEAtomBase> atom = conf->GetAtoms(); atom; ++atom) {
-                double xyz[3] = {0.0, 0.0, 0.0};
-                if (!conf->GetCoords(&*atom, xyz)) {
+                std::array<double, 3> xyz = {0.0, 0.0, 0.0};
+                if (!conf->GetCoords(&*atom, xyz.data())) {
                     throw ComparisonError(
                         "ROCSComparison could not read coordinates for molecule at index " +
                         std::to_string(i) + ".");
                 }
-                for (int axis = 0; axis < 3; ++axis) {
+                for (std::size_t axis = 0; axis < 3; ++axis) {
                     if (!std::isfinite(xyz[axis])) {
                         throw ComparisonError(
                             "ROCSComparison requires finite coordinates: molecule at index " +
@@ -358,13 +364,14 @@ ROCSComparison::ROCSComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
             if (!have_bounds) {
                 continue;
             }
-            for (int axis = 0; axis < 3; ++axis) {
+            for (std::size_t axis = 0; axis < 3; ++axis) {
                 const double extent = hi[axis] - lo[axis];
                 if (extent > MAX_COORDINATE_EXTENT) {
                     throw ComparisonError(
                         "ROCSComparison requires coordinates of bounded extent: molecule at "
-                        "index " + std::to_string(i) + " has a conformer spanning " +
-                        std::to_string(extent) + " angstroms on one axis, above the limit of " +
+                        "index " +
+                        std::to_string(i) + " has a conformer spanning " + std::to_string(extent) +
+                        " angstroms on one axis, above the limit of " +
                         std::to_string(MAX_COORDINATE_EXTENT) +
                         ". No meaningful overlay score exists at that scale.");
                 }
@@ -373,8 +380,8 @@ ROCSComparison::ROCSComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
     }
 
     InitOverlay(shared.get());
-    shared_ = shared;  // Copy, not move: the measurement below writes through
-                       // the mutable handle, and shared_ is a view onto const.
+    shared_ = shared; // Copy, not move: the measurement below writes through
+                      // the mutable handle, and shared_ is a view onto const.
     // Writing through ``shared`` is safe because the object is not yet published:
     // construction is single-threaded and no clone can exist.
     MeasureDiagonal(*shared);
@@ -390,8 +397,7 @@ ROCSComparison::ROCSComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
 // The resulting double copy -- raw pointer to OEMol here, then the delegate's
 // own snapshot -- is O(n) against the O(n^2) overlay matrix this class exists
 // to fill.
-ROCSComparison::ROCSComparison(const std::vector<OEChem::OEMolBase*>& mols,
-                               const Options& opts)
+ROCSComparison::ROCSComparison(const std::vector<OEChem::OEMolBase*>& mols, const Options& opts)
     : ROCSComparison(to_oemol_snapshots(mols), opts) {}
 
 // Delegates to the strict constructor, which is the whole point of it: a
@@ -402,10 +408,8 @@ ROCSComparison::ROCSComparison(std::initializer_list<std::shared_ptr<OEChem::OEM
                                const Options& opts)
     : ROCSComparison(std::vector<std::shared_ptr<OEChem::OEMol>>(mols), opts) {}
 
-ROCSComparison::ROCSComparison(std::shared_ptr<const SharedData> shared,
-                       const Options& opts)
-    : shared_(std::move(shared)),
-      opts_(opts) {
+ROCSComparison::ROCSComparison(std::shared_ptr<const SharedData> shared, const Options& opts)
+    : shared_(std::move(shared)), opts_(opts) {
     InitOverlay(nullptr);
 }
 
@@ -421,18 +425,18 @@ void ROCSComparison::MeasureDiagonal(SharedData& target) {
     // above is what documents that the two are the same object; bounding on
     // ``target`` instead would turn a divergence from a wrong stamp into an
     // out-of-range read, and the assert is compiled out in a release build.
-    for (size_t i = 0; i < shared_->mols.size(); ++i) {
+    for (std::size_t i = 0; i < shared_->mols.size(); ++i) {
         const double self_score = Compare(i, i);
         if (!std::isfinite(self_score)) {
             // Tested explicitly, and before the threshold, because
             // ``std::abs(NaN) > tol`` is false: a naive threshold reads a NaN
-            // diagonal as vanished and stamps a tier-1 Yes on a matrix that is
+            // diagonal as vanished and stamps a tier-1 YES on a matrix that is
             // not a number. d(x, x) == 0 is definitively false when d(x, x) is
-            // not a number, so No is provable here rather than merely cautious.
+            // not a number, so NO is provable here rather than merely cautious.
             // Returning is safe only here: both stamps are already at their
             // strongest and no later entry can change either.
-            target.zero_self = Capability::No;
-            target.data_integrity = DataIntegrity::NaNPresent;
+            target.zero_self = Capability::NO;
+            target.data_integrity = DataIntegrity::NAN_PRESENT;
             return;
         }
         if (std::abs(self_score) > SELF_SCORE_TOLERANCE) {
@@ -443,12 +447,12 @@ void ROCSComparison::MeasureDiagonal(SharedData& target) {
             diagonal_vanishes = false;
         }
     }
-    // An empty molecule set stamps Yes vacuously, which is correct: there is no
+    // An empty molecule set stamps YES vacuously, which is correct: there is no
     // diagonal to violate.
-    target.zero_self = diagonal_vanishes ? Capability::Yes : Capability::No;
+    target.zero_self = diagonal_vanishes ? Capability::YES : Capability::NO;
 }
 
-double ROCSComparison::Compare(size_t i, size_t j) {
+double ROCSComparison::Compare(std::size_t i, std::size_t j) {
     detail::check_compare_index_range("ROCSComparison", i, j, shared_->mols.size());
 
     // Directional, and that is the whole of what it owes its callers: i is the
@@ -458,22 +462,20 @@ double ROCSComparison::Compare(size_t i, size_t j) {
     // reused the per-thread overlay, a cdist cell moved between 0.546 and the
     // saturated 1.0 depending on the thread count and on where an unrelated
     // molecule sat in the target list.
-    return convert_raw_score(
-        fresh_overlay_raw_score(local_->overlay_opts, opts_.score_type,
-                                *shared_->mols[i], *shared_->mols[j]),
-        opts_);
+    return convert_raw_score(fresh_overlay_raw_score(local_->overlay_opts, opts_.score_type,
+                                                     *shared_->mols[i], *shared_->mols[j]),
+                             opts_);
 }
 
-double ROCSComparison::CompareUnordered(size_t i, size_t j) {
+double ROCSComparison::CompareUnordered(std::size_t i, std::size_t j) {
     detail::check_compare_index_range("ROCSComparison", i, j, shared_->mols.size());
 
     // Two searches, each on an overlay built and discarded inside this call.
     // The function reads and writes no state that outlives it, which is what
     // makes its value a function of the pair alone; Compare is built the same
     // way and differs only in scoring one orientation rather than both.
-    const double forward_raw =
-        fresh_overlay_raw_score(local_->overlay_opts, opts_.score_type,
-                                *shared_->mols[i], *shared_->mols[j]);
+    const double forward_raw = fresh_overlay_raw_score(local_->overlay_opts, opts_.score_type,
+                                                       *shared_->mols[i], *shared_->mols[j]);
 
     // Both orientations of a self-pair are the same search, so there is
     // nothing to combine and running it twice would only cost twice as much.
@@ -483,51 +485,46 @@ double ROCSComparison::CompareUnordered(size_t i, size_t j) {
         return convert_raw_score(forward_raw, opts_);
     }
 
-    const double reverse_raw =
-        fresh_overlay_raw_score(local_->overlay_opts, opts_.score_type,
-                                *shared_->mols[j], *shared_->mols[i]);
+    const double reverse_raw = fresh_overlay_raw_score(local_->overlay_opts, opts_.score_type,
+                                                       *shared_->mols[j], *shared_->mols[i]);
 
-    // Combine on the raw scale and convert once. See ROCSScoreCombine.h for why
+    // Combine on the raw scale and convert once. See rocs_score_combine.h for why
     // the maximum of the converted values would be the wrong rule.
-    return convert_raw_score(better_raw_score(forward_raw, reverse_raw), opts_);
+    return convert_raw_score(detail::better_raw_score(forward_raw, reverse_raw), opts_);
 }
 
-std::unique_ptr<PairwiseComparison> ROCSComparison::Clone() const {
-    return std::unique_ptr<PairwiseComparison>(new ROCSComparison(shared_, opts_));
+std::unique_ptr<Comparison> ROCSComparison::Clone() const {
+    return std::unique_ptr<Comparison>(new ROCSComparison(shared_, opts_));
 }
 
-size_t ROCSComparison::Size() const {
-    return shared_->mols.size();
-}
+std::size_t ROCSComparison::Size() const { return shared_->mols.size(); }
 
-std::string ROCSComparison::ComparisonName() const {
-    return "rocs";
-}
+std::string ROCSComparison::ComparisonName() const { return "rocs"; }
 
-GateFacts ROCSComparison::Facts() const {
-    GateFacts facts;
-    facts.is_distance = opts_.similarity ? Capability::No : Capability::Yes;
+distance::Facts ROCSComparison::Facts() const {
+    distance::Facts facts;
+    facts.is_distance = opts_.similarity ? Capability::NO : Capability::YES;
 
     // Reported from the measurement the constructor took on this molecule set
     // under these options, not asserted from the score type or the direction
     // flag. No general claim about the diagonal would be true: the color force
     // field gives a small molecule such as methane no color atom at all, so its
-    // color self-Tanimoto is 0.0 and its ComboNorm diagonal sits at 0.5, and the
+    // color self-Tanimoto is 0.0 and its COMBO_NORM diagonal sits at 0.5, and the
     // overlay optimizer does not always seat a molecule exactly on itself --
-    // chlorine falls 0.0137 short on shape and bromine 0.0150. All stamp No, and
+    // chlorine falls 0.0137 short on shape and bromine 0.0150. All stamp NO, and
     // correctly so. Measuring also means the stamp tracks the prep and the
     // toolkit rather than having to be re-derived whenever either moves.
     facts.zero_self = shared_->zero_self;
 
-    facts.triangle = Capability::Unknown;
+    facts.triangle = Capability::UNKNOWN;
 
-    // Escalated to NaNPresent only when the diagonal measurement actually
-    // produced a non-finite score, which GateFacts requires of any comparison
+    // Escalated to NAN_PRESENT only when the diagonal measurement actually
+    // produced a non-finite score, which Facts requires of any comparison
     // that produces one. The measurement sees the diagonal and nothing else, so
-    // Complete here means no NaN was observed among the n self-scores, not that
+    // COMPLETE here means no NaN was observed among the n self-scores, not that
     // the O(n^2) off-diagonal pairs are proven finite.
     facts.data_integrity = shared_->data_integrity;
     return facts;
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance

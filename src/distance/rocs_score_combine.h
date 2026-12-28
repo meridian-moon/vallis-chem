@@ -1,24 +1,24 @@
 /**
- * @file ROCSScoreCombine.h
+ * @file rocs_score_combine.h
  * @brief Combining the two overlay orientations ROCS scores for one pair.
  *
  * Private to the ROCS comparison: not installed, not exposed through SWIG.
  *
  * Declaring the helper here gives it external linkage, which it would not have
- * in the anonymous namespace ROCSComparison.cpp already opens. That is the
+ * in the anonymous namespace rocs_comparison.cpp already opens. That is the
  * trade being made rather than an oversight: the rule below decides what a
  * non-finite orientation contributes, and the inputs that exercise it are ones
  * no overlay fixture can be relied on to produce -- a molecule pair that scores
  * NaN in exactly one direction and a finite value in the other may not exist.
  * Reaching the rule from the test suite is what makes those cases testable at
- * all. DescriptorBuild.h and StorageOverflow.h declare their private helpers
+ * all. descriptor_build.h and storage_overflow.h declare their private helpers
  * the same way, and one shared pattern is worth more than one fewer symbol.
  */
 
-#ifndef OECLUSTER_COMPARISONS_ROCSSCORECOMBINE_H
-#define OECLUSTER_COMPARISONS_ROCSSCORECOMBINE_H
+#ifndef VALLIS_DISTANCE_SRC_ROCS_SCORE_COMBINE_H
+#define VALLIS_DISTANCE_SRC_ROCS_SCORE_COMBINE_H
 
-namespace OECluster {
+namespace vallis::chem::distance::detail {
 
 /**
  * @brief The better of two raw overlay scores for the same unordered pair.
@@ -44,6 +44,6 @@ namespace OECluster {
  */
 double better_raw_score(double a, double b);
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance::detail
 
-#endif  // OECLUSTER_COMPARISONS_ROCSSCORECOMBINE_H
+#endif // VALLIS_DISTANCE_SRC_ROCS_SCORE_COMBINE_H

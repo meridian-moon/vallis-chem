@@ -1,22 +1,26 @@
 /**
- * @file MCSComparison.h
+ * @file mcs_comparison.h
  * @brief Pairwise comparison by maximum common substructure.
  */
 
-#ifndef OECLUSTER_COMPARISONS_MCSCOMPARISON_H
-#define OECLUSTER_COMPARISONS_MCSCOMPARISON_H
+#ifndef VALLIS_DISTANCE_MCS_COMPARISON_H
+#define VALLIS_DISTANCE_MCS_COMPARISON_H
 
 #include <cstddef>
 #include <initializer_list>
 #include <memory>
 #include <string>
 #include <vector>
-#include "oecluster/PairwiseComparison.h"
 
-namespace OEChem { class OEMol; }
-namespace OEChem { class OEMolBase; }
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/facts.h"
 
-namespace OECluster {
+namespace OEChem {
+class OEMol;
+class OEMolBase;
+} // namespace OEChem
+
+namespace vallis::chem::distance {
 
 /**
  * @brief Which OEChem MCS algorithm runs.
@@ -28,8 +32,8 @@ namespace OECluster {
  * returned 51.
  */
 enum class MCSSearchMode {
-    Approximate,  ///< Fast heuristic search. The default.
-    Exhaustive    ///< Complete search, subject to the toolkit's own truncation limit.
+    APPROXIMATE, ///< Fast heuristic search. The default.
+    EXHAUSTIVE   ///< Complete search, subject to the toolkit's own truncation limit.
 };
 
 /**
@@ -38,12 +42,12 @@ enum class MCSSearchMode {
  * Three presets rather than raw ``OEExprOpts`` bitmasks, so the public surface
  * names chemistry rather than toolkit flags.
  *
- * ``Default`` already constrains bond order, so ``Exact`` does not add it:
- * ethane against ethene scores 1.0 under ``Loose`` and 0.0 under ``Default``.
- * What ``Exact`` adds is ring membership on both atoms and bonds, hydrogen
+ * ``DEFAULT`` already constrains bond order, so ``EXACT`` does not add it:
+ * ethane against ethene scores 1.0 under ``LOOSE`` and 0.0 under ``DEFAULT``.
+ * What ``EXACT`` adds is ring membership on both atoms and bonds, hydrogen
  * count, degree, and strict rather than lenient formal charge. Ring membership
  * is the one that surprises: cyclohexane against hexane scores 0.83 under
- * ``Default`` and 0.0 under ``Exact``.
+ * ``DEFAULT`` and 0.0 under ``EXACT``.
  *
  * ``ExactAtoms`` also sets the isotope and chirality bits, but neither was
  * observed to change a score. Isotope matching is directional -- an unlabelled
@@ -53,17 +57,17 @@ enum class MCSSearchMode {
  * or labelled analogues.
  */
 enum class MCSMatchLevel {
-    Default,  ///< OEChem's default atom and bond expressions.
-    Exact,    ///< Adds ring membership, hydrogen count, degree, strict charge.
-    Loose     ///< Atomic number only, with bonds unconstrained.
+    DEFAULT, ///< OEChem's default atom and bond expressions.
+    EXACT,   ///< Adds ring membership, hydrogen count, degree, strict charge.
+    LOOSE    ///< Atomic number only, with bonds unconstrained.
 };
 
 /**
  * @brief Configuration options for MCS scoring.
  */
 struct MCSOptions {
-    MCSSearchMode search_mode = MCSSearchMode::Approximate;  ///< Which algorithm runs.
-    MCSMatchLevel match_level = MCSMatchLevel::Default;      ///< Matching strictness.
+    MCSSearchMode search_mode = MCSSearchMode::APPROXIMATE; ///< Which algorithm runs.
+    MCSMatchLevel match_level = MCSMatchLevel::DEFAULT;     ///< Matching strictness.
     /**
      * How many matches one directed search may enumerate. The toolkit's own
      * default. Quality saturates well below it -- 256 already reproduced the
@@ -124,14 +128,14 @@ struct MCSOptions {
  * ``Compare`` on it directly bypasses ``Clone()`` and is unsupported, exactly
  * as it is for the other comparisons. The price is about 10.4 KB per molecule
  * per clone, so memory grows as workers x n: ``num_threads`` workers, or one
- * under a memory-pool mode that is not thread-safe (oecluster/PoolMode.h).
+ * under a memory-pool mode that is not thread-safe (distance/detail/pool_mode.h).
  *
  * There is no metric guarantee. No triangle-inequality violation appeared in
  * 74,400 ordered triples, but the inclusion-exclusion bound that would prove
  * the Jaccard metric property was violated 66 times over 59,280 triples, so the
  * proof is unavailable rather than merely unattempted.
  */
-class MCSComparison : public PairwiseComparison {
+class MCSComparison : public Comparison {
 public:
     using Options = MCSOptions;
 
@@ -168,8 +172,7 @@ public:
      *
      * Not exposed to Python. The bindings take every molecule list through
      * the strict overload, converting each element by its own type, as they
-     * do for ``ROCSComparison``; see ``ANY_MOLECULE_LIST`` in
-     * ``swig/oecluster.i``.
+     * do for ``ROCSComparison``.
      *
      * :param mols: Pointers to molecules.
      * :param opts: MCS options.
@@ -195,8 +198,8 @@ public:
      * are preserved. ``{raw, raw}`` is unaffected, an ``OEMolBase*`` having no
      * conversion to ``shared_ptr<OEMol>``.
      *
-     * Hidden from SWIG deliberately. ``swig/oecluster.i`` ``%include``s this
-     * header and exposes the strict overload alone, through one list
+     * Hidden from SWIG deliberately. The distance module's SWIG interface
+     * ``%include``s this header and exposes the strict overload alone, through one list
      * conversion. This is a C++ source-compatibility measure with no
      * bindings surface.
      *
@@ -223,11 +226,11 @@ public:
      *     toolkit refuses the search construction, the ranking functor or the
      *     match budget.
      */
-    double Compare(size_t i, size_t j) override;
-    std::unique_ptr<PairwiseComparison> Clone() const override;
-    size_t Size() const override;
+    double Compare(std::size_t i, std::size_t j) override;
+    std::unique_ptr<Comparison> Clone() const override;
+    std::size_t Size() const override;
     std::string ComparisonName() const override;
-    GateFacts Facts() const override;
+    distance::Facts Facts() const override;
     /// Certified by ComparisonRepeatabilityTest.MCS: a score does not depend on
     /// what the clone scored before, so the comparison-built clustering paths
     /// accept it.
@@ -242,7 +245,7 @@ private:
     /// than assumed.
     ///
     /// The type itself is declared in the like-named private header beside
-    /// ``src/comparisons/MCSComparison.cpp`` and defined in that .cpp, neither
+    /// ``src/distance/mcs_comparison.cpp`` and defined in that .cpp, neither
     /// of which is installed, so a consumer of the shipped headers has nothing
     /// to call. A friend declaration may name a type declared nowhere else in
     /// the translation unit, so this line needs no forward declaration here.
@@ -250,8 +253,8 @@ private:
     /// Unlike the other uses of ``#ifndef SWIG`` in this header, the guard
     /// around this line is belt-and-braces rather than load-bearing: SWIG
     /// discards this ``private:`` section regardless, and deleting the guard
-    /// was measured to leave both ``oeclusterPYTHON_wrap.cxx`` and the
-    /// generated ``oecluster.py`` byte-identical.
+    /// was measured in oecluster, where this class came from, to leave its
+    /// generated wrapper and Python module byte-identical.
     friend struct MCSComparisonSnapshotAccess;
 #endif
 
@@ -265,6 +268,6 @@ private:
     MCSComparison(std::shared_ptr<const SharedData> shared, const Options& opts);
 };
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_COMPARISONS_MCSCOMPARISON_H
+#endif // VALLIS_DISTANCE_MCS_COMPARISON_H

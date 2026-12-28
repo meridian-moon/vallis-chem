@@ -77,8 +77,31 @@ TEST(UmbrellaHeaderTest, ReachesDescriptorComparison) {
     EXPECT_EQ(ptr, nullptr);
 }
 
-// The fingerprint half of oecluster's test. Task 9 adds the ROCS options; the
-// Superpose options moved to vallis-bio.
+TEST(UmbrellaHeaderTest, ReachesRMSDComparison) {
+    const distance::RMSDOptions options;
+    EXPECT_FALSE(options.overlay);
+    EXPECT_TRUE(options.automorph);
+    EXPECT_TRUE(options.heavy_only);
+
+    // The type name is the assertion; cannot construct without molecules.
+    const distance::RMSDComparison* ptr = nullptr;
+    EXPECT_EQ(ptr, nullptr);
+}
+
+TEST(UmbrellaHeaderTest, ReachesMCSComparison) {
+    const distance::MCSOptions options;
+    EXPECT_EQ(options.search_mode, distance::MCSSearchMode::APPROXIMATE);
+    EXPECT_EQ(options.match_level, distance::MCSMatchLevel::DEFAULT);
+    EXPECT_EQ(options.max_matches, 1024u);
+    EXPECT_FALSE(options.similarity);
+
+    // The type name is the assertion; cannot construct without molecules.
+    const distance::MCSComparison* ptr = nullptr;
+    EXPECT_EQ(ptr, nullptr);
+}
+
+// oecluster's test also named the Superpose options, which moved to vallis-bio.
 TEST(UmbrellaHeaderTest, ReachesTheRemainingComparisons) {
     EXPECT_NE(definition_size<distance::FingerprintOptions>(), 0u);
+    EXPECT_NE(definition_size<distance::ROCSOptions>(), 0u);
 }

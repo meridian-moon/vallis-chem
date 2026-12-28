@@ -24,6 +24,9 @@
 #include "vallis/chem/distance/descriptor_comparison.h"
 #include "vallis/chem/distance/detail/pool_mode.h"
 #include "vallis/chem/distance/fingerprint_comparison.h"
+#include "vallis/chem/distance/mcs_comparison.h"
+#include "vallis/chem/distance/rmsd_comparison.h"
+#include "vallis/chem/distance/rocs_comparison.h"
 
 using vallis::chem::distance::detail::callbacks_on_calling_thread;
 using vallis::chem::distance::detail::CallerPoolModeScope;
@@ -232,6 +235,17 @@ TEST(PoolModeTest, FingerprintAndDescriptorScoringRunNoOpenEyeCode) {
     options.metric = "euclidean";
     const vallis::chem::distance::DescriptorComparison descriptor(mols, options);
     EXPECT_FALSE(descriptor.RunsOpenEyeCode());
+}
+
+// OEShape, OERMSD and OEMCSSearch run in every Compare, so these three keep the
+// base class's answer, as they did in oecluster, and an unsafe pool keeps their
+// scoring on one thread. The answer does not depend on the molecules, so empty
+// comparisons ask the question.
+TEST(PoolModeTest, ShapeRmsdAndMcsScoringRunOpenEyeCode) {
+    const std::vector<std::shared_ptr<OEChem::OEMol>> none;
+    EXPECT_TRUE(vallis::chem::distance::ROCSComparison(none).RunsOpenEyeCode());
+    EXPECT_TRUE(vallis::chem::distance::RMSDComparison(none).RunsOpenEyeCode());
+    EXPECT_TRUE(vallis::chem::distance::MCSComparison(none).RunsOpenEyeCode());
 }
 
 TEST(PoolModeTest, DescriptorRowsAreTheSameUnderAnUnsafePool) {

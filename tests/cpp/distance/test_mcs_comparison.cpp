@@ -10,32 +10,32 @@
  * | penicillin G 25 | sucrose 24 | macrolide fragment 29 | benzene-d1 6 |
  */
 
+#include <gtest/gtest.h>
+#include <oechem.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
-#include <gtest/gtest.h>
-#include <oechem.h>
-#include "oecluster/Error.h"
-#include "oecluster/PDist.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/comparisons/MCSComparison.h"
+#include "vallis/chem/distance/error.h"
+#include "vallis/chem/distance/mcs_comparison.h"
+#include "vallis/chem/distance/pdist.h"
+#include "vallis/chem/distance/storage.h"
 
 // The snapshot accessor is a test hook and is deliberately not in the installed
 // header, so it is reached the way this suite reaches its other private
-// headers: by relative path into src/.
-#include "../../src/comparisons/MCSComparisonSnapshotAccess.h"
+// headers: through the test target's src/ include directory.
+#include "distance/mcs_comparison_snapshot_access.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
 
 namespace {
 
 const char* const BENZENE = "c1ccccc1";
 const char* const TOLUENE = "Cc1ccccc1";
 const char* const CYCLOHEXANE = "C1CCCCC1";
-const char* const TESTOSTERONE =
-    "C[C@]12CC[C@H]3[C@@H](CCC4=CC(=O)CC[C@]34C)[C@@H]1CC[C@@H]2O";
+const char* const TESTOSTERONE = "C[C@]12CC[C@H]3[C@@H](CCC4=CC(=O)CC[C@]34C)[C@@H]1CC[C@@H]2O";
 const char* const MORPHINE = "CN1CC[C@]23c4c5ccc(O)c4O[C@H]2[C@@H](O)C=C[C@H]3[C@H]1C5";
 const char* const PENICILLIN_G = "CC1(C)S[C@@H]2[C@H](NC(=O)Cc3ccccc3)C(=O)N2[C@H]1C(=O)O";
 const char* const SUCROSE =
@@ -62,15 +62,15 @@ std::vector<std::shared_ptr<OEChem::OEMol>> pair_of(const char* first, const cha
 }
 
 /// The upper triangle of a pdist run, in row-major order.
-std::vector<double> run_pdist(MCSComparison& comparison, size_t num_threads) {
+std::vector<double> run_pdist(MCSComparison& comparison, std::size_t num_threads) {
     DenseStorage storage(comparison.Size());
     PDistOptions options;
     options.num_threads = num_threads;
-    options.chunk_size = 1;  // Force multiple chunks to exercise concurrency.
+    options.chunk_size = 1; // Force multiple chunks to exercise concurrency.
     pdist(comparison, storage, options);
     std::vector<double> values;
-    for (size_t i = 0; i < comparison.Size(); ++i) {
-        for (size_t j = i + 1; j < comparison.Size(); ++j) {
+    for (std::size_t i = 0; i < comparison.Size(); ++i) {
+        for (std::size_t j = i + 1; j < comparison.Size(); ++j) {
             values.push_back(storage.Get(i, j));
         }
     }
@@ -80,8 +80,8 @@ std::vector<double> run_pdist(MCSComparison& comparison, size_t num_threads) {
 /// The snapshot addresses a comparison holds, through the test-only accessor.
 /// Clone() hands back the base type, so the downcast lives here rather than at
 /// each call site.
-std::vector<const OEChem::OEMol*> snapshot_addresses(const PairwiseComparison& comparison) {
-    const MCSComparison* typed = dynamic_cast<const MCSComparison*>(&comparison);
+std::vector<const OEChem::OEMol*> snapshot_addresses(const Comparison& comparison) {
+    const auto* typed = dynamic_cast<const MCSComparison*>(&comparison);
     EXPECT_NE(typed, nullptr);
     if (typed == nullptr) {
         return {};
@@ -95,10 +95,10 @@ std::vector<const OEChem::OEMol*> snapshot_addresses(const PairwiseComparison& c
 void expect_disjoint(const std::vector<const OEChem::OEMol*>& left, const std::string& left_name,
                      const std::vector<const OEChem::OEMol*>& right,
                      const std::string& right_name) {
-    for (size_t i = 0; i < left.size(); ++i) {
-        for (size_t j = 0; j < right.size(); ++j) {
-            EXPECT_NE(left[i], right[j]) << left_name << " snapshot " << i << " aliases "
-                                         << right_name << " snapshot " << j;
+    for (std::size_t i = 0; i < left.size(); ++i) {
+        for (std::size_t j = 0; j < right.size(); ++j) {
+            EXPECT_NE(left[i], right[j])
+                << left_name << " snapshot " << i << " aliases " << right_name << " snapshot " << j;
         }
     }
 }
@@ -119,7 +119,7 @@ void expect_snapshot_bonds(const std::vector<const OEChem::OEMol*>& snapshots,
                            const std::string& name,
                            const std::vector<unsigned int>& expected_bonds) {
     ASSERT_EQ(snapshots.size(), expected_bonds.size()) << name;
-    for (size_t i = 0; i < snapshots.size(); ++i) {
+    for (std::size_t i = 0; i < snapshots.size(); ++i) {
         ASSERT_NE(snapshots[i], nullptr) << name << " snapshot " << i << " is null";
         EXPECT_EQ(snapshots[i]->NumBonds(), expected_bonds[i])
             << name << " snapshot " << i << " does not hold the molecule it should";
@@ -150,7 +150,7 @@ unsigned int directed_bonds(const char* pattern_smiles, const char* target_smile
     return best;
 }
 
-}  // namespace
+} // namespace
 
 class MCSComparisonTest : public ::testing::Test {
 protected:
@@ -168,7 +168,7 @@ protected:
 
 TEST_F(MCSComparisonTest, SelfDistanceIsZero) {
     MCSComparison comparison(mols_);
-    for (size_t i = 0; i < comparison.Size(); ++i) {
+    for (std::size_t i = 0; i < comparison.Size(); ++i) {
         EXPECT_DOUBLE_EQ(comparison.Compare(i, i), 0.0);
     }
 }
@@ -268,12 +268,10 @@ TEST_F(MCSComparisonTest, BracedInitializersStayUnambiguous) {
 // ``Loose``, with no intermediate value that could be mistaken for either.
 TEST_F(MCSComparisonTest, TheBracedPathForwardsTheCallersOptions) {
     MCSOptions loose;
-    loose.match_level = MCSMatchLevel::Loose;
+    loose.match_level = MCSMatchLevel::LOOSE;
 
-    MCSComparison defaulted({from_smiles(BENZENE, "first"),
-                             from_smiles(CYCLOHEXANE, "second")});
-    MCSComparison relaxed({from_smiles(BENZENE, "first"),
-                           from_smiles(CYCLOHEXANE, "second")},
+    MCSComparison defaulted({from_smiles(BENZENE, "first"), from_smiles(CYCLOHEXANE, "second")});
+    MCSComparison relaxed({from_smiles(BENZENE, "first"), from_smiles(CYCLOHEXANE, "second")},
                           loose);
 
     EXPECT_NEAR(defaulted.Compare(0, 1), 1.0, 1e-9);
@@ -283,9 +281,8 @@ TEST_F(MCSComparisonTest, TheBracedPathForwardsTheCallersOptions) {
     // through the strict vector constructor.
     MCSOptions invalid;
     invalid.match_level = static_cast<MCSMatchLevel>(9);
-    EXPECT_THROW(MCSComparison rejected({from_smiles(BENZENE, "first"),
-                                         from_smiles(CYCLOHEXANE, "second")},
-                                        invalid),
+    EXPECT_THROW(MCSComparison rejected(
+                     {from_smiles(BENZENE, "first"), from_smiles(CYCLOHEXANE, "second")}, invalid),
                  ComparisonError);
 }
 
@@ -301,7 +298,7 @@ TEST_F(MCSComparisonTest, TheRawPointerPathForwardsTheCallersOptions) {
                                             &static_cast<OEChem::OEMolBase&>(cyclohexane)};
 
     MCSOptions loose;
-    loose.match_level = MCSMatchLevel::Loose;
+    loose.match_level = MCSMatchLevel::LOOSE;
 
     MCSComparison defaulted(as_base);
     MCSComparison relaxed(as_base, loose);
@@ -336,11 +333,11 @@ TEST_F(MCSComparisonTest, InvalidMatchLevelIsRejected) {
 
 TEST_F(MCSComparisonTest, FactsInDistanceMode) {
     MCSComparison comparison(mols_);
-    const GateFacts facts = comparison.Facts();
-    EXPECT_EQ(facts.is_distance, Capability::Yes);
-    EXPECT_EQ(facts.zero_self, Capability::Yes);
-    EXPECT_EQ(facts.triangle, Capability::Unknown);
-    EXPECT_EQ(facts.data_integrity, DataIntegrity::Complete);
+    const Facts facts = comparison.Facts();
+    EXPECT_EQ(facts.is_distance, Capability::YES);
+    EXPECT_EQ(facts.zero_self, Capability::YES);
+    EXPECT_EQ(facts.triangle, Capability::UNKNOWN);
+    EXPECT_EQ(facts.data_integrity, DataIntegrity::COMPLETE);
 }
 
 TEST_F(MCSComparisonTest, FactsInSimilarityMode) {
@@ -349,22 +346,22 @@ TEST_F(MCSComparisonTest, FactsInSimilarityMode) {
     MCSOptions opts;
     opts.similarity = true;
     MCSComparison comparison(mols_, opts);
-    const GateFacts facts = comparison.Facts();
-    EXPECT_EQ(facts.is_distance, Capability::No);
-    EXPECT_EQ(facts.zero_self, Capability::No);
-    EXPECT_EQ(facts.triangle, Capability::Unknown);
-    EXPECT_EQ(facts.data_integrity, DataIntegrity::Complete);
+    const Facts facts = comparison.Facts();
+    EXPECT_EQ(facts.is_distance, Capability::NO);
+    EXPECT_EQ(facts.zero_self, Capability::NO);
+    EXPECT_EQ(facts.triangle, Capability::UNKNOWN);
+    EXPECT_EQ(facts.data_integrity, DataIntegrity::COMPLETE);
     // The similarity-mode diagonal is what zero_self = No reports.
     EXPECT_DOUBLE_EQ(comparison.Compare(0, 0), 1.0);
 }
 
 TEST_F(MCSComparisonTest, CloneScoresIdentically) {
     MCSComparison comparison(mols_);
-    std::unique_ptr<PairwiseComparison> clone = comparison.Clone();
+    std::unique_ptr<Comparison> clone = comparison.Clone();
     ASSERT_EQ(clone->Size(), comparison.Size());
     EXPECT_EQ(clone->ComparisonName(), "mcs");
-    for (size_t i = 0; i < comparison.Size(); ++i) {
-        for (size_t j = i + 1; j < comparison.Size(); ++j) {
+    for (std::size_t i = 0; i < comparison.Size(); ++i) {
+        for (std::size_t j = i + 1; j < comparison.Size(); ++j) {
             EXPECT_DOUBLE_EQ(clone->Compare(i, j), comparison.Compare(i, j));
         }
     }
@@ -404,9 +401,10 @@ TEST_F(MCSComparisonTest, CloneDeepCopiesItsMoleculeSnapshots) {
     const std::vector<unsigned int> expected_bonds = {25, 25, 6};
 
     MCSComparison comparison(mols);
-    constexpr size_t NUM_CLONES = 4;
-    std::vector<std::unique_ptr<PairwiseComparison>> clones;
-    for (size_t i = 0; i < NUM_CLONES; ++i) {
+    constexpr std::size_t NUM_CLONES = 4;
+    std::vector<std::unique_ptr<Comparison>> clones;
+    clones.reserve(NUM_CLONES);
+    for (std::size_t i = 0; i < NUM_CLONES; ++i) {
         clones.push_back(comparison.Clone());
     }
 
@@ -415,7 +413,7 @@ TEST_F(MCSComparisonTest, CloneDeepCopiesItsMoleculeSnapshots) {
     expect_snapshot_bonds(parent, "parent", expected_bonds);
 
     std::vector<std::vector<const OEChem::OEMol*>> clone_snapshots;
-    for (size_t i = 0; i < NUM_CLONES; ++i) {
+    for (std::size_t i = 0; i < NUM_CLONES; ++i) {
         const std::string name = "clone " + std::to_string(i);
         // Size first. A Clone() that dropped its molecules would satisfy the
         // disjointness below vacuously.
@@ -425,11 +423,11 @@ TEST_F(MCSComparisonTest, CloneDeepCopiesItsMoleculeSnapshots) {
         expect_snapshot_bonds(clone_snapshots[i], name, expected_bonds);
     }
 
-    for (size_t i = 0; i < NUM_CLONES; ++i) {
+    for (std::size_t i = 0; i < NUM_CLONES; ++i) {
         const std::string name = "clone " + std::to_string(i);
         // Every unordered pair of clones: the sets pdist puts on separate
         // threads at the same time.
-        for (size_t j = i + 1; j < NUM_CLONES; ++j) {
+        for (std::size_t j = i + 1; j < NUM_CLONES; ++j) {
             expect_disjoint(clone_snapshots[i], name, clone_snapshots[j],
                             "clone " + std::to_string(j));
         }
@@ -441,7 +439,7 @@ TEST_F(MCSComparisonTest, CloneDeepCopiesItsMoleculeSnapshots) {
     // penicillin G, both 25 bonds, 11 matched over a denominator of 39. That is
     // a similarity of 11/39, so the distance asserted here is 28/39.
     EXPECT_NEAR(comparison.Compare(0, 1), 0.717949, 1e-6);
-    for (size_t i = 0; i < NUM_CLONES; ++i) {
+    for (std::size_t i = 0; i < NUM_CLONES; ++i) {
         EXPECT_NEAR(clones[i]->Compare(0, 1), 0.717949, 1e-6) << "clone " << i;
     }
 }
@@ -452,7 +450,7 @@ TEST_F(MCSComparisonTest, CloneOutlivesItsParent) {
     // the parent's snapshots alive by itself. The copy-per-clone property is
     // asserted by CloneDeepCopiesItsMoleculeSnapshots above, which needs a
     // test-only accessor to observe the snapshots at all.
-    std::unique_ptr<PairwiseComparison> clone;
+    std::unique_ptr<Comparison> clone;
     double expected = 0.0;
     {
         MCSComparison comparison(pair_of(BENZENE, TOLUENE));
@@ -482,17 +480,17 @@ TEST_F(MCSComparisonTest, SymmetryTakesTheLargerDirection) {
         const char* second;
         unsigned int first_as_pattern;
         unsigned int second_as_pattern;
-        double expected;  ///< The max-derived distance.
-        double wrong;     ///< What the losing direction alone would give.
+        double expected; ///< The max-derived distance.
+        double wrong;    ///< What the losing direction alone would give.
     };
-    const Case cases[] = {
+    const std::array<Case, 3> cases = {{
         // 24 and 25 bonds: 8/(24+25-8) = 8/41 against 7/42.
         {"testosterone/morphine", TESTOSTERONE, MORPHINE, 8, 7, 0.804878, 0.833333},
         // 25 and 25 bonds: 11/(50-11) = 11/39 against 10/40.
         {"morphine/penicillinG", MORPHINE, PENICILLIN_G, 11, 10, 0.717949, 0.750000},
         // 25 and 24 bonds: 5/(49-5) = 5/44 against 4/45.
         {"penicillinG/testosterone", PENICILLIN_G, TESTOSTERONE, 5, 4, 0.886364, 0.911111},
-    };
+    }};
 
     for (const Case& test_case : cases) {
         SCOPED_TRACE(test_case.name);
@@ -524,7 +522,7 @@ TEST_F(MCSComparisonTest, LooseMatchesAcrossAromaticity) {
     // Benzene (6 bonds) against cyclohexane (6). Loose leaves bonds
     // unconstrained, so the whole ring matches: c = 6, similarity 6/6.
     MCSOptions loose;
-    loose.match_level = MCSMatchLevel::Loose;
+    loose.match_level = MCSMatchLevel::LOOSE;
     MCSComparison loose_comparison(pair_of(BENZENE, CYCLOHEXANE), loose);
     EXPECT_NEAR(loose_comparison.Compare(0, 1), 0.000000, 1e-6);
 
@@ -537,7 +535,7 @@ TEST_F(MCSComparisonTest, ExactRequiresSubstitutionPattern) {
     // toluene's substituted ring carbon no longer matches a benzene CH and the
     // match drops from the full ring to c = 4: 4/(6+7-4) = 4/9.
     MCSOptions exact;
-    exact.match_level = MCSMatchLevel::Exact;
+    exact.match_level = MCSMatchLevel::EXACT;
     MCSComparison exact_comparison(pair_of(BENZENE, TOLUENE), exact);
     EXPECT_NEAR(exact_comparison.Compare(0, 1), 0.555556, 1e-6);
 
@@ -554,7 +552,7 @@ TEST_F(MCSComparisonTest, ExhaustiveFindsALargerMatchThanApproximate) {
     EXPECT_NEAR(approximate.Compare(0, 1), 0.605263, 1e-6);
 
     MCSOptions exhaustive;
-    exhaustive.search_mode = MCSSearchMode::Exhaustive;
+    exhaustive.search_mode = MCSSearchMode::EXHAUSTIVE;
     MCSComparison exhaustive_comparison(pair_of(SUCROSE, MACROLIDE), exhaustive);
     EXPECT_NEAR(exhaustive_comparison.Compare(0, 1), 0.527778, 1e-6);
 }
@@ -579,8 +577,8 @@ TEST_F(MCSComparisonTest, HydrogenRepresentationDoesNotChangeTheScore) {
     auto explicit_benzene = from_smiles(BENZENE, "explicit");
     OEChem::OEAddExplicitHydrogens(*explicit_benzene);
     ASSERT_GT(explicit_benzene->NumBonds(), 6u);
-    std::vector<std::shared_ptr<OEChem::OEMol>> with_hydrogens = {
-        from_smiles(BENZENE, "plain"), explicit_benzene};
+    std::vector<std::shared_ptr<OEChem::OEMol>> with_hydrogens = {from_smiles(BENZENE, "plain"),
+                                                                  explicit_benzene};
     MCSComparison hydrogen_comparison(with_hydrogens);
     EXPECT_NEAR(hydrogen_comparison.Compare(0, 1), 0.000000, 1e-6);
 

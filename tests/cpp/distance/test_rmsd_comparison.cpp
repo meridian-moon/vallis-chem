@@ -1,16 +1,17 @@
+#include <gtest/gtest.h>
+#include <oechem.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <string>
 #include <utility>
-#include <gtest/gtest.h>
-#include <oechem.h>
-#include "oecluster/Error.h"
-#include "oecluster/PDist.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/comparisons/RMSDComparison.h"
+#include "vallis/chem/distance/error.h"
+#include "vallis/chem/distance/pdist.h"
+#include "vallis/chem/distance/rmsd_comparison.h"
+#include "vallis/chem/distance/storage.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
 
 namespace {
 
@@ -21,10 +22,10 @@ std::shared_ptr<OEChem::OEMol> make_shifted(const char* smiles, double shift) {
     OEChem::OESmilesToMol(*mol, smiles);
     OEChem::OEGenerate2DCoordinates(*mol);
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol->GetAtoms(); atom; ++atom) {
-        float coords[3] = {0.0f, 0.0f, 0.0f};
-        mol->GetCoords(atom, coords);
+        std::array<float, 3> coords = {0.0f, 0.0f, 0.0f};
+        mol->GetCoords(atom, coords.data());
         coords[0] += static_cast<float>(shift);
-        mol->SetCoords(atom, coords);
+        mol->SetCoords(atom, coords.data());
     }
     return mol;
 }
@@ -42,9 +43,9 @@ std::vector<unsigned int> element_sequence(const OEChem::OEMol& mol) {
 /// Each atom's position in ``GetAtoms()`` iteration order, keyed by pointer.
 /// ``GetIdx()`` is deliberately not used: it can carry gaps, so it is not the
 /// same numbering the comparison matches atoms on.
-std::map<const OEChem::OEAtomBase*, size_t> atom_positions(const OEChem::OEMol& mol) {
-    std::map<const OEChem::OEAtomBase*, size_t> positions;
-    size_t position = 0;
+std::map<const OEChem::OEAtomBase*, std::size_t> atom_positions(const OEChem::OEMol& mol) {
+    std::map<const OEChem::OEAtomBase*, std::size_t> positions;
+    std::size_t position = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom, ++position) {
         positions[&*atom] = position;
     }
@@ -55,9 +56,9 @@ std::map<const OEChem::OEAtomBase*, size_t> atom_positions(const OEChem::OEMol& 
 /// off. Two molecules can agree on every count, every element and the canonical
 /// SMILES and still disagree here, and that disagreement is precisely what makes
 /// index-matched RMSD measure the wrong pairs of atoms.
-std::vector<size_t> hydrogen_parent_sequence(const OEChem::OEMol& mol) {
-    const std::map<const OEChem::OEAtomBase*, size_t> positions = atom_positions(mol);
-    std::vector<size_t> parents;
+std::vector<std::size_t> hydrogen_parent_sequence(const OEChem::OEMol& mol) {
+    const std::map<const OEChem::OEAtomBase*, std::size_t> positions = atom_positions(mol);
+    std::vector<std::size_t> parents;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (atom->GetAtomicNum() != 1) {
             continue;
@@ -73,18 +74,18 @@ std::vector<size_t> hydrogen_parent_sequence(const OEChem::OEMol& mol) {
 /// the set is narrowed to bonds between two heavy atoms, mirroring the subset
 /// the comparison scores, so a test can show a pair differing on one of the two
 /// sets while agreeing on the other.
-std::vector<std::pair<size_t, size_t>> bond_endpoints(const OEChem::OEMol& mol,
-                                                      bool heavy_only = false) {
-    const std::map<const OEChem::OEAtomBase*, size_t> positions = atom_positions(mol);
-    std::vector<std::pair<size_t, size_t>> endpoints;
+std::vector<std::pair<std::size_t, std::size_t>> bond_endpoints(const OEChem::OEMol& mol,
+                                                                bool heavy_only = false) {
+    const std::map<const OEChem::OEAtomBase*, std::size_t> positions = atom_positions(mol);
+    std::vector<std::pair<std::size_t, std::size_t>> endpoints;
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         if (heavy_only &&
             (bond->GetBgn()->GetAtomicNum() == 1 || bond->GetEnd()->GetAtomicNum() == 1)) {
             continue;
         }
-        const size_t begin = positions.at(bond->GetBgn());
-        const size_t end = positions.at(bond->GetEnd());
-        endpoints.push_back(std::make_pair(std::min(begin, end), std::max(begin, end)));
+        const std::size_t begin = positions.at(bond->GetBgn());
+        const std::size_t end = positions.at(bond->GetEnd());
+        endpoints.emplace_back(std::min(begin, end), std::max(begin, end));
     }
     std::sort(endpoints.begin(), endpoints.end());
     return endpoints;
@@ -93,12 +94,11 @@ std::vector<std::pair<size_t, size_t>> bond_endpoints(const OEChem::OEMol& mol,
 /// Every bond as (begin position, end position) in the direction it was created,
 /// sorted. Two molecules that bond the same pairs can still disagree here, and
 /// that disagreement must not be mistaken for a different atom ordering.
-std::vector<std::pair<size_t, size_t>> directed_bond_endpoints(const OEChem::OEMol& mol) {
-    const std::map<const OEChem::OEAtomBase*, size_t> positions = atom_positions(mol);
-    std::vector<std::pair<size_t, size_t>> endpoints;
+std::vector<std::pair<std::size_t, std::size_t>> directed_bond_endpoints(const OEChem::OEMol& mol) {
+    const std::map<const OEChem::OEAtomBase*, std::size_t> positions = atom_positions(mol);
+    std::vector<std::pair<std::size_t, std::size_t>> endpoints;
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
-        endpoints.push_back(
-            std::make_pair(positions.at(bond->GetBgn()), positions.at(bond->GetEnd())));
+        endpoints.emplace_back(positions.at(bond->GetBgn()), positions.at(bond->GetEnd()));
     }
     std::sort(endpoints.begin(), endpoints.end());
     return endpoints;
@@ -130,14 +130,14 @@ std::vector<std::shared_ptr<OEChem::OEMol>> make_reversed_hydrogen_ethanols() {
             heavy.push_back(&*atom);
         }
     }
-    std::map<const OEChem::OEAtomBase*, size_t> heavy_position;
-    for (size_t i = 0; i < heavy.size(); ++i) {
+    std::map<const OEChem::OEAtomBase*, std::size_t> heavy_position;
+    for (std::size_t i = 0; i < heavy.size(); ++i) {
         heavy_position[heavy[i]] = i;
     }
 
     struct Hydrogen {
-        size_t parent;
-        float coords[3];
+        std::size_t parent;
+        std::array<float, 3> coords{};
     };
     std::vector<Hydrogen> hydrogens;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = reference.GetAtoms(); atom; ++atom) {
@@ -147,7 +147,7 @@ std::vector<std::shared_ptr<OEChem::OEMol>> make_reversed_hydrogen_ethanols() {
         OESystem::OEIter<OEChem::OEAtomBase> neighbor = atom->GetAtoms();
         Hydrogen hydrogen;
         hydrogen.parent = heavy_position.at(&*neighbor);
-        reference.GetCoords(&*atom, hydrogen.coords);
+        reference.GetCoords(&*atom, hydrogen.coords.data());
         hydrogens.push_back(hydrogen);
     }
 
@@ -155,26 +155,25 @@ std::vector<std::shared_ptr<OEChem::OEMol>> make_reversed_hydrogen_ethanols() {
     for (int reversed = 0; reversed < 2; ++reversed) {
         auto mol = std::make_shared<OEChem::OEMol>();
         std::vector<OEChem::OEAtomBase*> made;
-        for (size_t i = 0; i < heavy.size(); ++i) {
-            OEChem::OEAtomBase* atom = mol->NewAtom(heavy[i]->GetAtomicNum());
-            float coords[3] = {0.0f, 0.0f, 0.0f};
-            reference.GetCoords(heavy[i], coords);
-            mol->SetCoords(atom, coords);
+        for (const OEChem::OEAtomBase* heavy_atom : heavy) {
+            OEChem::OEAtomBase* atom = mol->NewAtom(heavy_atom->GetAtomicNum());
+            std::array<float, 3> coords = {0.0f, 0.0f, 0.0f};
+            reference.GetCoords(heavy_atom, coords.data());
+            mol->SetCoords(atom, coords.data());
             made.push_back(atom);
         }
-        for (size_t i = 0; i < heavy.size(); ++i) {
-            for (size_t j = i + 1; j < heavy.size(); ++j) {
+        for (std::size_t i = 0; i < heavy.size(); ++i) {
+            for (std::size_t j = i + 1; j < heavy.size(); ++j) {
                 const OEChem::OEBondBase* bond = reference.GetBond(heavy[i], heavy[j]);
                 if (bond != nullptr) {
                     mol->NewBond(made[i], made[j], bond->GetOrder());
                 }
             }
         }
-        for (size_t k = 0; k < hydrogens.size(); ++k) {
-            const Hydrogen& hydrogen =
-                hydrogens[reversed ? hydrogens.size() - 1 - k : k];
+        for (std::size_t k = 0; k < hydrogens.size(); ++k) {
+            const Hydrogen& hydrogen = hydrogens[reversed ? hydrogens.size() - 1 - k : k];
             OEChem::OEAtomBase* atom = mol->NewAtom(1);
-            mol->SetCoords(atom, hydrogen.coords);
+            mol->SetCoords(atom, hydrogen.coords.data());
             mol->NewBond(made[hydrogen.parent], atom, 1);
         }
         mol->SetDimension(reference.GetDimension());
@@ -187,8 +186,8 @@ std::vector<float> all_coords(const std::vector<std::shared_ptr<OEChem::OEMol>>&
     std::vector<float> flat;
     for (const auto& mol : mols) {
         for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol->GetAtoms(); atom; ++atom) {
-            float coords[3] = {0.0f, 0.0f, 0.0f};
-            mol->GetCoords(atom, coords);
+            std::array<float, 3> coords = {0.0f, 0.0f, 0.0f};
+            mol->GetCoords(atom, coords.data());
             flat.push_back(coords[0]);
             flat.push_back(coords[1]);
             flat.push_back(coords[2]);
@@ -197,22 +196,22 @@ std::vector<float> all_coords(const std::vector<std::shared_ptr<OEChem::OEMol>>&
     return flat;
 }
 
-std::vector<double> run_pdist(RMSDComparison& comparison, size_t num_threads) {
+std::vector<double> run_pdist(RMSDComparison& comparison, std::size_t num_threads) {
     DenseStorage storage(comparison.Size());
     PDistOptions options;
     options.num_threads = num_threads;
-    options.chunk_size = 1;  // Force multiple chunks to exercise concurrency.
+    options.chunk_size = 1; // Force multiple chunks to exercise concurrency.
     pdist(comparison, storage, options);
     std::vector<double> values;
-    for (size_t i = 0; i < comparison.Size(); ++i) {
-        for (size_t j = i + 1; j < comparison.Size(); ++j) {
+    for (std::size_t i = 0; i < comparison.Size(); ++i) {
+        for (std::size_t j = i + 1; j < comparison.Size(); ++j) {
             values.push_back(storage.Get(i, j));
         }
     }
     return values;
 }
 
-}  // namespace
+} // namespace
 
 class RMSDComparisonTest : public ::testing::Test {
 protected:
@@ -227,7 +226,7 @@ protected:
 
 TEST_F(RMSDComparisonTest, SelfDistanceIsZero) {
     RMSDComparison comparison(mols_);
-    for (size_t i = 0; i < mols_.size(); ++i) {
+    for (std::size_t i = 0; i < mols_.size(); ++i) {
         EXPECT_NEAR(comparison.Compare(i, i), 0.0, 1e-6);
     }
 }
@@ -250,11 +249,11 @@ TEST_F(RMSDComparisonTest, CompareRefusesAnIndexPastTheEnd) {
 
 TEST_F(RMSDComparisonTest, InFrameRMSDIsTheTranslation) {
     RMSDOptions opts;
-    opts.automorph = false;  // a translated hexagon has cheaper symmetry matches
+    opts.automorph = false; // a translated hexagon has cheaper symmetry matches
     RMSDComparison comparison(mols_, opts);
-    for (size_t i = 0; i < mols_.size(); ++i) {
-        for (size_t j = i + 1; j < mols_.size(); ++j) {
-            const double expected = static_cast<double>(j - i);
+    for (std::size_t i = 0; i < mols_.size(); ++i) {
+        for (std::size_t j = i + 1; j < mols_.size(); ++j) {
+            const auto expected = static_cast<double>(j - i);
             EXPECT_NEAR(comparison.Compare(i, j), expected, 1e-4);
         }
     }
@@ -322,17 +321,17 @@ TEST_F(RMSDComparisonTest, NullMoleculeIsRejected) {
 
 TEST_F(RMSDComparisonTest, FactsAreZeroSelfAndComplete) {
     RMSDComparison comparison(mols_);
-    const GateFacts facts = comparison.Facts();
-    EXPECT_EQ(facts.is_distance, Capability::Yes);
-    EXPECT_EQ(facts.zero_self, Capability::Yes);
+    const Facts facts = comparison.Facts();
+    EXPECT_EQ(facts.is_distance, Capability::YES);
+    EXPECT_EQ(facts.zero_self, Capability::YES);
     // Unknown, not Yes: see the comment on RMSDComparison::Facts.
-    EXPECT_EQ(facts.triangle, Capability::Unknown);
-    EXPECT_EQ(facts.data_integrity, DataIntegrity::Complete);
+    EXPECT_EQ(facts.triangle, Capability::UNKNOWN);
+    EXPECT_EQ(facts.data_integrity, DataIntegrity::COMPLETE);
 }
 
 TEST_F(RMSDComparisonTest, CloneScoresIdentically) {
     RMSDComparison comparison(mols_);
-    const std::unique_ptr<PairwiseComparison> clone = comparison.Clone();
+    const std::unique_ptr<Comparison> clone = comparison.Clone();
     EXPECT_EQ(clone->Size(), comparison.Size());
     EXPECT_NEAR(clone->Compare(0, 2), comparison.Compare(0, 2), 1e-9);
     EXPECT_EQ(clone->ComparisonName(), "rmsd");
@@ -342,8 +341,8 @@ TEST_F(RMSDComparisonTest, NonFiniteCoordinateIsRejected) {
     auto mol_with_nan = make_shifted("c1ccccc1", 0.0);
     // Set a NaN coordinate on the first atom.
     OESystem::OEIter<OEChem::OEAtomBase> atom = mol_with_nan->GetAtoms();
-    float coords[3] = {std::nanf(""), 0.0f, 0.0f};
-    mol_with_nan->SetCoords(atom, coords);
+    std::array<float, 3> coords = {std::nanf(""), 0.0f, 0.0f};
+    mol_with_nan->SetCoords(atom, coords.data());
 
     std::vector<std::shared_ptr<OEChem::OEMol>> with_nan = {mol_with_nan, mols_[0]};
     RMSDComparison comparison(with_nan);
@@ -367,11 +366,11 @@ TEST_F(RMSDComparisonTest, HeavyOnlySkipsHydrogens) {
     // Clone it and displace only the hydrogens.
     auto mol_displaced_h = std::make_shared<OEChem::OEMol>(*mol_original);
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_displaced_h->GetAtoms(); atom; ++atom) {
-        if (atom->GetAtomicNum() == 1) {  // hydrogen
-            float coords[3] = {0.0f, 0.0f, 0.0f};
-            mol_displaced_h->GetCoords(atom, coords);
+        if (atom->GetAtomicNum() == 1) { // hydrogen
+            std::array<float, 3> coords = {0.0f, 0.0f, 0.0f};
+            mol_displaced_h->GetCoords(atom, coords.data());
             coords[0] += 3.0f;
-            mol_displaced_h->SetCoords(atom, coords);
+            mol_displaced_h->SetCoords(atom, coords.data());
         }
     }
 
@@ -439,12 +438,12 @@ TEST_F(RMSDComparisonTest, DifferentAtomOrderingRejectedWithAutomorphOff) {
     mol_a->NewBond(c1_a, c2_a, 1);
     mol_a->NewBond(c2_a, o_a, 1);
     // Manually set coordinates: C at (0,0,0), C at (1,0,0), O at (2,0,0)
-    float origin[3] = {0.0f, 0.0f, 0.0f};
-    float middle[3] = {1.0f, 0.0f, 0.0f};
-    float far_end[3] = {2.0f, 0.0f, 0.0f};
-    mol_a->SetCoords(c1_a, origin);
-    mol_a->SetCoords(c2_a, middle);
-    mol_a->SetCoords(o_a, far_end);
+    std::array<float, 3> origin = {0.0f, 0.0f, 0.0f};
+    std::array<float, 3> middle = {1.0f, 0.0f, 0.0f};
+    std::array<float, 3> far_end = {2.0f, 0.0f, 0.0f};
+    mol_a->SetCoords(c1_a, origin.data());
+    mol_a->SetCoords(c2_a, middle.data());
+    mol_a->SetCoords(o_a, far_end.data());
     mol_a->SetDimension(2);
 
     // mol_b: NewAtom order O, C, C -> [8, 6, 6]
@@ -454,9 +453,9 @@ TEST_F(RMSDComparisonTest, DifferentAtomOrderingRejectedWithAutomorphOff) {
     mol_b->NewBond(c1_b, c2_b, 1);
     mol_b->NewBond(c2_b, o_b, 1);
     // Set the same geometry: O at (2,0,0), C at (0,0,0), C at (1,0,0)
-    mol_b->SetCoords(o_b, far_end);
-    mol_b->SetCoords(c1_b, origin);
-    mol_b->SetCoords(c2_b, middle);
+    mol_b->SetCoords(o_b, far_end.data());
+    mol_b->SetCoords(c1_b, origin.data());
+    mol_b->SetCoords(c2_b, middle.data());
     mol_b->SetDimension(2);
 
     std::vector<std::shared_ptr<OEChem::OEMol>> different_order = {mol_a, mol_b};
@@ -530,10 +529,10 @@ TEST_F(RMSDComparisonTest, MixedHydrogenRepresentationRejectedWhenHeavyOnlyIsFal
     // Displace only the hydrogens.
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_explicit->GetAtoms(); atom; ++atom) {
         if (atom->GetAtomicNum() == 1) {
-            float coords[3] = {0.0f, 0.0f, 0.0f};
-            mol_explicit->GetCoords(atom, coords);
+            std::array<float, 3> coords = {0.0f, 0.0f, 0.0f};
+            mol_explicit->GetCoords(atom, coords.data());
             coords[0] += 3.0f;
-            mol_explicit->SetCoords(atom, coords);
+            mol_explicit->SetCoords(atom, coords.data());
         }
     }
 
@@ -575,12 +574,12 @@ TEST_F(RMSDComparisonTest, TwoDVsThreeDIsRejected) {
     auto o = mol_3d->NewAtom(8);
     mol_3d->NewBond(c1, c2, 1);
     mol_3d->NewBond(c2, o, 1);
-    float coords_c1[3] = {0.0f, 0.0f, 0.0f};
-    float coords_c2[3] = {1.0f, 0.5f, 0.2f};
-    float coords_o[3] = {2.0f, 0.3f, 0.7f};
-    mol_3d->SetCoords(c1, coords_c1);
-    mol_3d->SetCoords(c2, coords_c2);
-    mol_3d->SetCoords(o, coords_o);
+    std::array<float, 3> coords_c1 = {0.0f, 0.0f, 0.0f};
+    std::array<float, 3> coords_c2 = {1.0f, 0.5f, 0.2f};
+    std::array<float, 3> coords_o = {2.0f, 0.3f, 0.7f};
+    mol_3d->SetCoords(c1, coords_c1.data());
+    mol_3d->SetCoords(c2, coords_c2.data());
+    mol_3d->SetCoords(o, coords_o.data());
     mol_3d->SetDimension(3);
 
     std::vector<std::shared_ptr<OEChem::OEMol>> mixed_dim = {mol_2d, mol_3d};
@@ -603,10 +602,10 @@ TEST_F(RMSDComparisonTest, AtomCountChangeAfterConstructionDoesNotChangeTheScore
     auto mol_mutated = std::make_shared<OEChem::OEMol>(*mol_stable);
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_mutated->GetAtoms(); atom; ++atom) {
         if (atom->GetAtomicNum() == 1) {
-            float coords[3] = {0.0f, 0.0f, 0.0f};
-            mol_mutated->GetCoords(atom, coords);
+            std::array<float, 3> coords = {0.0f, 0.0f, 0.0f};
+            mol_mutated->GetCoords(atom, coords.data());
             coords[0] += 3.0f;
-            mol_mutated->SetCoords(atom, coords);
+            mol_mutated->SetCoords(atom, coords.data());
         }
     }
 
@@ -644,10 +643,10 @@ TEST_F(RMSDComparisonTest, DimensionChangeAfterConstructionDoesNotChangeTheScore
     // Re-embedding one item out of the plane reaches the 2D-versus-3D state the
     // constructor rejects, and would silently change the measured distance.
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_mutated->GetAtoms(); atom; ++atom) {
-        float coords[3] = {0.0f, 0.0f, 0.0f};
-        mol_mutated->GetCoords(atom, coords);
+        std::array<float, 3> coords = {0.0f, 0.0f, 0.0f};
+        mol_mutated->GetCoords(atom, coords.data());
         coords[2] += 2.0f;
-        mol_mutated->SetCoords(atom, coords);
+        mol_mutated->SetCoords(atom, coords.data());
     }
     mol_mutated->SetDimension(3);
     ASSERT_EQ(mol_mutated->GetDimension(), 3u);
@@ -771,12 +770,13 @@ TEST_F(RMSDComparisonTest, HeavyBondGraphMismatchRejectedWhenHeavyOnly) {
     // 0.707 where the truth is 0.0.
     auto mol_a = std::make_shared<OEChem::OEMol>();
     auto mol_b = std::make_shared<OEChem::OEMol>();
-    float x0[3] = {0.0f, 0.0f, 0.0f};
-    float x1[3] = {1.0f, 0.0f, 0.0f};
-    float x2[3] = {2.0f, 0.0f, 0.0f};
-    float x3[3] = {3.0f, 0.0f, 0.0f};
+    std::array<float, 3> x0 = {0.0f, 0.0f, 0.0f};
+    std::array<float, 3> x1 = {1.0f, 0.0f, 0.0f};
+    std::array<float, 3> x2 = {2.0f, 0.0f, 0.0f};
+    std::array<float, 3> x3 = {3.0f, 0.0f, 0.0f};
 
     std::vector<OEChem::OEAtomBase*> a;
+    a.reserve(4);
     for (int i = 0; i < 3; ++i) {
         a.push_back(mol_a->NewAtom(6));
     }
@@ -784,16 +784,17 @@ TEST_F(RMSDComparisonTest, HeavyBondGraphMismatchRejectedWhenHeavyOnly) {
     mol_a->NewBond(a[0], a[1], 1);
     mol_a->NewBond(a[1], a[2], 1);
     mol_a->NewBond(a[2], a[3], 1);
-    mol_a->SetCoords(a[0], x0);
-    mol_a->SetCoords(a[1], x1);
-    mol_a->SetCoords(a[2], x2);
-    mol_a->SetCoords(a[3], x3);
+    mol_a->SetCoords(a[0], x0.data());
+    mol_a->SetCoords(a[1], x1.data());
+    mol_a->SetCoords(a[2], x2.data());
+    mol_a->SetCoords(a[3], x3.data());
     mol_a->SetDimension(2);
     // Hand-built atoms carry no implicit hydrogens, which would leave the canonical
     // SMILES as [C][C][C][O] rather than the propanol the fixture is meant to be.
     OEChem::OEAssignImplicitHydrogens(*mol_a);
 
     std::vector<OEChem::OEAtomBase*> b;
+    b.reserve(4);
     for (int i = 0; i < 3; ++i) {
         b.push_back(mol_b->NewAtom(6));
     }
@@ -803,10 +804,10 @@ TEST_F(RMSDComparisonTest, HeavyBondGraphMismatchRejectedWhenHeavyOnly) {
     mol_b->NewBond(b[2], b[3], 1);
     // The chain runs 1-0-2-3, so the same four points carry the same molecule with
     // indices 0 and 1 exchanged.
-    mol_b->SetCoords(b[1], x0);
-    mol_b->SetCoords(b[0], x1);
-    mol_b->SetCoords(b[2], x2);
-    mol_b->SetCoords(b[3], x3);
+    mol_b->SetCoords(b[1], x0.data());
+    mol_b->SetCoords(b[0], x1.data());
+    mol_b->SetCoords(b[2], x2.data());
+    mol_b->SetCoords(b[3], x3.data());
     mol_b->SetDimension(2);
     OEChem::OEAssignImplicitHydrogens(*mol_b);
 
@@ -865,28 +866,28 @@ TEST_F(RMSDComparisonTest, ReversedBondDirectionAcceptedWithAutomorphOff) {
     // bond comparison must not read it as two.
     auto mol_a = std::make_shared<OEChem::OEMol>();
     auto mol_b = std::make_shared<OEChem::OEMol>();
-    float origin[3] = {0.0f, 0.0f, 0.0f};
-    float middle[3] = {1.0f, 0.0f, 0.0f};
-    float far_end[3] = {2.0f, 0.0f, 0.0f};
+    std::array<float, 3> origin = {0.0f, 0.0f, 0.0f};
+    std::array<float, 3> middle = {1.0f, 0.0f, 0.0f};
+    std::array<float, 3> far_end = {2.0f, 0.0f, 0.0f};
 
     auto c1_a = mol_a->NewAtom(6);
     auto c2_a = mol_a->NewAtom(6);
     auto o_a = mol_a->NewAtom(8);
     mol_a->NewBond(c1_a, c2_a, 1);
     mol_a->NewBond(c2_a, o_a, 1);
-    mol_a->SetCoords(c1_a, origin);
-    mol_a->SetCoords(c2_a, middle);
-    mol_a->SetCoords(o_a, far_end);
+    mol_a->SetCoords(c1_a, origin.data());
+    mol_a->SetCoords(c2_a, middle.data());
+    mol_a->SetCoords(o_a, far_end.data());
     mol_a->SetDimension(2);
 
     auto c1_b = mol_b->NewAtom(6);
     auto c2_b = mol_b->NewAtom(6);
     auto o_b = mol_b->NewAtom(8);
-    mol_b->NewBond(c2_b, c1_b, 1);  // the same two bonds, recorded end-to-begin
+    mol_b->NewBond(c2_b, c1_b, 1); // the same two bonds, recorded end-to-begin
     mol_b->NewBond(o_b, c2_b, 1);
-    mol_b->SetCoords(c1_b, origin);
-    mol_b->SetCoords(c2_b, middle);
-    mol_b->SetCoords(o_b, far_end);
+    mol_b->SetCoords(c1_b, origin.data());
+    mol_b->SetCoords(c2_b, middle.data());
+    mol_b->SetCoords(o_b, far_end.data());
     mol_b->SetDimension(2);
 
     // Guard the fixture: the directions really are opposite, so a comparison that
@@ -907,11 +908,11 @@ TEST_F(RMSDComparisonTest, RepeatedScoringReturnsTheSameValues) {
     RMSDOptions opts;
     opts.heavy_only = false;
     RMSDComparison comparison(mols_, opts);
-    std::vector<double> passes[2];
-    for (size_t pass = 0; pass < 2; ++pass) {
-        for (size_t i = 0; i < mols_.size(); ++i) {
-            for (size_t j = i; j < mols_.size(); ++j) {
-                passes[pass].push_back(comparison.Compare(i, j));
+    std::array<std::vector<double>, 2> passes;
+    for (std::vector<double>& pass : passes) {
+        for (std::size_t i = 0; i < mols_.size(); ++i) {
+            for (std::size_t j = i; j < mols_.size(); ++j) {
+                pass.push_back(comparison.Compare(i, j));
             }
         }
     }

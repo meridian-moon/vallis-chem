@@ -1,19 +1,26 @@
 /**
- * @file RMSDComparison.cpp
+ * @file rmsd_comparison.cpp
  * @brief Implementation of coordinate RMSD comparison.
  */
 
-#include "oecluster/comparisons/RMSDComparison.h"
+#include "vallis/chem/distance/rmsd_comparison.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <map>
+#include <memory>
+#include <string>
 #include <utility>
-#include <oechem.h>
-#include "IndexRange.h"
-#include "oecluster/Error.h"
+#include <vector>
 
-namespace OECluster {
+#include <oechem.h>
+
+#include "index_range.h"
+#include "vallis/chem/distance/error.h"
+#include "vallis/chem/distance/facts.h"
+
+namespace vallis::chem::distance {
 
 namespace {
 
@@ -62,13 +69,13 @@ std::vector<IndexedBond> indexed_bonds(const OEChem::OEMol& mol, bool heavy_only
         // position 0 would make this correctness guard quietly wrong.
         const unsigned int begin = positions.at(bond->GetBgn());
         const unsigned int end = positions.at(bond->GetEnd());
-        bonds.push_back(IndexedBond(std::min(begin, end), std::max(begin, end)));
+        bonds.emplace_back(std::min(begin, end), std::max(begin, end));
     }
     std::sort(bonds.begin(), bonds.end());
     return bonds;
 }
 
-}  // namespace
+} // namespace
 
 struct RMSDComparison::SharedData {
     /// The comparison's own copies of the caller's molecules; see the class
@@ -81,7 +88,7 @@ RMSDComparison::~RMSDComparison() = default;
 RMSDComparison::RMSDComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>& mols,
                                const Options& opts)
     : opts_(opts) {
-    for (size_t i = 0; i < mols.size(); ++i) {
+    for (std::size_t i = 0; i < mols.size(); ++i) {
         if (!mols[i]) {
             throw ComparisonError("RMSDComparison received null molecule pointer at index " +
                                   std::to_string(i));
@@ -101,7 +108,7 @@ RMSDComparison::RMSDComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
     }
     const std::vector<std::shared_ptr<const OEChem::OEMol>>& owned = shared->mols;
 
-    for (size_t i = 0; i < owned.size(); ++i) {
+    for (std::size_t i = 0; i < owned.size(); ++i) {
         if (owned[i]->GetDimension() == 0) {
             throw ComparisonError(
                 "RMSDComparison received molecule at index " + std::to_string(i) +
@@ -114,7 +121,7 @@ RMSDComparison::RMSDComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
     // not a meaningful comparison.
     if (!owned.empty()) {
         const unsigned int reference_dim = owned[0]->GetDimension();
-        for (size_t i = 1; i < owned.size(); ++i) {
+        for (std::size_t i = 1; i < owned.size(); ++i) {
             if (owned[i]->GetDimension() != reference_dim) {
                 throw ComparisonError(
                     "RMSDComparison received molecules with differing dimensions: item 0 has " +
@@ -129,13 +136,17 @@ RMSDComparison::RMSDComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
     // mismatch is a property of the input set, not of a pair.
     if (!owned.empty()) {
         const std::string reference = OEChem::OEMolToSmiles(*owned[0]);
-        for (size_t i = 1; i < owned.size(); ++i) {
+        for (std::size_t i = 1; i < owned.size(); ++i) {
             const std::string candidate = OEChem::OEMolToSmiles(*owned[i]);
             if (candidate != reference) {
-                throw ComparisonError(
+                std::string message =
                     "RMSD requires every molecule to share one topology, but item " +
-                    std::to_string(i) + " ('" + candidate + "') differs from item 0 ('" +
-                    reference + "'). Use the 'rocs' comparison for cross-ligand 3D similarity");
+                    std::to_string(i) + " ('";
+                message += candidate;
+                message += "') differs from item 0 ('";
+                message += reference;
+                message += "'). Use the 'rocs' comparison for cross-ligand 3D similarity";
+                throw ComparisonError(message);
             }
         }
 
@@ -145,7 +156,7 @@ RMSDComparison::RMSDComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
         // counts imply equal hydrogen counts.
         if (!opts.automorph || !opts.heavy_only) {
             const unsigned int reference_count = owned[0]->NumAtoms();
-            for (size_t i = 1; i < owned.size(); ++i) {
+            for (std::size_t i = 1; i < owned.size(); ++i) {
                 if (owned[i]->NumAtoms() != reference_count) {
                     if (!opts.automorph) {
                         throw ComparisonError(
@@ -168,10 +179,11 @@ RMSDComparison::RMSDComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
             // With automorph=false, additionally require element-at-index uniformity.
             // Counts are already known equal, so indexing to reference_count is safe.
             if (!opts.automorph) {
-                for (size_t i = 1; i < owned.size(); ++i) {
+                for (std::size_t i = 1; i < owned.size(); ++i) {
                     OESystem::OEIter<OEChem::OEAtomBase> ref_atom = owned[0]->GetAtoms();
                     OESystem::OEIter<OEChem::OEAtomBase> cand_atom = owned[i]->GetAtoms();
-                    for (unsigned int idx = 0; idx < reference_count; ++idx, ++ref_atom, ++cand_atom) {
+                    for (unsigned int idx = 0; idx < reference_count;
+                         ++idx, ++ref_atom, ++cand_atom) {
                         if (ref_atom->GetAtomicNum() != cand_atom->GetAtomicNum()) {
                             throw ComparisonError(
                                 "With automorph=false, atoms are matched by index, but item " +
@@ -220,15 +232,14 @@ RMSDComparison::RMSDComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
                 // refusal on input two writers can easily produce from one molecule.
                 const std::vector<IndexedBond> reference_bonds =
                     indexed_bonds(*owned[0], opts.heavy_only);
-                for (size_t i = 1; i < owned.size(); ++i) {
+                for (std::size_t i = 1; i < owned.size(); ++i) {
                     const std::vector<IndexedBond> candidate_bonds =
                         indexed_bonds(*owned[i], opts.heavy_only);
                     if (candidate_bonds.size() != reference_bonds.size()) {
                         throw ComparisonError(
                             "With automorph=false, atoms are matched by index, but item " +
-                            std::to_string(i) + " has " +
-                            std::to_string(candidate_bonds.size()) + " bonds while item 0 has " +
-                            std::to_string(reference_bonds.size()) +
+                            std::to_string(i) + " has " + std::to_string(candidate_bonds.size()) +
+                            " bonds while item 0 has " + std::to_string(reference_bonds.size()) +
                             "; the items must share one atom ordering. Use automorph=true "
                             "for symmetry-aware matching");
                     }
@@ -254,14 +265,14 @@ RMSDComparison::RMSDComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
 RMSDComparison::RMSDComparison(std::shared_ptr<const SharedData> shared, const Options& opts)
     : shared_(std::move(shared)), opts_(opts) {}
 
-double RMSDComparison::Compare(size_t i, size_t j) {
+double RMSDComparison::Compare(std::size_t i, std::size_t j) {
     detail::check_compare_index_range("RMSDComparison", i, j, shared_->mols.size());
 
-    const double value = OEChem::OERMSD(*shared_->mols[i], *shared_->mols[j],
-                                        opts_.automorph, opts_.heavy_only, opts_.overlay);
+    const double value = OEChem::OERMSD(*shared_->mols[i], *shared_->mols[j], opts_.automorph,
+                                        opts_.heavy_only, opts_.overlay);
     if (!std::isfinite(value)) {
-        throw ComparisonError("OERMSD returned a non-finite value for items " +
-                              std::to_string(i) + " and " + std::to_string(j) +
+        throw ComparisonError("OERMSD returned a non-finite value for items " + std::to_string(i) +
+                              " and " + std::to_string(j) +
                               "; at least one of them carries a non-finite coordinate");
     }
     // -1.0 is OERMSD's documented atom-matching failure sentinel. The constructor's
@@ -279,41 +290,35 @@ double RMSDComparison::Compare(size_t i, size_t j) {
     return value;
 }
 
-std::unique_ptr<PairwiseComparison> RMSDComparison::Clone() const {
-    return std::unique_ptr<PairwiseComparison>(new RMSDComparison(shared_, opts_));
+std::unique_ptr<Comparison> RMSDComparison::Clone() const {
+    return std::unique_ptr<Comparison>(new RMSDComparison(shared_, opts_));
 }
 
-size_t RMSDComparison::Size() const {
-    return shared_->mols.size();
-}
+std::size_t RMSDComparison::Size() const { return shared_->mols.size(); }
 
-std::string RMSDComparison::ComparisonName() const {
-    return "rmsd";
-}
+std::string RMSDComparison::ComparisonName() const { return "rmsd"; }
 
-GateFacts RMSDComparison::Facts() const {
-    GateFacts facts;
+distance::Facts RMSDComparison::Facts() const {
+    distance::Facts facts;
     // RMSD has no similarity form: every option combination returns a
     // displacement in angstroms, so the orientation is unconditional.
-    facts.is_distance = Capability::Yes;
+    facts.is_distance = Capability::YES;
     // Zero self-distance is structural: a molecule against itself has zero
     // displacement under every combination of the options.
-    facts.zero_self = Capability::Yes;
-    // The triangle inequality is deliberately Unknown rather than Yes. In a
+    facts.zero_self = Capability::YES;
+    // The triangle inequality is deliberately UNKNOWN rather than YES. In a
     // fixed frame RMSD is a Euclidean distance scaled by 1/sqrt(N), and a
     // minimum taken over a group acting by isometries -- the automorphism group
     // or SE(3) -- is a quotient metric, so the inequality would hold for the
     // exact minimum. But OERMSD is not documented to attain that minimum: its
     // automorphism search is not stated to be exhaustive, and an approximate
-    // minimum breaks the quotient argument. Unknown is permissive at the gate,
+    // minimum breaks the quotient argument. UNKNOWN is permissive at the gate,
     // so this costs no caller anything and claims only what is proven.
-    facts.triangle = Capability::Unknown;
-    facts.data_integrity = DataIntegrity::Complete;
+    facts.triangle = Capability::UNKNOWN;
+    facts.data_integrity = DataIntegrity::COMPLETE;
     return facts;
 }
 
-bool RMSDComparison::IsRepeatable() const {
-    return true;
-}
+bool RMSDComparison::IsRepeatable() const { return true; }
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
