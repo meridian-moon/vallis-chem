@@ -98,7 +98,7 @@ std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& sphe
     }
     for (std::size_t i = 0; i < spheres.size(); ++i) {
         // Its square would give a plausible area.
-        if (spheres[i].radius < 0.0) {
+        if (std::isfinite(spheres[i].radius) && spheres[i].radius < 0.0) {
             throw std::invalid_argument(
                 "solvent_accessible_areas got a negative radius for sphere " + std::to_string(i));
         }
@@ -132,7 +132,7 @@ std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& sphe
     if (max_expanded <= 0.0) {
         max_expanded = 1.0;
     }
-    if (!std::isfinite(4.0 * max_expanded * max_expanded)) {
+    if (!std::isfinite(4.0 * PI * max_expanded * max_expanded)) {
         throw std::invalid_argument(
             "solvent_accessible_areas got a radius that is too large to compute with");
     }

@@ -151,10 +151,15 @@ TEST(SolventAccessibleAreas, RefusesBadInput) {
     // Refused although the sphere is not a target; a radius that is not finite is no error.
     EXPECT_THROW(solvent_accessible_areas({spheres[0], {{9.0, 0.0, 0.0}, -3.0, ' '}}, {0}, 1.4),
                  std::invalid_argument);
-    EXPECT_THROW(solvent_accessible_areas({{{0.0, 0.0, 0.0}, 1e200, ' '}}, {0}, 1.4),
-                 std::invalid_argument);
-    EXPECT_TRUE(std::isnan(
-        solvent_accessible_areas({{{0.0, 0.0, 0.0}, NOT_A_NUMBER, ' '}}, {0}, 1.4).at(0)));
+    for (const double radius : {4e153, 1e200}) {
+        EXPECT_THROW(solvent_accessible_areas({{{0.0, 0.0, 0.0}, radius, ' '}}, {0}, 0.0),
+                     std::invalid_argument)
+            << radius;
+    }
+    for (const double radius : {NOT_A_NUMBER, INF, -INF}) {
+        const auto areas = solvent_accessible_areas({{{0.0, 0.0, 0.0}, radius, ' '}}, {0}, 1.4);
+        EXPECT_TRUE(std::isnan(areas.at(0))) << radius;
+    }
 
     const auto areas = solvent_accessible_areas(spheres, {0}, 0.0);
     ASSERT_EQ(areas.size(), 1U);
