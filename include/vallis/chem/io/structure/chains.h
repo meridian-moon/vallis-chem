@@ -15,7 +15,8 @@ namespace vallis::chem::io::structure {
 ///
 /// Chains are author chains (``auth_asym_id``) and compare whole, by case too. A chain is known
 /// when it has atoms or a header record names it, so one that only SEQRES and REMARK 465 name can
-/// be renamed. Atoms without a chain have the id "". All names apply at once, so
+/// be renamed. Atoms without a chain have the id "", and so has that chain in Entity::strand_ids
+/// and AssemblyGen::chains, where a PDB file says NULL. All names apply at once, so
 /// ``{{"A", "B"}, {"B", "A"}}`` swaps two chains. An empty map, and names that map to themselves,
 /// change nothing.
 ///
@@ -30,7 +31,9 @@ namespace vallis::chem::io::structure {
 /// - the items of Structure::extra_items and the rows of Structure::extra_rows that name an author
 ///   chain, lists such as ``_entity_poly.pdbx_strand_id`` included;
 /// - HET records kept verbatim in Structure::extra_pdb_records. Their column has one character, so
-///   they get the first of a longer name, which no later call takes for the whole name;
+///   they get the first of a longer name. A later call takes it for the longer name, unless there
+///   is a chain that has just this character for its id. Where several longer names start with it,
+///   the record is of the chain whose atoms have the residue, else of the first by name;
 /// - ``_pdbx_branch_scheme`` in Structure::extra_categories: the ``pdb_asym_id`` of a sugar with
 ///   atoms, and its ``auth_asym_id`` when the row names the sugar by that too. Any other
 ///   ``auth_asym_id`` is the depositor's name and stays;
@@ -48,17 +51,18 @@ namespace vallis::chem::io::structure {
 /// - the other records of Structure::extra_pdb_records. A record family that the PDB reader could
 ///   not decode is there, whole, instead of in the model.
 ///
-/// An mmCIF file holds a chain id of any length. A PDB file has one column for it: to_pdb_records
-/// writes the first character of a longer name in the records that name residues, without a word,
-/// and leaves the SEQRES records of such a chain out. COMPND and REMARK 350 have the whole name.
+/// An mmCIF file holds a chain id of any length. A PDB record has one column for it, so
+/// to_pdb_records leaves out the records that name a chain with a longer id. COMPND and REMARK 350,
+/// which list ids, have it.
 ///
 /// \param s The structure to change.
 /// \param names New ids by old ones.
 /// \throws std::invalid_argument when \p s has no chain of one of the old ids, also one that maps
 /// to
-///     itself; when a new id is empty or has a comma, a colon, a quotation mark or white space; or
-///     when two chains would have one id, which includes a chain that \p names does not list. \p s
-///     is unchanged after a throw.
+///     itself; when a new id is empty or has a comma, a colon, a semicolon, a quotation mark or
+///     white space; when a new id is ``NULL`` and a chain without an id stays; or when two chains
+///     would have one id, which includes a chain that \p names does not list. \p s is unchanged
+///     after a throw.
 void rename_chains(Structure& s, const std::map<std::string, std::string>& names);
 
 /// \brief Remove chains from \p s, with the header records that name them.
@@ -78,8 +82,10 @@ void rename_chains(Structure& s, const std::map<std::string, std::string>& names
 ///
 /// Of the rest of the header,
 ///
-/// - an entity loses the chain, and goes with the rows of Structure::extra_items and
-///   Structure::extra_rows about it when no chain and no residue of it is left. A
+/// - an entity loses the chain, and goes when no chain and no residue of it is left, with what is
+///   kept about it: its Structure::extra_items, and the rows of Structure::extra_rows and
+///   Structure::extra_categories whose ``entity_id`` names it. A category that names entities by
+///   another item, such as ``_em_entity_assembly.entity_id_list``, keeps its rows. A
 ///   ``_entity.pdbx_number_of_molecules`` that counted its molecules counts those left. The other
 ///   entities keep their ids;
 /// - an assembly loses the chain (REMARK 350, ``_pdbx_struct_assembly_gen``), and goes when none is

@@ -20,7 +20,8 @@ std::string joined(std::initializer_list<std::string_view> texts) {
 /// True for a name that a list, a selection or a file could not hold as one word.
 bool is_refused(const std::string& name) {
     return std::any_of(name.begin(), name.end(), [](unsigned char c) {
-        return c == ',' || c == ':' || c == '\'' || c == '"' || std::isspace(c) != 0;
+        // A semicolon ends a token of COMPND, which lists the chains.
+        return c == ',' || c == ':' || c == ';' || c == '\'' || c == '"' || std::isspace(c) != 0;
     });
 }
 
@@ -41,9 +42,9 @@ std::map<std::string, std::string> changed_chain_names(
                     joined({function, ": the new name of chain '", from, "' is empty"}));
             }
             if (is_refused(to)) {
-                throw std::invalid_argument(
-                    joined({function, ": the new name '", to, "' of chain '", from,
-                            "' has a comma, a colon, a quotation mark or white space"}));
+                throw std::invalid_argument(joined(
+                    {function, ": the new name '", to, "' of chain '", from,
+                     "' has a comma, a colon, a semicolon, a quotation mark or white space"}));
             }
             changed.emplace(from, to);
         }

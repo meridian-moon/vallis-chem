@@ -31,9 +31,10 @@ enum class AttachedAnnotations {
 /// one.
 ///
 /// Chains are those of ``OEResidue::GetExtChainID``, the author chains of an mmCIF file. A chain is
-/// known when an atom has it or a header record names it. Atoms without a chain have the id "". All
-/// names apply at once, so ``{{"A", "B"}, {"B", "A"}}`` swaps two chains. An empty map, and names
-/// that map to themselves, change nothing, not even an attached annotation set.
+/// known when an atom has it or a header record names it. Atoms without a chain have the id "",
+/// also where COMPND and REMARK 350 of an old PDB file call that chain NULL. All names apply at
+/// once, so ``{{"A", "B"}, {"B", "A"}}`` swaps two chains. An empty map, and names that map to
+/// themselves, change nothing, not even an attached annotation set.
 ///
 /// The header is the PDB data pairs and the MMCIF block. SEQRES, DBREF, SEQADV, MODRES, HET, HELIX,
 /// SHEET, SSBOND, LINK, CISPEP, SITE, REMARK 350, 465 and 470, the entities, and the mmCIF items
@@ -42,11 +43,16 @@ enum class AttachedAnnotations {
 /// anew, so the layout of its records can change even where no chain does. A molecule without a
 /// header gets none.
 ///
-/// An MMCIF block holds a name of any length. PDB records have one column for a chain, so the data
-/// pairs, and a PDB file written from the molecule, have the first character of a longer name, and
-/// no SEQRES records for it: ``A-2`` becomes ``A`` there, without a word. For a molecule with pairs
-/// and no block, which is one that was read from a PDB file, the header then no longer names the
-/// chain that the atoms have.
+/// An MMCIF block holds a name of any length, and PDB records have one column for a chain. So the
+/// data pairs leave out the records that name a chain with a longer id; COMPND and REMARK 350,
+/// which list ids, have it. A molecule with pairs and no block, which is one that was read from a
+/// PDB file, gets a block when a chain has a longer id, so its header has every record under the
+/// right name, and so has an mmCIF file. The block stays when a later call gives the chain a short
+/// name.
+///
+/// A PDB file is no place for such a molecule. OEChem's PDB writer gives the atoms of ``A-2`` the
+/// chain ``A``, takes none of the data pairs as soon as one atom has an id longer than one
+/// character, and so writes hardly any header.
 ///
 /// A multi-conformer molecule changes with all its conformers, also when \p mol is one of them. The
 /// header of the molecule counts, and the conformers with a header get the same one. When only
@@ -59,8 +65,11 @@ enum class AttachedAnnotations {
 /// \throws std::invalid_argument
 ///
 ///     - if the molecule has no chain with one of the old ids, also one that maps to itself;
-///     - if a new id is empty or has a comma, a colon, a quotation mark or white space;
+///     - if a new id is empty or has a comma, a colon, a semicolon, a quotation mark or white
+///       space;
 ///     - if two chains would have one id, which includes a chain that \p names does not list;
+///     - if a new id is ``NULL`` and a chain without an id stays, which lists of chains call that;
+///     - if \p attached is no value of AttachedAnnotations;
 ///     - if the molecule carries an annotation set, for AttachedAnnotations::THROW;
 ///     - if an attached set cannot be read, or already names a chain by a new id, for
 ///       AttachedAnnotations::REWRITE.

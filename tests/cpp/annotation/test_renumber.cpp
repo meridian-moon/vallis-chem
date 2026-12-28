@@ -254,9 +254,9 @@ TEST(AnnotationRenameChains, RefusesBadNames) {
         set_of({Target::Residue(glycine("A", 1)), Target::Residue(glycine("C", 1)),
                 Target::Residue(glycine("D", 1, "protein"))});
     using Names = std::map<std::string, std::string>;
-    for (const Names& names :
-         {Names{{"A", ""}}, Names{{"A", "A,B"}}, Names{{"A", "A B"}}, Names{{"A", "A:B"}},
-          Names{{"A", "A'"}}, Names{{"A", "C"}}, Names{{"A", "X"}, {"C", "X"}}}) {
+    for (const Names& names : {Names{{"A", ""}}, Names{{"A", "A,B"}}, Names{{"A", "A B"}},
+                               Names{{"A", "A:B"}}, Names{{"A", "A;B"}}, Names{{"A", "A'"}},
+                               Names{{"A", "C"}}, Names{{"A", "X"}, {"C", "X"}}}) {
         EXPECT_THROW(rename_chains(set, names), std::invalid_argument) << names.begin()->second;
     }
     // A chain of another component does not count, and one that no key names is ignored.

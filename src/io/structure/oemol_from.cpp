@@ -426,7 +426,7 @@ std::set<std::string> seqres_chains(const std::vector<PdbRecord>& pairs) {
     std::set<std::string> out;
     for (const PdbRecord& p : pairs) {
         if (trim_tag(p.first) != "SEQRES" || p.second.size() < 6) continue;
-        out.insert(std::string(1, p.second[5]));
+        out.insert(p.second[5] == ' ' ? std::string() : std::string(1, p.second[5]));
     }
     return out;
 }
@@ -1258,6 +1258,12 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
     // chains apart.
     const bool polymers_labelled = polymer_labelled(built);
     if (parsed && polymers_labelled) recorded = parsed->EntityAtomChains();
+    // The two lists of an entity are compared, so both have the blank chain alike.
+    if (std::any_of(s.entities.begin(), s.entities.end(), [](const Entity& e) {
+            return std::find(e.strand_ids.begin(), e.strand_ids.end(), "") != e.strand_ids.end();
+        })) {
+        for (auto& [id, chains] : recorded) null_to_blank(chains);
+    }
     for (Entity& e : s.entities) {
         if (!is_polymer_entity(e) || !e.compnd.empty()) continue;
         listed[e.id] = e.strand_ids;

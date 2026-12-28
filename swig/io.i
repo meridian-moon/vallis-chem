@@ -309,6 +309,17 @@ IO_CHAIN_FUNCTION(vallis::chem::io::remove_chains)
 %include "sequence_in.i"
 VALLIS_CHAIN_ARGUMENTS
 
+// Python passes an enumerator as an int, so a value outside the enumeration is
+// refused here.
+%typemap(check) vallis::chem::io::AttachedAnnotations {
+    if (static_cast<int>($1) < 0 ||
+        static_cast<int>($1) > static_cast<int>(vallis::chem::io::AttachedAnnotations::REWRITE)) {
+        SWIG_exception_fail(
+            SWIG_ValueError,
+            "in method '$symname', argument $argnum is not a value of AttachedAnnotations");
+    }
+}
+
 %include "vallis/chem/io/chains.h"
 
 // ============================================================================

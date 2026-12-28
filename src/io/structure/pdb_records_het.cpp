@@ -287,6 +287,7 @@ void render_het_lines(const Structure& s, const std::map<std::string, std::strin
                       const std::map<std::string, std::pair<int, int>>& counts,
                       std::vector<PdbRecord>& out) {
     for (const HetResidue& r : het_residues(s)) {
+        if (!fits_chain_column(r.id.chain)) continue;
         const std::string key = het_key(r.id);
         const auto text = texts.find(key);
         const auto count = counts.find(key);

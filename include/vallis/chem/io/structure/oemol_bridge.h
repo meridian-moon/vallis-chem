@@ -74,6 +74,12 @@ Structure from_oemol(const OEChem::OEMolBase& mol);
 /// adds header data to the Structure of such a molecule clears that flag. Atoms, bonds,
 /// coordinates and the title stay as they are.
 ///
+/// The data pairs leave out the records of a chain whose id is longer than one character
+/// (to_pdb_records). When \p s has such a chain, whatever gets pairs and has no block gets a block
+/// too, so that from_oemol finds every record. A Structure read from a block has some values that
+/// one read from pairs lacks, such as Structure::block_name, Metadata::entry_id and
+/// Entity::description.
+///
 /// A block that OEChem's mmCIF reader made has the atom table (`_atom_site`), and OEChem's PDB
 /// writer makes SEQRES, DBREF, SEQADV, HET, SSBOND and LINK records from a block only when it has
 /// one that agrees with its other categories. The new block then has one too, made from the first

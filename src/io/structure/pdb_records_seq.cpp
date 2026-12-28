@@ -110,6 +110,7 @@ std::optional<std::vector<DbRef>> parse_dbrefs(const std::vector<PdbRecord>& rec
 
 void render_dbrefs(const std::vector<DbRef>& dbrefs, std::vector<PdbRecord>& out) {
     for (const DbRef& d : dbrefs) {
+        if (!fits_chain_column(d.chain)) continue;
         if (d.long_form) {
             out.push_back(split_line(dbref1_line(d)));
             out.push_back(split_line(dbref2_line(d)));
@@ -159,7 +160,9 @@ std::vector<SeqAdv> parse_seqadvs(const std::vector<PdbRecord>& records) {
 }
 
 void render_seqadvs(const std::vector<SeqAdv>& seqadvs, std::vector<PdbRecord>& out) {
-    for (const SeqAdv& a : seqadvs) out.push_back(split_line(seqadv_line(a)));
+    for (const SeqAdv& a : seqadvs) {
+        if (fits_chain_column(a.res.chain)) out.push_back(split_line(seqadv_line(a)));
+    }
 }
 
 std::vector<ModRes> parse_modres(const std::vector<PdbRecord>& records) {
@@ -176,7 +179,9 @@ std::vector<ModRes> parse_modres(const std::vector<PdbRecord>& records) {
 }
 
 void render_modres(const std::vector<ModRes>& modres, std::vector<PdbRecord>& out) {
-    for (const ModRes& m : modres) out.push_back(split_line(modres_line(m)));
+    for (const ModRes& m : modres) {
+        if (fits_chain_column(m.res.chain)) out.push_back(split_line(modres_line(m)));
+    }
 }
 
 /// Appends the SEQRES block of one chain.
@@ -513,9 +518,9 @@ void render_seqres(const std::vector<Entity>& entities, const std::vector<Model>
             const std::vector<std::string> part = mapped_names(e->sequence, names);
             sequence.insert(sequence.end(), part.begin(), part.end());
         }
-        const bool fits =
-            c.chain.size() <= 1 && std::all_of(sequence.begin(), sequence.end(),
-                                               [](const std::string& n) { return n.size() <= 3; });
+        const bool fits = fits_chain_column(c.chain) &&
+                          std::all_of(sequence.begin(), sequence.end(),
+                                      [](const std::string& n) { return n.size() <= 3; });
         if (fits) emit_seqres(chain_char(c.chain), sequence, out);
     }
 }

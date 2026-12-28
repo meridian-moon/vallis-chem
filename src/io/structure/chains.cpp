@@ -15,6 +15,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -32,20 +33,29 @@ namespace {
 
 using Names = std::map<std::string, std::string>;
 using Chains = std::set<std::string>;
+using CutNames = std::map<std::string, std::vector<std::string>>; ///< ChainNames::cut
 
 /// An edit of whole chains: a residue keeps its number and goes where its chain goes.
 class ChainMap : public ResidueMap {
 public:
+    explicit ChainMap(CutNames cut = {}) : cut_(std::move(cut)) {}
+    std::vector<std::string> ChainsOfColumn(const std::string& column) const final {
+        const auto longer = cut_.find(column);
+        return longer == cut_.end() ? std::vector<std::string>{column} : longer->second;
+    }
     std::optional<ResiduePlace> Place(const ResidueId& id) const final {
         std::optional<std::string> chain = PlaceChain(id.chain);
         if (!chain) return std::nullopt;
         return ResiduePlace{std::move(*chain), id.seq_num, id.icode};
     }
+
+private:
+    CutNames cut_;
 };
 
 class RenamedChains final : public ChainMap {
 public:
-    explicit RenamedChains(const Names& names) : names_(names) {}
+    RenamedChains(const Names& names, CutNames cut) : ChainMap(std::move(cut)), names_(names) {}
     std::optional<std::string> PlaceChain(const std::string& chain) const override {
         const auto name = names_.find(chain);
         return name == names_.end() ? chain : name->second;
@@ -57,7 +67,7 @@ private:
 
 class RemovedChains final : public ChainMap {
 public:
-    explicit RemovedChains(const Chains& chains) : chains_(chains) {}
+    RemovedChains(const Chains& chains, CutNames cut) : ChainMap(std::move(cut)), chains_(chains) {}
     std::optional<std::string> PlaceChain(const std::string& chain) const override {
         if (chains_.count(chain) != 0) return std::nullopt;
         return chain;
@@ -106,7 +116,7 @@ void edit_records(Structure& s, const ResidueMap& chains) {
 // --- lists of chain ids
 // -------------------------------------------------------------------------
 
-/// Applies \p chains to a list of ids; true when it changed.
+/// Applies \p chains to a list of ids, which has a blank one as ""; true when it changed.
 bool edit_ids(std::vector<std::string>& ids, const ResidueMap& chains) {
     std::vector<std::string> left;
     for (const std::string& id : ids) {
@@ -117,19 +127,22 @@ bool edit_ids(std::vector<std::string>& ids, const ResidueMap& chains) {
     return true;
 }
 
-std::string joined(const std::vector<std::string>& ids, const std::string& separator) {
-    std::string out;
-    for (std::size_t i = 0; i < ids.size(); ++i) out += (i == 0 ? "" : separator) + ids[i];
-    return out;
+/// Applies \p chains to the ids in \p text and joins them with \p separator; nothing when none
+/// changed, so that the text can keep its layout.
+std::optional<std::string> edit_listed(const std::string& text, const ResidueMap& chains,
+                                       bool null_is_blank, const char* separator) {
+    std::vector<std::string> ids = compnd_chain_ids(text);
+    if (null_is_blank) null_to_blank(ids);
+    if (!edit_ids(ids, chains)) return std::nullopt;
+    return chain_list(ids, separator);
 }
 
 /// Applies \p chains to the raw value of an item that lists chain ids. One that does not change
 /// keeps its layout, and one without an id left becomes a null.
-void edit_raw_ids(std::string& raw, const ResidueMap& chains) {
+void edit_raw_ids(std::string& raw, const ResidueMap& chains, bool null_is_blank) {
     if (raw_is_null(raw)) return;
-    std::vector<std::string> ids = compnd_chain_ids(text_from_raw(raw));
-    if (!edit_ids(ids, chains)) return;
-    raw = ids.empty() ? RAW_UNKNOWN : raw_from_text(joined(ids, ","));
+    const auto ids = edit_listed(text_from_raw(raw), chains, null_is_blank, ",");
+    if (ids) raw = ids->empty() ? RAW_UNKNOWN : raw_from_text(*ids);
 }
 
 /// An item of an owned category that lists author chains.
@@ -177,23 +190,37 @@ void for_each_raw(Structure& s, const std::string& category, const std::string& 
 }
 
 /// Applies \p chains to the lists of chain ids: the strands of the entities, the chains of the
-/// assemblies, and the items kept beside them.
-void edit_lists(Structure& s, const ResidueMap& chains) {
+/// assemblies, and the items kept beside them. \p null_is_blank is that of ChainNames.
+void edit_lists(Structure& s, const ResidueMap& chains, bool null_is_blank) {
     for (Entity& e : s.entities) {
         edit_ids(e.strand_ids, chains);
         for (SpecToken& token : e.compnd) {
             if (token.first != "CHAIN") continue;
-            std::vector<std::string> ids = compnd_chain_ids(token.second);
-            if (edit_ids(ids, chains)) token.second = joined(ids, ", ");
+            if (auto ids = edit_listed(token.second, chains, null_is_blank, ", "))
+                token.second = std::move(*ids);
         }
     }
     for (Assembly& a : s.assemblies) {
         for (AssemblyGen& gen : a.gens) edit_ids(gen.chains, chains);
     }
     for (const ChainListItem& list : CHAIN_LISTS) {
-        for_each_raw(s, list.category, list.item,
-                     [&chains](std::string& raw) { edit_raw_ids(raw, chains); });
+        for_each_raw(s, list.category, list.item, [&chains, null_is_blank](std::string& raw) {
+            edit_raw_ids(raw, chains, null_is_blank);
+        });
     }
+}
+
+/// True when a list of the entities or the assemblies has \p chain.
+bool has_listed_chain(const Structure& s, const std::string& chain) {
+    const auto listed = [&chain](const std::vector<std::string>& ids) {
+        return std::find(ids.begin(), ids.end(), chain) != ids.end();
+    };
+    return std::any_of(s.entities.begin(), s.entities.end(),
+                       [&listed](const Entity& e) { return listed(e.strand_ids); }) ||
+           std::any_of(s.assemblies.begin(), s.assemblies.end(), [&listed](const Assembly& a) {
+               return std::any_of(a.gens.begin(), a.gens.end(),
+                                  [&listed](const AssemblyGen& g) { return listed(g.chains); });
+           });
 }
 
 // --- sugars
@@ -315,10 +342,10 @@ void erase_rows(
     }
 }
 
-void erase_empty_rows(Structure& s) {
-    s.extra_rows.erase(std::remove_if(s.extra_rows.begin(), s.extra_rows.end(),
-                                      [](const RawCategory& raw) { return raw.rows.empty(); }),
-                       s.extra_rows.end());
+void erase_empty_rows(std::vector<RawCategory>& categories) {
+    categories.erase(std::remove_if(categories.begin(), categories.end(),
+                                    [](const RawCategory& raw) { return raw.rows.empty(); }),
+                     categories.end());
 }
 
 /// How many molecules of each entity the first model has: for a polymer and a sugar its subchains,
@@ -411,12 +438,17 @@ void remove_entities(Structure& s, const std::vector<Entity>& before,
     }
     s.entities = std::move(left);
     if (gone.empty()) return;
-    for (RawCategory& raw : s.extra_rows) {
-        const auto column = column_of(raw, lower(raw.name) == "_entity" ? "id" : "entity_id");
-        if (!column) continue;
-        erase_rows(s, lower(raw.name), [&](const RawCategory&, const auto& row) {
-            return gone.count(text_at(row, column)) != 0;
-        });
+    for (std::vector<RawCategory>* categories : {&s.extra_rows, &s.extra_categories}) {
+        for (RawCategory& raw : *categories) {
+            const auto column = column_of(raw, lower(raw.name) == "_entity" ? "id" : "entity_id");
+            if (!column) continue;
+            raw.rows.erase(std::remove_if(raw.rows.begin(), raw.rows.end(),
+                                          [&](const std::vector<std::string>& row) {
+                                              return gone.count(text_at(row, column)) != 0;
+                                          }),
+                           raw.rows.end());
+        }
+        erase_empty_rows(*categories);
     }
 }
 
@@ -454,7 +486,7 @@ void remove_assemblies(Structure& s, const std::vector<std::vector<GeneratorKey>
                 left.push_back(id);
         }
         if (left.size() == ids.size()) return;
-        raw = left.empty() ? RAW_UNKNOWN : raw_from_text(joined(left, ","));
+        raw = left.empty() ? RAW_UNKNOWN : raw_from_text(chain_list(left, ","));
     };
     const std::string category = "_pdbx_struct_assembly_gen";
     for_each_raw(s, category, "asym_id_list", edit);
@@ -557,35 +589,82 @@ void remove_ids(std::vector<std::string>& ids, const Chains& gone) {
 
 } // namespace
 
-std::set<std::string> structure_chains(const Structure& s) {
-    Chains chains;
+ChainNames chain_names(const Structure& s) {
+    ChainNames names;
+    Chains& chains = names.ids;
     const ChainRecorder recorder(chains);
     Structure header = header_of(s);
+    // Only the other names tell what the column of a HET record kept verbatim stands for.
+    Chains het_columns;
+    for (const PdbRecord& record : s.extra_pdb_records) {
+        if (const std::optional<ResidueId> residue = het_record_residue(record))
+            het_columns.insert(residue->chain);
+    }
+    header.extra_pdb_records.clear();
+    header.extra_pdb_positions.clear();
     edit_header_residues(header, recorder, {}, observed_positions(s));
     for (const Model& m : s.models) {
         for (const Chain& c : m.chains) chains.insert(c.auth_id);
     }
+    if (het_columns.count("") != 0) chains.insert("");
+    names.null_is_blank =
+        chains.count(BLANK_CHAIN_NAME) == 0 && (chains.count("") != 0 || has_listed_chain(s, ""));
     // The lists are edited on a copy too, so that both sides agree on what they are.
     header.entities = s.entities;
     header.assemblies = s.assemblies;
-    edit_lists(header, recorder);
-    return chains;
+    edit_lists(header, recorder, names.null_is_blank);
+    for (const std::string& column : het_columns) {
+        if (chains.count(column) != 0) continue;
+        std::vector<std::string> longer;
+        for (auto id = chains.upper_bound(column); id != chains.end() && id->starts_with(column);
+             ++id) {
+            longer.push_back(*id);
+        }
+        if (!longer.empty()) names.cut.emplace(column, std::move(longer));
+    }
+    for (const std::string& column : het_columns) {
+        if (names.cut.count(column) == 0) chains.insert(column);
+    }
+    return names;
+}
+
+void read_blank_chains(Structure& s) {
+    if (!has_listed_chain(s, BLANK_CHAIN_NAME) || !chain_names(s).null_is_blank) return;
+    for (Entity& e : s.entities) null_to_blank(e.strand_ids);
+    for (Assembly& a : s.assemblies) {
+        for (AssemblyGen& gen : a.gens) null_to_blank(gen.chains);
+    }
+}
+
+void check_null_name(const std::map<std::string, std::string>& changed,
+                     const std::set<std::string>& known, const std::string& function) {
+    if (known.count("") == 0 || changed.count("") != 0) return;
+    for (const auto& [from, to] : changed) {
+        if (to != BLANK_CHAIN_NAME) continue;
+        std::string message = function;
+        message += ": chain '";
+        message += from;
+        message += "' cannot be 'NULL', which COMPND and REMARK 350 call the chain without an id";
+        throw std::invalid_argument(message);
+    }
 }
 
 void rename_chains(Structure& s, const std::map<std::string, std::string>& names) {
     if (names.empty()) return;
     const std::string function = "io: rename_chains";
-    const Chains known = structure_chains(s);
-    for (const auto& [from, to] : names) chem::detail::check_chain_is_known(from, known, function);
-    const Names changed = chem::detail::changed_chain_names(names, known, function);
+    const ChainNames known = chain_names(s);
+    for (const auto& [from, to] : names)
+        chem::detail::check_chain_is_known(from, known.ids, function);
+    const Names changed = chem::detail::changed_chain_names(names, known.ids, function);
+    check_null_name(changed, known.ids, function);
     if (changed.empty()) return;
 
     // The checks are done, so nothing below throws.
     const ResidueFingerprints fingerprints(s);
-    const RenamedChains chains(changed);
+    const RenamedChains chains(changed, known.cut);
     edit_branch_scheme(s, chains);
     edit_records(s, chains);
-    edit_lists(s, chains);
+    edit_lists(s, chains, known.null_is_blank);
     for (Model& m : s.models) {
         for (Chain& c : m.chains) {
             if (std::optional<std::string> id = chains.PlaceChain(c.auth_id))
@@ -597,12 +676,12 @@ void rename_chains(Structure& s, const std::map<std::string, std::string>& names
 
 void remove_chains(Structure& s, const std::set<std::string>& gone) {
     if (gone.empty()) return;
-    const Chains known = structure_chains(s);
+    const ChainNames known = chain_names(s);
     for (const std::string& chain : gone)
-        chem::detail::check_chain_is_known(chain, known, "io: remove_chains");
+        chem::detail::check_chain_is_known(chain, known.ids, "io: remove_chains");
 
     const ResidueFingerprints fingerprints(s);
-    const RemovedChains chains(gone);
+    const RemovedChains chains(gone, known.cut);
     const Chains subchains = removed_subchains(s, chains);
     const Chains old_components = used_components(s);
     const std::map<std::string, int> old_formul_numbers = derived_formul_numbers(s);
@@ -619,12 +698,12 @@ void remove_chains(Structure& s, const std::set<std::string>& gone) {
 
     edit_branch_scheme(s, chains);
     edit_records(s, chains);
-    edit_lists(s, chains);
+    edit_lists(s, chains, known.null_is_blank);
     remove_residues(s, chains);
     for (Entity& e : s.entities) remove_ids(e.subchains, subchains);
     remove_entities(s, old_entities, entities_that_lost_residues);
     remove_assemblies(s, old_generators, chains, subchains);
-    erase_empty_rows(s);
+    erase_empty_rows(s.extra_rows);
 
     const std::map<std::string, std::size_t> counts = molecule_counts(s);
     if (const auto filed = s.extra_items.find("_entity"); filed != s.extra_items.end()) {

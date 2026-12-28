@@ -15,7 +15,8 @@
   SITE, REMARK 350, 465 and 470, the entities, and the mmCIF items beside them.
   Several names apply at once, so two chains can be swapped. An attached
   annotation set stops a renaming unless `attached` says to clear or rewrite it.
-  PDB records hold the first character of a longer name only.
+  A molecule read from a PDB file gets an MMCIF block when a chain gets a name
+  longer than one character, because PDB records cannot hold it.
 - `io::structure::rename_chains` and `io::structure::remove_chains` (C++) do the
   same for a `Structure`. Their header lists what keeps the old names, such as
   text, label ids and mmCIF categories that the library does not model.
@@ -32,6 +33,14 @@
   digits, `_` and `-`, such as `chain A-2` and `chain 1`, or any text in double
   quotes; `chain ""` takes the atoms without a chain id. `alt` still takes one
   letter.
+- The PDB data pairs of a molecule, and `io::structure::to_pdb_records`, leave out
+  the records of a chain whose id is longer than one character. They had its first
+  character, which could be the id of another chain. `io::structure::write_header`
+  gives a molecule with such a chain an MMCIF block, which has the records, when it
+  has pairs only.
+- `NULL` in the chain lists of COMPND and REMARK 350, as old PDB files call a chain
+  without an id, is read as the blank chain when an atom or a record has one. The
+  SEQRES records of that chain then belong to its entity.
 - The internal header `health/detail/sasa.h` is gone. `SasaSphere`,
   `SASA_POINT_COUNT` and `solvent_accessible_areas` are now public in
   `vallis/chem/geometry/sasa.h` and the namespace `vallis::chem::geometry`. The

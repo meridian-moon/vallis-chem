@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "vallis/chem/io/structure/pdb_records.h"
 #include "vallis/chem/io/structure/renumber.h"
 #include "vallis/chem/io/structure/structure.h"
 
@@ -35,7 +36,17 @@ public:
     /// \brief The new id of a chain, or nothing when it goes, for a field that names a chain and no
     /// residue number (a SEQADV deletion, a residue without a number in the sequence scheme).
     virtual std::optional<std::string> PlaceChain(const std::string& chain) const { return chain; }
+
+    /// \brief The chains that \p column can stand for in a HET record kept verbatim, whose column
+    /// holds the first character of a longer id; never empty.
+    virtual std::vector<std::string> ChainsOfColumn(const std::string& column) const {
+        return {column};
+    }
 };
+
+/// \brief The residue that a HET record names, with the chain as its column has it; nothing for
+/// another record and for one without a number.
+std::optional<ResidueId> het_record_residue(const PdbRecord& record);
 
 /// \brief The residues with atoms that _pdbx_poly_seq_scheme lists, by
 /// "label_asym_id|label_seq_id".

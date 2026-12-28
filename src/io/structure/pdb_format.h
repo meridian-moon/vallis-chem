@@ -82,6 +82,22 @@ double leading_double(const std::string& text);
 /// the same way, so both use this.
 std::vector<std::string> compnd_chain_ids(const std::string& value);
 
+/// \brief What a list of chain ids (COMPND CHAIN, REMARK 350) calls the blank chain, as old PDB
+/// files do. ChainNames::null_is_blank says when it means that.
+constexpr const char* BLANK_CHAIN_NAME = "NULL";
+
+/// \brief \p chains in one text, with BLANK_CHAIN_NAME for a blank id.
+std::string chain_list(const std::vector<std::string>& chains, const std::string& separator);
+
+/// \brief Makes each BLANK_CHAIN_NAME in \p chains a blank id.
+void null_to_blank(std::vector<std::string>& chains);
+
+/// \brief True for a chain id that the one column of a PDB record holds.
+///
+/// Cut to one character, a longer id would read as that of another chain, so the writers leave out
+/// the records that would need it.
+bool fits_chain_column(const std::string& chain);
+
 /// \brief Free text as PDB records carry it: upper case when
 /// \p meta.pdb_text_upper is set (the wwPDB convention for metadata read from
 /// mmCIF), else verbatim. Only for free-text fields, never ids or chain ids.

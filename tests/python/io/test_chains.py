@@ -60,7 +60,14 @@ def test_remove_chains_takes_any_iterable(insulin):
 
 
 def test_bad_names_raise_value_error(insulin):
-    for names in ({"Z": "Y"}, {"A": ""}, {"A": "A B"}, {"A": "C"}, {"A": "X", "B": "X"}):
+    for names in (
+        {"Z": "Y"},
+        {"A": ""},
+        {"A": "A B"},
+        {"A": "A;B"},
+        {"A": "C"},
+        {"A": "X", "B": "X"},
+    ):
         with pytest.raises(ValueError, match="rename_chains"):
             io.rename_chains(insulin, names)
     with pytest.raises(ValueError, match="there is no chain 'Z'; the chains are 'A', 'B'"):
@@ -95,6 +102,25 @@ def test_attached_annotations(insulin):
 
     io.rename_chains(insulin, names={"B": "Y"}, attached=io.AttachedAnnotations_CLEAR)
     assert not insulin.HasData(annotation.ANNOTATIONS_TAG)
+
+
+def test_attached_outside_the_enumeration(insulin):
+    _annotate(insulin)
+    for attached in (-1, 3, 7):
+        with pytest.raises(ValueError, match="AttachedAnnotations"):
+            io.rename_chains(insulin, {"A": "X"}, attached)
+    assert _chains(insulin) == {"A", "B", "C", "D"}
+    assert _annotated_chain(insulin) == "A"
+
+
+def test_long_name_reaches_every_record():
+    (mol,) = io.read(str(DATA / "4INS.pdb"))
+    io.rename_chains(mol, {"A": "A-2"})
+    text = io.to_string(mol, "mmcif")
+    again = io.from_string(text, "mmcif")
+    assert _chains(again) == {"A-2", "B", "C", "D"}
+    io.rename_chains(again, {"A-2": "A"})
+    assert _chain_columns(again, "SEQRES", 12) == {"A", "B", "C", "D"}
 
 
 def test_conformers_change_together():

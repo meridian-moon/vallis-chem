@@ -67,7 +67,7 @@ structure::Structure read_first(const std::vector<OEChem::OEMolBase*>& molecules
 std::vector<Header> read_headers(const std::vector<OEChem::OEMolBase*>& molecules) {
     std::vector<Header> headers;
     const auto add = [&headers](OEChem::OEMolBase* mol, structure::Structure source) {
-        Chains chains = structure::structure_chains(source);
+        Chains chains = structure::chain_names(source).ids;
         headers.push_back({mol, std::move(source), std::move(chains)});
     };
     if (has_header(*molecules.front())) {
@@ -91,14 +91,15 @@ void write_headers(const std::vector<Header>& headers) {
     for (const Header& header : headers) structure::write_header(header.source, *header.mol);
 }
 
+std::string trimmed(const std::string& text) {
+    const std::size_t first = text.find_first_not_of(" \t");
+    if (first == std::string::npos) return {};
+    return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+}
+
 /// The chain of an atom as from_oemol reads it.
 std::string chain_of(const OEChem::OEAtomBase& atom) {
     const OEChem::OEResidue& residue = OEChem::OEAtomGetResidue(&atom);
-    const auto trimmed = [](const std::string& text) {
-        const std::size_t first = text.find_first_not_of(" \t");
-        if (first == std::string::npos) return std::string();
-        return text.substr(first, text.find_last_not_of(" \t") - first + 1);
-    };
     std::string chain = trimmed(residue.GetExtChainID());
     return chain.empty() ? trimmed(std::string(1, residue.GetChainID())) : chain;
 }
@@ -126,7 +127,7 @@ void rename_atoms(OEChem::OEMolBase& mol, const Names& names) {
         // blank entity.
         const std::string entity = residue.GetEntityID();
         const bool has_label_ids = entity.find_first_not_of(' ') != std::string::npos;
-        if (!has_label_ids && residue.GetSubChainID() == chain)
+        if (!has_label_ids && trimmed(residue.GetSubChainID()) == chain)
             residue.SetSubChainID(name->second.c_str());
         residue.SetExtChainID(name->second.c_str());
         OEChem::OEAtomSetResidue(a, residue);
@@ -137,13 +138,19 @@ void rename_atoms(OEChem::OEMolBase& mol, const Names& names) {
 
 void rename_chains(OEChem::OEMolBase& mol, const std::map<std::string, std::string>& names,
                    AttachedAnnotations attached) {
-    if (names.empty()) return;
     const std::string function = "io: rename_chains";
+    if (attached != AttachedAnnotations::THROW && attached != AttachedAnnotations::CLEAR &&
+        attached != AttachedAnnotations::REWRITE) {
+        throw std::invalid_argument(function +
+                                    ": 'attached' is not a value of AttachedAnnotations");
+    }
+    if (names.empty()) return;
     const std::vector<OEChem::OEMolBase*> molecules = molecules_sharing_atoms(mol);
     std::vector<Header> headers = read_headers(molecules);
     const Chains known = known_chains(*molecules.front(), headers);
     for (const auto& [from, to] : names) chem::detail::check_chain_is_known(from, known, function);
     const Names changed = chem::detail::changed_chain_names(names, known, function);
+    structure::check_null_name(changed, known, function);
     if (changed.empty()) return;
 
     std::vector<std::pair<OEChem::OEMolBase*, annotation::AnnotationSet>> sets;

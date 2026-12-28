@@ -320,6 +320,72 @@ void add_unobserved_chain(Structure& s, const std::string& chain) {
     s.missing_residues.push_back({0, {chain, 2, ' ', "ILE"}});
 }
 
+/// A structure with one glycine in each of the chains.
+Structure glycines(const std::vector<std::string>& chains) {
+    Structure s;
+    Model m;
+    for (const std::string& chain : chains) {
+        Residue r;
+        r.name = "GLY";
+        r.seq_num = 5;
+        Atom a;
+        a.name = "CA";
+        a.element = "C";
+        r.atoms = {a};
+        m.chains.push_back({chain, {r}});
+    }
+    s.models = {m};
+    return s;
+}
+
+/// The PDB pairs of \p mol as records.
+std::vector<PdbRecord> pair_records(const OEChem::OEMolBase& mol) {
+    std::vector<PdbRecord> out;
+    for (const auto& [tag, value] : io::test::pdb_pairs(mol)) out.emplace_back(tag, value);
+    return out;
+}
+
+void read_pdb(const std::string& text, OEChem::OEMolBase& mol) {
+    OEChem::oemolistream ifs;
+    ifs.SetFormat(OEChem::OEFormat::PDB);
+    ASSERT_TRUE(ifs.openstring(text));
+    ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol));
+}
+
+/// 4INS.pdb with chain A blank, as old files write it: the column is empty, and the lists of
+/// COMPND and REMARK 350 say NULL.
+std::string insulin_with_a_blank_chain() {
+    static const std::map<std::string, std::vector<std::size_t>> COLUMNS = {
+        {"ATOM", {21}},
+        {"HETATM", {21}},
+        {"TER", {21}},
+        {"SEQRES", {11}},
+        {"DBREF", {12}},
+        {"HET", {12}},
+        {"SSBOND", {15, 29}},
+        {"HELIX", {19, 31}},
+        {"LINK", {21, 51}},
+        {"SITE", {22, 33, 44, 55}},
+        {"SHEET", {21, 32, 49, 64}}};
+    std::istringstream in(read_text_file(fixture_path("../4INS.pdb")));
+    std::string out;
+    for (std::string line; std::getline(in, line);) {
+        const std::string tag = trim_tag(line.substr(0, 6));
+        const auto columns = COLUMNS.find(tag);
+        if (columns != COLUMNS.end()) {
+            for (const std::size_t column : columns->second) {
+                if (column < line.size() && line[column] == 'A') line[column] = ' ';
+            }
+        }
+        const std::size_t list = tag == "COMPND"                  ? line.find(" CHAIN: A,")
+                                 : line.starts_with("REMARK 350") ? line.find("CHAINS: A,")
+                                                                  : std::string::npos;
+        if (list != std::string::npos) line.replace(line.find(": A,", list) + 2, 1, "NULL");
+        out += line + "\n";
+    }
+    return out;
+}
+
 // --- rename_chains
 // ------------------------------------------------------------------------------
 
@@ -421,8 +487,9 @@ TEST(RenameChains, RefusesBadNames) {
         for (const Names& names :
              {Names{{"Z", "Y"}}, Names{{"Z", "Z"}}, Names{{"A", ""}}, Names{{"A", "A,B"}},
               Names{{"A", "A B"}}, Names{{"A", "A\t"}}, Names{{"A", "A:B"}}, Names{{"A", "A'"}},
-              Names{{"A", "\"A"}}, Names{{"A", "C"}}, Names{{"A", "X"}, {"B", "X"}},
-              Names{{"A", "B"}, {"B", "C"}}, Names{{"A", "X"}, {"Z", "Y"}}}) {
+              Names{{"A", "\"A"}}, Names{{"A", "A;B"}}, Names{{"A", "C"}},
+              Names{{"A", "X"}, {"B", "X"}}, Names{{"A", "B"}, {"B", "C"}},
+              Names{{"A", "X"}, {"Z", "Y"}}}) {
             SCOPED_TRACE(names.begin()->first + " to '" + names.begin()->second + "'");
             EXPECT_THROW(io::rename_chains(mol, names), std::invalid_argument);
             EXPECT_EQ(state_of(mol), before);
@@ -586,35 +653,134 @@ TEST(RenameChains, BlockWithAnAtomTable) {
     expect_equal(from_oemol(mol), expected);
 }
 
-TEST(RenameChains, PdbRecordsHaveTheFirstCharacterOfALongName) {
+TEST(RenameChains, LongNameGivesAPdbMoleculeABlock) {
+    // A PDB file gives pairs only, whose column has one character for a chain.
     OEChem::OEGraphMol mol;
     load("pdb", mol);
-    io::rename_chains(mol, {{"A", "X-2"}, {"C", "Y"}});
-    EXPECT_EQ(atom_chains(mol), (Chains{"X-2", "B", "Y", "D"}));
-    std::vector<PdbRecord> records;
-    for (const auto& [tag, value] : io::test::pdb_pairs(mol)) records.emplace_back(tag, value);
-    const Places places = places_in_pdb(records);
-    EXPECT_EQ(places.at("SSBOND"), (Chains{"X", "B", "Y", "D"}));
-    EXPECT_EQ(places.at("SEQRES"), (Chains{"B", "Y", "D"}));
-    EXPECT_EQ(places.at("REMARK 350"), (Chains{"X-2", "B", "Y", "D"}));
+    ASSERT_FALSE(OEChem::OEHasMMCIFData(mol));
+    const std::string cif_before = cif_text(from_oemol(mol));
+    // A block says some things that the pairs do not, such as its name and the entry id.
+    OEChem::OEGraphMol with_block(mol);
+    OEChem::OESetMMCIFData(with_block, "data_x\n_entry.id 4INS\n");
+    write_header(from_oemol(mol), with_block);
+    const Structure before = from_oemol(with_block);
+    Structure expected = before;
+    structure::rename_chains(expected, {{"A", "A-2"}});
+    io::rename_chains(mol, {{"A", "A-2"}});
+    EXPECT_EQ(atom_chains(mol), (Chains{"A-2", "B", "C", "D"}));
+    ASSERT_TRUE(OEChem::OEHasMMCIFData(mol));
+    const Structure renamed = from_oemol(mol);
+    expect_equal(renamed, expected);
+
+    const Places cif = places_in_cif(cif_text(renamed));
+    EXPECT_EQ(places_with(cif, {"A"}), "");
+    const Places old_cif = places_in_cif(cif_text(before));
+    for (const auto& [place, chains] : old_cif) {
+        if (chains.count("A") != 0) {
+            EXPECT_EQ(cif.at(place).count("A-2"), 1u) << place;
+        }
+    }
+    EXPECT_EQ(cif.at("_struct_conn.ptnr1_auth_asym_id").count("A-2"), 1u);
+
+    // A molecule that has a block keeps it, and has every record again under a short name.
+    io::rename_chains(mol, {{"A-2", "A"}});
+    EXPECT_TRUE(OEChem::OEHasMMCIFData(mol));
+    expect_equal(from_oemol(mol), before);
+    EXPECT_EQ(cif_text(from_oemol(mol)), cif_before);
+    EXPECT_EQ(to_pdb_records(from_oemol(mol)), to_pdb_records(before));
+    EXPECT_EQ(logical_pdb_records(pair_records(mol)), logical_pdb_records(to_pdb_records(before)));
 }
 
-/// A structure with one glycine in each of the chains.
-Structure glycines(const std::vector<std::string>& chains) {
-    Structure s;
-    Model m;
-    for (const std::string& chain : chains) {
-        Residue r;
-        r.name = "GLY";
-        r.seq_num = 5;
-        Atom a;
-        a.name = "CA";
-        a.element = "C";
-        r.atoms = {a};
-        m.chains.push_back({chain, {r}});
+TEST(RenameChains, PdbRecordsLeaveLongNamesOut) {
+    // Cut to one character, a record of chain B-2 would read as one of chain B.
+    for (const std::string source : SOURCES) {
+        SCOPED_TRACE(source);
+        OEChem::OEGraphMol mol;
+        load(source, mol);
+        const std::vector<PdbRecord> before = pair_records(mol);
+        io::rename_chains(mol, {{"A", "B-2"}, {"C", "Y"}});
+        const std::vector<PdbRecord> records = pair_records(mol);
+        const Places places = places_in_pdb(records);
+        for (const char* tag : {"SEQRES", "DBREF", "HELIX"})
+            EXPECT_EQ(places.at(tag), (Chains{"B", "Y", "D"})) << tag;
+        const auto count = [](const std::vector<PdbRecord>& all, const std::string& tag) {
+            return std::count_if(all.begin(), all.end(),
+                                 [&tag](const PdbRecord& r) { return trim_tag(r.first) == tag; });
+        };
+        // A has one bridge of its own and two to B; both strands of the sheet are of B and D.
+        EXPECT_EQ(count(before, "SSBOND"), 6);
+        EXPECT_EQ(count(records, "SSBOND"), 3);
+        EXPECT_EQ(count(records, "SHEET"), count(before, "SHEET"));
+        // These lists hold a name of any length.
+        EXPECT_EQ(places.at("REMARK 350"), (Chains{"B-2", "B", "Y", "D"}));
+        EXPECT_EQ(strands_of(from_oemol(mol)), (Strands{{"B-2", "Y"}, {"B", "D"}}));
     }
-    s.models = {m};
-    return s;
+}
+
+TEST(RenameChains, EveryFamilyOfPdbRecordsLeavesLongNamesOut) {
+    Structure s = glycines({"A", "AB"});
+    for (Chain& c : s.models[0].chains) {
+        c.residues[0].het = true;
+        c.residues[0].name = "LIG";
+    }
+    s.components.resize(1);
+    s.components[0].id = "LIG";
+    s.components[0].name = "LIGAND";
+    const ResidueId a{"A", 5, ' ', "GLY"};
+    const ResidueId ab{"AB", 5, ' ', "GLY"};
+    for (const std::string& chain : {"A", "AB"}) {
+        const ResidueId id{chain, 5, ' ', "GLY"};
+        s.dbrefs.push_back(
+            {"1ABC", chain, 5, ' ', 5, ' ', "UNP", "P1", "X", 1, ' ', 1, ' ', false});
+        s.dbrefs.push_back({"1ABC", chain, 5, ' ', 5, ' ', "UNP", "P1", "X", 1, ' ', 1, ' ', true});
+        s.seqadvs.push_back({"1ABC", id, "UNP", "P1", "ALA", 4, "CONFLICT"});
+        s.modres.push_back({"1ABC", id, "GLY", ""});
+        s.helices.push_back({1, "1", id, id, 1, "", 1});
+        s.missing_residues.push_back({0, id});
+        s.missing_atoms.push_back({0, id, {"CB"}});
+    }
+    Strand first;
+    first.strand = 1;
+    first.begin = first.end = a;
+    Strand second = first;
+    second.strand = 2;
+    second.sense = 1;
+    second.cur_atom = second.prev_atom = "N";
+    second.cur = second.prev = a;
+    s.sheets = {{"S1", 2, {first, second}}, {"S2", 2, {first, second}}, {"S3", 2, {first, second}}};
+    s.sheets[1].strands[1].prev = ab;
+    s.sheets[2].strands[0].end = ab;
+    for (const std::string& type : {"disulf", "covale"}) {
+        for (const auto& [one, other] : {std::pair(a, a), std::pair(a, ab), std::pair(ab, a)}) {
+            Connection c;
+            c.type = type;
+            c.p1.res = one;
+            c.p2.res = other;
+            s.connections.push_back(c);
+        }
+    }
+    s.cispeps = {{1, a, a, 0, 0.0}, {2, a, ab, 0, 0.0}, {3, ab, a, 0, 0.0}};
+    s.sites = {{"AC1", "", "", {a}}, {"AC2", "", "", {a, ab}}};
+    std::map<std::string, int> counts;
+    for (const PdbRecord& r : to_pdb_records(s)) {
+        const std::string tag = trim_tag(r.first);
+        ++counts[tag == "REMARK" ? tag + " " + std::to_string(remark_number(r)) : tag];
+    }
+    for (const char* tag : {"DBREF", "DBREF1", "DBREF2", "SEQADV", "MODRES", "HELIX", "HET",
+                            "HETNAM", "SSBOND", "LINK", "CISPEP", "SITE"})
+        EXPECT_EQ(counts[tag], 1) << tag;
+    EXPECT_EQ(counts["SHEET"], 2);
+    // The remarks are there without their heading's rows of AB, or not at all.
+    const int lines_465 = counts["REMARK 465"];
+    const int lines_470 = counts["REMARK 470"];
+    s.missing_residues.erase(s.missing_residues.begin());
+    s.missing_atoms.erase(s.missing_atoms.begin());
+    counts.clear();
+    for (const PdbRecord& r : to_pdb_records(s)) ++counts[std::to_string(remark_number(r))];
+    EXPECT_GT(lines_465, 1);
+    EXPECT_GT(lines_470, 1);
+    EXPECT_EQ(counts.count("465"), 0u);
+    EXPECT_EQ(counts.count("470"), 0u);
 }
 
 TEST(RenameChains, BlankChainGetsAName) {
@@ -654,6 +820,161 @@ TEST(RenameChains, BlankChainGetsAName) {
     EXPECT_EQ(s.extra_items["_struct_site"]["AC2"][0].second, "?");
     EXPECT_EQ(s.extra_rows[0].rows,
               (std::vector<std::vector<std::string>>{{"X", "5", "B", "5"}, {"?", "?", "B", "5"}}));
+}
+
+TEST(RenameChains, NullIsTheBlankChainInLists) {
+    OEChem::OEGraphMol mol;
+    read_pdb(insulin_with_a_blank_chain(), mol);
+    ASSERT_EQ(atom_chains(mol).count(" "), 1u);
+    const Structure s = from_oemol(mol);
+    EXPECT_EQ(strands_of(s), (Strands{{"", "C"}, {"B", "D"}}));
+    ASSERT_NE(assembly(s, "3"), nullptr);
+    EXPECT_EQ(assembly(s, "3")->gens[0].chains, (std::vector<std::string>{"", "B", "C", "D"}));
+    // Written again, the lists say NULL.
+    EXPECT_EQ(logical_pdb_records(to_pdb_records(s)), logical_pdb_records(pair_records(mol)));
+    try {
+        io::rename_chains(mol, {{"Z", "Y"}});
+        ADD_FAILURE() << "chain Z is known";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_TRUE(contains(e.what(), "the chains are '', 'B', 'C', 'D'")) << e.what();
+    }
+    EXPECT_THROW(io::rename_chains(mol, {{"NULL", "Y"}}), std::invalid_argument);
+
+    // It is 4INS but for the name.
+    OEChem::OEGraphMol insulin;
+    load("pdb", insulin);
+    OEChem::OEGraphMol renamed(mol);
+    io::rename_chains(renamed, {{"", "X"}});
+    io::rename_chains(insulin, {{"A", "X"}});
+    expect_equal(from_oemol(renamed), from_oemol(insulin));
+    EXPECT_EQ(pair_records(renamed), pair_records(insulin));
+
+    io::rename_chains(mol, {{"C", "Q"}});
+    EXPECT_EQ(strands_of(from_oemol(mol)), (Strands{{"", "Q"}, {"B", "D"}}));
+    std::string compnd;
+    for (const PdbRecord& r : pair_records(mol))
+        compnd += trim_tag(r.first) == "COMPND" ? r.second : "";
+    EXPECT_TRUE(contains(compnd, "CHAIN: NULL, Q;")) << compnd;
+}
+
+TEST(RenameChains, NullInTheMmcifBlock) {
+    OEChem::OEGraphMol pdb;
+    read_pdb(insulin_with_a_blank_chain(), pdb);
+    Structure s = from_oemol(pdb);
+    // A blank chain without atoms stands in the same lists.
+    for (const bool with_atoms : {true, false}) {
+        SCOPED_TRACE(with_atoms);
+        if (!with_atoms) {
+            std::vector<Chain>& chains = s.models[0].chains;
+            chains.erase(std::remove_if(chains.begin(), chains.end(),
+                                        [](const Chain& c) { return c.auth_id.empty(); }),
+                         chains.end());
+            s.models[0].bonds.clear();
+        }
+        OEChem::OEGraphMol mol;
+        to_oemol(s, 0, mol);
+        const Structure from_block = from_oemol(mol);
+        EXPECT_EQ(strands_of(from_block), (Strands{{"", "C"}, {"B", "D"}}));
+        EXPECT_EQ(assembly(from_block, "3")->gens[0].chains,
+                  (std::vector<std::string>{"", "B", "C", "D"}));
+        // The pairs alone give the same.
+        OEChem::OEGraphMol pairs_only(mol);
+        OEChem::OEClearMMCIFData(pairs_only);
+        EXPECT_EQ(strands_of(from_oemol(pairs_only)), (Strands{{"", "C"}, {"B", "D"}}));
+
+        io::rename_chains(mol, {{"", "X-2"}});
+        const Structure renamed = from_oemol(mol);
+        EXPECT_EQ(strands_of(renamed), (Strands{{"X-2", "C"}, {"B", "D"}}));
+        EXPECT_FALSE(contains(cif_text(renamed), "NULL,"));
+    }
+}
+
+TEST(RenameChains, NullCanBeAChain) {
+    // No atom and no record has a blank chain, so NULL in a list is the chain of that name.
+    Structure s = glycines({"NULL", "B"});
+    Entity e;
+    e.id = "1";
+    e.type = "polymer";
+    e.strand_ids = {"NULL", "B"};
+    e.compnd = {{"MOLECULE", "GLYCINE"}, {"CHAIN", "NULL, B"}};
+    s.entities = {e};
+    EXPECT_EQ(strands_of(read_back(s)), (Strands{{"NULL", "B"}}));
+    structure::rename_chains(s, {{"NULL", "X"}});
+    EXPECT_EQ(s.entities[0].compnd[1].second, "X, B");
+    // Beside a blank chain, the lists could not tell the two apart.
+    s = glycines({"", "B"});
+    EXPECT_THROW(structure::rename_chains(s, {{"B", "NULL"}}), std::invalid_argument);
+    structure::rename_chains(s, {{"", "X"}, {"B", "NULL"}});
+    EXPECT_EQ(s.models[0].chains[1].auth_id, "NULL");
+    OEChem::OEGraphMol mol;
+    read_pdb(insulin_with_a_blank_chain(), mol);
+    const std::string before = state_of(mol);
+    EXPECT_THROW(io::rename_chains(mol, {{"B", "NULL"}}), std::invalid_argument);
+    EXPECT_EQ(state_of(mol), before);
+}
+
+TEST(RenameChains, SubchainWithBlanksFollows) {
+    OEChem::OEGraphMol mol;
+    load("pdb", mol);
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        OEChem::OEResidue residue = OEChem::OEAtomGetResidue(a);
+        residue.SetSubChainID((std::string(residue.GetExtChainID()) + " ").c_str());
+        OEChem::OEAtomSetResidue(a, residue);
+    }
+    io::rename_chains(mol, {{"A", "X"}});
+    for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a)
+        EXPECT_NE(std::string(OEChem::OEAtomGetResidue(a).GetSubChainID()), "A ");
+}
+
+TEST(RenameChains, VerbatimHetRecordOfALongName) {
+    // The record has one column, so it says X for XY.
+    Structure s = glycines({"A", "B", "C"});
+    s.extra_pdb_records = {{"HET   ", " SO4  A   9       5"}};
+    s.extra_pdb_positions = {0};
+    const Structure before = s;
+    structure::rename_chains(s, {{"A", "XY"}});
+    EXPECT_EQ(s.extra_pdb_records[0].second, " SO4  X   9       5");
+    // Chain X is not there, so B can have the name, and the record still follows XY.
+    EXPECT_THROW(structure::rename_chains(s, {{"X", "Q"}}), std::invalid_argument);
+    Structure other = s;
+    structure::rename_chains(s, {{"XY", "A"}});
+    expect_equal(s, before);
+    structure::rename_chains(other, {{"B", "Z"}});
+    EXPECT_EQ(other.extra_pdb_records[0].second, " SO4  X   9       5");
+    // In the pairs it would read as one of chain X.
+    for (const PdbRecord& r : to_pdb_records(other)) EXPECT_NE(trim_tag(r.first), "HET");
+    structure::remove_chains(other, {"XY"});
+    EXPECT_TRUE(other.extra_pdb_records.empty());
+
+    // Of two chains that it can mean, it follows the one with the residue.
+    s = glycines({"A", "B"});
+    s.models[0].chains[1].residues[0].seq_num = 6;
+    s.extra_pdb_records = {{"HET   ", " GLY  B   6       5"}};
+    s.extra_pdb_positions = {0};
+    structure::rename_chains(s, {{"A", "Q-1"}, {"B", "Q-2"}});
+    structure::rename_chains(s, {{"Q-1", "A"}, {"Q-2", "B"}});
+    EXPECT_EQ(s.extra_pdb_records[0].second, " GLY  B   6       5");
+}
+
+TEST(RenameChains, NameThatAVerbatimHetRecordCuts) {
+    Structure s = glycines({"A", "B"});
+    s.extra_pdb_records = {{"HET   ", " SO4  A   9       5"}};
+    s.extra_pdb_positions = {0};
+    structure::rename_chains(s, {{"A", "XY"}});
+    structure::rename_chains(s, {{"B", "X"}});
+    EXPECT_EQ(s.models[0].chains[1].auth_id, "X");
+}
+
+TEST(RenameChains, AttachedOutsideTheEnumeration) {
+    OEChem::OEGraphMol mol;
+    load("pdb", mol);
+    const std::string before = state_of(mol);
+    for (const int value : {-1, 3, 7}) {
+        EXPECT_THROW(
+            io::rename_chains(mol, {{"A", "X"}}, static_cast<io::AttachedAnnotations>(value)),
+            std::invalid_argument);
+        EXPECT_EQ(state_of(mol), before);
+    }
 }
 
 TEST(RenameChains, AtomsWithoutAChain) {
@@ -1032,6 +1353,62 @@ TEST(RemoveChains, EntityWithoutAChainGoes) {
     }
 }
 
+TEST(RemoveChains, BlankChain) {
+    OEChem::OEGraphMol mol;
+    read_pdb(insulin_with_a_blank_chain(), mol);
+    OEChem::OEGraphMol insulin;
+    load("pdb", insulin);
+    // Both chains of the entity, so that it goes with its data.
+    for (const std::string also : {"C", "D"}) {
+        SCOPED_TRACE(also);
+        OEChem::OEGraphMol left(mol);
+        OEChem::OEGraphMol expected(insulin);
+        io::remove_chains(left, {"", also});
+        io::remove_chains(expected, {"A", also});
+        expect_equal(from_oemol(left), from_oemol(expected));
+        EXPECT_EQ(pair_records(left), pair_records(expected));
+    }
+}
+
+TEST(RemoveChains, PassedThroughRowsOfARemovedEntityGo) {
+    for (const auto& [id, before] : fixtures()) {
+        const Chains all = places_of(before).at("atoms");
+        // A file without atoms has no block to read.
+        if (all.size() < 2) continue;
+        for (const std::string& chain : all) {
+            SCOPED_TRACE(id);
+            SCOPED_TRACE(chain);
+            Structure s = before;
+            structure::remove_chains(s, {chain});
+            Chains entities;
+            for (const Entity& e : s.entities) entities.insert(e.id);
+            for (const RawCategory& raw : MmcifDocument(cif_text(s), "written").RawCategories(0)) {
+                for (std::size_t i = 0; i < raw.items.size(); ++i) {
+                    if (raw.items[i] != "entity_id") continue;
+                    for (const auto& row : raw.rows)
+                        EXPECT_EQ(entities.count(text_from_raw(row[i])), 1u) << raw.name;
+                }
+            }
+        }
+    }
+    // Rows without the item, and of entities that stay, are kept.
+    Structure s = glycines({"A", "B"});
+    s.models[0].chains[0].residues[0].entity_id = "1";
+    s.models[0].chains[1].residues[0].entity_id = "2";
+    s.entities.resize(2);
+    s.entities[0].id = "1";
+    s.entities[1].id = "2";
+    using Row = std::vector<std::string>;
+    s.extra_categories = {
+        {"_pdbx_entity_nonpoly", {"entity_id", "name"}, {Row{"1", "x"}, Row{"2", "y"}}},
+        {"_pdbx_entity_branch", {"Entity_ID", "type"}, {Row{"1", "x"}}},
+        {"_software", {"name"}, {Row{"1"}}}};
+    structure::remove_chains(s, {"A"});
+    ASSERT_EQ(s.extra_categories.size(), 2u);
+    EXPECT_EQ(s.extra_categories[0].rows, (std::vector<Row>{Row{"2", "y"}}));
+    EXPECT_EQ(s.extra_categories[1].name, "_software");
+}
+
 TEST(RemoveChains, EveryChain) {
     for (const std::string source : SOURCES) {
         SCOPED_TRACE(source);
@@ -1264,6 +1641,33 @@ TEST(ChainsOfConformers, EveryConformerChanges) {
             whole.GetCoords(whole.GetAtom(OEChem::OEHasAtomIdx(a->GetIdx())), then.data());
             ASSERT_EQ(now[0], then[0]);
         }
+    }
+}
+
+TEST(ChainsOfConformers, LongNameGivesABlockWhereThereAreRecords) {
+    // OEChem's PDB reader leaves the pairs to the molecule; a copy gives its conformers some too.
+    for (const bool of_conformers : {false, true}) {
+        SCOPED_TRACE(of_conformers);
+        OEChem::OEGraphMol single;
+        load("pdb", single);
+        OEChem::OEMol mol(single);
+        std::vector<float> coords(3 * static_cast<std::size_t>(mol.GetMaxAtomIdx()));
+        mol.GetCoords(coords.data());
+        mol.NewConf(coords.data());
+        for (OESystem::OEIter<OEChem::OEConfBase> c = mol.GetConfs(); c; ++c)
+            OEChem::OEClearPDBData(*c);
+        OEChem::OEConfBase& second = conformer_at(mol, 1);
+        if (of_conformers) {
+            OEChem::OECopyPDBData(second, single);
+            OEChem::OEClearPDBData(mol);
+        }
+        io::rename_chains(mol, {{"A", "A-2"}});
+        EXPECT_EQ(OEChem::OEHasMMCIFData(mol), !of_conformers);
+        EXPECT_FALSE(OEChem::OEHasMMCIFData(conformer_at(mol, 0)));
+        EXPECT_EQ(OEChem::OEHasMMCIFData(second), of_conformers);
+        const OEChem::OEMolBase& named = of_conformers ? static_cast<OEChem::OEMolBase&>(second)
+                                                       : static_cast<OEChem::OEMolBase&>(mol);
+        EXPECT_EQ(strands_of(from_oemol(named)), (Strands{{"A-2", "C"}, {"B", "D"}}));
     }
 }
 

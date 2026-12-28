@@ -632,6 +632,17 @@ private:
         VerbatimHet();
     }
 
+    /// The chain of the residue \p id of a HET record: of those its column can stand for, the one
+    /// whose atoms have the residue, else the first.
+    std::string ChainOfColumn(ResidueId id) const {
+        const std::vector<std::string> chains = map_.ChainsOfColumn(id.chain);
+        for (const std::string& chain : chains) {
+            id.chain = chain;
+            if (het_keys_.count(het_key(id)) != 0) return chain;
+        }
+        return chains.front();
+    }
+
     /// The HET records kept verbatim. Alone among the families, HET can have some beside the ones
     /// the writer derives (a repeat, or a residue without HETATM atoms), and a file must not give
     /// one residue both numbers.
@@ -647,11 +658,9 @@ private:
             const std::optional<int> position = i < s_.extra_pdb_positions.size()
                                                     ? std::optional(s_.extra_pdb_positions[i])
                                                     : std::nullopt;
-            const std::string line = join_line(record);
-            const std::optional<int> number = whole_int(col(line, 14, 17));
-            if (trim_tag(record.first) == "HET" && number) {
-                ResidueId id{col(line, 13, 13), *number, col_raw(line, 18, 18)[0],
-                             col(line, 8, 10)};
+            if (std::optional<ResidueId> named = het_record_residue(record)) {
+                ResidueId id = std::move(*named);
+                id.chain = ChainOfColumn(id);
                 const ResidueId old = id;
                 if (!PlaceHet(id)) {
                     if (position && *position >= 0) removed.push_back(*position);
@@ -663,7 +672,7 @@ private:
                 std::array<char, 16> text{};
                 std::snprintf(text.data(), text.size(), "%4d%c", id.seq_num, id.icode);
                 value.replace(NUMBER, WIDTH + 1, text.data());
-                // The column holds one character, as in the records the writer derives.
+                // The column holds one character. ChainsOfColumn finds a longer id again.
                 if (id.chain != old.chain) value[CHAIN] = id.chain.empty() ? ' ' : id.chain[0];
                 value.erase(value.find_last_not_of(' ') + 1);
             }
@@ -1167,6 +1176,14 @@ std::map<std::string, std::string> model_het_keys(const Structure& s,
 }
 
 } // namespace
+
+std::optional<ResidueId> het_record_residue(const PdbRecord& record) {
+    if (trim_tag(record.first) != "HET") return std::nullopt;
+    const std::string line = join_line(record);
+    const std::optional<int> number = whole_int(col(line, 14, 17));
+    if (!number) return std::nullopt;
+    return ResidueId{col(line, 13, 13), *number, col_raw(line, 18, 18)[0], col(line, 8, 10)};
+}
 
 ObservedResidues observed_positions(const Structure& s) {
     ObservedResidues out;

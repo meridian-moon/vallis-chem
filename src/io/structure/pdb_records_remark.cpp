@@ -116,7 +116,10 @@ const Operator* find_operator(const Structure& s, int id) {
     return nullptr;
 }
 
-void emit_chains(const std::vector<std::string>& chains, std::vector<PdbRecord>& out) {
+void emit_chains(std::vector<std::string> chains, std::vector<PdbRecord>& out) {
+    for (std::string& chain : chains) {
+        if (chain.empty()) chain = BLANK_CHAIN_NAME;
+    }
     std::string line = remark(R350, std::string(APPLY_LABEL)).second;
     std::size_t offset = 0; // start of the chain in the ", "-joined list
     std::size_t step = 0;
@@ -374,10 +377,18 @@ std::string chain_field(const std::string& chain) {
     return chain.empty() ? " " : chain.substr(0, 1);
 }
 
+/// True when no row is of a chain that the records can name.
+template <typename T>
+bool none_fits(const std::vector<T>& rows) {
+    return std::none_of(rows.begin(), rows.end(),
+                        [](const T& m) { return fits_chain_column(m.res.chain); });
+}
+
 void emit_missing_residues(const std::vector<MissingResidue>& rows, std::vector<PdbRecord>& out) {
-    if (rows.empty()) return;
+    if (none_fits(rows)) return;
     for (const std::string& line : preamble_465()) out.push_back(remark(R465, line));
     for (const MissingResidue& m : rows) {
+        if (!fits_chain_column(m.res.chain)) continue;
         out.push_back(remark(R465, model_field(m.model) + " " + rjust(m.res.name, 3) + " " +
                                        chain_field(m.res.chain) + " " + num(m.res.seq_num, 5) +
                                        std::string(1, m.res.icode)));
@@ -433,9 +444,10 @@ const std::vector<std::string>& preamble_470() {
 }
 
 void emit_missing_atoms(const std::vector<MissingAtoms>& rows, std::vector<PdbRecord>& out) {
-    if (rows.empty()) return;
+    if (none_fits(rows)) return;
     for (const std::string& line : preamble_470()) out.push_back(remark(R470, line));
     for (const MissingAtoms& m : rows) {
+        if (!fits_chain_column(m.res.chain)) continue;
         const std::string prefix = model_field(m.model) + " " + rjust(m.res.name, 3) + " " +
                                    chain_field(m.res.chain) + num(m.res.seq_num, 4) +
                                    std::string(1, m.res.icode) + "  ";
