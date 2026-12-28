@@ -1112,6 +1112,7 @@ Structure fixture(const std::string& id) {
 
 std::vector<std::pair<std::string, Structure>> fixtures() {
     std::vector<std::pair<std::string, Structure>> out;
+    out.reserve(FIXTURES.size());
     for (const std::string id : FIXTURES) out.emplace_back(id, fixture(id));
     return out;
 }
@@ -2098,7 +2099,7 @@ TEST(LongChainIds, RowsAddedForAnotherChainAreRead) {
         std::string row_of_a = row;
         row_of_a[13] = 'A';
         std::string text;
-        for (const std::string& line : heading) text += "REMARK" + line + "\n";
+        for (const std::string& line : heading) text.append("REMARK").append(line).append("\n");
         text += "REMARK" + row_of_a +
                 "\n"
                 "ATOM      1  CA  GLY A   5      10.000  10.000  10.000  1.00 10.00           C\n"
