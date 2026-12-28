@@ -1,8 +1,9 @@
-"""Smoke test for the public Kramer reproduction harness."""
+"""Smoke test for the public Kramer reproduction harness.
+
+The overlay is C++, so the harness needs no SciPy.
+"""
 
 import pytest
-
-pytest.importorskip("scipy.stats")
 
 
 def _measurement_rows():
@@ -18,7 +19,7 @@ def _measurement_rows():
 
 
 def test_run_reproduction_emits_outputs(tmp_path):
-    from benchmarks.reproduction import run_reproduction
+    from benchmarks.mmpa.reproduction import run_reproduction
 
     summary = run_reproduction(
         measurements=_measurement_rows(),
@@ -38,15 +39,13 @@ def test_run_reproduction_emits_outputs(tmp_path):
 def test_run_reproduction_private_comparison(tmp_path):
     import csv
 
-    from benchmarks.reproduction import run_reproduction
+    from benchmarks.mmpa.reproduction import run_reproduction
 
     # A private dataset with the same transforms, values shifted by a constant
     # (so directional agreement is perfect and the effects correlate).
     private = tmp_path / "private.csv"
     with private.open("w", newline="") as fh:
-        writer = csv.DictWriter(
-            fh, fieldnames=["compound_id", "smiles", "property", "value"]
-        )
+        writer = csv.DictWriter(fh, fieldnames=["compound_id", "smiles", "property", "value"])
         writer.writeheader()
         for row in _measurement_rows():
             writer.writerow({**row, "value": float(row["value"]) + 0.3})
@@ -76,18 +75,22 @@ class _FakeStats:
 def test_compare_public_private_correlates_effects():
     # Directly exercise _pearson (math.sqrt) with >=2 non-constant shared effects
     # so the correlation path is proven non-None (guards the math import).
-    from benchmarks.reproduction import _compare_public_private
+    from benchmarks.mmpa.reproduction import _compare_public_private
 
-    public = _FakeStats([
-        {"transform": "A", "avg": 1.0},
-        {"transform": "B", "avg": 2.0},
-        {"transform": "C", "avg": 3.0},
-    ])
-    private = _FakeStats([
-        {"transform": "A", "avg": 1.1},
-        {"transform": "B", "avg": 2.2},
-        {"transform": "C", "avg": 2.9},
-    ])
+    public = _FakeStats(
+        [
+            {"transform": "A", "avg": 1.0},
+            {"transform": "B", "avg": 2.0},
+            {"transform": "C", "avg": 3.0},
+        ]
+    )
+    private = _FakeStats(
+        [
+            {"transform": "A", "avg": 1.1},
+            {"transform": "B", "avg": 2.2},
+            {"transform": "C", "avg": 2.9},
+        ]
+    )
     result = _compare_public_private(public, private)
     assert result["n_shared_transforms"] == 3
     assert result["effect_correlation"] is not None
@@ -97,7 +100,7 @@ def test_compare_public_private_correlates_effects():
 
 def test_run_reproduction_raises_on_no_transforms(tmp_path):
     # Valid measurements whose property does not match any endpoint: zero transforms.
-    from benchmarks.reproduction import run_reproduction
+    from benchmarks.mmpa.reproduction import run_reproduction
 
     measurements = [
         {"compound_id": "tol", "smiles": "Cc1ccccc1", "property": "pIC50", "value": 6.0},
@@ -114,7 +117,7 @@ def test_run_reproduction_raises_on_no_transforms(tmp_path):
 def test_html_report_is_kramer_specific(tmp_path):
     # Regression: ensure the emitted HTML is a Kramer-specific page (not the
     # staged-performance benchmark page) and includes reproduction metrics.
-    from benchmarks.reproduction import run_reproduction
+    from benchmarks.mmpa.reproduction import run_reproduction
 
     run_reproduction(
         measurements=_measurement_rows(),

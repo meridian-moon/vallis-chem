@@ -1,10 +1,8 @@
 # Imported oemmpa test modules that are not ported yet. tests/conftest.py skips
 # every path listed here; the task that rewrites a file deletes its line.
 # Plan Task 30 removes this list and the guard.
-tests/python/mmpa/test_analytics.py
 tests/python/mmpa/test_benchmark_report.py
 tests/python/mmpa/test_benchmark_suite.py
-tests/python/mmpa/test_build_configuration.py
 tests/python/mmpa/test_classify_regeneration.py
 tests/python/mmpa/test_cli.py
 tests/python/mmpa/test_cli_series.py
@@ -18,9 +16,6 @@ tests/python/mmpa/test_duckdb_runtime_conflict.py
 tests/python/mmpa/test_duckdb_storage.py
 tests/python/mmpa/test_gil_release.py
 tests/python/mmpa/test_head_to_head.py
-tests/python/mmpa/test_kramer_gating.py
-tests/python/mmpa/test_kramer_overlay.py
-tests/python/mmpa/test_kramer_reproduction.py
 tests/python/mmpa/test_mmpdb_parity.py
 tests/python/mmpa/test_mmpdb_surplus_classification.py
 tests/python/mmpa/test_no_unclassified_ingestion_sites.py
@@ -43,9 +38,7 @@ tests/python/mmpa/test_series_oracle.py
 tests/python/mmpa/test_series_queries.py
 tests/python/mmpa/test_series_queries_benchmark.py
 tests/python/mmpa/test_stage_benchmark.py
-tests/python/mmpa/test_statistics_parity.py
 tests/python/mmpa/test_stereo_parity.py
 tests/python/mmpa/test_stereo_parity_tool.py
-tests/python/mmpa/test_uncertainty.py
 tests/python/mmpa/test_variable_bounds_matrix.py
 tests/python/mmpa/test_visualize.py

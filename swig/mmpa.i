@@ -22,10 +22,13 @@
 #include "vallis/chem/mmpa/duckdb_store.h"
 #include <oechem.h>
 
+#include <algorithm>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /* Python exception objects, created on the first %init. Module-level statics:
@@ -214,10 +217,222 @@ static PyObject* vallis_mmpa_product_dict(const vallis::chem::mmpa::GeneratedPro
     return row;
 }
 
-/* A list of one dict per element. Py_DECREF of a list whose tail slots are
-   still NULL is safe, so a failure part way releases what was built. */
-template <typename T>
-static PyObject* vallis_mmpa_dict_list(const std::vector<T>& items, PyObject* (*row)(const T&)) {
+/* oemmpa's AGGREGATE_FIELDS, the statistics columns of every statistics row,
+   in its order. Returns 0, or -1 with a Python error set. */
+static int vallis_mmpa_set_delta_statistics(PyObject* row,
+                                            const vallis::chem::mmpa::DeltaStatistics& statistics) {
+    if (vallis_mmpa_dict_set(row, "count", PyLong_FromUnsignedLong(statistics.count)) < 0 ||
+        vallis_mmpa_dict_set(row, "avg", PyFloat_FromDouble(statistics.avg)) < 0 ||
+        vallis_mmpa_dict_set(row, "std", vallis_mmpa_optional_float(statistics.std)) < 0 ||
+        vallis_mmpa_dict_set(row, "kurtosis", vallis_mmpa_optional_float(statistics.kurtosis)) < 0 ||
+        vallis_mmpa_dict_set(row, "skewness", vallis_mmpa_optional_float(statistics.skewness)) < 0 ||
+        vallis_mmpa_dict_set(row, "min", PyFloat_FromDouble(statistics.min)) < 0 ||
+        vallis_mmpa_dict_set(row, "q1", PyFloat_FromDouble(statistics.q1)) < 0 ||
+        vallis_mmpa_dict_set(row, "median", PyFloat_FromDouble(statistics.median)) < 0 ||
+        vallis_mmpa_dict_set(row, "q3", PyFloat_FromDouble(statistics.q3)) < 0 ||
+        vallis_mmpa_dict_set(row, "max", PyFloat_FromDouble(statistics.max)) < 0 ||
+        vallis_mmpa_dict_set(row, "paired_t", vallis_mmpa_optional_float(statistics.paired_t)) < 0 ||
+        vallis_mmpa_dict_set(row, "p_value", vallis_mmpa_optional_float(statistics.p_value)) < 0) {
+        return -1;
+    }
+    return 0;
+}
+
+/* oemmpa's KramerResult.as_dict() columns, keyed by KRAMER_FIELDS so the two
+   cannot disagree on names or order (its views are of string literals, so
+   data() is NUL-terminated). A null `kramer` sets every column to None, so the
+   rows of one list keep one column set. Returns 0, or -1 with a Python error
+   set. */
+static int vallis_mmpa_set_kramer(PyObject* row, const vallis::chem::mmpa::KramerResult* kramer) {
+    using vallis::chem::mmpa::KRAMER_FIELDS;
+    if (kramer == nullptr) {
+        for (const std::string_view field : KRAMER_FIELDS) {
+            if (vallis_mmpa_dict_set(row, field.data(), SWIG_Py_Void()) < 0) {
+                return -1;
+            }
+        }
+        return 0;
+    }
+    PyObject* const values[] = {
+        PyFloat_FromDouble(kramer->sigma_exp),
+        PyFloat_FromDouble(kramer->experimental_se),
+        PyFloat_FromDouble(kramer->minimum_significant_difference),
+        PyBool_FromLong(kramer->significant ? 1 : 0),
+        PyFloat_FromDouble(kramer->noise_p_value),
+        vallis_mmpa_optional_float(kramer->sigma_true),
+        PyBool_FromLong(kramer->variance_clamped ? 1 : 0),
+        vallis_mmpa_optional_float(kramer->experimental_variance_fraction),
+        vallis_mmpa_optional_float(kramer->mean_ci_low),
+        vallis_mmpa_optional_float(kramer->mean_ci_high),
+        vallis_mmpa_optional_float(kramer->q_value),
+    };
+    static_assert(std::size(values) == KRAMER_FIELDS.size(), "one value per KRAMER_FIELDS name");
+    /* vallis_mmpa_dict_set takes each value, so after a failure the rest are
+       released here. */
+    int status = 0;
+    for (std::size_t i = 0; i < KRAMER_FIELDS.size(); ++i) {
+        if (status == 0) {
+            status = vallis_mmpa_dict_set(row, KRAMER_FIELDS[i].data(), values[i]);
+        } else {
+            Py_XDECREF(values[i]);
+        }
+    }
+    return status;
+}
+
+/* The Kramer columns of a statistics row: when it has a result, or as None
+   when `kramer_columns` asks for them anyway. */
+template <typename Row>
+static int vallis_mmpa_set_row_kramer(PyObject* row, const Row& statistics, bool kramer_columns) {
+    if (!statistics.kramer && !kramer_columns) {
+        return 0;
+    }
+    return vallis_mmpa_set_kramer(row, statistics.kramer ? &*statistics.kramer : nullptr);
+}
+
+/* The keys and values of oemmpa's TransformStatisticsResult.to_dict(), then
+   the Kramer columns as its uncertainty rows added them. */
+static PyObject* vallis_mmpa_transform_statistics_dict(
+    const vallis::chem::mmpa::TransformStatistics& statistics, bool kramer_columns) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "transform", vallis_mmpa_str(statistics.transform)) < 0 ||
+        vallis_mmpa_dict_set(row, "property", vallis_mmpa_str(statistics.property_name)) < 0 ||
+        vallis_mmpa_set_delta_statistics(row, statistics) < 0 ||
+        vallis_mmpa_set_row_kramer(row, statistics, kramer_columns) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* RuleEnvironmentStatistics holds its statistics privately; its getters and
+   Has methods give the same fields back. */
+static vallis::chem::mmpa::DeltaStatistics vallis_mmpa_rule_environment_delta_statistics(
+    const vallis::chem::mmpa::RuleEnvironmentStatistics& row) {
+    vallis::chem::mmpa::DeltaStatistics statistics;
+    statistics.count = row.GetCount();
+    statistics.avg = row.GetAvg();
+    if (row.HasStd()) {
+        statistics.std = row.GetStd();
+    }
+    if (row.HasKurtosis()) {
+        statistics.kurtosis = row.GetKurtosis();
+    }
+    if (row.HasSkewness()) {
+        statistics.skewness = row.GetSkewness();
+    }
+    statistics.min = row.GetMin();
+    statistics.q1 = row.GetQ1();
+    statistics.median = row.GetMedian();
+    statistics.q3 = row.GetQ3();
+    statistics.max = row.GetMax();
+    if (row.HasPairedT()) {
+        statistics.paired_t = row.GetPairedT();
+    }
+    if (row.HasPValue()) {
+        statistics.p_value = row.GetPValue();
+    }
+    return statistics;
+}
+
+/* The keys and values of oemmpa's RuleEnvironmentStatisticsResult.to_dict()
+   (an empty environment SMIRKS is None), then the Kramer columns. */
+static PyObject* vallis_mmpa_rule_environment_dict(
+    const vallis::chem::mmpa::RuleEnvironmentStatistics& statistics, bool kramer_columns) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    const std::string& environment_smirks = statistics.GetEnvironmentSmirks();
+    if (vallis_mmpa_dict_set(row, "rule_environment_id",
+                             PyLong_FromUnsignedLongLong(statistics.GetRuleEnvironmentId())) < 0 ||
+        vallis_mmpa_dict_set(row, "property", vallis_mmpa_str(statistics.GetPropertyName())) < 0 ||
+        vallis_mmpa_dict_set(row, "from_smiles", vallis_mmpa_str(statistics.GetFromSmiles())) < 0 ||
+        vallis_mmpa_dict_set(row, "to_smiles", vallis_mmpa_str(statistics.GetToSmiles())) < 0 ||
+        vallis_mmpa_dict_set(row, "transform", vallis_mmpa_str(statistics.GetTransformSmiles())) < 0 ||
+        vallis_mmpa_dict_set(row, "radius", PyLong_FromUnsignedLong(statistics.GetRadius())) < 0 ||
+        vallis_mmpa_dict_set(row, "smarts", vallis_mmpa_str(statistics.GetSmarts())) < 0 ||
+        vallis_mmpa_dict_set(row, "pseudosmiles", vallis_mmpa_str(statistics.GetPseudoSmiles())) < 0 ||
+        vallis_mmpa_dict_set(row, "parent_smarts", vallis_mmpa_str(statistics.GetParentSmarts())) < 0 ||
+        vallis_mmpa_set_delta_statistics(row, vallis_mmpa_rule_environment_delta_statistics(statistics)) < 0 ||
+        vallis_mmpa_dict_set(row, "environment_smirks",
+                             environment_smirks.empty() ? SWIG_Py_Void()
+                                                        : vallis_mmpa_str(environment_smirks)) < 0 ||
+        vallis_mmpa_set_row_kramer(row, statistics, kramer_columns) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* The keys and values of oemmpa's PredictionResult.to_dict(), then the
+   Kramer columns when the prediction has them. */
+static PyObject* vallis_mmpa_prediction_dict(const vallis::chem::mmpa::Prediction& prediction) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    const char* aggregation =
+        prediction.aggregation == vallis::chem::mmpa::Aggregation::MEDIAN ? "median" : "avg";
+    if (vallis_mmpa_dict_set(row, "transform", vallis_mmpa_str(prediction.transform)) < 0 ||
+        vallis_mmpa_dict_set(row, "property", vallis_mmpa_str(prediction.property_name)) < 0 ||
+        vallis_mmpa_dict_set(row, "aggregation", PyUnicode_FromString(aggregation)) < 0 ||
+        vallis_mmpa_dict_set(row, "predicted_delta", PyFloat_FromDouble(prediction.predicted_delta)) < 0 ||
+        vallis_mmpa_dict_set(row, "count", PyLong_FromUnsignedLong(prediction.count)) < 0 ||
+        vallis_mmpa_dict_set(row, "std", vallis_mmpa_optional_float(prediction.std)) < 0 ||
+        vallis_mmpa_dict_set(row, "p_value", vallis_mmpa_optional_float(prediction.p_value)) < 0 ||
+        vallis_mmpa_set_row_kramer(row, prediction, false) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* The keys and values of oemmpa's ExperimentalUncertainty.to_dict(): one
+   entry per property, sorted; df_exp and n_groups are None for a known value. */
+static PyObject* vallis_mmpa_uncertainty_dict(
+    const vallis::chem::mmpa::ExperimentalUncertainty& uncertainty) {
+    PyObject* result = PyDict_New();
+    if (result == NULL) {
+        return NULL;
+    }
+    for (const std::string& name : uncertainty.Properties()) {
+        const bool estimated = uncertainty.IsEstimated(name);
+        const std::optional<unsigned int> degrees_of_freedom = uncertainty.DegreesOfFreedom(name);
+        PyObject* entry = PyDict_New();
+        if (entry == NULL ||
+            vallis_mmpa_dict_set(entry, "sigma_exp", PyFloat_FromDouble(uncertainty.Sigma(name))) < 0 ||
+            vallis_mmpa_dict_set(entry, "df_exp",
+                                 degrees_of_freedom ? PyLong_FromUnsignedLong(*degrees_of_freedom)
+                                                    : SWIG_Py_Void()) < 0 ||
+            vallis_mmpa_dict_set(entry, "n_groups",
+                                 estimated ? PyLong_FromUnsignedLong(uncertainty.NGroups(name))
+                                           : SWIG_Py_Void()) < 0 ||
+            vallis_mmpa_dict_set(entry, "is_estimated", PyBool_FromLong(estimated ? 1 : 0)) < 0) {
+            Py_XDECREF(entry);
+            Py_DECREF(result);
+            return NULL;
+        }
+        PyObject* key = vallis_mmpa_str(name);
+        const int status = key == NULL ? -1 : PyDict_SetItem(result, key, entry);
+        Py_XDECREF(key);
+        Py_DECREF(entry);
+        if (status < 0) {
+            Py_DECREF(result);
+            return NULL;
+        }
+    }
+    return result;
+}
+
+/* A list of one dict per element, `row` building each. Py_DECREF of a list
+   whose tail slots are still NULL is safe, so a failure part way releases what
+   was built. */
+template <typename T, typename RowBuilder>
+static PyObject* vallis_mmpa_dict_list(const std::vector<T>& items, RowBuilder row) {
     PyObject* list = PyList_New(static_cast<Py_ssize_t>(items.size()));
     if (list == NULL) {
         return NULL;
@@ -244,6 +459,18 @@ static PyObject* transform_dicts(const std::vector<vallis::chem::mmpa::Transform
 static PyObject* generated_product_dicts(
     const std::vector<vallis::chem::mmpa::GeneratedProduct>& products) {
     return vallis_mmpa_dict_list(products, vallis_mmpa_product_dict);
+}
+
+/* A statistics list's rows share one column set: when any row has Kramer
+   statistics every row gets the Kramer columns, None where it has none, as
+   oemmpa's uncertainty collections gave them. */
+template <typename Row>
+static PyObject* vallis_mmpa_statistics_dicts(const std::vector<Row>& rows,
+                                              PyObject* (*row_dict)(const Row&, bool)) {
+    const bool kramer_columns =
+        std::any_of(rows.begin(), rows.end(), [](const Row& row) { return row.kramer.has_value(); });
+    return vallis_mmpa_dict_list(
+        rows, [row_dict, kramer_columns](const Row& row) { return row_dict(row, kramer_columns); });
 }
 %}
 
@@ -692,6 +919,7 @@ VALLIS_MMPA_OPTIONAL_VALUE(vallis::chem::mmpa::Aggregation, int)
 VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::Objective)
 VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::TransformQuery)
 VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::TransformStatistics)
+VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::KramerResult)
 
 // A list of strings: None or a tuple, as a returned std::vector<std::string> is.
 %typemap(in) std::optional<std::vector<std::string>> (std::optional<std::vector<std::string>> temp) {
@@ -734,6 +962,168 @@ VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::TransformStatistics)
 %typemap(out) const std::optional<std::vector<std::string>>& {
     $result = *$1 ? swig::from(**$1) : SWIG_Py_Void();
 }
+
+// ============================================================================
+// ExperimentalUncertainty inputs
+// ============================================================================
+// The factories take oemmpa's dicts and long-table rows. Each converts into a
+// local the wrapper owns in one call, rather than through a Python proxy per
+// entry or row. The Python factories (ExperimentalUncertainty below) normalize
+// oemmpa's argument forms into exactly these shapes.
+%fragment("vallis_mmpa_uncertainty_inputs", "header", fragment=SWIG_AsVal_frag(double)) {
+/* Returns 0, or -1 with a TypeError set. */
+static int vallis_mmpa_as_str(PyObject* input, const char* what, std::string& out) {
+    Py_ssize_t size = 0;
+    const char* text = PyUnicode_Check(input) ? PyUnicode_AsUTF8AndSize(input, &size) : NULL;
+    if (text == NULL) {
+        if (!PyErr_Occurred()) {
+            PyErr_Format(PyExc_TypeError, "%s must be a str", what);
+        }
+        return -1;
+    }
+    out.assign(text, static_cast<std::size_t>(size));
+    return 0;
+}
+
+static int vallis_mmpa_as_float(PyObject* input, const char* what, double& out) {
+    if (!SWIG_IsOK(SWIG_AsVal(double)(input, &out))) {
+        PyErr_Format(PyExc_TypeError, "%s must be a number", what);
+        return -1;
+    }
+    return 0;
+}
+
+/* Calls `read(key, value)` for each item of a mapping. Returns 0, or -1 with a
+   Python error set. */
+template <typename Read>
+static int vallis_mmpa_for_each_item(PyObject* mapping, Read read) {
+    PyObject* items = PyMapping_Items(mapping);
+    if (items == NULL) {
+        return -1;
+    }
+    /* The functions, not the macros: the module builds against the limited API. */
+    const Py_ssize_t size = PyList_Size(items);
+    int status = size < 0 ? -1 : 0;
+    for (Py_ssize_t i = 0; status == 0 && i < size; ++i) {
+        PyObject* item = PyList_GetItem(items, i);
+        std::string key;
+        if (item == NULL || vallis_mmpa_as_str(PyTuple_GetItem(item, 0), "a property name", key) < 0) {
+            status = -1;
+        } else {
+            status = read(key, PyTuple_GetItem(item, 1));
+        }
+    }
+    Py_DECREF(items);
+    return status;
+}
+
+/* Calls `read(item)` for each item of an iterable. */
+template <typename Read>
+static int vallis_mmpa_for_each(PyObject* iterable, const char* what, Read read) {
+    PyObject* iterator = PyObject_GetIter(iterable);
+    if (iterator == NULL) {
+        PyErr_Clear();
+        PyErr_SetString(PyExc_TypeError, what);
+        return -1;
+    }
+    int status = 0;
+    PyObject* item = NULL;
+    while (status == 0 && (item = PyIter_Next(iterator)) != NULL) {
+        status = read(item);
+        Py_DECREF(item);
+    }
+    Py_DECREF(iterator);
+    return status == 0 && PyErr_Occurred() ? -1 : status;
+}
+
+/* {property: sigma}. */
+static int vallis_mmpa_as_sigma_map(PyObject* input, std::map<std::string, double>& out) {
+    return vallis_mmpa_for_each_item(input, [&out](const std::string& key, PyObject* value) {
+        return vallis_mmpa_as_float(value, "a sigma", out[key]);
+    });
+}
+
+/* {property: [[value, ...], ...]}. */
+static int vallis_mmpa_as_group_map(PyObject* input,
+                                    std::map<std::string, std::vector<std::vector<double>>>& out) {
+    return vallis_mmpa_for_each_item(input, [&out](const std::string& key, PyObject* groups) {
+        std::vector<std::vector<double>>& property_groups = out[key];
+        return vallis_mmpa_for_each(groups, "replicate groups must be a sequence",
+                                    [&property_groups](PyObject* group) {
+            std::vector<double>& values = property_groups.emplace_back();
+            return vallis_mmpa_for_each(group, "a replicate group must be a sequence",
+                                        [&values](PyObject* value) {
+                return vallis_mmpa_as_float(value, "a replicate value", values.emplace_back());
+            });
+        });
+    });
+}
+
+/* [(compound_id, property, value, source or None), ...]. */
+static int vallis_mmpa_as_measurements(PyObject* input,
+                                       std::vector<vallis::chem::mmpa::Measurement>& out) {
+    return vallis_mmpa_for_each(input, "measurements must be a sequence", [&out](PyObject* row) {
+        if (!PyTuple_Check(row) || PyTuple_Size(row) != 4) {
+            PyErr_SetString(PyExc_TypeError,
+                            "a measurement must be a (compound_id, property, value, source) tuple");
+            return -1;
+        }
+        vallis::chem::mmpa::Measurement& measurement = out.emplace_back();
+        PyObject* source = PyTuple_GetItem(row, 3);
+        if (vallis_mmpa_as_str(PyTuple_GetItem(row, 0), "a compound id", measurement.compound_id) < 0 ||
+            vallis_mmpa_as_str(PyTuple_GetItem(row, 1), "a property name", measurement.property_name) < 0 ||
+            vallis_mmpa_as_float(PyTuple_GetItem(row, 2), "a measured value", measurement.value) < 0) {
+            return -1;
+        }
+        if (source != Py_None &&
+            vallis_mmpa_as_str(source, "a measurement source", measurement.source.emplace()) < 0) {
+            return -1;
+        }
+        return 0;
+    });
+}
+}
+
+%define VALLIS_MMPA_INPUT(TYPE, CONVERT, CHECK)
+%typemap(in, fragment="vallis_mmpa_uncertainty_inputs") const TYPE& (TYPE temp) {
+    if (CONVERT($input, temp) < 0) {
+        SWIG_fail;
+    }
+    $1 = &temp;
+}
+%typemap(typecheck, precedence=SWIG_TYPECHECK_POINTER) const TYPE& {
+    $1 = CHECK;
+}
+%enddef
+VALLIS_MMPA_INPUT(%arg(std::map<std::string, double>), vallis_mmpa_as_sigma_map,
+                  PyDict_Check($input))
+// Spelled with the default allocators because DoubleVector makes std::vector a
+// wrapped template, whose default arguments SWIG writes out inside the map
+// type; the shorter spelling would not match.
+VALLIS_MMPA_INPUT(%arg(std::map<std::string, std::vector<std::vector<double, std::allocator<double>>,
+                                                         std::allocator<std::vector<double, std::allocator<double>>>>>),
+                  vallis_mmpa_as_group_map, PyDict_Check($input))
+VALLIS_MMPA_INPUT(std::vector<vallis::chem::mmpa::Measurement>, vallis_mmpa_as_measurements,
+                  PyList_Check($input))
+
+// annotate_kramer_statistics takes its rows by value. SWIG converts a Python
+// list into a new vector and would then copy it into the argument; this moves
+// it instead. A *List proxy is copied once, which the GIL release needs.
+%define VALLIS_MMPA_MOVE_IN_ROWS(TYPE)
+%typemap(in) std::vector<TYPE> rows {
+    std::vector<TYPE>* ptr = 0;
+    const int res = swig::asptr($input, &ptr);
+    if (!SWIG_IsOK(res) || !ptr) {
+        %argument_fail((ptr ? res : SWIG_TypeError), "$type", $symname, $argnum);
+    }
+    if (SWIG_IsNewObj(res)) {
+        $1 = std::move(*ptr);
+        delete ptr;
+    } else {
+        $1 = *ptr;
+    }
+}
+%enddef
 
 // Analyzer::GetInputSmiles: a dict, as oemmpa's AnalysisResult.molecule_smiles was.
 %typemap(out) const std::map<std::string, std::string>& {
@@ -847,11 +1237,15 @@ VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::TransformStatistics)
 %ignore vallis::chem::mmpa::TransformQuery::GetStatistics;
 %ignore vallis::chem::mmpa::TransformQuery::FindStatistics;
 %ignore vallis::chem::mmpa::TransformQuery::GetPropertyName;
-%ignore vallis::chem::mmpa::ExperimentalUncertainty::GetScale;
 %ignore vallis::chem::mmpa::Fragmentation::GetVariableAttachmentLabels;
 
-// A std::array of std::string_view; the Python tuple of the same name is
-// defined by the package (map row KRAMER_FIELDS).
+// Where the rename rule would split a name differently from oemmpa's.
+%rename(n_groups) vallis::chem::mmpa::ExperimentalUncertainty::NGroups;
+%rename(get_p_value) vallis::chem::mmpa::RuleEnvironmentStatistics::GetPValue;
+%rename(has_p_value) vallis::chem::mmpa::RuleEnvironmentStatistics::HasPValue;
+
+// A std::array of std::string_view. The Python tuple of the same name (map row
+// KRAMER_FIELDS) is read from KramerResult.to_dict(), whose keys are this array.
 %ignore vallis::chem::mmpa::KRAMER_FIELDS;
 
 // ============================================================================
@@ -871,7 +1265,11 @@ VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::TransformStatistics)
 %include "vallis/chem/mmpa/transform.h"
 %include "vallis/chem/mmpa/query_options.h"
 %include "vallis/chem/mmpa/uncertainty.h"
+VALLIS_MMPA_MOVE_IN_ROWS(vallis::chem::mmpa::TransformStatistics)
+VALLIS_MMPA_MOVE_IN_ROWS(vallis::chem::mmpa::RuleEnvironmentStatistics)
 %include "vallis/chem/mmpa/kramer.h"
+%clear std::vector<vallis::chem::mmpa::TransformStatistics> rows;
+%clear std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics> rows;
 VALLIS_MMPA_COPY_IN_VECTOR(vallis::chem::mmpa::Transform, transforms)
 %include "vallis/chem/mmpa/statistics.h"
 %clear const std::vector<vallis::chem::mmpa::Transform>& transforms;
@@ -977,6 +1375,234 @@ def predicted_delta(self, aggregation=None):
     return _mmpa_ext.GeneratedProduct_predicted_delta(
         self, _enum_value("aggregation", aggregation))
 %}
+}
+
+// ----------------------------------------------------------------------------
+// Statistics, Kramer and experimental uncertainty
+// ----------------------------------------------------------------------------
+%extend vallis::chem::mmpa::TransformStatistics {
+    /// \brief The row as a dict with the keys of oemmpa's
+    /// TransformStatisticsResult.to_dict(), then the KRAMER_FIELDS columns
+    /// when ``kramer`` is set.
+    PyObject* ToDict() const { return vallis_mmpa_transform_statistics_dict(*$self, false); }
+
+%pythoncode %{
+def predicted_delta(self, aggregation="avg"):
+    """The predicted delta under an aggregation.
+
+    :param aggregation: ``"avg"``, ``"mean"`` or ``"median"``, or an
+        ``Aggregation_*`` constant.
+    :returns: ``avg`` or ``median``.
+    :raises ValueError: If ``aggregation`` is unsupported.
+    """
+    return _mmpa_ext.TransformStatistics_predicted_delta(
+        self, _enum_value("aggregation", aggregation))
+%}
+}
+
+%extend vallis::chem::mmpa::RuleEnvironmentStatistics {
+    /// \brief The row as a dict with the keys of oemmpa's
+    /// RuleEnvironmentStatisticsResult.to_dict(), then the KRAMER_FIELDS
+    /// columns when ``kramer`` is set.
+    PyObject* ToDict() const { return vallis_mmpa_rule_environment_dict(*$self, false); }
+}
+
+%extend vallis::chem::mmpa::Prediction {
+    /// \brief The prediction as a dict with the keys of oemmpa's
+    /// PredictionResult.to_dict(), ``aggregation`` as ``"avg"`` or
+    /// ``"median"``, then the KRAMER_FIELDS columns when ``kramer`` is set.
+    PyObject* ToDict() const { return vallis_mmpa_prediction_dict(*$self); }
+}
+
+%extend vallis::chem::mmpa::KramerResult {
+    /// \brief The fields as a dict in KRAMER_FIELDS order, as oemmpa's
+    /// KramerResult.as_dict() gave them.
+    PyObject* ToDict() const {
+        PyObject* row = PyDict_New();
+        if (row != NULL && vallis_mmpa_set_kramer(row, $self) < 0) {
+            Py_CLEAR(row);
+        }
+        return row;
+    }
+}
+
+%extend vallis::chem::mmpa::ExperimentalUncertainty {
+    /// \brief Each covered property's ``sigma_exp``, ``df_exp``, ``n_groups``
+    /// and ``is_estimated``, as oemmpa's to_dict() gave them; ``df_exp`` and
+    /// ``n_groups`` are None for a known value.
+    PyObject* ToDict() const { return vallis_mmpa_uncertainty_dict(*$self); }
+
+%pythoncode %{
+# These replace the generated static methods, taking oemmpa's argument forms.
+@staticmethod
+def from_sigma(sigma, property_name=None, *, scale=None):
+    """Directly known ``sigma_exp`` values.
+
+    :param sigma: A mapping of property name to ``sigma_exp``, or one value.
+    :param property_name: The property a single value applies to.
+    :param scale: Advisory scale label, such as ``"log10"``; not enforced.
+    :returns: An :class:`ExperimentalUncertainty` whose values are all known.
+    :raises ValueError: If ``sigma`` is a single value and ``property_name``
+        is None, or a value is negative or not finite.
+    """
+    if not isinstance(sigma, _Mapping):
+        if property_name is None:
+            raise ValueError("property_name is required when sigma is a scalar")
+        sigma = {property_name: sigma}
+    return _mmpa_ext.ExperimentalUncertainty_from_sigma(
+        {str(name): float(value) for name, value in sigma.items()}, scale)
+
+@staticmethod
+def from_replicate_groups(groups, property_name=None, *, min_groups=2, min_df=3, scale=None):
+    """Estimate ``sigma_exp`` from pre-grouped replicate values.
+
+    :param groups: A mapping of property name to replicate groups, or the
+        replicate groups of one property; a group is a sequence of values.
+    :param property_name: The property a bare list of groups measures.
+    :param min_groups: Fewest usable groups (two or more values) a property needs.
+    :param min_df: Fewest pooled degrees of freedom a property needs.
+    :param scale: Advisory scale label.
+    :returns: An :class:`ExperimentalUncertainty` whose values are all estimated.
+    :raises ValueError: If ``groups`` is a bare list and ``property_name`` is
+        None, or a property has too little replicate signal.
+    """
+    if not isinstance(groups, _Mapping):
+        if property_name is None:
+            raise ValueError("property_name is required when groups is a bare list")
+        groups = {property_name: groups}
+    return _mmpa_ext.ExperimentalUncertainty_from_replicate_groups(
+        {str(name): value for name, value in groups.items()},
+        ReplicateSettings(min_groups=min_groups, min_df=min_df, scale=scale))
+
+@staticmethod
+def from_measurements(rows, *, compound_key="compound_id", property_key="property",
+                      value_key="value", source_key=None, stratify="pooled",
+                      min_groups=2, min_df=3, scale=None):
+    """Estimate ``sigma_exp`` from a long-format measurement table.
+
+    Repeated measurements of one compound and property (from one source,
+    under ``"within_source"``) form a replicate group.
+
+    :param rows: Mappings, or a pandas or polars dataframe.
+    :param compound_key: Column of compound identities.
+    :param property_key: Column of property names.
+    :param value_key: Column of measured values.
+    :param source_key: Column of measurement sources.
+    :param stratify: ``"pooled"`` or ``"within_source"``.
+    :param min_groups: Fewest usable groups a property needs.
+    :param min_df: Fewest pooled degrees of freedom a property needs.
+    :param scale: Advisory scale label.
+    :returns: An :class:`ExperimentalUncertainty` whose values are all estimated.
+    :raises ValueError: On an unsupported ``stratify``, ``"within_source"``
+        without ``source_key``, or too little replicate signal.
+    """
+    stratify = _enum_value("stratify", stratify)
+    if stratify == ReplicateStratification_WITHIN_SOURCE and source_key is None:
+        raise ValueError("stratify='within_source' requires source_key")
+    if hasattr(rows, "to_dict") and not isinstance(rows, _Mapping):
+        try:
+            rows = rows.to_dict("records")  # pandas
+        except TypeError:
+            rows = rows.to_dicts()  # polars
+    # One tuple per row, converted by the C++ wrapper in one call. A row
+    # without a source keeps None, its own group under within_source.
+    measurements = []
+    for row in rows:
+        source = None if source_key is None else row[source_key]
+        measurements.append((
+            str(row[compound_key]), str(row[property_key]), float(row[value_key]),
+            None if source is None else str(source)))
+    return _mmpa_ext.ExperimentalUncertainty_from_measurements(
+        measurements, stratify,
+        ReplicateSettings(min_groups=min_groups, min_df=min_df, scale=scale))
+%}
+}
+
+%extend vallis::chem::mmpa::DuckDBStore {
+%pythoncode %{
+def get_rule_environment_statistics(self, property_name=None, *, uncertainty=None,
+                                    config=None, **settings):
+    """The stored rule-environment statistics.
+
+    :param property_name: Property to read, or ``None`` for every property.
+    :param uncertainty: An :class:`ExperimentalUncertainty`; when given, each
+        row of a property it covers gets ``kramer`` set, and the others pass
+        through unchanged.
+    :param config: A :class:`KramerConfig` for the overlay.
+    :param settings: :class:`KramerConfig` fields by keyword (``confidence``,
+        ``alternative``, ``fdr``, ``fdr_scope``), in place of ``config``.
+    :returns: A :class:`RuleEnvironmentStatisticsList`.
+    :raises TypeError: For an unknown setting, or settings with ``config``.
+    :raises ValueError: For an invalid setting.
+    """
+    config = _kramer_config(config, settings)
+    if property_name is None:
+        rows = _mmpa_ext.DuckDBStore_get_rule_environment_statistics(self)
+    else:
+        rows = _mmpa_ext.DuckDBStore_get_rule_environment_statistics(self, str(property_name))
+    if uncertainty is None:
+        return rows
+    return _mmpa_ext.annotate_kramer_statistics(rows, uncertainty, config)
+%}
+}
+
+// A %extend of a template wrapper is generated with the typemaps of its
+// %template line, before the list and optional typemaps above existed, so
+// these return new objects by pointer, which Python owns.
+%newobject std::vector<vallis::chem::mmpa::TransformStatistics>::Get;
+%newobject std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>::Filter;
+%extend std::vector<vallis::chem::mmpa::TransformStatistics> {
+    /// \brief One dict per row, with the keys of TransformStatistics.to_dict().
+    ///
+    /// When any row has Kramer statistics, every row has the Kramer columns,
+    /// None where it has none.
+    PyObject* ToDicts() const {
+        return vallis_mmpa_statistics_dicts(*$self, vallis_mmpa_transform_statistics_dict);
+    }
+
+    /// \brief A copy of the first row of a transform, or None.
+    ///
+    /// \param transform Transform SMIRKS, ``from>>to``.
+    vallis::chem::mmpa::TransformStatistics* Get(const std::string& transform) const {
+        const auto row = std::find_if($self->begin(), $self->end(), [&transform](const auto& item) {
+            return item.transform == transform;
+        });
+        return row == $self->end() ? nullptr : new vallis::chem::mmpa::TransformStatistics(*row);
+    }
+
+%pythoncode %{
+def get(self, transform, default=None):
+    """The row of a transform, as oemmpa's collection looked it up.
+
+    :param transform: Transform SMIRKS, ``from>>to``.
+    :param default: Returned when no row has the transform.
+    :returns: A copy of the first matching :class:`TransformStatistics`, or ``default``.
+    """
+    row = _mmpa_ext.TransformStatisticsList_get(self, str(transform))
+    return default if row is None else row
+%}
+}
+%extend std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics> {
+    /// \brief One dict per row, with the keys of RuleEnvironmentStatistics.to_dict().
+    ///
+    /// When any row has Kramer statistics, every row has the Kramer columns,
+    /// None where it has none.
+    PyObject* ToDicts() const {
+        return vallis_mmpa_statistics_dicts(*$self, vallis_mmpa_rule_environment_dict);
+    }
+
+    /// \brief The rows a selection keeps, Kramer statistics included.
+    ///
+    /// \param selection Filters to apply (filter_rule_environments).
+    /// \param transform Transform SMILES the rows must have, when set.
+    /// \throws std::invalid_argument When ``selection`` is invalid.
+    /// \throws InvalidQueryError For an invalid SMARTS or ``where``.
+    std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>* Filter(
+        const vallis::chem::mmpa::RuleSelection& selection,
+        const std::optional<std::string>& transform = std::nullopt) const {
+        return new std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>(
+            vallis::chem::mmpa::filter_rule_environments(*$self, selection, transform));
+    }
 }
 
 %rename(_copy_desalter) vallis::chem::mmpa::Analyzer::CopyDesalter;
@@ -1251,6 +1877,7 @@ def analyze(self, threads=None):
 %pythoncode %{
 import errno as _errno
 import os as _os
+from collections.abc import Mapping as _Mapping
 
 # ---------------------------------------------------------------------------
 # oemmpa's strings for the C++ enumerators
@@ -1296,6 +1923,14 @@ _ENUM_SPELLINGS = {
             "less": KramerAlternative_LESS,
         },
         "unsupported alternative: {value!r}",
+    ),
+    "stratify": (
+        str,
+        {
+            "pooled": ReplicateStratification_POOLED,
+            "within_source": ReplicateStratification_WITHIN_SOURCE,
+        },
+        "unsupported stratify: {value!r}",
     ),
     "delimiter": (
         str,
@@ -1354,9 +1989,14 @@ def _keyword_constructor(cls):
     name = cls.__name__
     new = getattr(_mmpa_ext, "new_" + name)
     swiginit = getattr(_mmpa_ext, name + "_swiginit")
-    fields = tuple(
-        key for key, value in vars(cls).items() if isinstance(value, property) and key != "thisown"
-    )
+    # Base-class fields first, as C++ declares them (TransformStatistics
+    # inherits the DeltaStatistics fields).
+    fields = tuple(dict.fromkeys(
+        key
+        for klass in reversed(cls.__mro__)
+        for key, value in vars(klass).items()
+        if isinstance(value, property) and key != "thisown"
+    ))
     validate = getattr(cls, "validate", None)
 
     def __init__(self, *args, **kwargs):
@@ -1390,11 +2030,16 @@ for _struct in (
     AnalysisSummary,
     FragmentationUpdate,
     GenerateOptions,
+    KramerConfig,
+    KramerResult,
     Objective,
     Opportunity,
     OpportunityOptions,
+    Prediction,
+    ReplicateSettings,
     RuleSelection,
     SmilesFileOptions,
+    TransformStatistics,
 ):
     _keyword_constructor(_struct)
 
@@ -1478,6 +2123,7 @@ MatchedPairList.to_dataframe = _to_dataframe_method(
     ("constant", "source_variable", "target_variable"), ("transform",))
 TransformList.to_dataframe = _to_dataframe_method((), ("transform",))
 GeneratedProductList.to_dataframe = _to_dataframe_method(("smiles",), ("transform",))
+TransformStatisticsList.to_dataframe = _to_dataframe_method((), ("transform",))
 
 # ---------------------------------------------------------------------------
 # Transform application
@@ -1540,6 +2186,105 @@ def apply_pair_transform(pair):
     return _product_smiles(TransformApplicator.apply_pair_transform(pair))
 
 
+# ---------------------------------------------------------------------------
+# Statistics and Kramer uncertainty
+# ---------------------------------------------------------------------------
+# oemmpa's tuple, read from the C++ KRAMER_FIELDS through the one dict builder.
+KRAMER_FIELDS = tuple(KramerResult().to_dict())
+
+
+def _kramer_config(config, settings):
+    """The overlay settings: ``config``, or a :class:`KramerConfig` of ``settings``.
+
+    oemmpa took the settings as keywords; the C++ functions take one
+    :class:`KramerConfig`. Either is accepted, not both.
+
+    :raises TypeError: For an unknown setting, or settings with ``config``.
+    :raises ValueError: For an invalid setting.
+    """
+    if config is None:
+        return KramerConfig(**settings)
+    if settings:
+        raise TypeError(f"pass config or {', '.join(sorted(settings))}, not both")
+    return config
+
+
+def _rows(rows, list_type):
+    """``rows`` as a list SWIG converts: a ``*List`` as it is, else a list."""
+    return rows if isinstance(rows, list_type) else list(rows)
+
+
+def compute_transform_statistics(transforms, property_name, min_count=1, *, uncertainty=None,
+                                 config=None, **settings):
+    """Property-delta statistics for each transform.
+
+    A pair whose source or target lacks the property contributes no delta.
+    Runs with the GIL released.
+
+    :param transforms: A :class:`TransformList` or an iterable of :class:`Transform`.
+    :param property_name: Property to aggregate.
+    :param min_count: Fewest deltas a transform needs to get a row.
+    :param uncertainty: An :class:`ExperimentalUncertainty`; when given, every
+        row gets ``kramer`` set. ``None`` leaves ``kramer`` unset.
+    :param config: A :class:`KramerConfig` for the overlay.
+    :param settings: :class:`KramerConfig` fields by keyword (``confidence``,
+        ``alternative``, ``fdr``, ``fdr_scope``), in place of ``config``.
+    :returns: A :class:`TransformStatisticsList`, sorted by transform SMIRKS.
+    :raises ValueError: If ``min_count`` is below one, a setting is invalid,
+        or ``uncertainty`` does not cover ``property_name``.
+    :raises TypeError: For an unknown setting, or settings with ``config``.
+    """
+    config = _kramer_config(config, settings)
+    transforms = _rows(transforms, TransformList)
+    # A negative count gets the C++ check's message rather than an
+    # OverflowError from the unsigned argument.
+    min_count = max(int(min_count), 0)
+    if uncertainty is None:
+        return _mmpa_ext.compute_transform_statistics(transforms, str(property_name), min_count)
+    return _mmpa_ext.compute_transform_statistics(
+        transforms, str(property_name), min_count, uncertainty, config)
+
+
+def annotate_kramer_statistics(rows, uncertainty, *, config=None, **settings):
+    """Set each statistics row's Kramer uncertainty statistics.
+
+    A row of a property ``uncertainty`` covers gets ``kramer`` set; any other
+    row's is cleared. Runs with the GIL released.
+
+    :param rows: A :class:`TransformStatisticsList` or
+        :class:`RuleEnvironmentStatisticsList`, or an iterable of either row type.
+    :param uncertainty: An :class:`ExperimentalUncertainty`.
+    :param config: A :class:`KramerConfig`.
+    :param settings: :class:`KramerConfig` fields by keyword, in place of ``config``.
+    :returns: Copies of the rows, in their order, in a list of their type.
+    :raises ValueError: For an invalid setting, or a covered row with a count of zero.
+    :raises TypeError: For an unknown setting, or settings with ``config``.
+    """
+    config = _kramer_config(config, settings)
+    if not isinstance(rows, (TransformStatisticsList, RuleEnvironmentStatisticsList)):
+        rows = list(rows)
+    return _mmpa_ext.annotate_kramer_statistics(rows, uncertainty, config)
+
+
+def predict_transform_delta(statistics, transform, aggregation="avg"):
+    """Predict a property delta for a transform from its statistics.
+
+    :param statistics: A :class:`TransformStatisticsList`, an iterable of
+        :class:`TransformStatistics`, or a mapping from transform SMIRKS to a row.
+    :param transform: Transform SMIRKS, ``from>>to``.
+    :param aggregation: ``"avg"``, ``"mean"`` or ``"median"``.
+    :returns: A :class:`Prediction` with the row's count, std, p-value and
+        Kramer statistics.
+    :raises KeyError: If no row has ``transform``.
+    :raises ValueError: If ``aggregation`` is unsupported.
+    """
+    if isinstance(statistics, _Mapping):
+        statistics = statistics.values()
+    return _mmpa_ext.predict_transform_delta(
+        _rows(statistics, TransformStatisticsList), str(transform),
+        _enum_value("aggregation", aggregation))
+
+
 def _find_statistics(statistics, transform):
     if hasattr(statistics, "get"):
         return statistics.get(transform)
@@ -1577,9 +2322,8 @@ def generate_products(source, transforms, min_evidence=1, skip_unsupported=True,
     options = GenerationOptions()
     options.set_min_evidence(min_evidence)
     options.set_skip_unsupported_transforms(bool(skip_unsupported))
-    if not isinstance(transforms, TransformList):
-        transforms = list(transforms)
-    products = TransformApplicator.generate_products(source, transforms, options, desalter)
+    products = TransformApplicator.generate_products(
+        source, _rows(transforms, TransformList), options, desalter)
     if statistics is None:
         return products
     # No C++ call attaches caller-supplied statistics, so the products are

@@ -19,7 +19,7 @@ import math
 import os
 from pathlib import Path
 
-from oemmpa import Analyzer, ExperimentalUncertainty, compute_transform_statistics
+from vallis.chem.mmpa import Analyzer, ExperimentalUncertainty, compute_transform_statistics
 
 _LITERATURE_SIGMA = 0.5  # Kramer 2012: ~0.5 log units for public Ki-like data.
 
@@ -72,7 +72,8 @@ def _estimate_uncertainty(measurements, property_name, sigma_exp):
     try:
         unc = ExperimentalUncertainty.from_measurements(
             [r for r in measurements if str(r["property"]) == property_name],
-            min_groups=2, min_df=2,
+            min_groups=2,
+            min_df=2,
         )
         return unc, "estimated-from-replicates"
     except ValueError:
@@ -86,9 +87,9 @@ def _summarize(stats):
     rows = stats.to_dicts()
     n = len(rows)
     reclassified = sum(
-        1 for r in rows
-        if r.get("p_value") is not None and r["p_value"] < 0.05
-        and r.get("significant") is False
+        1
+        for r in rows
+        if r.get("p_value") is not None and r["p_value"] < 0.05 and r.get("significant") is False
     )
     clamped = sum(1 for r in rows if r.get("variance_clamped"))
 
@@ -109,9 +110,7 @@ def _summarize(stats):
         for r in rows
         if r.get("experimental_variance_fraction") is not None
     ]
-    mean_exp_var_frac = (
-        sum(exp_var_fracs) / len(exp_var_fracs) if exp_var_fracs else None
-    )
+    mean_exp_var_frac = sum(exp_var_fracs) / len(exp_var_fracs) if exp_var_fracs else None
 
     return {
         "n_transforms": n,
@@ -124,11 +123,9 @@ def _summarize(stats):
 
 def _stats_for(measurements, property_name, sigma_exp):
     analyzer = _analyze(measurements, property_name)
-    uncertainty, sigma_source = _estimate_uncertainty(
-        measurements, property_name, sigma_exp
-    )
+    uncertainty, sigma_source = _estimate_uncertainty(measurements, property_name, sigma_exp)
     stats = compute_transform_statistics(
-        analyzer.transforms(), property_name, uncertainty=uncertainty
+        analyzer.get_transforms(), property_name, uncertainty=uncertainty
     )
     return stats, sigma_source
 
@@ -139,7 +136,7 @@ def _pearson(xs, ys):
         return None
     mean_x = sum(xs) / n
     mean_y = sum(ys) / n
-    sxy = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+    sxy = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys, strict=True))
     sxx = sum((x - mean_x) ** 2 for x in xs)
     syy = sum((y - mean_y) ** 2 for y in ys)
     if sxx == 0.0 or syy == 0.0:
@@ -167,9 +164,9 @@ def _compare_public_private(public_stats, private_stats):
         }
     pub_vals = [public[t] for t in shared]
     priv_vals = [private[t] for t in shared]
-    directional = sum(
-        1 for a, b in zip(pub_vals, priv_vals) if (a >= 0) == (b >= 0)
-    ) / n
+    directional = (
+        sum(1 for a, b in zip(pub_vals, priv_vals, strict=True) if (a >= 0) == (b >= 0)) / n
+    )
     return {
         "n_shared_transforms": n,
         "effect_correlation": _pearson(pub_vals, priv_vals),
@@ -177,9 +174,15 @@ def _compare_public_private(public_stats, private_stats):
     }
 
 
-def run_reproduction(*, measurements=None, dataset=None, property_name="pIC50",
-                     sigma_exp=None, output_dir="benchmarks/results",
-                     private_dataset=None):
+def run_reproduction(
+    *,
+    measurements=None,
+    dataset=None,
+    property_name="pIC50",
+    sigma_exp=None,
+    output_dir="benchmarks/results",
+    private_dataset=None,
+):
     """Run the public Kramer reproduction and emit a TSV + HTML report.
 
     :param measurements: In-memory list of measurement rows (compound_id,
@@ -230,8 +233,7 @@ def run_reproduction(*, measurements=None, dataset=None, property_name="pIC50",
             "the dataset yielded no matched pairs with this endpoint"
         )
     with tsv_path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(rows[0].keys()),
-                                delimiter="\t")
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0].keys()), delimiter="\t")
         writer.writeheader()
         writer.writerows(rows)
 
@@ -244,22 +246,24 @@ def _write_report(path, rows, summary):
 
     # Render a self-contained Kramer-specific HTML page.
     summary_rows = "".join(
-        f"<tr><td><strong>{html.escape(str(k))}</strong></td>"
-        f"<td>{html.escape(str(v))}</td></tr>"
+        f"<tr><td><strong>{html.escape(str(k))}</strong></td><td>{html.escape(str(v))}</td></tr>"
         for k, v in summary.items()
     )
     # Render a compact per-transform table with a useful subset of columns.
     columns = [
-        "transform", "count", "avg", "p_value", "significant",
-        "minimum_significant_difference", "sigma_true"
+        "transform",
+        "count",
+        "avg",
+        "p_value",
+        "significant",
+        "minimum_significant_difference",
+        "sigma_true",
     ]
     available = [c for c in columns if rows and c in rows[0]]
     thead = "".join(f"<th>{html.escape(c)}</th>" for c in available)
     tbody = ""
     for row in rows:
-        cells = "".join(
-            f"<td>{html.escape(str(row.get(c, '')))}</td>" for c in available
-        )
+        cells = "".join(f"<td>{html.escape(str(row.get(c, '')))}</td>" for c in available)
         tbody += f"<tr>{cells}</tr>"
 
     page = f"""<!doctype html>
@@ -302,18 +306,21 @@ th {{ font-weight: 600; }}
 def main(argv=None):
     """CLI entry point for the reproduction harness."""
     parser = argparse.ArgumentParser(description="Kramer 2014 reproduction harness.")
-    parser.add_argument("--dataset", default=None,
-                        help="Public measurements file (CSV/TSV).")
+    parser.add_argument("--dataset", default=None, help="Public measurements file (CSV/TSV).")
     parser.add_argument("--property", default="pIC50", help="Endpoint to analyze.")
-    parser.add_argument("--sigma-exp", type=float, default=None,
-                        help="Known sigma_exp (skips estimation).")
+    parser.add_argument(
+        "--sigma-exp", type=float, default=None, help="Known sigma_exp (skips estimation)."
+    )
     parser.add_argument("--output-dir", default="benchmarks/results")
-    parser.add_argument("--private-dataset", default=None,
-                        help="Local proprietary dataset (never committed).")
+    parser.add_argument(
+        "--private-dataset", default=None, help="Local proprietary dataset (never committed)."
+    )
     args = parser.parse_args(argv)
     summary = run_reproduction(
-        dataset=args.dataset, property_name=args.property,
-        sigma_exp=args.sigma_exp, output_dir=args.output_dir,
+        dataset=args.dataset,
+        property_name=args.property,
+        sigma_exp=args.sigma_exp,
+        output_dir=args.output_dir,
         private_dataset=args.private_dataset,
     )
     for key, value in summary.items():

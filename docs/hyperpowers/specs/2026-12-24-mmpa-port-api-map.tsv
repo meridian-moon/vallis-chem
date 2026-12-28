@@ -702,14 +702,14 @@ Python	oemmpa	oemmpa.Analyzer.set_ring_perception_policy	vallis.chem.mmpa.Analyz
 Python	oemmpa	oemmpa.Analyzer.set_series_enumeration	vallis.chem.mmpa.Analyzer.set_series_enumeration	renamed	
 Python	oemmpa	oemmpa.Analyzer.stripped_names	vallis.chem.mmpa.Analyzer.get_stripped_names	renamed	C++ GetStrippedNames by external ID
 Python	oemmpa	oemmpa.Analyzer.transforms	vallis.chem.mmpa.Analyzer.get_transforms	replaced	returns TransformList
-Python	oemmpa	oemmpa.annotate_kramer_statistics	vallis.chem.mmpa.annotate_kramer_statistics	replaced	C++; sets the kramer field of each row; model= gone
+Python	oemmpa	oemmpa.annotate_kramer_statistics	vallis.chem.mmpa.annotate_kramer_statistics	replaced	C++; sets the kramer field of each row; Kramer settings by oemmpa's keywords or config=KramerConfig; model= gone
 Python	oemmpa	oemmpa.apply_pair_transform	vallis.chem.mmpa.apply_pair_transform	renamed	an invalid source raises InvalidMoleculeError, not ValueError
 Python	oemmpa	oemmpa.apply_transform_smirks	vallis.chem.mmpa.apply_transform_smirks	renamed	an invalid source raises InvalidMoleculeError, not ValueError
 Python	oemmpa	oemmpa.apply_variable_transform	vallis.chem.mmpa.apply_variable_transform	renamed	an invalid source raises InvalidMoleculeError, not ValueError
 Python	oemmpa	oemmpa.build_variable_transform_smirks	vallis.chem.mmpa.build_variable_transform_smirks	renamed	
 Python	oemmpa	oemmpa.calculate_molecular_weight		removed	use vallis.chem.descriptor
 Python	oemmpa	oemmpa.compute_query_environments	vallis.chem.mmpa.compute_query_environments	replaced	the C++ function; returns QueryEnvironmentList
-Python	oemmpa	oemmpa.compute_transform_statistics	vallis.chem.mmpa.compute_transform_statistics	replaced	C++ in mmpa; shares the store's delta statistics
+Python	oemmpa	oemmpa.compute_transform_statistics	vallis.chem.mmpa.compute_transform_statistics	replaced	C++ in mmpa; shares the store's delta statistics; Kramer settings by oemmpa's keywords or config=KramerConfig; model= gone
 Python	oemmpa	oemmpa.duckdb_available		removed	the store is always built
 Python	oemmpa	oemmpa.duckdb_library_version	vallis.chem.mmpa.duckdb_library_version	renamed	
 Python	oemmpa	oemmpa.DuckDBStore	vallis.chem.mmpa.DuckDBStore	replaced	the SWIG class (store library); .raw gone; see the method rows

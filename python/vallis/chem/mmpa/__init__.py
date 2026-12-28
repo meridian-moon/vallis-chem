@@ -21,6 +21,7 @@ Example::
 """
 
 from vallis.chem._mmpa import (
+    KRAMER_FIELDS,
     AnalysisStateError,
     Analyzer,
     DuckDBStore,
