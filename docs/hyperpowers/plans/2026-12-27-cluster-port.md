@@ -71,7 +71,7 @@ LINT (expected: exit 0): `bash scripts/lint_cpp.sh build/debug`. While working o
 PYLINT (expected: `All checks passed!`, then no line starting with `>`):
 
 ```bash
-ruff check
+ruff check --no-cache
 mypy --python-executable .venv/bin/python | grep ': error:' | sed -E 's/:[0-9]+:/:/' | sort > /private/tmp/cluster-port/mypy-now.txt
 diff /private/tmp/cluster-port/mypy-baseline.txt /private/tmp/cluster-port/mypy-now.txt
 ```
@@ -82,8 +82,8 @@ diff /private/tmp/cluster-port/mypy-baseline.txt /private/tmp/cluster-port/mypy-
 |---|---|---|
 | `tests/python/test_sdk.py::test_every_detail_header_is_reachable_or_withheld` | `distance/detail/pool_mode.h` | Task 10 |
 | `tests/python/test_api_map.py::test_cpp_destinations_exist`, `::test_cpp_replacement_destinations_exist` | copied headers include `oecluster/...`: `distance/` until Task 10, then `cluster/` | Task 14 |
-| `ruff check` and new `mypy` lines in `python/vallis/chem/distance`, `tests/python/distance` and `benchmarks/distance` | unported Python | Task 18 |
-| the same in `python/vallis/chem/cluster`, `tests/python/cluster` and `benchmarks/cluster` | unported Python | Task 24; the commands' files at Task 26 |
+| `ruff check` and new `mypy` lines in `python/vallis/chem/distance` and `tests/python/distance` | unported Python | Task 18 |
+| the same in `python/vallis/chem/cluster` and `tests/python/cluster` | unported Python | Task 24; the commands' files at Task 26 |
 | `tests/python/test_packaging.py::test_setuptools_packages_list_every_subpackage` | `vallis.chem.cluster.cli` is not listed | Task 19, which lists `vallis.chem.cluster` and `vallis.chem.cluster.cli` in `python/pyproject.toml` |
 
 `test_sdk.py::test_sdk_headers_mirror_include` fails only until the next build stages the headers. No wheel is built for use before Task 27.
@@ -345,7 +345,7 @@ TEST(LaunchThreads, FailedStartJoinsTheStartedThreads)       // spawn throws std
 **Files:**
 - Create: `include/vallis/chem/fingerprint/openeye_generator.h`, `src/fingerprint/openeye_generator.cpp`, `tests/cpp/fingerprint/test_openeye_generator.cpp`, `tests/python/fingerprint/test_openeye_generator.py`
 - Modify: `include/vallis/chem/fingerprint.h`, `include/vallis/chem/fingerprint/batch.h`, `src/fingerprint/batch.cpp`, `swig/fingerprint.i`, `python/vallis/chem/fingerprint/__init__.py`, `CMakeLists.txt`, `tests/cpp/fingerprint/CMakeLists.txt`
-- Delete: `src/distance/open_eye_fingerprint.{h,cpp}` once their code has moved here
+- Delete: `src/distance/openeye_fingerprint.{h,cpp}` once their code has moved here
 
 **Interfaces:**
 - Produces, in `vallis::chem::fingerprint`:
@@ -533,7 +533,7 @@ void map_to_positions(std::vector<ClusterLabel>& labels, Clusters& members,
 **Depends on:** Task 11
 
 **Files:**
-- Modify: `include/vallis/chem/cluster/{agglomerative,hdbscan,k_medoids,bitbirch,murcko_scaffold}.h`, the sources in `src/cluster/` that implement or serve them (`prim_mst`, `agglomerative_*`, `hdbscan_*`, `k_medoids_*`, `bitbirch_*`, `murcko_*`), `include/vallis/chem/cluster.h`, `CMakeLists.txt`, `tests/cpp/cluster/CMakeLists.txt`
+- Modify: `include/vallis/chem/cluster/{agglomerative,hdbscan,k_medoids,bitbirch,murcko_scaffold}.h`, the sources in `src/cluster/` that implement or serve them (`prim_mst`, `agglomerative_*`, `hdbscan_*`, `kmedoids*`, `bitbirch_*`, `murcko_*`), `include/vallis/chem/cluster.h`, `CMakeLists.txt`, `tests/cpp/cluster/CMakeLists.txt`
 - Test: the imported C++ tests and support headers of these algorithms
 
 **Interfaces:**
@@ -555,7 +555,7 @@ void map_to_positions(std::vector<ClusterLabel>& labels, Clusters& members,
 
 **Files:**
 - Modify: `include/vallis/chem/cluster/{report,isim_report,representative,partition_agreement,sar_coherence,diversity_selection,set_diversity,consensus}.h`, the remaining sources in `src/cluster/`, `include/vallis/chem/cluster.h`, `CMakeLists.txt`, `tests/cpp/cluster/CMakeLists.txt`
-- Test: the remaining imported C++ tests, `test_umbrella_header.cpp` split into one per module
+- Test: the remaining imported C++ tests, `test_umbrella_header.cpp` split into one per module. The stage 3 rows of `test_unordered_seam.cpp` (7), `test_worker_gate.cpp` (2) and `test_comparison_repeatability.cpp` (1) come from the export's files of those names and go to `tests/cpp/cluster/`; Tasks 7 and 9 leave them out of the distance files
 
 **Interfaces:**
 - Consumes: Tasks 11 and 12.
