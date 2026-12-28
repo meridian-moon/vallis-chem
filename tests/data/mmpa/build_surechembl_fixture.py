@@ -68,7 +68,10 @@ def write_provenance_manifest(
         },
         "fixture_file": out_path.name,
         "fixture_sha256": fixture_sha256,
-        "note": "Structures are public SureChEMBL only. NEVER regenerate from proprietary or non-public sources.",
+        "note": (
+            "Structures are public SureChEMBL only. "
+            "NEVER regenerate from proprietary or non-public sources."
+        ),
     }
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
@@ -125,7 +128,10 @@ def main() -> None:
     parser.add_argument(
         "--verify",
         action="store_true",
-        help="Verify existing fixture against provenance manifest (mutually exclusive with regeneration)",
+        help=(
+            "Verify existing fixture against provenance manifest "
+            "(mutually exclusive with regeneration)"
+        ),
     )
     args = parser.parse_args()
 
@@ -140,7 +146,7 @@ def main() -> None:
     if not args.parquet:
         parser.error("--parquet is required when not using --verify")
 
-    import pyarrow.parquet as pq
+    import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
     # Fail-closed source guard: reject the known proprietary input by its
     # stable path token (kept out of committed provenance text). The positive
@@ -171,7 +177,7 @@ def main() -> None:
 
     rows = []
     for identifier, smiles, mol_weight in zip(
-        table["id"], table["smiles"], table["mol_weight"]
+        table["id"], table["smiles"], table["mol_weight"], strict=True
     ):
         if not smiles or "." in smiles:
             continue

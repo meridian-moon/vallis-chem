@@ -9,7 +9,6 @@ from pathlib import Path
 
 from rdkit import Chem, RDLogger
 
-
 DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "mmpdb"
 RULE_ENVIRONMENT_PATH = DATA_DIR / "test_data_2019_rule_environments.tsv"
 RULE_ENVIRONMENT_PAIR_PATH = DATA_DIR / "test_data_2019_rule_environment_pairs.tsv"
@@ -302,7 +301,7 @@ def _read_tsv(path: Path) -> list[dict[str, str]]:
 
 
 def _build_oemmpa_reference_store():
-    from oemmpa import Analyzer, DuckDBStore  # type: ignore[import-untyped]
+    from oemmpa import Analyzer, DuckDBStore  # type: ignore[import-not-found]
 
     analyzer = Analyzer()
     report = analyzer.add_molecules_from_file(DATA_DIR / "test_data.smi")

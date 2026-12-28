@@ -28,7 +28,7 @@ import pytest
 pytest.importorskip("duckdb")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import _duckdb_dump as dump
+import _duckdb_dump as dump  # type: ignore[import-not-found]
 
 GOLDEN_DIR = dump.REPO_ROOT / "tests" / "data" / "mmpa" / "duckdb_golden"
 REGENERATION_MANIFEST = GOLDEN_DIR / "schema5_regeneration.tsv"

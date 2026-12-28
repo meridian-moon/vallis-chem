@@ -24,7 +24,7 @@ C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ClearFragmentationMaxHeavyAtoms	mmpa::An
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ClearFragmentationMaxRotatableBonds	mmpa::Analyzer::ConfigureFragmentation	replaced	set the field in FragmentationUpdate
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ConfigureDesalting	mmpa::Analyzer::ConfigureDesalting	renamed	
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ConfigureDesaltingFromFiles	mmpa::Analyzer::ConfigureDesaltingFromFiles	renamed	
-C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ConfigureFragmentation	mmpa::Analyzer::ConfigureFragmentation(mmpa::FragmentationUpdate)	replaced	both overloads; std::optional fields replace set_*/clear_* flags
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ConfigureFragmentation	mmpa::Analyzer::ConfigureFragmentation(mmpa::FragmentationUpdate)	replaced	Python: vallis.chem.mmpa.FragmentationUpdate class, the argument of configure_fragmentation; both overloads; std::optional fields replace set_*/clear_* flags
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetMethodName	mmpa::Analyzer::GetMethodName	renamed	
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetPairs	mmpa::Analyzer::GetPairs	renamed	
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetRingPerceptionPolicy	mmpa::Analyzer::GetRingPerceptionPolicy	renamed	
@@ -48,7 +48,7 @@ C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetSeriesEnumeration	mmpa::Analyzer::Set
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetWizePairZIdentityFraction	mmpa::Analyzer::SetWizePairZIdentityFraction	renamed	
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetWizePairZMaxEnvironmentRadius	mmpa::Analyzer::SetWizePairZMaxEnvironmentRadius	renamed	
 C++	oemmpa/Analyzer.h	OEMMPA::resolve_analyze_threads	mmpa::resolve_analyze_threads	renamed	
-C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary	mmpa::DatabaseSummary	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary	mmpa::DatabaseSummary	renamed	Python: vallis.chem.mmpa.DatabaseSummary class
 C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::DatabaseSummary	mmpa::DatabaseSummary::DatabaseSummary	renamed	
 C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::GetNumCompounds	mmpa::DatabaseSummary::GetNumCompounds	renamed	
 C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::GetNumPairs	mmpa::DatabaseSummary::GetNumPairs	renamed	
@@ -167,7 +167,7 @@ C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::SetRingPerceptionP
 C++	oemmpa/FragmentationSettings.h	OEMMPA::capture_fragmentation_settings	mmpa::capture_fragmentation_settings	renamed	
 C++	oemmpa/FragmentationSettings.h	OEMMPA::default_fragmentation_settings	mmpa::default_fragmentation_settings	renamed	
 C++	oemmpa/FragmentationSettings.h	OEMMPA::fragment_options_json	mmpa::fragment_options_json	renamed	
-C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings	mmpa::FragmentationSettings	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings	mmpa::FragmentationSettings	renamed	Python: vallis.chem.mmpa.FragmentationSettings class
 C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::cut_smarts	mmpa::FragmentationSettings::cut_smarts	renamed	
 C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::max_cut_bonds	mmpa::FragmentationSettings::max_cut_bonds	renamed	
 C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::max_cuts	mmpa::FragmentationSettings::max_cuts	renamed	
@@ -360,7 +360,7 @@ C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::GetPairs	mmpa::MemoryIndex::GetPai
 C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::GetSeries	mmpa::MemoryIndex::GetSeries	renamed	
 C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::GetTransforms	mmpa::MemoryIndex::GetTransforms	renamed	
 C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::HasMolecule	mmpa::MemoryIndex::HasMolecule	renamed	
-C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord	mmpa::MoleculeRecord	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord	mmpa::MoleculeRecord	renamed	Python: vallis.chem.mmpa.MoleculeRecord class
 C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::FromMol	mmpa::MoleculeRecord::FromMol	renamed	
 C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::FromSmiles	mmpa::MoleculeRecord::FromSmiles	renamed	
 C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::GetCanonicalSmiles	mmpa::MoleculeRecord::GetCanonicalSmiles	renamed	
@@ -401,7 +401,7 @@ C++	oemmpa/QueryEnvironment.h	OEMMPA::QueryEnvironment::GetVariableSmiles	mmpa::
 C++	oemmpa/QueryEnvironment.h	OEMMPA::QueryEnvironment::QueryEnvironment	mmpa::QueryEnvironment::QueryEnvironment	renamed	
 C++	oemmpa/QueryEnvironment.h	OEMMPA::SmilesContainsSubstructure	mmpa::smiles_contains_substructure	renamed	free functions are lower_snake_case
 C++	oemmpa/QueryOptions.h	OEMMPA::kDefaultMaxVariableHeavies	mmpa::DEFAULT_MAX_VARIABLE_HEAVIES	renamed	
-C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions	mmpa::QueryOptions	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions	mmpa::QueryOptions	renamed	Python: vallis.chem.mmpa.QueryOptions class
 C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::AllowsVariableFragment	mmpa::QueryOptions::AllowsVariableFragment	renamed	
 C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::GetMaxHeavyAtomChange	mmpa::QueryOptions::GetMaxHeavyAtomChange	renamed	
 C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::GetMaxRelativeHeavyAtomChange	mmpa::QueryOptions::GetMaxRelativeHeavyAtomChange	renamed	
@@ -422,7 +422,7 @@ C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::SetMinVariableRatio	mmpa::QueryO
 C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::SetScoringOptions	mmpa::QueryOptions::SetScoringOptions	renamed	
 C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::SetSymmetric	mmpa::QueryOptions::SetSymmetric	renamed	
 C++	oemmpa/QueryOptions.h	OEMMPA::ScoringMode	mmpa::ScoringMode	renamed	enumerators CAPITAL_SNAKE_CASE (KEEP_ALL, MINIMAL_HEAVY_ATOM_CHANGE, ...)
-C++	oemmpa/QueryOptions.h	OEMMPA::ScoringOptions	mmpa::ScoringOptions	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::ScoringOptions	mmpa::ScoringOptions	renamed	Python: vallis.chem.mmpa.ScoringOptions class
 C++	oemmpa/QueryOptions.h	OEMMPA::ScoringOptions::GetMode	mmpa::ScoringOptions::GetMode	renamed	
 C++	oemmpa/QueryOptions.h	OEMMPA::ScoringOptions::ScoringOptions	mmpa::ScoringOptions::ScoringOptions	renamed	
 C++	oemmpa/QueryOptions.h	OEMMPA::ScoringOptions::SetMode	mmpa::ScoringOptions::SetMode	renamed	
@@ -461,14 +461,14 @@ C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::HasPai
 C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::HasPValue	mmpa::RuleEnvironmentStatistics::HasPValue	renamed	
 C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::HasSkewness	mmpa::RuleEnvironmentStatistics::HasSkewness	renamed	
 C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::HasStd	mmpa::RuleEnvironmentStatistics::HasStd	renamed	
-C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::RuleEnvironmentStatistics	mmpa::RuleEnvironmentStatistics::RuleEnvironmentStatistics	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::RuleEnvironmentStatistics	mmpa::RuleEnvironmentStatistics::RuleEnvironmentStatistics	renamed	Python: vallis.chem.mmpa.DeltaStatistics class, the statistics the RuleEnvironmentStatistics constructor takes
 C++	oemmpa/Series.h	OEMMPA::enumeration_label_name	mmpa::detail::enumeration_label_name	internal	store spelling of a label; %ignored by oemmpa's SWIG
 C++	oemmpa/Series.h	OEMMPA::operator!=(Series, Series)	operator!=(mmpa::Series, mmpa::Series)	renamed	follows its type
 C++	oemmpa/Series.h	OEMMPA::operator!=(SeriesMember, SeriesMember)	operator!=(mmpa::SeriesMember, mmpa::SeriesMember)	renamed	follows its type
 C++	oemmpa/Series.h	OEMMPA::operator==(Series, Series)	operator==(mmpa::Series, mmpa::Series)	renamed	follows its type
 C++	oemmpa/Series.h	OEMMPA::operator==(SeriesMember, SeriesMember)	operator==(mmpa::SeriesMember, mmpa::SeriesMember)	renamed	follows its type
 C++	oemmpa/Series.h	OEMMPA::parse_enumeration_label	mmpa::detail::parse_enumeration_label	internal	store spelling of a label; %ignored by oemmpa's SWIG
-C++	oemmpa/Series.h	OEMMPA::Series	mmpa::Series	renamed	
+C++	oemmpa/Series.h	OEMMPA::Series	mmpa::Series	renamed	Python: vallis.chem.mmpa.Series class
 C++	oemmpa/Series.h	OEMMPA::Series::GetConstantHeavyAtomCount	mmpa::Series::GetConstantHeavyAtomCount	renamed	
 C++	oemmpa/Series.h	OEMMPA::Series::GetConstantSmiles	mmpa::Series::GetConstantSmiles	renamed	
 C++	oemmpa/Series.h	OEMMPA::Series::GetCutCount	mmpa::Series::GetCutCount	renamed	
@@ -527,7 +527,7 @@ C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkNode::cut_count	mmpa::SeriesNetwor
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkNode::id	mmpa::SeriesNetworkNode::id	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkNode::label	mmpa::SeriesNetworkNode::label	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkNode::size	mmpa::SeriesNetworkNode::size	renamed	
-C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest	mmpa::SeriesNetworkRequest	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest	mmpa::SeriesNetworkRequest	renamed	Python: vallis.chem.mmpa.SeriesNetworkRequest class
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::environment_radius	mmpa::SeriesNetworkRequest::environment_radius	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::has_threshold	mmpa::SeriesNetworkRequest::has_threshold	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::measure	mmpa::SeriesNetworkRequest::measure	renamed	
@@ -558,7 +558,7 @@ C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityEvidence::environment_smarts	mm
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityEvidence::query_value	mmpa::SeriesSimilarityEvidence::query_value	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityEvidence::series_id	mmpa::SeriesSimilarityEvidence::series_id	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityEvidence::variable_smiles	mmpa::SeriesSimilarityEvidence::variable_smiles	renamed	
-C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest	mmpa::SeriesSimilarityRequest	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest	mmpa::SeriesSimilarityRequest	renamed	Python: vallis.chem.mmpa.SeriesSimilarityRequest class
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::environment_radius	mmpa::SeriesSimilarityRequest::environment_radius	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::include_evidence	mmpa::SeriesSimilarityRequest::include_evidence	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::measure	mmpa::SeriesSimilarityRequest::measure	renamed	
@@ -592,7 +592,7 @@ C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::series_id	mmpa::Sub
 C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::value	mmpa::SubstituentRankingEvidence::value	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::variable_smiles	mmpa::SubstituentRankingEvidence::variable_smiles	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::win	mmpa::SubstituentRankingEvidence::win	renamed	
-C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest	mmpa::SubstituentRankingRequest	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest	mmpa::SubstituentRankingRequest	renamed	Python: vallis.chem.mmpa.SubstituentRankingRequest class
 C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::direction	mmpa::SubstituentRankingRequest::direction	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::environment_radius	mmpa::SubstituentRankingRequest::environment_radius	renamed	
 C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::include_evidence	mmpa::SubstituentRankingRequest::include_evidence	renamed	
@@ -665,16 +665,16 @@ Python	oemmpa	oemmpa.__version_info__	vallis.chem.__version_info__	renamed
 Python	oemmpa	oemmpa._oemmpa	vallis.chem._mmpa	internal	private SWIG module
 Python	oemmpa	oemmpa.AnalysisResult	vallis.chem.mmpa.Analyzer	replaced	analyze_dataframe returns the Analyzer; see the member rows
 Python	oemmpa	oemmpa.AnalysisResult.analyzer	vallis.chem.mmpa.Analyzer	replaced	the result is the Analyzer itself
-Python	oemmpa	oemmpa.AnalysisResult.generate	vallis.chem.mmpa.Analyzer.generate	replaced	C++ Generate; keywords fill GenerateOptions; returns GeneratedProductList
+Python	oemmpa	oemmpa.AnalysisResult.generate	vallis.chem.mmpa.Analyzer.generate	replaced	Python: vallis.chem.mmpa.GenerateOptions class, the options generate takes; C++ Generate; keywords fill GenerateOptions; returns GeneratedProductList
 Python	oemmpa	oemmpa.AnalysisResult.load_report	vallis.chem.mmpa.Analyzer.get_load_report	replaced	method, not attribute; lists the rejected rows of every load, the Python row loaders recording theirs through Analyzer::RecordLoadRejection
 Python	oemmpa	oemmpa.AnalysisResult.molecule_smiles	vallis.chem.mmpa.Analyzer.get_input_smiles	replaced	method, not attribute
 Python	oemmpa	oemmpa.AnalysisResult.objective		removed	pass objective= to query_transforms, generate and find_opportunities
-Python	oemmpa	oemmpa.AnalysisResult.opportunities	vallis.chem.mmpa.Analyzer.find_opportunities	replaced	keywords fill OpportunityOptions; returns one Opportunity; an invalid molecule raises InvalidMoleculeError, not ValueError
+Python	oemmpa	oemmpa.AnalysisResult.opportunities	vallis.chem.mmpa.Analyzer.find_opportunities	replaced	Python: vallis.chem.mmpa.OpportunityOptions class, the options find_opportunities takes; keywords fill OpportunityOptions; returns one Opportunity; an invalid molecule raises InvalidMoleculeError, not ValueError
 Python	oemmpa	oemmpa.AnalysisResult.pairs	vallis.chem.mmpa.Analyzer.query_pairs	replaced	method returning PairQuery
 Python	oemmpa	oemmpa.AnalysisResult.property_names	vallis.chem.mmpa.Analyzer.get_property_names	replaced	method, not attribute; sorted, and lists only properties that have values, where oemmpa gave the requested columns in caller order
 Python	oemmpa	oemmpa.AnalysisResult.save	vallis.chem.mmpa.Analyzer.save	renamed	%pythoncode: opens a DuckDBStore and calls save_analyzer
 Python	oemmpa	oemmpa.AnalysisResult.series	vallis.chem.mmpa.Analyzer.get_series	replaced	takes a SeriesSelection; returns SeriesList; a selection that is not a SeriesSelection raises TypeError
-Python	oemmpa	oemmpa.AnalysisResult.summary	vallis.chem.mmpa.Analyzer.get_summary	replaced	returns AnalysisSummary with to_dict()
+Python	oemmpa	oemmpa.AnalysisResult.summary	vallis.chem.mmpa.Analyzer.get_summary	replaced	Python: vallis.chem.mmpa.AnalysisSummary class, the result of get_summary; returns AnalysisSummary with to_dict()
 Python	oemmpa	oemmpa.AnalysisResult.transforms	vallis.chem.mmpa.Analyzer.query_transforms	replaced	method returning TransformQuery; takes objective=
 Python	oemmpa	oemmpa.AnalyticKramerModel		removed	the model= hook had one implementation; annotate_kramer_statistics computes it in C++
 Python	oemmpa	oemmpa.AnalyticKramerModel.annotate		removed	call annotate_kramer_statistics
@@ -685,7 +685,7 @@ Python	oemmpa	oemmpa.Analyzer.active_desalter	vallis.chem.mmpa.Analyzer.get_desa
 Python	oemmpa	oemmpa.Analyzer.add_molecule	vallis.chem.mmpa.Analyzer.add_molecule	renamed	returns the external ID, as before
 Python	oemmpa	oemmpa.Analyzer.add_molecules	vallis.chem.mmpa.Analyzer.add_molecules	renamed	returns the SWIG LoadReport; rejected rows are also recorded in get_load_report() through Analyzer::RecordLoadRejection
 Python	oemmpa	oemmpa.Analyzer.add_molecules_from_dataframe	vallis.chem.mmpa.Analyzer.add_molecules_from_dataframe	renamed	returns the SWIG LoadReport; rejected rows are also recorded in get_load_report() through Analyzer::RecordLoadRejection
-Python	oemmpa	oemmpa.Analyzer.add_molecules_from_file	vallis.chem.mmpa.Analyzer.add_molecules_from_smiles_file	renamed	named as on DuckDBStore; shared C++ reader; returns the SWIG LoadReport; the default whitespace mode follows the store's rules: a line starting with # is a comment, a line of only vertical tab is a row, and \x1c-\x1f do not split tokens; keyword-only delimiter= and has_header=; an unknown delimiter raises ValueError; a missing file raises FileNotFoundError from a Python check before the C++ call, and any other unreadable file raises StorageError
+Python	oemmpa	oemmpa.Analyzer.add_molecules_from_file	vallis.chem.mmpa.Analyzer.add_molecules_from_smiles_file	renamed	Python: vallis.chem.mmpa.SmilesFileOptions class, the options add_molecules_from_smiles_file takes; named as on DuckDBStore; shared C++ reader; returns the SWIG LoadReport; the default whitespace mode follows the store's rules: a line starting with # is a comment, a line of only vertical tab is a row, and \x1c-\x1f do not split tokens; keyword-only delimiter= and has_header=; an unknown delimiter raises ValueError; a missing file raises FileNotFoundError from a Python check before the C++ call, and any other unreadable file raises StorageError
 Python	oemmpa	oemmpa.Analyzer.add_property	vallis.chem.mmpa.Analyzer.add_property	renamed	
 Python	oemmpa	oemmpa.Analyzer.analyze	vallis.chem.mmpa.Analyzer.analyze	renamed	threads=None reads VALLIS_MMPA_ANALYZE_THREADS
 Python	oemmpa	oemmpa.Analyzer.configure_desalting	vallis.chem.mmpa.Analyzer.configure_desalting	renamed	
@@ -740,7 +740,7 @@ Python	oemmpa	oemmpa.DuckDBStore.transforms	vallis.chem.mmpa.DuckDBStore.get_tra
 Python	oemmpa	oemmpa.ExperimentalUncertainty	vallis.chem.mmpa.ExperimentalUncertainty	replaced	C++ in mmpa; SciPy no longer needed at runtime
 Python	oemmpa	oemmpa.ExperimentalUncertainty.degrees_of_freedom	vallis.chem.mmpa.ExperimentalUncertainty.degrees_of_freedom	replaced	C++
 Python	oemmpa	oemmpa.ExperimentalUncertainty.from_measurements	vallis.chem.mmpa.ExperimentalUncertainty.from_measurements	replaced	C++ static method; compound and source values are compared as str, so 1 and "1" are one replicate group where oemmpa kept them apart
-Python	oemmpa	oemmpa.ExperimentalUncertainty.from_replicate_groups	vallis.chem.mmpa.ExperimentalUncertainty.from_replicate_groups	replaced	C++ static method
+Python	oemmpa	oemmpa.ExperimentalUncertainty.from_replicate_groups	vallis.chem.mmpa.ExperimentalUncertainty.from_replicate_groups	replaced	Python: vallis.chem.mmpa.ReplicateSettings class, the settings of from_replicate_groups and from_measurements; C++ static method
 Python	oemmpa	oemmpa.ExperimentalUncertainty.from_sigma	vallis.chem.mmpa.ExperimentalUncertainty.from_sigma	replaced	C++ static method
 Python	oemmpa	oemmpa.ExperimentalUncertainty.has	vallis.chem.mmpa.ExperimentalUncertainty.has	replaced	C++
 Python	oemmpa	oemmpa.ExperimentalUncertainty.is_estimated	vallis.chem.mmpa.ExperimentalUncertainty.is_estimated	replaced	C++

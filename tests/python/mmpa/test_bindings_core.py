@@ -68,7 +68,7 @@ def test_pair_binding_reports_variable_fragment_heavy_atom_counts():
 
 
 def test_fragmentation_binding_exposes_hydrogen_constant():
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     mol = oechem.OEGraphMol()
     assert oechem.OESmilesToMol(mol, "c1ccccc1O")
@@ -152,7 +152,7 @@ def test_cpp_analyzer_binding_accepts_oemedchem_method():
 
 
 def test_cpp_analyzer_binding_accepts_openeye_molecules():
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     toluene = oechem.OEGraphMol()
     phenol = oechem.OEGraphMol()
@@ -329,7 +329,7 @@ def test_ring_search_queue_bound_seam_is_not_exported_to_python():
     only use it to make another thread's ring perception fail. The control
     half is the perception itself: decalin keeps its two six-membered rings.
     """
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     for name in ("set_ring_search_queue_bound_for_tests", "ring_search_queue_bound"):
         assert not hasattr(_mmpa, name)

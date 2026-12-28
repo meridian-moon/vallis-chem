@@ -202,6 +202,59 @@ def test_cpp_methods_adds_one_row_per_public_method(sample_root: Path):
     ]
 
 
+MEMBERS_HEADER = """\
+namespace sample {
+
+class Sample {
+public:
+    static constexpr int X = 1;
+    static int counter;
+    int value = 0;
+    struct Inner { double depth; };
+private:
+    static constexpr int HIDDEN = 2;
+    int hidden_ = 0;
+};
+
+struct Point { double x; double y; };
+
+}  // namespace sample
+"""
+
+
+def member_fields(tmp_path: Path) -> list[str]:
+    """Inventory :data:`MEMBERS_HEADER` with ``--methods`` and return its fields.
+
+    :param tmp_path: Scratch directory.
+    :returns: The ``field`` names, sorted.
+    """
+    root = tmp_path / "include" / "sample"
+    root.mkdir(parents=True)
+    (root / "members.h").write_text(MEMBERS_HEADER)
+    rows = run_cli("cpp", "--include-root", root, "--namespace", "sample", "--methods")
+    return sorted(r["name"] for r in rows if r["kind"] == "field")
+
+
+@needs_clang
+def test_inventory_lists_static_data_members(tmp_path: Path):
+    fields = member_fields(tmp_path)
+    assert {"Sample::X", "Sample::counter"} <= set(fields)
+    assert "Sample::HIDDEN" not in fields
+
+
+@needs_clang
+def test_inventory_lists_non_static_data_members(tmp_path: Path):
+    # A field of a nested struct is written with its full owner, as a method is.
+    assert member_fields(tmp_path) == [
+        "Point::x",
+        "Point::y",
+        "Sample::Inner::depth",
+        "Sample::X",
+        "Sample::counter",
+        "Sample::value",
+    ]
+
+
 @needs_clang
 def test_cpp_resolves_includes_from_extra_directories(tmp_path: Path, sample_root: Path):
     extra = tmp_path / "extra"

@@ -78,7 +78,7 @@ def _t_lower_tail(t, df):
     :param df: Degrees of freedom.
     :returns: ``I_x(df/2, 1/2) / 2`` with ``x = df / (df + t^2)``.
     """
-    import mpmath
+    import mpmath  # type: ignore[import-untyped]
 
     x = df / (df + t * t)
     return mpmath.betainc(mpmath.mpf(df) / 2, mpmath.mpf(1) / 2, 0, x, regularized=True) / 2
@@ -142,7 +142,7 @@ def reference_rows() -> list[list[str]]:
     :returns: Rows of ``function``, ``degrees_of_freedom``, ``argument`` and
         ``value``, each already formatted.
     """
-    from scipy import stats
+    from scipy import stats  # type: ignore[import-untyped]
 
     rows = []
     for p in PROBABILITIES:

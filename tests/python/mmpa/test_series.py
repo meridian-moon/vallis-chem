@@ -17,7 +17,7 @@ from vallis.chem.mmpa import Analyzer, SeriesList, SeriesSelection
 # package that wins the dotted lookup, so the shared fixture is imported the way
 # test_series_oracle.py imports _series_oracle.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _series_fixture import CREATED_STEREOCENTRE, without_column
+from _series_fixture import CREATED_STEREOCENTRE, without_column  # type: ignore[import-not-found]
 
 
 def _phenyl_analyzer():

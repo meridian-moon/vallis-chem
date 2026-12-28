@@ -52,7 +52,7 @@ def regenerate(out_dir: Path | None = None) -> None:
     # Both are resolved through the sys.path entries appended above, which a
     # static checker cannot model; duckdb also ships no stubs.
     import _duckdb_dump as dump  # type: ignore[import-not-found]
-    import duckdb  # type: ignore[import-not-found]
+    import duckdb
 
     target = GOLDEN_DIR if out_dir is None else Path(out_dir)
     with tempfile.TemporaryDirectory() as scratch:

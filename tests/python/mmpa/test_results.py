@@ -112,7 +112,7 @@ def test_pair_collection_to_dataframe_imports_polars_lazily(monkeypatch):
 
 def test_pair_collection_to_dataframe_can_return_molecule_columns():
     oepandas = pytest.importorskip("oepandas")
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     collection = mmpa.MatchedPairList([_pair()])
 
@@ -143,7 +143,7 @@ def test_transform_collection_to_dicts():
 
 def test_transform_collection_to_dataframe_can_return_query_molecule_column():
     oepandas = pytest.importorskip("oepandas")
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     collection = mmpa.TransformList([_transform()])
 
@@ -156,7 +156,7 @@ def test_transform_collection_to_dataframe_can_return_query_molecule_column():
 
 def test_generated_product_collection_to_dataframe_can_return_molecule_columns():
     oepandas = pytest.importorskip("oepandas")
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     collection = mmpa.GeneratedProductList([_product()])
 

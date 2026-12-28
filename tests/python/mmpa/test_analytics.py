@@ -126,7 +126,7 @@ def test_transform_statistics_string_index_missing_raises_key_error():
 
 def test_transform_statistics_to_dataframe_can_return_query_molecules():
     oepandas = pytest.importorskip("oepandas")
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     statistics = _statistics()
 

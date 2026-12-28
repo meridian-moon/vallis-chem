@@ -44,7 +44,7 @@ def _ic50_frame():
 
 
 def _oe_mol(smiles):
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     mol = oechem.OEGraphMol()
     assert oechem.OESmilesToMol(mol, smiles)
@@ -52,7 +52,7 @@ def _oe_mol(smiles):
 
 
 def _potency_molecule_frame():
-    import pandas as pd
+    import pandas as pd  # type: ignore[import-untyped]
 
     frame = _potency_frame()
     return pd.DataFrame(
@@ -138,7 +138,7 @@ def test_invalid_smarts_is_a_value_error():
 
 def test_pair_query_to_dataframe_can_return_molecule_columns():
     oepandas = pytest.importorskip("oepandas")
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     frame = _potency_analysis().query_pairs().improves("pIC50").to_dataframe(molecules=True)
 
@@ -152,7 +152,7 @@ def test_pair_query_to_dataframe_can_return_molecule_columns():
 
 def test_transform_query_to_dataframe_can_return_query_molecule_columns():
     oepandas = pytest.importorskip("oepandas")
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     frame = (
         _potency_analysis().query_transforms().with_statistics("pIC50").to_dataframe(molecules=True)

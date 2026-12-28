@@ -78,7 +78,7 @@ def fingerprint_ids(database_path):
     :param database_path: Store file.
     :returns: ``{(smarts, pseudosmiles, parent_smarts): id}``.
     """
-    import duckdb  # type: ignore[import-not-found]
+    import duckdb
 
     connection = duckdb.connect(str(database_path), read_only=True)
     try:

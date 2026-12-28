@@ -1,102 +1,126 @@
 """Fail if a new caller-molecule ingestion site is added without classification.
 
-Scans the C++ sources and the Python direct-call surface for every
-``MoleculeRecord::From*`` call (M1), every ``ApplySmirks`` /
-``ApplyVariableTransform`` / ``GenerateProducts`` / ``ComputeQueryEnvironments`` /
-``AddMolecule`` / ``AddMoleculesFromSmilesFile`` declaration (M2/M3), and every
-``_oemmpa.MoleculeRecord.From*`` Python call, and asserts each occurrence is in
-the explicit allowlist below classified ``ingestion`` (desalter threaded) or
-``internal`` (raw by design). Adding a new site fails this test until it is
-classified.
+Scans the mmpa C++ sources and the Python surface for every
+``MoleculeRecord::FromSmiles`` / ``FromMol`` call (M1), every declared overload
+of an operation that takes a caller molecule (M2/M3), and asserts each one is
+in an explicit allowlist, classified ``ingestion`` (the shared desalter is
+threaded through) or ``internal`` (raw by design). A new site fails these tests
+until it is classified.
 
-This is the durable fix for the recurring "enumeration missed a sibling caller
-path" defect class: a molecule enters oemmpa via THREE C++ mechanisms plus the
-Python query surface, and a new object-form overload that bypasses
-``MoleculeRecord`` is exactly the kind of site that silently skips desalting.
-See ``docs/hyperpowers/specs/2026-07-05-salt-remover-design.md`` section 5.
+A molecule enters the analysis through ``MoleculeRecord``'s factories, the
+operations that take a source SMILES or molecule, and the Python wrappers over
+them. A new object-form overload that bypasses ``MoleculeRecord`` is exactly
+the kind of site that silently skips desalting, which is why each overload is
+classified on its own.
 """
 
-import ast
 import re
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
+SWIG_INTERFACE = "swig/mmpa.i"
 
-# Each key is (relative_path, matched_text); each value is the classification.
-# "ingestion" => the site threads the shared Desalter; "internal" => raw by
-# design; "by-caller" => the same helper is ingestion or internal depending on
-# its caller (resolved at the call site, see the Python query wrappers). The
-# scanners below emit a canonical key for every occurrence; a mismatch (new,
-# removed, or renamed site) fails the test until the allowlist is updated.
+# Each key is (relative_path, matched_text) or (relative_path, symbol,
+# first_parameter_type); each value is the classification. A mismatch (new,
+# removed or renamed site) fails the tests until the allowlist is updated.
 ALLOWLIST = {
-    # M1: MoleculeRecord::From* / .From* call sites (definitions excluded).
-    ("src/Analyzer.cpp", "MoleculeRecord::FromSmiles"): "ingestion",
-    ("src/Analyzer.cpp", "MoleculeRecord::FromMol"): "ingestion",
-    ("src/DuckDBStore.cpp", "MoleculeRecord::FromSmiles"): "ingestion",
-    ("src/TransformApplication.cpp", "MoleculeRecord::FromSmiles"): "ingestion",
-    ("src/QueryEnvironment.cpp", "MoleculeRecord::FromSmiles"): "ingestion",
-    ("src/MemoryIndex.cpp", "MoleculeRecord::FromSmiles"): "internal",
-    ("python/oemmpa/_rule_environment.py", "_oemmpa.MoleculeRecord.FromSmiles"): "by-caller",
-    # M2/M3: caller-molecule operation entry-point OVERLOADS declared in
-    # headers, keyed PER OVERLOAD by (symbol, first-param-type) so the
-    # std::string source form and the const OEMolBase& object form are DISTINCT
-    # allowlist entries. The object (OEMolBase) overloads are the bypass class
-    # this guard exists to catch — each must be classified on its own.
-    ("include/oemmpa/TransformApplication.h", "ApplySmirks", "std::string"): "ingestion",
-    ("include/oemmpa/TransformApplication.h", "ApplySmirks", "OEMolBase"): "ingestion",
-    ("include/oemmpa/TransformApplication.h", "ApplyVariableTransform", "std::string"): "ingestion",
-    ("include/oemmpa/TransformApplication.h", "ApplyVariableTransform", "OEMolBase"): "ingestion",
-    ("include/oemmpa/TransformApplication.h", "GenerateProducts", "std::string"): "ingestion",
-    ("include/oemmpa/TransformApplication.h", "GenerateProducts", "OEMolBase"): "ingestion",
-    ("include/oemmpa/TransformApplication.h", "ApplyPairTransform", "MatchedPair"): "internal",
-    ("include/oemmpa/QueryEnvironment.h", "ComputeQueryEnvironments", "std::string"): "ingestion",
-    ("include/oemmpa/Analyzer.h", "AddMolecule", "std::string"): "ingestion",
-    ("include/oemmpa/Analyzer.h", "AddMolecule", "OEMolBase"): "ingestion",
-    ("include/oemmpa/DuckDBStore.h", "AddMoleculesFromSmilesFile", "std::string"): "ingestion",
+    # M1: MoleculeRecord::From* call sites (the factory definitions excluded).
+    ("src/mmpa/analyzer.cpp", "MoleculeRecord::FromSmiles"): "ingestion",
+    ("src/mmpa/analyzer.cpp", "MoleculeRecord::FromMol"): "ingestion",
+    ("src/mmpa/query_environment.cpp", "MoleculeRecord::FromSmiles"): "ingestion",
+    ("src/mmpa/transform_application.cpp", "MoleculeRecord::FromSmiles"): "ingestion",
+    ("src/mmpa_store/duckdb_store.cpp", "MoleculeRecord::FromSmiles"): "ingestion",
+    # Canonicalizes a stored variable fragment, which is no caller molecule.
+    ("src/mmpa/memory_index.cpp", "MoleculeRecord::FromSmiles"): "internal",
+    # M2/M3: caller-molecule operation overloads declared in the headers, one
+    # entry per (symbol, first parameter type), so the std::string source form
+    # and the OEMolBase object form are classified separately.
+    ("include/vallis/chem/mmpa/transform_application.h", "ApplySmirks", "std::string"): "ingestion",
+    ("include/vallis/chem/mmpa/transform_application.h", "ApplySmirks", "OEMolBase"): "ingestion",
+    (
+        "include/vallis/chem/mmpa/transform_application.h",
+        "ApplyVariableTransform",
+        "std::string",
+    ): "ingestion",
+    (
+        "include/vallis/chem/mmpa/transform_application.h",
+        "ApplyVariableTransform",
+        "OEMolBase",
+    ): "ingestion",
+    (
+        "include/vallis/chem/mmpa/transform_application.h",
+        "GenerateProducts",
+        "std::string",
+    ): "ingestion",
+    (
+        "include/vallis/chem/mmpa/transform_application.h",
+        "GenerateProducts",
+        "OEMolBase",
+    ): "ingestion",
+    (
+        "include/vallis/chem/mmpa/transform_application.h",
+        "ApplyPairTransform",
+        "MatchedPair",
+    ): "internal",
+    (
+        "include/vallis/chem/mmpa/query_environment.h",
+        "compute_query_environments",
+        "std::string",
+    ): "ingestion",
+    ("include/vallis/chem/mmpa/analyzer.h", "AddMolecule", "std::string"): "ingestion",
+    ("include/vallis/chem/mmpa/analyzer.h", "AddMolecule", "OEMolBase"): "ingestion",
+    ("include/vallis/chem/mmpa/analyzer.h", "AddMoleculesFromSmilesFile", "std::string"): (
+        "ingestion"
+    ),
+    ("include/vallis/chem/mmpa/analyzer.h", "Generate", "std::string"): "ingestion",
+    ("include/vallis/chem/mmpa/analyzer.h", "FindOpportunities", "std::string"): "ingestion",
+    ("include/vallis/chem/mmpa/duckdb_store.h", "AddMoleculesFromSmilesFile", "std::string"): (
+        "ingestion"
+    ),
 }
 
-# Every generate call site that takes a user --source / query molecule MUST
-# pass a `desalter=` argument. Keyed by (file, class_or_None, function) so the
-# scanner can disambiguate same-named methods on different classes: _query.py
-# has BOTH ObjectiveAnalysis.generate (a delegator) and AnalysisResult.generate
-# (the real direct generate_products call). A NEW generate path — a fourth
-# _generate_* in cli.py OR a new source method on AnalysisResult — that forgets
-# `desalter=` fails the test. Delegating wrappers (ObjectiveAnalysis.generate,
-# AnalysisResult.opportunities) are covered transitively and are NOT listed.
+# Every Python function that generates products from a caller's source
+# molecule must pass its desalter on: (file, function) -> the call that must
+# receive it. The CLI's generate commands join this table when plan Task 27
+# rebuilds the CLI on these functions.
 DESALTER_CALL_SITES = {
-    ("python/oemmpa/cli.py", None, "_generate_no_properties"): "generate_products",
-    ("python/oemmpa/cli.py", None, "_generate_stateless"): "generate_products",
-    ("python/oemmpa/cli.py", None, "_generate_persisted"): "generate_products_from_rule_environments",
-    ("python/oemmpa/_query.py", "AnalysisResult", "generate"): "generate_products",
+    (SWIG_INTERFACE, "generate_products"): "TransformApplicator.generate_products",
+    (SWIG_INTERFACE, "generate_products_from_rule_environments"): "generate_products",
 }
 
 # Operation symbols scanned per header. Overloads are keyed by first-parameter
-# type; declarations whose first parameter carries no molecule (e.g.
-# BuildVariableTransformSmirks) are skipped by _header_overloads.
+# type; a declaration whose first parameter carries no molecule is skipped.
 _OPERATION_SYMBOLS_BY_HEADER = {
-    "include/oemmpa/TransformApplication.h": [
-        "ApplySmirks", "ApplyVariableTransform", "GenerateProducts", "ApplyPairTransform",
+    "include/vallis/chem/mmpa/transform_application.h": [
+        "ApplySmirks",
+        "ApplyVariableTransform",
+        "GenerateProducts",
+        "ApplyPairTransform",
     ],
-    "include/oemmpa/QueryEnvironment.h": ["ComputeQueryEnvironments"],
-    "include/oemmpa/Analyzer.h": ["AddMolecule"],
-    "include/oemmpa/DuckDBStore.h": ["AddMoleculesFromSmilesFile"],
+    "include/vallis/chem/mmpa/query_environment.h": ["compute_query_environments"],
+    "include/vallis/chem/mmpa/analyzer.h": [
+        "AddMolecule",
+        "AddMoleculesFromSmilesFile",
+        "Generate",
+        "FindOpportunities",
+    ],
+    "include/vallis/chem/mmpa/duckdb_store.h": ["AddMoleculesFromSmilesFile"],
 }
 
 
-def _header_overloads():
+def _header_overloads() -> set[tuple[str, str, str]]:
     """Return ``{(rel_path, symbol, first_param_type)}`` for each declared overload.
 
-    ``first_param_type`` is ``'std::string'``, ``'OEMolBase'``, or
-    ``'MatchedPair'`` — the classifying feature that distinguishes a
-    source-SMILES form from the object form that bypasses ``MoleculeRecord``.
+    ``first_param_type`` is ``'std::string'``, ``'OEMolBase'`` or
+    ``'MatchedPair'``: the feature that tells a source-SMILES form from the
+    object form that bypasses ``MoleculeRecord``.
     """
     found = set()
     for rel, symbols in _OPERATION_SYMBOLS_BY_HEADER.items():
         text = (REPO / rel).read_text(encoding="utf-8")
         for symbol in symbols:
-            # Match each declaration from the symbol up to the first ',' or ')'
-            # so only the first parameter is inspected.
-            for match in re.finditer(re.escape(symbol) + r"\s*\(([^,)]*)", text):
+            # Only the first parameter is inspected: up to the first ',' or ')'.
+            for match in re.finditer(r"\b" + re.escape(symbol) + r"\s*\(([^,)]*)", text):
                 first_param = match.group(1)
                 if "OEMolBase" in first_param:
                     param_type = "OEMolBase"
@@ -105,27 +129,31 @@ def _header_overloads():
                 elif "std::string" in first_param:
                     param_type = "std::string"
                 else:
-                    continue  # not a molecule-bearing overload
+                    continue
                 found.add((rel, symbol, param_type))
     return found
 
 
-def _from_call_occurrences():
-    """Return ``{(rel, matched)}`` for ``MoleculeRecord::From*`` / ``.From*``.
+def _from_call_occurrences() -> set[tuple[str, str]]:
+    """Return ``{(rel, matched)}`` for each ``MoleculeRecord`` factory call.
 
-    Factory definitions (``MoleculeRecord.cpp``/``.h``/``.py``) are excluded so
-    only caller sites are classified.
+    The C++ sources, the Python package and the SWIG interface's Python code
+    are scanned; the factory's own source file is excluded, so only callers
+    are classified.
     """
+    pattern = re.compile(r"MoleculeRecord(?:::|\.)(FromSmiles|FromMol|from_smiles|from_mol)\s*\(")
+    paths = [
+        *(REPO / "src").glob("mmpa*/*.cpp"),
+        *(REPO / "python" / "vallis" / "chem" / "mmpa").rglob("*.py"),
+        REPO / SWIG_INTERFACE,
+    ]
     found = set()
-    pattern = re.compile(r"MoleculeRecord(?:::|\.)(FromSmiles|FromMol)\s*\(")
-    for sub in ("src", "python/oemmpa"):
-        for path in (REPO / sub).rglob("*"):
-            if path.suffix not in (".cpp", ".py") or path.name.startswith("MoleculeRecord"):
-                continue
-            rel = str(path.relative_to(REPO))
-            prefix = "_oemmpa.MoleculeRecord." if rel.endswith(".py") else "MoleculeRecord::"
-            for match in pattern.finditer(path.read_text(encoding="utf-8")):
-                found.add((rel, prefix + match.group(1)))
+    for path in paths:
+        if path.name == "molecule_record.cpp":
+            continue
+        rel = path.relative_to(REPO).as_posix()
+        for match in pattern.finditer(path.read_text(encoding="utf-8")):
+            found.add((rel, f"MoleculeRecord::{match.group(1)}"))
     return found
 
 
@@ -139,7 +167,7 @@ def test_every_from_site_is_classified():
     )
     assert not unclassified, (
         "Unclassified MoleculeRecord::From* site(s) - classify in ALLOWLIST "
-        "('ingestion' => thread the Desalter; 'internal'/'by-caller' => raw):\n"
+        "('ingestion' => thread the Desalter; 'internal' => raw):\n"
         + "\n".join(f"{path}: {matched}" for path, matched in unclassified)
     )
 
@@ -159,50 +187,48 @@ def test_every_operation_overload_is_classified():
     )
 
 
-def _function_source(rel, class_name, func_name):
-    """Return the source text of a specific ``(class, function)`` via AST.
+def _function_source(rel: str, func_name: str) -> str:
+    """Return the source of a top-level Python function.
 
-    ``class_name`` is ``None`` for a top-level function. Disambiguates
-    same-named methods on different classes (e.g. two ``generate`` methods in
-    ``_query.py``).
+    The SWIG interface holds its Python in ``%pythoncode`` blocks, which do
+    not parse as one module, so a function runs from its ``def`` line to the
+    next line that starts in the first column.
+
+    :param rel: File relative to the repository.
+    :param func_name: The function's name.
+    :returns: The function's text.
     """
     text = (REPO / rel).read_text(encoding="utf-8")
-    tree = ast.parse(text)
-    if class_name is None:
-        nodes = [
-            node for node in tree.body
-            if isinstance(node, ast.FunctionDef) and node.name == func_name
-        ]
-    else:
-        cls = next(
-            (
-                node for node in tree.body
-                if isinstance(node, ast.ClassDef) and node.name == class_name
-            ),
-            None,
-        )
-        assert cls is not None, f"{rel}: class {class_name} not found; update DESALTER_CALL_SITES"
-        nodes = [
-            node for node in cls.body
-            if isinstance(node, ast.FunctionDef) and node.name == func_name
-        ]
-    label = f"{rel}: {class_name or '<module>'}.{func_name}"
-    assert nodes, f"{label} not found; update DESALTER_CALL_SITES"
-    return ast.get_source_segment(text, nodes[0])
+    match = re.search(rf"^def {re.escape(func_name)}\(.*?(?=^\S)", text, re.MULTILINE | re.DOTALL)
+    assert match is not None, f"{rel}: {func_name} not found; update DESALTER_CALL_SITES"
+    return match.group(0)
+
+
+def _call_arguments(body: str, call: str) -> str | None:
+    """Return the argument text of the first call to ``call`` in ``body``.
+
+    :param body: Function source.
+    :param call: The called name, such as ``generate_products``.
+    :returns: The text between the call's parentheses, or ``None`` without a call.
+    """
+    match = re.search(rf"(?<![\w.]){re.escape(call)}\(", body)
+    if match is None:
+        return None
+    depth, end = 1, match.end()
+    while depth and end < len(body):
+        depth += {"(": 1, ")": -1}.get(body[end], 0)
+        end += 1
+    return body[match.end() : end - 1]
 
 
 def test_generate_source_call_sites_pass_desalter():
     missing = []
-    for (rel, class_name, func_name), call in DESALTER_CALL_SITES.items():
-        body = _function_source(rel, class_name, func_name)
-        label = f"{rel}: {class_name or '<module>'}.{func_name}"
-        call_index = body.find(call + "(")
-        assert call_index != -1, f"{label} no longer calls {call}(); update DESALTER_CALL_SITES"
-        # Scan a generous window past the call opening: these are multi-line
-        # calls with nested parens, so a first-close-paren scan would truncate.
-        call_region = body[call_index: call_index + 500]
-        if "desalter=" not in call_region:
-            missing.append(f"{label}: {call}(...) is missing a desalter= argument")
+    for (rel, func_name), call in DESALTER_CALL_SITES.items():
+        arguments = _call_arguments(_function_source(rel, func_name), call)
+        assert arguments is not None, f"{rel}: {func_name} no longer calls {call}()"
+        # The desalter is passed by keyword or by position, but always by name.
+        if not re.search(r"\bdesalter\b", arguments):
+            missing.append(f"{rel}: {func_name}: {call}(...) does not pass the desalter")
     assert not missing, (
         "Source-ingesting path(s) generate from a user molecule without threading "
         "the desalter:\n" + "\n".join(missing)

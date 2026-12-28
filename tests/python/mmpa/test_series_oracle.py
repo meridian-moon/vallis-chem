@@ -24,7 +24,7 @@ from vallis.chem.mmpa import (
 # package that wins the dotted lookup, so the oracle is imported the way
 # _duckdb_dump is imported by its users.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _series_oracle import (
+from _series_oracle import (  # type: ignore[import-not-found]
     BINDING_MEASURES,
     SeriesOracle,
     centred_rmsd,

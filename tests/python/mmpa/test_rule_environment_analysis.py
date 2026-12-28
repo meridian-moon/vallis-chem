@@ -68,7 +68,7 @@ def test_store_returns_wrapped_rule_environment_statistics():
 
 def test_rule_environment_statistics_to_dataframe_can_return_molecule_columns():
     oepandas = pytest.importorskip("oepandas")
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     store = _store_with_toluene_phenol_statistics()
     rows = store.get_rule_environment_statistics("pIC50")

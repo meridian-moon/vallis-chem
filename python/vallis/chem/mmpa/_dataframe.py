@@ -105,7 +105,7 @@ def _smiles_to_mol(value):
     if _is_missing(value):
         return None
 
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     if isinstance(value, oechem.OEMolBase):
         return oechem.OEGraphMol(value)
@@ -120,7 +120,7 @@ def _smirks_to_mol(value, *, graph_mol):
     if _is_missing(value):
         return None
 
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     qmol = oechem.OEQMol()
     if isinstance(value, oechem.OEMolBase):

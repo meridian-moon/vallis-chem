@@ -16,7 +16,7 @@ def test_saved_store_identical_across_thread_counts(tmp_path):
     # importing _duckdb_dump, which imports the `duckdb` module at import time
     # -- otherwise a DuckDB-less environment errors instead of skipping.
     duckdb = pytest.importorskip("duckdb")
-    import _duckdb_dump as dump
+    import _duckdb_dump as dump  # type: ignore[import-not-found]
 
     dumps = {}
     for threads in (1, 8):

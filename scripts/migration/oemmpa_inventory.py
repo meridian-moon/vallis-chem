@@ -51,24 +51,16 @@ CACHE_ENTRY = re.compile(r"^(\w+):\w+=(.*)$")
 
 
 class MemberCollector(api_inventory.Collector):  # type: ignore[name-defined]
-    """``api_inventory.Collector`` that also lists public data members."""
+    """``api_inventory.Collector`` that lists a static constant member as a constant.
 
-    def _members(self, record: dict[str, Any], scope: list[str]) -> None:
-        super()._members(record, scope)
-        access = "private" if record.get("tagUsed") == "class" else "public"
-        for member in record.get("inner", ()):
-            kind = member["kind"]
-            if kind == "AccessSpecDecl":
-                access = member["access"]
-                continue
-            name = member.get("name")
-            if access != "public" or member.get("isImplicit") or not name:
-                continue
-            if kind == "FieldDecl":
-                self._add("field", self._relative(scope, name), member)
-            elif kind == "VarDecl":
-                label = "constant" if self._is_constant(member) else "field"
-                self._add(label, self._relative(scope, name), member)
+    The committed inventory was generated with that labelling; the map's
+    ``old`` column does not depend on it.
+    """
+
+    def _data_member_kind(self, member: dict[str, Any]) -> str:
+        if member["kind"] == "VarDecl" and self._is_constant(member):
+            return "constant"
+        return "field"
 
 
 def public_definitions(oemmpa_root: Path) -> list[str]:

@@ -36,7 +36,7 @@ def test_pandas_dataframe_conversion_replaces_smiles_text_with_molecules():
 
 
 def test_pandas_dataframe_conversion_handles_r_group_smiles_and_smirks():
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     from vallis.chem.mmpa._dataframe import dataframe_from_arrow
 
@@ -64,7 +64,7 @@ def test_pandas_dataframe_conversion_handles_r_group_smiles_and_smirks():
 
 def test_polars_dataframe_conversion_keeps_smirks_as_query_molecule():
     oepolars = pytest.importorskip("oepolars")
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     from vallis.chem.mmpa._dataframe import dataframe_from_arrow
 

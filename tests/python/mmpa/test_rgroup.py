@@ -67,7 +67,7 @@ def _pair_rows_for(cut_kwargs):
 
 
 def _mmpdb_like_variable_sets(rgroups):
-    from openeye import oechem  # type: ignore[import-untyped]
+    from openeye import oechem
 
     cut_smarts = mmpa.rgroups_to_recursive_smarts(rgroups)
     fragmenter = _mmpa.Fragmenter(_mmpa.SmartsFragmentationStrategy(cut_smarts))

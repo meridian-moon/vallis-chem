@@ -36,7 +36,7 @@ from vallis.chem.mmpa import (
 # package that wins the dotted lookup, so the shared fixture is imported the way
 # test_series_oracle.py imports _series_oracle.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _series_fixture import POOLED_COMPOUNDS
+from _series_fixture import POOLED_COMPOUNDS  # type: ignore[import-not-found]
 
 CORES = ["C", "CC", "OC", "N", "C#N"]
 BROMINE = [4.0, 2.5, 1.5, 0.5, 3.0]

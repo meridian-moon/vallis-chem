@@ -14,9 +14,6 @@ tests/python/mmpa/test_duckdb_runtime_conflict.py
 tests/python/mmpa/test_head_to_head.py
 tests/python/mmpa/test_mmpdb_parity.py
 tests/python/mmpa/test_mmpdb_surplus_classification.py
-tests/python/mmpa/test_no_unclassified_ingestion_sites.py
-tests/python/mmpa/test_oemmpa.py
-tests/python/mmpa/test_package_imports.py
 tests/python/mmpa/test_parity_fixtures.py
 tests/python/mmpa/test_parity_harness_summary.py
 tests/python/mmpa/test_parity_matrix.py

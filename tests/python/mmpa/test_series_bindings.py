@@ -22,7 +22,7 @@ from vallis.chem import _mmpa, mmpa
 # package that wins the dotted lookup, so the shared fixture is imported the way
 # test_series_oracle.py imports _series_oracle.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _series_fixture import CREATED_STEREOCENTRE
+from _series_fixture import CREATED_STEREOCENTRE  # type: ignore[import-not-found]
 
 
 def _phenyl_raw_analyzer():

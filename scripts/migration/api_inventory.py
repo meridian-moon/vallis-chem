@@ -318,6 +318,19 @@ class Collector:
                         self._nested(inner, scope)
             elif kind in METHOD_KINDS or kind == "FunctionTemplateDecl":
                 self._method(member, scope, owner, parent)
+            elif kind in ("FieldDecl", "VarDecl") and self.methods and member.get("name"):
+                # Clang writes a static data member as a VarDecl, a
+                # non-static one as a FieldDecl; both are members to the API.
+                label = self._data_member_kind(member)
+                self._add(label, self._relative(scope[:-1], f"{owner}::{member['name']}"), member)
+
+    def _data_member_kind(self, member: dict[str, Any]) -> str:
+        """Return the inventory kind of a public data member.
+
+        :param member: A ``FieldDecl`` or ``VarDecl`` node.
+        :returns: ``field``.
+        """
+        return "field"
 
     def _friend(self, friend: dict[str, Any], namespace_scope: list[str]) -> None:
         """Add a friend comparison operator, which belongs to the enclosing namespace."""
@@ -373,7 +386,8 @@ def cpp_rows(
 
     :param include_root: Directory searched recursively for headers.
     :param namespace: Namespace names are written relative to; may be empty.
-    :param methods: Also emit one ``method`` row per public method.
+    :param methods: Also emit one ``method`` row per public method and one
+        ``field`` row per public data member, static or not.
     :param include_dirs: Extra ``-I`` directories (for example OpenEye's).
     :param ast_filter: Substring Clang's AST dump is restricted to; defaults to
         the namespace's first component, or (when the namespace is empty) the
@@ -514,7 +528,9 @@ def build_parser() -> argparse.ArgumentParser:
     cpp.add_argument("--include-root", type=Path, required=True)
     cpp.add_argument("--namespace", default="", help="names are written relative to this namespace")
     cpp.add_argument(
-        "--methods", action="store_true", help="also list public methods as Class::Method"
+        "--methods",
+        action="store_true",
+        help="also list public methods and data members as Class::name",
     )
     cpp.add_argument("-I", dest="include_dirs", type=Path, action="append", default=[])
     cpp.add_argument(

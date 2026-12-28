@@ -160,7 +160,7 @@ def test_store_library_exports_no_duckdb_symbols(store_lib_path: str) -> None:
     assert subprocess.run([sys.executable, str(CHECK_SCRIPT), store_lib_path]).returncode == 0
 
 
-def _load_check_script():  # type: ignore[no-untyped-def]
+def _load_check_script():
     spec = importlib.util.spec_from_file_location("check_exported_symbols", CHECK_SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
