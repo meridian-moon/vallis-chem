@@ -31,9 +31,10 @@ namespace vallis::chem::io::structure {
 /// - the items of Structure::extra_items and the rows of Structure::extra_rows that name an author
 ///   chain, lists such as ``_entity_poly.pdbx_strand_id`` included;
 /// - HET records kept verbatim in Structure::extra_pdb_records. Their column has one character, so
-///   they get the first of a longer name. A later call takes it for the longer name, unless there
-///   is a chain that has just this character for its id. Where several longer names start with it,
-///   the record is of the chain whose atoms have the residue, else of the first by name;
+///   they get the first of a longer name. When another chain has just this character for its id
+///   after the call, the record would be of that one, so it goes. Otherwise a later call takes the
+///   character for the longer name. Where several longer names start with it, the record is of the
+///   chain whose atoms have the residue, else of the first by name;
 /// - ``_pdbx_branch_scheme`` in Structure::extra_categories: the ``pdb_asym_id`` of a sugar with
 ///   atoms, and its ``auth_asym_id`` when the row names the sugar by that too. Any other
 ///   ``auth_asym_id`` is the depositor's name and stays;

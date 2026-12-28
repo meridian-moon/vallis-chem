@@ -268,7 +268,7 @@ Component& find_or_create(Structure& s, const std::string& id) {
 const HetResidue* residue_named(const std::vector<HetResidue>& residues, const std::string& line) {
     for (const HetResidue& r : residues) {
         if (r.id.name == col(line, 8, 10) && r.id.seq_num == leading_int(col(line, 14, 17)) &&
-            r.id.icode == col_raw(line, 18, 18)[0] &&
+            r.id.icode == col_raw(line, 18, 18)[0] && fits_records(r.id) &&
             chain_char(r.id.chain) == col_raw(line, 13, 13)[0]) {
             return &r;
         }
@@ -282,12 +282,14 @@ struct HetLines {
     std::map<std::string, std::pair<int, int>> counts;
 };
 
-/// The HET line of every non-water HETATM residue of models[0], in model order.
-void render_het_lines(const Structure& s, const std::map<std::string, std::string>& texts,
+/// The HET line of every non-water HETATM residue of models[0], in model order; \p ids says what
+/// one of a chain with a long id gets.
+void render_het_lines(const Structure& s, LongChainIds ids,
+                      const std::map<std::string, std::string>& texts,
                       const std::map<std::string, std::pair<int, int>>& counts,
                       std::vector<PdbRecord>& out) {
     for (const HetResidue& r : het_residues(s)) {
-        if (!fits_chain_column(r.id.chain)) continue;
+        if (ids == LongChainIds::LEAVE_OUT && !fits_records(r.id)) continue;
         const std::string key = het_key(r.id);
         const auto text = texts.find(key);
         const auto count = counts.find(key);
@@ -303,9 +305,14 @@ void render_het_lines(const Structure& s, const std::map<std::string, std::strin
 
 } // namespace
 
-void write_het(const Structure& s, std::vector<PdbRecord>& out) {
-    // A source without these records gains none while the family is unedited.
-    const bool het_absent = !s.meta.het_absent.empty() && s.het_text.empty() &&
+void write_het(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids) {
+    // A source without these records gains none while the family is unedited. Its records do not
+    // tell about a chain whose id they cannot hold, so that can have a text.
+    const std::vector<HetResidue> residues = het_residues(s);
+    const bool any_text = std::any_of(residues.begin(), residues.end(), [&s](const HetResidue& r) {
+        return fits_records(r.id) && s.het_text.count(het_key(r.id)) != 0;
+    });
+    const bool het_absent = !s.meta.het_absent.empty() && !any_text &&
                             residue_fingerprint(s, false) == s.meta.het_absent;
     // HET records kept verbatim where none was decoded stand for the family,
     // as a family passed through does elsewhere: lines derived after an atom
@@ -316,7 +323,7 @@ void write_het(const Structure& s, std::vector<PdbRecord>& out) {
                     [](const PdbRecord& r) { return col(r.first, 1, 6) == "HET"; });
     const bool water_formul_absent = !s.meta.water_formul_absent.empty() &&
                                      residue_fingerprint(s, true) == s.meta.water_formul_absent;
-    if (!het_absent && !het_kept) render_het_lines(s, s.het_text, s.het_atom_counts, out);
+    if (!het_absent && !het_kept) render_het_lines(s, ids, s.het_text, s.het_atom_counts, out);
     // A component whose FORMUL passes through verbatim already has its record.
     std::set<std::string> kept_formul;
     for (const PdbRecord& r : s.extra_pdb_records) {
@@ -412,7 +419,7 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
             return h;
         };
         const auto render = [&s](const HetLines& h, std::vector<PdbRecord>& out) {
-            render_het_lines(s, h.text, h.counts, out);
+            render_het_lines(s, LongChainIds::LEAVE_OUT, h.text, h.counts, out);
         };
         HetLines h;
         if (map_or_pass(het_group, decode, render, h, s)) {
@@ -524,8 +531,10 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
     // that has none of them (docking output) must not gain them. Set only
     // where the writer would emit such a record, so files without HETATM
     // residues carry no fingerprint.
+    const bool any_het = std::any_of(residues.begin(), residues.end(),
+                                     [](const HetResidue& r) { return fits_records(r.id); });
     s.meta.het_absent =
-        !residues.empty() && s.het_text.empty() ? residue_fingerprint(s, false) : std::string();
+        any_het && s.het_text.empty() ? residue_fingerprint(s, false) : std::string();
     const bool has_water = std::any_of(residue_counts.begin(), residue_counts.end(),
                                        [](const auto& entry) { return is_water(entry.first); });
     const bool water_formul = std::any_of(formul.begin(), formul.end(),

@@ -55,14 +55,25 @@ private:
 
 class RenamedChains final : public ChainMap {
 public:
-    RenamedChains(const Names& names, CutNames cut) : ChainMap(std::move(cut)), names_(names) {}
+    /// \p known has the chains from before.
+    RenamedChains(const Names& names, ChainNames known)
+        : ChainMap(std::move(known.cut)), names_(names) {
+        for (const std::string& chain : known.ids) {
+            if (std::optional<std::string> id = RenamedChains::PlaceChain(chain))
+                ids_.insert(std::move(*id));
+        }
+    }
     std::optional<std::string> PlaceChain(const std::string& chain) const override {
         const auto name = names_.find(chain);
         return name == names_.end() ? chain : name->second;
     }
+    bool ColumnNames(const std::string& chain) const override {
+        return fits_chain_column(chain) || ids_.count(chain.substr(0, 1)) == 0;
+    }
 
 private:
     const Names& names_;
+    Chains ids_; ///< every chain id after the edit
 };
 
 class RemovedChains final : public ChainMap {
@@ -661,7 +672,7 @@ void rename_chains(Structure& s, const std::map<std::string, std::string>& names
 
     // The checks are done, so nothing below throws.
     const ResidueFingerprints fingerprints(s);
-    const RenamedChains chains(changed, known.cut);
+    const RenamedChains chains(changed, known);
     edit_branch_scheme(s, chains);
     edit_records(s, chains);
     edit_lists(s, chains, known.null_is_blank);

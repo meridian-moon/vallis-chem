@@ -662,7 +662,7 @@ private:
                 ResidueId id = std::move(*named);
                 id.chain = ChainOfColumn(id);
                 const ResidueId old = id;
-                if (!PlaceHet(id)) {
+                if (!PlaceHet(id) || !map_.ColumnNames(id.chain)) {
                     if (position && *position >= 0) removed.push_back(*position);
                     continue;
                 }

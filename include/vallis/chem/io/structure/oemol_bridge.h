@@ -65,6 +65,14 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
 /// molecule lacks are derived, a ligand keeping the described non-polymer
 /// entity its MMCIF block names, and when the molecule carries none they are
 /// fingerprinted in Metadata::labels_derived.
+///
+/// The header comes from the MMCIF block. PDB data pairs that say something else were edited, or
+/// their atoms were, and then give every record that pairs can hold: one they lack is gone. Pairs
+/// cannot hold the records of a chain whose id is longer than one character (to_pdb_records), so
+/// those stay as the block has them. SEQRES has one sequence for all chains of an entity: one that
+/// is gone from the pairs stays only for an entity whose every chain has a long id. Earlier
+/// versions cut such ids to one character. Pairs with those records are no edit, and in edited
+/// pairs the cut records are not read.
 Structure from_oemol(const OEChem::OEMolBase& mol);
 
 /// \brief Replace the header data of \p mol with the header of \p s.

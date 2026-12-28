@@ -7,13 +7,16 @@
 /// read_* receives only that family's records, in source order. Families are
 /// declared up front so later stages add definitions without touching callers.
 
+#include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "pdb_format.h"
 #include "vallis/chem/io/structure/pdb_records.h"
 
 namespace vallis::chem::io::structure {
@@ -79,6 +82,52 @@ std::size_t stale_header_index(const Structure& s);
 /// title alone names the molecule.
 bool title_without_molecule(const Structure& s);
 
+/// \brief What the writers do with a record of a chain whose id its one column cannot hold.
+enum class LongChainIds {
+    LEAVE_OUT, ///< No record, as to_pdb_records has it.
+    CUT,       ///< The first character of the id, as versions before 0.10.0 wrote it.
+};
+
+/// \brief to_pdb_records with the choice for long chain ids. CUT gives the PDB pairs that an
+/// earlier version stored with a molecule, which from_oemol has to know again.
+std::vector<PdbRecord> to_pdb_records(const Structure& s, LongChainIds ids);
+
+/// \brief True when PDB records can name every chain that \p id, or a record of the model, names.
+///
+/// The records of a site count its residues, and a sheet without one of its strands would be
+/// another one, so both go as a whole.
+inline bool fits_records(const ResidueId& id) { return fits_chain_column(id.chain); }
+inline bool fits_records(const DbRef& d) { return fits_chain_column(d.chain); }
+inline bool fits_records(const SeqAdv& a) { return fits_records(a.res); }
+inline bool fits_records(const ModRes& m) { return fits_records(m.res); }
+inline bool fits_records(const MissingResidue& m) { return fits_records(m.res); }
+inline bool fits_records(const MissingAtoms& m) { return fits_records(m.res); }
+inline bool fits_records(const Helix& h) { return fits_records(h.begin) && fits_records(h.end); }
+inline bool fits_records(const CisPep& c) { return fits_records(c.pep1) && fits_records(c.pep2); }
+inline bool fits_records(const Connection& c) {
+    return fits_records(c.p1.res) && fits_records(c.p2.res);
+}
+inline bool fits_records(const Sheet& sheet) {
+    return std::all_of(sheet.strands.begin(), sheet.strands.end(), [](const Strand& st) {
+        return fits_records(st.begin) && fits_records(st.end) && fits_records(st.cur) &&
+               fits_records(st.prev);
+    });
+}
+inline bool fits_records(const Site& site) {
+    return std::all_of(site.residues.begin(), site.residues.end(),
+                       [](const ResidueId& id) { return fits_records(id); });
+}
+
+/// \brief The \p values that get PDB records under \p ids.
+template <typename T>
+std::vector<T> recordable(const std::vector<T>& values, LongChainIds ids) {
+    if (ids == LongChainIds::CUT) return values;
+    std::vector<T> out;
+    std::copy_if(values.begin(), values.end(), std::back_inserter(out),
+                 [](const T& value) { return fits_records(value); });
+    return out;
+}
+
 // HEADER, TITLE, KEYWDS, EXPDTA, AUTHOR.
 void write_free_text(const Structure& s, std::vector<PdbRecord>& out);
 void read_free_text(const std::vector<PdbRecord>& records, Structure& s);
@@ -96,7 +145,7 @@ void write_compnd_source(const Structure& s, std::vector<PdbRecord>& out);
 void read_compnd_source(const std::vector<PdbRecord>& records, Structure& s);
 
 // DBREF, DBREF1, DBREF2, SEQADV, SEQRES, MODRES.
-void write_seq(const Structure& s, std::vector<PdbRecord>& out);
+void write_seq(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids);
 /// \brief Every distinct id of \p s's entity sequences -> the name write_seq
 /// renders it with in SEQRES (the id itself when it maps to nothing). Taken
 /// from the same mapping write_seq uses, so the OEChem block that records
@@ -112,7 +161,7 @@ void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s,
                       const SequenceHints& hints);
 
 // HET, HETNAM, HETSYN, FORMUL.
-void write_het(const Structure& s, std::vector<PdbRecord>& out);
+void write_het(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids);
 void read_het(const std::vector<PdbRecord>& records, Structure& s);
 /// \brief Fingerprint of the water (\p water) or non-water HETATM residues of
 /// models[0], in model order: FNV-1a over their HET keys, and for water also
@@ -125,11 +174,11 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s);
 std::string residue_fingerprint(const Structure& s, bool water);
 
 // HELIX, SHEET, SSBOND, LINK, CISPEP, SITE.
-void write_annotations(const Structure& s, std::vector<PdbRecord>& out);
+void write_annotations(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids);
 void read_annotations(const std::vector<PdbRecord>& records, Structure& s);
 
 // REMARK 350, 465, 470.
-void write_remarks(const Structure& s, std::vector<PdbRecord>& out);
+void write_remarks(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids);
 void read_remarks(const std::vector<PdbRecord>& records, Structure& s);
 
 } // namespace vallis::chem::io::structure

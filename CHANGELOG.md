@@ -37,7 +37,9 @@
   the records of a chain whose id is longer than one character. They had its first
   character, which could be the id of another chain. `io::structure::write_header`
   gives a molecule with such a chain an MMCIF block, which has the records, when it
-  has pairs only.
+  has pairs only. `io::structure::from_oemol` still reads molecules that earlier
+  versions stored with the cut ids, and keeps the block's records of such a chain
+  when the pairs were edited, where it dropped them or gave them to another chain.
 - `NULL` in the chain lists of COMPND and REMARK 350, as old PDB files call a chain
   without an id, is read as the blank chain when an atom or a record has one. The
   SEQRES records of that chain then belong to its entity.

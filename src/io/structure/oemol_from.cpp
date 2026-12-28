@@ -13,6 +13,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -27,6 +28,8 @@
 #include "oemol_internal.h"
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
+#include "residue_edit.h"
+#include "structure_chains.h"
 #include "vallis/chem/io/structure/pdb_records.h"
 
 namespace vallis::chem::io::structure {
@@ -560,6 +563,131 @@ void restore_family(Structure& s, const Structure& block, bool is_compnd,
     s.extra_pdb_positions = std::move(positions);
 }
 
+// --- long chain ids ---------------------------------------------------------------------------
+
+/// \p pairs without the records an earlier version cut from ones of a chain with a long id: those
+/// that \p cut (LongChainIds::CUT) has beyond \p records, and \p pairs too. They would name
+/// another chain.
+std::vector<PdbRecord> without_cut_records(const std::vector<PdbRecord>& pairs,
+                                           const std::vector<PdbRecord>& records,
+                                           const std::vector<PdbRecord>& cut) {
+    // Counted, because a cut record can equal one of the chain it seems to name.
+    const auto line_of = [](const PdbRecord& r) { return trim_tag(join_line(r)); };
+    const auto counts = [&line_of](const std::vector<PdbRecord>& of) {
+        std::map<std::string, int> out;
+        for (const PdbRecord& r : of) ++out[line_of(r)];
+        return out;
+    };
+    const std::map<std::string, int> kept = counts(records);
+    const std::map<std::string, int> all = counts(cut);
+    std::map<std::string, int> surplus = counts(pairs);
+    for (auto& [line, count] : surplus) {
+        const auto in_kept = kept.find(line);
+        const auto in_all = all.find(line);
+        const int stay = in_kept == kept.end() ? 0 : in_kept->second;
+        count = std::min(count, in_all == all.end() ? 0 : in_all->second) - stay;
+    }
+    std::vector<PdbRecord> out;
+    for (const PdbRecord& r : pairs) {
+        if (surplus[line_of(r)]-- <= 0) out.push_back(r);
+    }
+    return out;
+}
+
+/// Puts into \p to, read from PDB pairs, the records of \p from that pairs cannot hold: each after
+/// as many of the others as it followed in \p from.
+template <typename T>
+void keep_unrecordable(std::vector<T>& to, const std::vector<T>& from) {
+    std::vector<T> out;
+    auto next = to.begin();
+    for (const T& value : from) {
+        if (!fits_records(value)) {
+            out.push_back(value);
+        } else if (next != to.end()) {
+            out.push_back(std::move(*next++));
+        }
+    }
+    std::move(next, to.end(), std::back_inserter(out));
+    to = std::move(out);
+}
+
+/// keep_unrecordable for each kind of connection on its own, in the order the pairs give them.
+void keep_connections(std::vector<Connection>& to, const std::vector<Connection>& from) {
+    const auto kind = [](const Connection& c) {
+        if (c.type == "disulf") return 0;
+        return c.type == "covale" || c.type == "metalc" ? 1 : 2;
+    };
+    std::vector<Connection> out;
+    for (int k = 0; k < 3; ++k) {
+        const auto other = [&](const Connection& c) { return kind(c) != k; };
+        std::vector<Connection> read;
+        std::vector<Connection> old;
+        std::remove_copy_if(to.begin(), to.end(), std::back_inserter(read), other);
+        std::remove_copy_if(from.begin(), from.end(), std::back_inserter(old), other);
+        keep_unrecordable(read, old);
+        std::move(read.begin(), read.end(), std::back_inserter(out));
+    }
+    to = std::move(out);
+}
+
+/// Gives \p s, whose header pass 2 read from PDB pairs, what \p block, the Structure of the MMCIF
+/// block, says of chains with long ids. No pair can hold it, so its absence is no edit.
+///
+/// \param s The Structure after from_pdb_records.
+/// \param block The header the block gave: the families of for_each_family, the entities and the
+///     metadata.
+/// \param cut ChainNames::cut of that Structure.
+void keep_long_chains(Structure& s, const Structure& block,
+                      const std::map<std::string, std::vector<std::string>>& cut) {
+    keep_unrecordable(s.missing_residues, block.missing_residues);
+    keep_unrecordable(s.missing_atoms, block.missing_atoms);
+    keep_unrecordable(s.dbrefs, block.dbrefs);
+    keep_unrecordable(s.seqadvs, block.seqadvs);
+    keep_unrecordable(s.modres, block.modres);
+    keep_unrecordable(s.helices, block.helices);
+    keep_unrecordable(s.sheets, block.sheets);
+    keep_connections(s.connections, block.connections);
+    keep_unrecordable(s.cispeps, block.cispeps);
+    keep_unrecordable(s.sites, block.sites);
+
+    bool any_het_fits = false;
+    for (const Chain& c : s.models[0].chains) {
+        for (const Residue& r : c.residues) {
+            if (!r.het) continue;
+            const ResidueId id{c.auth_id, r.seq_num, r.icode, r.name};
+            if (fits_records(id)) {
+                any_het_fits = any_het_fits || !is_water_name(r.name);
+                continue;
+            }
+            const std::string key = het_key(id);
+            if (const auto text = block.het_text.find(key); text != block.het_text.end())
+                s.het_text.insert(*text);
+            if (const auto counts = block.het_atom_counts.find(key);
+                counts != block.het_atom_counts.end())
+                s.het_atom_counts.insert(*counts);
+        }
+    }
+    if (!any_het_fits) s.meta.het_absent = block.meta.het_absent;
+    for (std::size_t i = 0; i < block.extra_pdb_records.size(); ++i) {
+        const std::optional<ResidueId> residue = het_record_residue(block.extra_pdb_records[i]);
+        if (!residue || cut.count(residue->chain) == 0) continue;
+        s.extra_pdb_positions.resize(s.extra_pdb_records.size(), -1);
+        s.extra_pdb_records.push_back(block.extra_pdb_records[i]);
+        s.extra_pdb_positions.push_back(
+            i < block.extra_pdb_positions.size() ? block.extra_pdb_positions[i] : -1);
+    }
+
+    // SEQRES can say the sequence of an entity with any other chain, so there its absence counts.
+    for (Entity& e : s.entities) {
+        if (!e.sequence.empty() || e.strand_ids.empty() ||
+            std::any_of(e.strand_ids.begin(), e.strand_ids.end(), fits_chain_column))
+            continue;
+        const auto old = std::find_if(block.entities.begin(), block.entities.end(),
+                                      [&e](const Entity& b) { return b.id == e.id; });
+        if (old != block.entities.end()) e.sequence = old->sequence;
+    }
+}
+
 // --- label ids --------------------------------------------------------------------------------
 
 /// gemmi's subchain naming: A..Z, then AA, BA, ..., ZA, AB, ... (first letter fastest).
@@ -887,6 +1015,14 @@ std::string label_from_block(const std::vector<Entity>& entities, const Built& b
     return label_fingerprint(models[0]);
 }
 
+/// True when the PDB \p pairs of a molecule say what \p s, read from its MMCIF block, says. Pairs
+/// that an earlier version stored say it too, with long chain ids cut to one character.
+bool pairs_agree(const std::vector<PdbRecord>& pairs, const Structure& s) {
+    const std::vector<std::string> logical = logical_pdb_records(pairs);
+    return logical == logical_pdb_records(to_pdb_records(s)) ||
+           logical == logical_pdb_records(to_pdb_records(s, LongChainIds::CUT));
+}
+
 /// Puts back on the residues of \p s.models[0], which carry none, the label
 /// ids \p fingerprint records, with \p s read again from \p parsed against
 /// them, when the molecule still derives them: label_from_block gives them,
@@ -904,8 +1040,7 @@ bool rederive_label_ids(const ParsedMetadata& parsed, const std::vector<PdbRecor
         parsed.ReadInto(relabelled);
         // SEQRES or COMPND pairs edited after to_oemol: the block's
         // labels_derived no longer covers the metadata from_oemol installs.
-        if (pairs.empty() ||
-            logical_pdb_records(pairs) == logical_pdb_records(to_pdb_records(relabelled))) {
+        if (pairs.empty() || pairs_agree(pairs, relabelled)) {
             s = std::move(relabelled);
             return true;
         }
@@ -913,6 +1048,27 @@ bool rederive_label_ids(const ParsedMetadata& parsed, const std::vector<PdbRecor
     }
     clear_label_ids(s.models[0]);
     return false;
+}
+
+/// The strand ids that the molecule's MMCIF block gives its tokenless polymer entities. A block of
+/// derived label ids leaves the lists to the residues of the entities, and those of \p model have
+/// no label ids, so it is read against ones that have. Empty when no chain of \p model has a long
+/// id: SEQRES then names every chain.
+EntityChains strands_with_long_ids(const ParsedMetadata& parsed,
+                                   const std::vector<Entity>& entities, const Built& b,
+                                   const Model& model) {
+    EntityChains out;
+    if (std::all_of(model.chains.begin(), model.chains.end(),
+                    [](const Chain& c) { return fits_chain_column(c.auth_id); }))
+        return out;
+    Structure labelled;
+    labelled.models = {model};
+    label_from_block(entities, b, labelled.models);
+    parsed.ReadInto(labelled);
+    for (Entity& e : labelled.entities) {
+        if (is_polymer_entity(e) && e.compnd.empty()) out.emplace(e.id, std::move(e.strand_ids));
+    }
+    return out;
 }
 
 /// The entries of \p components whose entity \p s describes: the kept
@@ -1275,7 +1431,7 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
     }
     std::map<std::string, std::string> components;
     if (parsed) components = parsed->NonpolyComponents();
-    const std::vector<PdbRecord> pairs = molecule_pairs(mol);
+    std::vector<PdbRecord> pairs = molecule_pairs(mol);
     // to_oemol left off label ids from_oemol had derived, and the molecule
     // with its block still derives them (the block's labels_derived, which
     // only a block carries): they are the residues' label ids again, with
@@ -1296,27 +1452,35 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
 
     // Pass 2: the PDB pairs win for every mapped family, but only when they
     // say something the block does not, so an unedited mmCIF -> OEMol ->
-    // mmCIF keeps the block's letter case, row ids and extra items.
-    // Rederived label ids already imply it does not run.
+    // mmCIF keeps the block's letter case, row ids and extra items. What they
+    // cannot hold, the records of chains with long ids, stays the block's
+    // (keep_long_chains). Rederived label ids already imply it does not run.
     std::vector<PdbRecord> block_records;
     if (!rederived && !pairs.empty() && has_block) block_records = to_pdb_records(s);
-    const bool pass2 =
-        !rederived && !pairs.empty() &&
-        (!has_block || logical_pdb_records(pairs) != logical_pdb_records(block_records));
+    const bool pass2 = !rederived && !pairs.empty() && (!has_block || !pairs_agree(pairs, s));
     if (pass2) {
+        if (has_block) {
+            pairs = without_cut_records(pairs, block_records, to_pdb_records(s, LongChainIds::CUT));
+        }
         // An unedited COMPND or SOURCE family keeps the block's values
         // (restore_family), decided against the Structure the block gave.
         const bool keep_compnd =
             has_block && logical_family(pairs, "COMPND") == logical_family(block_records, "COMPND");
         const bool keep_source =
             has_block && logical_family(pairs, "SOURCE") == logical_family(block_records, "SOURCE");
-        // Only what restore_family reads, so the atoms are not copied.
+        // Only what restore_family and keep_long_chains read, so the atoms are not copied.
         Structure block;
-        if (keep_compnd || keep_source) {
+        std::map<std::string, std::vector<std::string>> cut;
+        if (has_block) {
+            for_each_family(block, s, [](auto& to, const auto& from) { to = from; });
             block.entities = s.entities;
-            block.extra_rows = s.extra_rows;
-            block.extra_pdb_records = s.extra_pdb_records;
-            block.extra_pdb_positions = s.extra_pdb_positions;
+            block.meta = s.meta;
+            cut = chain_names(s).cut;
+            if (stale) {
+                for (auto& [id, chains] :
+                     strands_with_long_ids(*parsed, s.entities, built, s.models[0]))
+                    listed[id] = std::move(chains);
+            }
         }
         // The block's sequences, which clear_mapped_families drops, let SEQRES
         // split a chain several entities list when it is unedited (spec 10.4).
@@ -1333,22 +1497,26 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
         // is not seeded, so it stays dropped. The extra seed applies only to
         // a molecule whose polymer residues all carry label ids: until label
         // ids are derived again, atom_chains finds no atoms for unlabelled
-        // residues, so every listed chain would look atomless.
-        std::set<std::string> sequenced;
+        // residues, so every listed chain would look atomless. Where a chain
+        // has a long id, which SEQRES cannot name, the lists of the block are
+        // the seed all the same: nothing else has that chain.
+        const std::set<std::string> sequenced = seqres_chains(pairs);
         std::set<std::string> occupied;
         // The seed replaces the strand ids pass 1 ruled.
         ruled.clear();
-        if (polymers_labelled) {
-            sequenced = seqres_chains(pairs);
-            occupied = polymer_atom_chains(s);
-        }
+        if (polymers_labelled) occupied = polymer_atom_chains(s);
+        const bool seed_listed =
+            polymers_labelled || std::any_of(listed.begin(), listed.end(), [](const auto& entry) {
+                return !std::all_of(entry.second.begin(), entry.second.end(), fits_chain_column);
+            });
         for (Entity& e : s.entities) {
             if (!is_polymer_entity(e)) continue;
             std::vector<std::string> seed = atom_chains(s, e.id);
             const auto list = listed.find(e.id);
-            if (polymers_labelled && list != listed.end()) {
+            if (seed_listed && list != listed.end()) {
                 for (const std::string& c : list->second) {
-                    if (occupied.count(c) == 0 && sequenced.count(c) != 0 &&
+                    if (occupied.count(c) == 0 &&
+                        (sequenced.count(c) != 0 || !fits_chain_column(c)) &&
                         std::find(seed.begin(), seed.end(), c) == seed.end())
                         seed.push_back(c);
                 }
@@ -1356,6 +1524,7 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
             e.strand_ids = seed;
         }
         from_pdb_records(pairs, s, hints);
+        if (has_block) keep_long_chains(s, block, cut);
         // Entities the block lacks come from what pass 2 edited (the other
         // family, SEQRES) and keep their values. An unedited family gives one
         // of them tokens only by decoding passthrough text the block held;

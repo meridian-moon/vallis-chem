@@ -63,11 +63,6 @@ std::string chain_field(const std::string& chain) {
     return chain.empty() ? " " : chain.substr(0, 1);
 }
 
-/// True when a record can name both residues.
-bool fit(const ResidueId& a, const ResidueId& b) {
-    return fits_chain_column(a.chain) && fits_chain_column(b.chain);
-}
-
 std::string distance_field(const std::optional<double>& distance) {
     if (!distance) return {};
     std::array<char, 32> buffer{};
@@ -112,7 +107,6 @@ std::string residue_field(const ResidueId& id, const std::string& gap = "") {
 void emit_helices(const Metadata& meta, const std::vector<Helix>& helices,
                   std::vector<PdbRecord>& out) {
     for (const Helix& h : helices) {
-        if (!fit(h.begin, h.end)) continue;
         out.push_back(make_record(
             TAG_HELIX, " " + num(h.serial, 3) + " " + rjust(h.id, 3) + " " +
                            rjust(h.begin.name, 3) + " " + chain_field(h.begin.chain) + " " +
@@ -150,12 +144,6 @@ bool has_registration(const Strand& st) {
 
 void emit_sheets(const std::vector<Sheet>& sheets, std::vector<PdbRecord>& out) {
     for (const Sheet& sh : sheets) {
-        // Without one of its strands, a sheet would be another one.
-        if (!std::all_of(sh.strands.begin(), sh.strands.end(), [](const Strand& st) {
-                return fit(st.begin, st.end) && fit(st.cur, st.prev);
-            })) {
-            continue;
-        }
         const int declared =
             sh.num_strands > 0 ? sh.num_strands : static_cast<int>(sh.strands.size());
         for (const Strand& st : sh.strands) {
@@ -206,7 +194,7 @@ std::vector<Sheet> parse_sheets(const std::vector<PdbRecord>& group) {
 void emit_ssbonds(const std::vector<Connection>& connections, std::vector<PdbRecord>& out) {
     for (std::size_t i = 0; i < connections.size(); ++i) {
         const Connection& c = connections[i];
-        if (c.type != "disulf" || !fit(c.p1.res, c.p2.res)) continue;
+        if (c.type != "disulf") continue;
         // mmCIF lists a bridge once per alternate location; SSBOND lists the
         // residue pair once, from its first row (1AHO).
         const auto end = connections.begin() + static_cast<std::ptrdiff_t>(i);
@@ -230,7 +218,7 @@ std::string link_partner(const ConnPartner& p) {
 
 void emit_links(const std::vector<Connection>& connections, std::vector<PdbRecord>& out) {
     for (const Connection& c : connections) {
-        if ((c.type != "covale" && c.type != "metalc") || !fit(c.p1.res, c.p2.res)) continue;
+        if (c.type != "covale" && c.type != "metalc") continue;
         out.push_back(
             make_record(TAG_LINK, std::string(6, ' ') + link_partner(c.p1) + std::string(15, ' ') +
                                       link_partner(c.p2) + "  " + rjust(c.p1.symmetry, 6) + " " +
@@ -294,7 +282,6 @@ std::vector<Connection> parse_links(const std::vector<PdbRecord>& group) {
 
 void emit_cispeps(const std::vector<CisPep>& cispeps, std::vector<PdbRecord>& out) {
     for (const CisPep& c : cispeps) {
-        if (!fit(c.pep1, c.pep2)) continue;
         std::array<char, 32> angle{};
         std::snprintf(angle.data(), angle.size(), "%6.2f", c.angle);
         out.push_back(make_record(
@@ -326,11 +313,6 @@ std::vector<CisPep> parse_cispeps(const std::vector<PdbRecord>& group) {
 
 void emit_sites(const std::vector<Site>& sites, std::vector<PdbRecord>& out) {
     for (const Site& site : sites) {
-        // The records count the residues, so a site goes with one that they cannot name.
-        if (!std::all_of(site.residues.begin(), site.residues.end(),
-                         [](const ResidueId& id) { return fits_chain_column(id.chain); })) {
-            continue;
-        }
         const std::size_t n = site.residues.size();
         const std::size_t lines = std::max<std::size_t>(1, (n + SITE_SLOTS - 1) / SITE_SLOTS);
         for (std::size_t i = 0; i < lines; ++i) {
@@ -407,13 +389,14 @@ void merge_connections(const std::vector<Connection>& parsed, Structure& s, std:
 
 } // namespace
 
-void write_annotations(const Structure& s, std::vector<PdbRecord>& out) {
-    emit_helices(s.meta, s.helices, out);
-    emit_sheets(s.sheets, out);
-    emit_ssbonds(s.connections, out);
-    emit_links(s.connections, out);
-    emit_cispeps(s.cispeps, out);
-    emit_sites(s.sites, out);
+void write_annotations(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids) {
+    emit_helices(s.meta, recordable(s.helices, ids), out);
+    emit_sheets(recordable(s.sheets, ids), out);
+    const std::vector<Connection> connections = recordable(s.connections, ids);
+    emit_ssbonds(connections, out);
+    emit_links(connections, out);
+    emit_cispeps(recordable(s.cispeps, ids), out);
+    emit_sites(recordable(s.sites, ids), out);
 }
 
 void read_annotations(const std::vector<PdbRecord>& records, Structure& s) {

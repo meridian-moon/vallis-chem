@@ -642,15 +642,19 @@ Structure chains_of_records(const Families& families, const Structure& s) {
 } // namespace
 
 std::vector<PdbRecord> to_pdb_records(const Structure& s) {
+    return to_pdb_records(s, LongChainIds::LEAVE_OUT);
+}
+
+std::vector<PdbRecord> to_pdb_records(const Structure& s, LongChainIds ids) {
     std::vector<PdbRecord> out;
     write_free_text(s, out);
     write_crystal(s, out);
     write_compnd_source(s, out);
-    write_seq(s, out);
-    write_het(s, out);
+    write_seq(s, out, ids);
+    write_het(s, out, ids);
     write_remark2(s, out);
-    write_remarks(s, out);
-    write_annotations(s, out);
+    write_remarks(s, out, ids);
+    write_annotations(s, out, ids);
     const auto by_rank = [](const PdbRecord& a, const PdbRecord& b) {
         return pdb_record_rank(a) < pdb_record_rank(b);
     };
@@ -677,7 +681,8 @@ std::vector<PdbRecord> to_pdb_records(const Structure& s) {
     const std::size_t stale_header = stale_header_index(s);
     // A HET record cut to the first character of its chain stays out, as the derived ones do.
     std::map<std::string, std::vector<std::string>> cut_chains;
-    if (std::any_of(s.extra_pdb_records.begin(), s.extra_pdb_records.end(),
+    if (ids == LongChainIds::LEAVE_OUT &&
+        std::any_of(s.extra_pdb_records.begin(), s.extra_pdb_records.end(),
                     [](const PdbRecord& r) { return het_record_residue(r).has_value(); })) {
         cut_chains = chain_names(s).cut;
     }

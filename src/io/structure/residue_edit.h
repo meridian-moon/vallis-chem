@@ -42,6 +42,10 @@ public:
     virtual std::vector<std::string> ChainsOfColumn(const std::string& column) const {
         return {column};
     }
+
+    /// \brief False when that column would name another chain for the new id \p chain, so that the
+    /// record goes.
+    virtual bool ColumnNames(const std::string& /*chain*/) const { return true; }
 };
 
 /// \brief The residue that a HET record names, with the chain as its column has it; nothing for
