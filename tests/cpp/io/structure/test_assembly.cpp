@@ -18,6 +18,7 @@
 
 #include "../../../../src/io/chain_copies.h"
 #include "../support/fixtures.h"
+#include "gemmi/cif.hpp"
 #include "vallis/chem/io/assembly.h"
 #include "vallis/chem/io/chains.h"
 #include "vallis/chem/io/structure/mmcif.h"
@@ -763,6 +764,189 @@ TEST(CopyChains, SugarsAndEntities) {
     for (const structure::Connection& c : source.connections) source_links += c.type != "disulf";
     for (const structure::Connection& c : molecule.connections) links += c.type != "disulf";
     EXPECT_EQ(links, 2 * source_links);
+}
+
+// --- mmCIF ids and label ids of the copies
+// ---------------------------------------------------------
+
+std::string written_cif(const OEChem::OEMolBase& result) {
+    std::ostringstream text;
+    structure::write_mmcif_block(structure::from_oemol(result), text);
+    return text.str();
+}
+
+gemmi::cif::Document parse_cif(const std::string& text) {
+    return gemmi::cif::read_memory(text.data(), text.size(), "written");
+}
+
+/// Rows of \p category with the values of \p items, nulls as "?".
+std::vector<std::vector<std::string>> cif_rows(gemmi::cif::Block& block,
+                                               const std::string& category,
+                                               const std::vector<std::string>& items) {
+    std::vector<std::vector<std::string>> out;
+    for (const auto row : block.find(category + ".", items)) {
+        std::vector<std::string> values;
+        values.reserve(items.size());
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            const int column = static_cast<int>(i);
+            values.push_back(gemmi::cif::is_null(row[column]) ? "?" : row.str(column));
+        }
+        out.push_back(std::move(values));
+    }
+    return out;
+}
+
+/// The keys that must be unique in their category.
+const std::vector<std::pair<std::string, std::vector<std::string>>>& unique_keys() {
+    static const std::vector<std::pair<std::string, std::vector<std::string>>> keys = {
+        {"_struct_conf", {"id"}},
+        {"_struct_conn", {"id"}},
+        {"_struct_site", {"id"}},
+        {"_struct_site_gen", {"id"}},
+        {"_struct_ref_seq", {"align_id"}},
+        {"_struct_ref_seq_dif", {"pdbx_ordinal"}},
+        {"_pdbx_struct_mod_residue", {"id"}},
+        {"_struct_mon_prot_cis", {"pdbx_id"}},
+        {"_pdbx_unobs_or_zero_occ_residues", {"id"}},
+        {"_pdbx_unobs_or_zero_occ_atoms", {"id"}},
+        {"_struct_sheet", {"id"}},
+        {"_struct_sheet_range", {"sheet_id", "id"}},
+        {"_struct_sheet_order", {"sheet_id", "range_id_1", "range_id_2"}},
+        {"_pdbx_struct_sheet_hbond", {"sheet_id", "range_id_1", "range_id_2"}},
+        {"_struct_asym", {"id"}},
+        {"_entity", {"id"}},
+    };
+    return keys;
+}
+
+void expect_unique_keys(gemmi::cif::Block& block) {
+    for (const auto& [category, items] : unique_keys()) {
+        std::set<std::vector<std::string>> seen;
+        for (std::vector<std::string>& key : cif_rows(block, category, items)) {
+            std::string shown;
+            for (const std::string& value : key) shown += ' ' + value;
+            EXPECT_TRUE(seen.insert(std::move(key)).second) << category << shown;
+        }
+    }
+}
+
+/// The items that hold a label asym id, each with the author chain beside it.
+const std::vector<std::array<std::string, 3>>& label_items() {
+    static const std::vector<std::array<std::string, 3>> items = {
+        {"_struct_conf", "beg_label_asym_id", "beg_auth_asym_id"},
+        {"_struct_conf", "end_label_asym_id", "end_auth_asym_id"},
+        {"_struct_sheet_range", "beg_label_asym_id", "beg_auth_asym_id"},
+        {"_struct_sheet_range", "end_label_asym_id", "end_auth_asym_id"},
+        {"_pdbx_struct_sheet_hbond", "range_1_label_asym_id", "range_1_auth_asym_id"},
+        {"_pdbx_struct_sheet_hbond", "range_2_label_asym_id", "range_2_auth_asym_id"},
+        {"_struct_conn", "ptnr1_label_asym_id", "ptnr1_auth_asym_id"},
+        {"_struct_conn", "ptnr2_label_asym_id", "ptnr2_auth_asym_id"},
+        {"_struct_site_gen", "label_asym_id", "auth_asym_id"},
+        {"_struct_mon_prot_cis", "label_asym_id", "auth_asym_id"},
+        {"_struct_mon_prot_cis", "pdbx_label_asym_id_2", "pdbx_auth_asym_id_2"},
+        {"_pdbx_struct_mod_residue", "label_asym_id", "auth_asym_id"},
+        {"_pdbx_unobs_or_zero_occ_residues", "label_asym_id", "auth_asym_id"},
+        {"_pdbx_unobs_or_zero_occ_atoms", "label_asym_id", "auth_asym_id"},
+    };
+    return items;
+}
+
+/// The label ids of the atoms of each author chain.
+std::map<std::string, Chains> atom_labels(gemmi::cif::Block& block) {
+    std::map<std::string, Chains> out;
+    for (const auto& row : cif_rows(block, "_atom_site", {"auth_asym_id", "label_asym_id"}))
+        out[row[0]].insert(row[1]);
+    return out;
+}
+
+/// Checks that each label id of a kept item is one of the atoms of its author chain; returns how
+/// many items of copies (author chains with a "-") it checked.
+std::size_t expect_labels_of_atoms(gemmi::cif::Block& block) {
+    const std::map<std::string, Chains> labels = atom_labels(block);
+    std::size_t of_copies = 0;
+    for (const auto& [category, label, auth] : label_items()) {
+        for (const auto& row : cif_rows(block, category, {label, auth})) {
+            const auto chain = labels.find(row[1]);
+            if (row[0] == "?" || chain == labels.end()) continue;
+            EXPECT_EQ(chain->second.count(row[0]), 1u)
+                << category << '.' << label << ' ' << row[0] << " of chain " << row[1];
+            of_copies += row[1].find('-') != std::string::npos ? 1 : 0;
+        }
+    }
+    return of_copies;
+}
+
+TEST(ExpandAssembly, CopiesHaveTheirOwnMmcifIds) {
+    struct Case {
+        std::string source; // "cif" or "oechem" for 4INS, else an mmCIF fixture
+        std::string id;
+    };
+    for (const Case& c : {Case{"cif", "3"}, Case{"oechem", "3"}, Case{"cif", "4"}, Case{"cif", "6"},
+                          Case{"1a14.cif.gz", "1"}}) {
+        SCOPED_TRACE(c.source + " assembly " + c.id);
+        OEChem::OEGraphMol mol;
+        if (c.source == "cif" || c.source == "oechem") {
+            load_insulin(c.source, mol);
+        } else {
+            load_cif(structure::read_text_file(fixture_path(c.source)), mol);
+        }
+        OEChem::OEGraphMol result;
+        io::expand_assembly(mol, result, c.id);
+        gemmi::cif::Document doc = parse_cif(written_cif(result));
+        gemmi::cif::Block& block = doc.blocks.at(0);
+        expect_unique_keys(block);
+        const std::size_t checked = expect_labels_of_atoms(block);
+        if (c.id != "6") EXPECT_GT(checked, 0u);
+    }
+}
+
+TEST(ExpandAssembly, MmcifIdsOfInsulinAsWwpdb) {
+    // wwPDB's file of assembly 3 numbers the helices HELX_P1 to HELX_P18 and gives the copies'
+    // helices and strands the label ids of the copies.
+    const std::string theirs_text =
+        structure::read_text_file(fixture_path("4INS-assembly3.cif.gz"));
+    gemmi::cif::Document theirs_doc = parse_cif(theirs_text);
+    gemmi::cif::Block& theirs = theirs_doc.blocks.at(0);
+    const std::vector<std::string> helix = {"id", "beg_auth_asym_id", "beg_label_asym_id",
+                                            "end_label_asym_id"};
+    const std::vector<std::string> strand = {"beg_auth_asym_id", "beg_label_asym_id",
+                                             "end_label_asym_id"};
+    const auto wanted_helices = cif_rows(theirs, "_struct_conf", helix);
+    ASSERT_EQ(wanted_helices.size(), 18u);
+    const auto strands = cif_rows(theirs, "_struct_sheet_range", strand);
+    const std::set<std::vector<std::string>> wanted_strands(strands.begin(), strands.end());
+    ASSERT_EQ(wanted_strands.size(), 6u);
+    std::map<std::string, std::string> polymer_label; // author chain -> label id of its polymer
+    for (const auto& row :
+         cif_rows(theirs, "_atom_site", {"group_PDB", "auth_asym_id", "label_asym_id"})) {
+        if (row[0] == "ATOM") polymer_label[row[1]] = row[2];
+    }
+    ASSERT_EQ(polymer_label.size(), 12u);
+
+    for (const std::string source : {"cif", "oechem"}) {
+        SCOPED_TRACE(source);
+        OEChem::OEGraphMol mol;
+        load_insulin(source, mol);
+        OEChem::OEGraphMol result;
+        io::expand_assembly(mol, result, "3");
+        gemmi::cif::Document doc = parse_cif(written_cif(result));
+        gemmi::cif::Block& ours = doc.blocks.at(0);
+        EXPECT_EQ(cif_rows(ours, "_struct_conf", helix), wanted_helices);
+        const auto our_strands = cif_rows(ours, "_struct_sheet_range", strand);
+        EXPECT_EQ(std::set<std::vector<std::string>>(our_strands.begin(), our_strands.end()),
+                  wanted_strands);
+        std::size_t disulfides = 0;
+        for (const auto& row :
+             cif_rows(ours, "_struct_conn",
+                      {"conn_type_id", "ptnr1_auth_asym_id", "ptnr1_label_asym_id",
+                       "ptnr2_auth_asym_id", "ptnr2_label_asym_id"})) {
+            if (row[0] != "disulf") continue;
+            ++disulfides;
+            EXPECT_EQ(row[2], polymer_label[row[1]]) << row[1];
+            EXPECT_EQ(row[4], polymer_label[row[3]]) << row[3];
+        }
+        EXPECT_EQ(disulfides, 18u);
+    }
 }
 
 } // namespace

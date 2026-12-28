@@ -241,3 +241,94 @@ def test_input_with_copy_names():
     names = [copy.chain for copy in expansion.copies]
     assert names == ["A", "A-2", "A-3", "A-2-2", "A-4", "A-2-3"]
     assert len(set(names)) == len(names)
+
+
+# Keys that are not the category's ``id`` alone; a category with an ``id`` item is keyed by it.
+_COMPOSITE_KEYS = {
+    "_struct_sheet_range": ["sheet_id", "id"],
+    "_struct_sheet_order": ["sheet_id", "range_id_1", "range_id_2"],
+    "_pdbx_struct_sheet_hbond": ["sheet_id", "range_id_1", "range_id_2"],
+    "_struct_ref_seq": ["align_id"],
+    "_struct_ref_seq_dif": ["pdbx_ordinal"],
+    "_struct_mon_prot_cis": ["pdbx_id"],
+    "_pdbx_poly_seq_scheme": ["asym_id", "seq_id"],
+    "_pdbx_nonpoly_scheme": ["asym_id", "ndb_seq_num"],
+    "_pdbx_branch_scheme": ["asym_id", "pdb_seq_num"],
+    "_entity_poly": ["entity_id"],
+    "_pdbx_entity_nonpoly": ["entity_id"],
+}
+
+
+def _written_problems(block):
+    """Repeated keys in any category, and label asym ids that no atom of their chain has."""
+    problems = []
+    labels_of = {}
+    for row in block.find("_atom_site.", ["auth_asym_id", "label_asym_id"]):
+        labels_of.setdefault(row.str(0), set()).add(row.str(1))
+    categories = {item.loop.tags[0].split(".")[0] for item in block if item.loop is not None}
+    categories |= {item.pair[0].split(".")[0] for item in block if item.pair is not None}
+    for category in sorted(categories - {"_atom_site"}):
+        table = block.find_mmcif_category(category)
+        tags = [tag.split(".")[1] for tag in table.tags]
+        key = _COMPOSITE_KEYS.get(category, ["id"])
+        if all(item in tags for item in key):
+            columns = [tags.index(item) for item in key]
+            seen = set()
+            for row in table:
+                value = tuple(row.str(i) for i in columns)
+                if value in seen:
+                    problems.append(f"{category} repeats {value}")
+                seen.add(value)
+        for i, tag in enumerate(tags):
+            auth = tag.replace("label_asym_id", "auth_asym_id")
+            if "label_asym_id" not in tag or auth not in tags:
+                continue
+            j = tags.index(auth)
+            for row in table:
+                chain = row.str(j)
+                if not row.has(i) or chain not in labels_of:
+                    continue
+                if row.str(i) not in labels_of[chain]:
+                    problems.append(f"{category}.{tag} {row.str(i)} of chain {chain}")
+    return problems
+
+
+def _strand_sequences(block):
+    """Each author chain of the sequence scheme: its entity and its sequence."""
+    out = {}
+    for row in block.find("_pdbx_poly_seq_scheme.", ["pdb_strand_id", "entity_id", "mon_id"]):
+        entity, sequence = out.setdefault(row.str(0), (row.str(1), []))
+        assert entity == row.str(1)
+        sequence.append(row.str(2))
+    return out
+
+
+@pytest.mark.parametrize(
+    ("path", "assembly"),
+    [
+        ("mmcif/4INS.cif", "3"),
+        ("mmcif/4INS.cif", "6"),
+        ("mmcif/1a14.cif.gz", "1"),
+        ("mmcif/2buk.cif.gz", "1"),
+    ],
+)
+def test_written_ids_and_label_ids(path, assembly):
+    # Copies of an mmCIF entry get ids of their own where a category needs them unique, and the
+    # label ids of their own atoms in every kept item. Read again, every chain keeps the entity
+    # and the sequence of its source.
+    gemmi = pytest.importorskip("gemmi")
+    mol = _read(DATA / path)
+    expansion = io.expand_assembly(mol, assembly)
+    text = io.to_string(expansion.molecule, "cif")
+    block = gemmi.cif.read_string(text).sole_block()
+    assert _written_problems(block) == []
+
+    source = _strand_sequences(gemmi.cif.read_string(io.to_string(mol, "cif")).sole_block())
+    written = _strand_sequences(block)
+    copies = {copy.chain: copy.source for copy in expansion.copies}
+    assert written == {chain: source[copies[chain]] for chain in written}
+    assert {copies[chain] for chain in written} == {
+        copy.source for copy in expansion.copies if copy.source in source
+    }
+    again = io.to_string(io.from_string(text, "cif"), "cif")
+    assert _strand_sequences(gemmi.cif.read_string(again).sole_block()) == written

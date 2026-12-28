@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -296,12 +297,46 @@ std::optional<std::size_t> column_of(const st::RawCategory& raw, const std::stri
     return std::nullopt;
 }
 
-/// Gives the residues, entities and sugars of \p s the label ids \p labels.
+/// True for an item that holds a label asym id, such as `beg_label_asym_id` or
+/// `pdbx_label_asym_id_2`.
+bool holds_label_id(const std::string& item) {
+    return st::lower(item).find("label_asym_id") != std::string::npos;
+}
+
+/// Moves the items kept under the keys whose first field is \p from to the same keys with \p to.
+void move_keyed_items(std::map<std::string, std::vector<std::pair<std::string, std::string>>>& rows,
+                      const std::string& from, const std::string& to) {
+    const std::string whole = st::compose_key({from});
+    const std::string start = st::compose_key({from, ""});
+    std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>> moved;
+    for (auto it = rows.begin(); it != rows.end();) {
+        if (it->first == whole) {
+            moved.emplace_back(st::compose_key({to}), std::move(it->second));
+        } else if (it->first.starts_with(start)) {
+            moved.emplace_back(st::compose_key({to, ""}) + it->first.substr(start.size()),
+                               std::move(it->second));
+        } else {
+            ++it;
+            continue;
+        }
+        it = rows.erase(it);
+    }
+    for (auto& [key, items] : moved) rows[std::move(key)] = std::move(items);
+}
+
+/// Gives the residues, entities and sugars of \p s the label ids \p labels, and so every kept item
+/// that names a residue by its label id.
 void rename_labels(st::Structure& s, const Names& labels) {
     if (labels.empty()) return;
     const auto rename = [&labels](std::string& id) {
         const auto it = labels.find(id);
         if (it != labels.end()) id = it->second;
+    };
+    // A raw value that does not change keeps its layout.
+    const auto rename_raw = [&labels](std::string& raw) {
+        if (st::raw_is_null(raw)) return;
+        const auto it = labels.find(st::text_from_raw(raw));
+        if (it != labels.end()) raw = st::raw_from_text(it->second);
     };
     for (st::Model& m : s.models) {
         for (st::Chain& c : m.chains) {
@@ -311,16 +346,52 @@ void rename_labels(st::Structure& s, const Names& labels) {
     for (st::Entity& e : s.entities) {
         for (std::string& id : e.subchains) rename(id);
     }
-    // The writer finds the row of a sugar by its label id.
-    for (st::RawCategory& raw : s.extra_categories) {
-        if (st::lower(raw.name) != "_pdbx_branch_scheme") continue;
-        const std::optional<std::size_t> asym = column_of(raw, "asym_id");
-        if (!asym) continue;
-        for (std::vector<std::string>& row : raw.rows) {
-            if (*asym >= row.size() || st::raw_is_null(row[*asym])) continue;
-            std::string id = st::text_from_raw(row[*asym]);
-            rename(id);
-            row[*asym] = st::raw_from_text(id);
+    for (auto& [category, rows] : s.extra_items) {
+        for (auto& [key, items] : rows) {
+            for (auto& [item, raw] : items) {
+                if (holds_label_id(item)) rename_raw(raw);
+            }
+        }
+    }
+    // The sequence scheme keys its kept items by the label id.
+    if (const auto scheme = s.extra_items.find("_pdbx_poly_seq_scheme");
+        scheme != s.extra_items.end()) {
+        for (const auto& [from, to] : labels) move_keyed_items(scheme->second, from, to);
+    }
+    // Rows kept whole name residues by their label ids too; the writer finds the row of a sugar
+    // by it.
+    const auto renamed_column = [](const st::RawCategory& raw, const std::string& item) {
+        const std::string category = st::lower(raw.name);
+        if (holds_label_id(item)) return true;
+        return st::lower(item) == "asym_id" &&
+               (category == "_pdbx_branch_scheme" || category == "_pdbx_poly_seq_scheme");
+    };
+    for (std::vector<st::RawCategory>* categories : {&s.extra_rows, &s.extra_categories}) {
+        for (st::RawCategory& raw : *categories) {
+            // The other patched categories keep the author chains of the source too.
+            if (categories == &s.extra_categories && st::lower(raw.name) != "_pdbx_branch_scheme")
+                continue;
+            for (std::size_t i = 0; i < raw.items.size(); ++i) {
+                if (!renamed_column(raw, raw.items[i])) continue;
+                for (std::vector<std::string>& row : raw.rows) {
+                    if (i < row.size()) rename_raw(row[i]);
+                }
+            }
+        }
+    }
+}
+
+/// Drops the ids kept for the rows that wwPDB numbers by position, so that the writer numbers the
+/// rows of copies after those of the source.
+void drop_positional_ids(st::Structure& s) {
+    for (auto& [category, rows] : s.extra_items) {
+        const char* id = st::positional_id_item(category);
+        if (id == nullptr || st::lower(category) == "_audit_author") continue;
+        for (auto& [key, items] : rows) {
+            items.erase(
+                std::remove_if(items.begin(), items.end(),
+                               [id](const auto& item) { return st::lower(item.first) == id; }),
+                items.end());
         }
     }
 }
@@ -340,9 +411,10 @@ void move_atoms(st::Structure& s, const geometry::RigidTransform& transform) {
 }
 
 /// The header of the copies of one plan: \p base with the chains of the plan only, under their new
-/// names.
+/// names. \p first is true when the plan makes only first copies, which keep the row ids of the
+/// source.
 st::Structure header_of_plan(const st::Structure& base, const Chains& known, const Plan& plan,
-                             const Names& labels) {
+                             const Names& labels, bool first) {
     st::Structure s = base;
     Chains others = known;
     for (const std::string& source : plan.sources) others.erase(source);
@@ -353,6 +425,7 @@ st::Structure header_of_plan(const st::Structure& base, const Chains& known, con
     }
     st::rename_chains(s, names);
     rename_labels(s, labels);
+    if (!first) drop_positional_ids(s);
     move_atoms(s, plan.application->transform);
     return s;
 }
@@ -515,24 +588,6 @@ std::vector<std::pair<std::size_t, std::pair<std::string, std::string>>> unique_
     return changed;
 }
 
-/// Copies the items kept under the id \p from in \p category to \p to, as their first key field.
-void copy_keyed_items(st::Structure& s, const std::string& category, const std::string& from,
-                      const std::string& to) {
-    const auto rows = s.extra_items.find(category);
-    if (rows == s.extra_items.end()) return;
-    const std::string whole = st::compose_key({from});
-    const std::string start = st::compose_key({from, ""});
-    std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>> copies;
-    for (const auto& [key, items] : rows->second) {
-        if (key == whole) {
-            copies.emplace_back(st::compose_key({to}), items);
-        } else if (key.starts_with(start)) {
-            copies.emplace_back(st::compose_key({to, ""}) + key.substr(start.size()), items);
-        }
-    }
-    for (auto& [key, items] : copies) rows->second.emplace(std::move(key), std::move(items));
-}
-
 /// True when the serials of \p values count them from 1 in order.
 template <typename T, typename Serial>
 bool counted(const std::vector<T>& values, Serial serial) {
@@ -547,24 +602,127 @@ bool counted(const std::vector<T>& values, Serial serial) {
 constexpr std::array<const char*, 4> IDENTITY_CATEGORIES = {"_struct_conf", "_struct_mon_prot_cis",
                                                             "_struct_site_gen", "_struct_conn"};
 
+/// Moves the items of \p category kept under \p old_keys, the identity keys of its rows before an
+/// edit, to the keys the same rows have now.
+void rekey_identity_items(st::Structure& s, const std::string& category,
+                          const std::vector<std::string>& old_keys) {
+    const auto rows = s.extra_items.find(category);
+    if (rows == s.extra_items.end()) return;
+    const std::vector<std::string> new_keys = st::identity_keys(s, category);
+    if (old_keys.size() != new_keys.size() || old_keys == new_keys) return;
+    auto old_rows = std::move(rows->second);
+    std::map<std::string, std::vector<std::pair<std::string, std::string>>> moved;
+    for (std::size_t i = 0; i < old_keys.size(); ++i) {
+        const auto items = old_rows.find(old_keys[i]);
+        if (items != old_rows.end()) moved[new_keys[i]] = items->second;
+    }
+    for (const std::string& key : old_keys) old_rows.erase(key);
+    for (auto& [key, items] : moved) old_rows[key] = std::move(items);
+    rows->second = std::move(old_rows);
+}
+
 /// Gives the items kept by element identity in \p before the keys of the same elements in \p s.
 void rekey_identity_items(const st::Structure& before, st::Structure& s) {
-    for (const char* category : IDENTITY_CATEGORIES) {
-        const auto rows = s.extra_items.find(category);
-        if (rows == s.extra_items.end()) continue;
-        const std::vector<std::string> old_keys = st::identity_keys(before, category);
-        const std::vector<std::string> new_keys = st::identity_keys(s, category);
-        if (old_keys.size() != new_keys.size() || old_keys == new_keys) continue;
-        auto old_rows = std::move(rows->second);
-        std::map<std::string, std::vector<std::pair<std::string, std::string>>> moved;
-        for (std::size_t i = 0; i < old_keys.size(); ++i) {
-            const auto items = old_rows.find(old_keys[i]);
-            if (items != old_rows.end()) moved[new_keys[i]] = items->second;
+    for (const char* category : IDENTITY_CATEGORIES)
+        rekey_identity_items(s, category, st::identity_keys(before, category));
+}
+
+/// Gives \p item the value \p to where it is \p from in the rows of \p category kept whole.
+void rename_in_kept_rows(st::Structure& s, const std::string& category, const std::string& item,
+                         const std::string& from, const std::string& to) {
+    for (st::RawCategory& raw : s.extra_rows) {
+        if (st::lower(raw.name) != category) continue;
+        const std::optional<std::size_t> column = column_of(raw, item);
+        if (!column) continue;
+        for (std::vector<std::string>& row : raw.rows) {
+            if (*column < row.size() && !st::raw_is_null(row[*column]) &&
+                st::text_from_raw(row[*column]) == from) {
+                row[*column] = st::raw_from_text(to);
+            }
         }
-        for (const std::string& key : old_keys) old_rows.erase(key);
-        for (auto& [key, items] : moved) old_rows[key] = std::move(items);
-        rows->second = std::move(old_rows);
     }
+}
+
+/// Gives the rows kept whole in categories that wwPDB numbers by position the ids that no row
+/// before them has, as the writer does for the rows of the model: the next number of the same
+/// prefix that is free.
+void unique_kept_row_ids(st::Structure& s) {
+    for (st::RawCategory& raw : s.extra_rows) {
+        const std::string category = st::lower(raw.name);
+        const char* id = st::positional_id_item(category);
+        if (id == nullptr || category == "_audit_author") continue;
+        const std::optional<std::size_t> column = column_of(raw, id);
+        if (!column) continue;
+        Chains taken;
+        if (const auto filed = s.extra_items.find(category); filed != s.extra_items.end()) {
+            for (const auto& [key, items] : filed->second) {
+                for (const auto& [item, value] : items) {
+                    if (st::lower(item) == id && !st::raw_is_null(value))
+                        taken.insert(st::text_from_raw(value));
+                }
+            }
+        }
+        for (std::vector<std::string>& row : raw.rows) {
+            if (*column >= row.size() || st::raw_is_null(row[*column])) continue;
+            const std::string current = st::text_from_raw(row[*column]);
+            if (taken.insert(current).second) continue;
+            const std::size_t digits = current.find_last_not_of("0123456789") + 1;
+            const std::string prefix = current.substr(0, digits);
+            long n =
+                digits < current.size() ? std::strtol(current.c_str() + digits, nullptr, 10) : 1;
+            do {
+                ++n;
+            } while (!taken.insert(prefix + std::to_string(n)).second);
+            row[*column] = st::raw_from_text(prefix + std::to_string(n));
+        }
+    }
+}
+
+/// The categories whose rows are keyed by the id of their sheet.
+constexpr std::array<const char*, 4> SHEET_CATEGORIES = {
+    "_struct_sheet", "_struct_sheet_range", "_struct_sheet_order", "_pdbx_struct_sheet_hbond"};
+
+/// Gives the sheets and sites of \p from whose ids \p to has already new ones, with the items kept
+/// under them, so that appending \p from to \p to keeps the items of both.
+void give_free_ids(const st::Structure& to, st::Structure& from) {
+    Chains taken;
+    Chains used;
+    for (const st::Sheet& sheet : to.sheets) used.insert(sheet.id);
+    for (const st::Sheet& sheet : from.sheets) taken.insert(sheet.id);
+    taken.insert(used.begin(), used.end());
+    FreeIds free_sheets(taken);
+    for (st::Sheet& sheet : from.sheets) {
+        if (used.count(sheet.id) == 0) continue;
+        const std::string fresh = free_sheets.Next();
+        for (const char* category : SHEET_CATEGORIES) {
+            if (const auto rows = from.extra_items.find(category); rows != from.extra_items.end())
+                move_keyed_items(rows->second, sheet.id, fresh);
+        }
+        for (const char* category : SHEET_CATEGORIES) {
+            rename_in_kept_rows(from, category,
+                                std::string(category) == "_struct_sheet" ? "id" : "sheet_id",
+                                sheet.id, fresh);
+        }
+        sheet.id = fresh;
+    }
+
+    taken.clear();
+    used.clear();
+    for (const st::Site& site : to.sites) used.insert(site.id);
+    for (const st::Site& site : from.sites) taken.insert(site.id);
+    taken.insert(used.begin(), used.end());
+    FreeIds free_sites(taken);
+    const std::vector<std::string> old_keys = st::identity_keys(from, "_struct_site_gen");
+    for (st::Site& site : from.sites) {
+        if (used.count(site.id) == 0) continue;
+        const std::string fresh = free_sites.Next();
+        if (const auto rows = from.extra_items.find("_struct_site"); rows != from.extra_items.end())
+            move_keyed_items(rows->second, site.id, fresh);
+        rename_in_kept_rows(from, "_struct_site", "id", site.id, fresh);
+        rename_in_kept_rows(from, "_struct_site_gen", "site_id", site.id, fresh);
+        site.id = fresh;
+    }
+    rekey_identity_items(from, "_struct_site_gen", old_keys);
 }
 
 /// How many molecules of each entity the first model has: for a polymer and a sugar its subchains,
@@ -625,19 +783,17 @@ void finish_header(const st::Structure& source, st::Structure& s) {
     if (counted(source.cispeps, [](const st::CisPep& c) { return c.serial; })) {
         int serial = 0;
         for (st::CisPep& c : s.cispeps) c.serial = ++serial;
-    }
-    for (const auto& [index, ids] :
-         unique_ids(s.sheets, [](st::Sheet& sheet) -> std::string& { return sheet.id; })) {
-        for (const char* category : {"_struct_sheet", "_struct_sheet_range", "_struct_sheet_order",
-                                     "_pdbx_struct_sheet_hbond"}) {
-            copy_keyed_items(s, category, ids.first, ids.second);
+    } else {
+        // mmCIF writes the serial as the id of the row, which must be unique.
+        int top = 0;
+        for (const st::CisPep& c : s.cispeps) top = std::max(top, c.serial);
+        std::set<int> seen;
+        for (st::CisPep& c : s.cispeps) {
+            if (!seen.insert(c.serial).second) c.serial = ++top;
         }
     }
-    for (const auto& [index, ids] :
-         unique_ids(s.sites, [](st::Site& site) -> std::string& { return site.id; })) {
-        copy_keyed_items(s, "_struct_site", ids.first, ids.second);
-    }
     rekey_identity_items(before, s);
+    unique_kept_row_ids(s);
 
     const std::map<std::string, std::size_t> old_counts = molecule_counts(source);
     const std::map<std::string, std::size_t> counts = molecule_counts(s);
@@ -792,12 +948,17 @@ std::vector<ChainCopy> copy_chains(const OEChem::OEMolBase& mol, OEChem::OEMolBa
     }
     const std::vector<Names> labels = label_names(plans, source);
 
+    const std::map<std::string, std::size_t> first = first_copies(plans);
     st::Structure header;
     for (std::size_t p = 0; p < plans.size(); ++p) {
-        st::Structure copies = header_of_plan(base, known, plans[p], labels[p]);
+        const bool only_first =
+            std::all_of(plans[p].sources.begin(), plans[p].sources.end(),
+                        [&first, p](const std::string& source) { return first.at(source) == p; });
+        st::Structure copies = header_of_plan(base, known, plans[p], labels[p], only_first);
         if (p == 0) {
             header = std::move(copies);
         } else {
+            give_free_ids(header, copies);
             append_header(header, copies);
         }
     }
