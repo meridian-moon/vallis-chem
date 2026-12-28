@@ -298,8 +298,8 @@ endif()
 # VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # io format registry in particular).
-set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity grid desalt
-    geometry hierarchy)
+set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity distance grid
+    desalt geometry hierarchy)
 
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
@@ -443,6 +443,17 @@ set(VALLIS_CHEM_similarity_SOURCES
     src/similarity/compare.cpp
     src/similarity/descriptor_compare.cpp
     src/similarity/metric.cpp
+)
+
+set(VALLIS_CHEM_distance_SOURCES
+    src/distance/cdist.cpp
+    src/distance/compare_unordered.cpp
+    src/distance/cross_matrix.cpp
+    src/distance/matrix.cpp
+    src/distance/pdist.cpp
+    src/distance/pool_mode.cpp
+    src/distance/storage.cpp
+    src/distance/subset.cpp
 )
 
 set(VALLIS_CHEM_select_SOURCES
@@ -610,11 +621,13 @@ set_property(SOURCE ${VALLIS_CHEM_health_SOURCES} APPEND PROPERTY
 
 # oefp's private headers (thread_pool.h, linear_algebra.h) live in src/detail
 # and are included by bare name, as they were in oefp's src/. The same scoping
-# applies: only the modules imported from oefp see that directory.
+# applies: only the modules imported from oefp, and distance, which shares the
+# thread pool, see that directory.
 set_property(SOURCE
     ${VALLIS_CHEM_fingerprint_SOURCES}
     ${VALLIS_CHEM_descriptor_SOURCES}
     ${VALLIS_CHEM_similarity_SOURCES}
+    ${VALLIS_CHEM_distance_SOURCES}
     APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/detail")
 
 # gemmi bundles PEGTL 2.8.3 in tao::pegtl, and select's parser uses PEGTL 3,

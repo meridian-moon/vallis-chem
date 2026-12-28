@@ -1,34 +1,34 @@
 /**
- * @file CompareUnordered.h
+ * @file compare_unordered.h
  * @brief Namespace-scope access to the unordered-pair comparison seam.
  *
  * Private to the library: not installed, not exposed through SWIG.
  *
- * ``PairwiseComparison::CompareUnordered`` is protected so that it cannot
+ * ``Comparison::CompareUnordered`` is protected so that it cannot
  * become a second public way to compare two items; making it public would
  * also hand it to SWIG, which wraps public members by default. Every caller
  * is a free function, so reaching a protected member means friendship, and
  * without this accessor there would be one friend declaration per caller.
  * There is one, and it names this function.
  *
- * DescriptorBuild.h, StorageOverflow.h and ROCSScoreCombine.h are the
+ * descriptor_build.h, storage_overflow.h and rocs_score_combine.h are the
  * precedent for declaring a private helper in a header of its own rather
  * than in the anonymous namespace of the one file that uses it.
  */
 
-#ifndef OECLUSTER_COMPAREUNORDERED_H
-#define OECLUSTER_COMPAREUNORDERED_H
+#ifndef VALLIS_DISTANCE_SRC_COMPARE_UNORDERED_H
+#define VALLIS_DISTANCE_SRC_COMPARE_UNORDERED_H
 
 #include <cstddef>
 
-#include "oecluster/PairwiseComparison.h"
+#include "vallis/chem/distance/comparison.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::distance::detail {
 
 /**
  * @brief The comparison's value for the unordered pair {i, j}.
  *
- * The one caller-side name for ``PairwiseComparison::CompareUnordered``, whose
+ * The one caller-side name for ``Comparison::CompareUnordered``, whose
  * contract is written on that member. Use it wherever a caller reads d(i, j)
  * as a symmetric distance -- a silhouette, a cluster diameter, a nearest
  * neighbour, a kernel entry -- so that the lazy route and a matrix from
@@ -46,8 +46,8 @@ namespace OECluster::detail {
  * :param j: Index of the other.
  * :returns: The value the comparison reports for the unordered pair.
  */
-double compare_unordered(PairwiseComparison& comparison, size_t i, size_t j);
+double compare_unordered(Comparison& comparison, std::size_t i, std::size_t j);
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::distance::detail
 
-#endif  // OECLUSTER_COMPAREUNORDERED_H
+#endif // VALLIS_DISTANCE_SRC_COMPARE_UNORDERED_H

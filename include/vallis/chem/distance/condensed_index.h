@@ -1,16 +1,16 @@
 /**
- * @file CondensedIndex.h
+ * @file condensed_index.h
  * @brief Index arithmetic for the condensed upper-triangle pairwise layout.
  */
 
-#ifndef OECLUSTER_CONDENSEDINDEX_H
-#define OECLUSTER_CONDENSEDINDEX_H
+#ifndef VALLIS_DISTANCE_CONDENSED_INDEX_H
+#define VALLIS_DISTANCE_CONDENSED_INDEX_H
 
 #include <cstddef>
 
-#include "oecluster/Error.h"
+#include "vallis/chem/distance/error.h"
 
-namespace OECluster {
+namespace vallis::chem::distance {
 
 /**
  * @brief Map a row-major upper-triangle pair to its condensed offset.
@@ -23,12 +23,12 @@ namespace OECluster {
  * :returns: The offset of the pair within the condensed vector.
  * :raises ComparisonError: When the indices are identical or either is not less than ``n``.
  */
-inline size_t pair_to_condensed(size_t i, size_t j, size_t n) {
+inline std::size_t pair_to_condensed(std::size_t i, std::size_t j, std::size_t n) {
     if (i == j) {
         throw ComparisonError("Condensed pair indices must be distinct");
     }
-    const size_t lo = i < j ? i : j;
-    const size_t hi = i < j ? j : i;
+    const std::size_t lo = i < j ? i : j;
+    const std::size_t hi = i < j ? j : i;
     if (hi >= n) {
         throw ComparisonError("Condensed pair index is out of range");
     }
@@ -44,7 +44,7 @@ inline size_t pair_to_condensed(size_t i, size_t j, size_t n) {
  * :param j: Receives the higher item index.
  * :raises ComparisonError: When ``index`` is not a valid condensed offset for ``n``.
  */
-inline void condensed_to_pair(size_t index, size_t n, size_t& i, size_t& j) {
+inline void condensed_to_pair(std::size_t index, std::size_t n, std::size_t& i, std::size_t& j) {
     if (n < 2 || index >= n * (n - 1) / 2) {
         throw ComparisonError("Condensed pair index is out of range");
     }
@@ -54,12 +54,12 @@ inline void condensed_to_pair(size_t index, size_t n, size_t& i, size_t& j) {
     // Integer-only on purpose: a floating-point quadratic solve is O(1) but
     // its rounding is a correctness risk at large n that no test can cheaply
     // pin. r * (2n - r - 1) is always even, so the division is exact.
-    auto row_start = [n](size_t row) { return row * (2 * n - row - 1) / 2; };
+    auto row_start = [n](std::size_t row) { return row * (2 * n - row - 1) / 2; };
 
-    size_t low = 0;
-    size_t high = n - 2;
+    std::size_t low = 0;
+    std::size_t high = n - 2;
     while (low < high) {
-        const size_t mid = low + (high - low + 1) / 2;
+        const std::size_t mid = low + (high - low + 1) / 2;
         if (row_start(mid) <= index) {
             low = mid;
         } else {
@@ -71,6 +71,6 @@ inline void condensed_to_pair(size_t index, size_t n, size_t& i, size_t& j) {
     j = low + 1 + (index - row_start(low));
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_CONDENSEDINDEX_H
+#endif // VALLIS_DISTANCE_CONDENSED_INDEX_H

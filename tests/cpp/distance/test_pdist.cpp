@@ -1,37 +1,45 @@
 #include <gtest/gtest.h>
+
 #include <atomic>
 #include <cmath>
+#include <cstddef>
+#include <cstdlib>
 #include <limits>
 #include <memory>
-#include "oecluster/PDist.h"
-#include "oecluster/Error.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/comparisons/FingerprintComparison.h"
-#include <oechem.h>
+#include <stdexcept>
 #include <vector>
 
-using namespace OECluster;
+#include "distance_test_support.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/error.h"
+#include "vallis/chem/distance/pdist.h"
+#include "vallis/chem/distance/storage.h"
+
+using namespace vallis::chem::distance;
+using vallis::chem::distance::test::TableComparison;
+using vallis::chem::distance::test::TempFile;
+
+namespace {
 
 /// Mock comparison: distance = |i - j| / n (always in [0, 1])
-class MockComparison : public PairwiseComparison {
+class MockComparison : public Comparison {
 public:
-    explicit MockComparison(size_t n) : n_(n) {}
+    explicit MockComparison(std::size_t n) : n_(n) {}
 
-    double Compare(size_t i, size_t j) override {
-        return static_cast<double>(std::abs(static_cast<int>(i) - static_cast<int>(j)))
-               / static_cast<double>(n_);
+    double Compare(std::size_t i, std::size_t j) override {
+        return static_cast<double>(std::abs(static_cast<int>(i) - static_cast<int>(j))) /
+               static_cast<double>(n_);
     }
 
-    std::unique_ptr<PairwiseComparison> Clone() const override {
+    std::unique_ptr<Comparison> Clone() const override {
         return std::make_unique<MockComparison>(n_);
     }
 
-    size_t Size() const override { return n_; }
+    std::size_t Size() const override { return n_; }
     std::string ComparisonName() const override { return "mock"; }
 
 private:
-    size_t n_;
+    std::size_t n_;
 };
 
 class BulkPDistComparison : public MockComparison {
@@ -47,7 +55,7 @@ public:
         return true;
     }
 
-    double Compare(size_t, size_t) override {
+    double Compare(std::size_t, std::size_t) override {
         used_compare = true;
         return 1.0;
     }
@@ -55,6 +63,8 @@ public:
     bool used_bulk = false;
     bool used_compare = false;
 };
+
+} // namespace
 
 TEST(PDistTest, BasicComputation) {
     MockComparison comparison(4);
@@ -102,11 +112,11 @@ TEST(PDistTest, ProgressCallback) {
     DenseStorage storage(10);
     PDistOptions opts;
     opts.chunk_size = 5;
-    size_t last_completed = 0;
-    size_t callback_count = 0;
-    opts.progress = [&](size_t completed, size_t total) {
+    std::size_t last_completed = 0;
+    std::size_t callback_count = 0;
+    opts.progress = [&](std::size_t completed, std::size_t total) {
         EXPECT_GE(completed, last_completed);
-        EXPECT_EQ(total, 45);  // 10*9/2
+        EXPECT_EQ(total, 45); // 10*9/2
         last_completed = completed;
         callback_count++;
     };
@@ -117,9 +127,9 @@ TEST(PDistTest, ProgressCallback) {
 TEST(PDistTest, UsesBulkComparisonWhenAvailable) {
     BulkPDistComparison comparison;
     DenseStorage storage(2);
-    size_t callback_count = 0;
+    std::size_t callback_count = 0;
     PDistOptions opts;
-    opts.progress = [&](size_t completed, size_t total) {
+    opts.progress = [&](std::size_t completed, std::size_t total) {
         EXPECT_EQ(completed, 1);
         EXPECT_EQ(total, 1);
         callback_count++;
@@ -149,102 +159,105 @@ TEST(PDistTest, RejectsStorageSizeMismatch) {
 
 // A sparse backend keeps only values at or below its cutoff. For a similarity
 // that discards exactly the closest pairs, so the driver refuses the pairing
-// outright. Fingerprint comparisons also take the bulk TryPDist path, which is
-// why the refusal has to land ahead of it.
+// outright. A comparison with a bulk kernel writes into the same storage, so
+// the refusal has to come before TryPDist; every case runs with and without one.
 class PDistCutoffOrientationTest : public ::testing::Test {
 protected:
-    void SetUp() override {
-        for (const char* smiles : {"c1ccccc1", "Cc1ccccc1", "c1ccncc1"}) {
-            graph_mols_.emplace_back();
-            ASSERT_TRUE(OEChem::OESmilesToMol(graph_mols_.back(), smiles)) << smiles;
-        }
-        for (auto& mol : graph_mols_) {
-            mols_.push_back(&static_cast<OEChem::OEMolBase&>(mol));
-        }
-    }
-
-    FingerprintComparison MakeComparison(bool similarity) {
-        FingerprintOptions opts;
-        opts.similarity = similarity;
-        return FingerprintComparison(mols_, opts);
-    }
-
-    std::vector<OEChem::OEGraphMol> graph_mols_;
-    std::vector<OEChem::OEMolBase*> mols_;
+    static constexpr std::size_t N = 3;
 };
 
 TEST_F(PDistCutoffOrientationTest, SimilarityIntoSparseStorageThrows) {
-    FingerprintComparison comparison = MakeComparison(true);
-    ASSERT_EQ(comparison.Facts().is_distance, Capability::No);
-    SparseStorage storage(comparison.Size(), 0.5);
-    size_t progress_calls = 0;
-    PDistOptions opts;
-    opts.progress = [&](size_t, size_t) { ++progress_calls; };
+    for (const bool bulk : {false, true}) {
+        SCOPED_TRACE(testing::Message() << "bulk = " << bulk);
+        TableComparison comparison(N, true, bulk);
+        ASSERT_EQ(comparison.Facts().is_distance, Capability::NO);
+        SparseStorage storage(N, 0.5);
+        std::size_t progress_calls = 0;
+        PDistOptions opts;
+        opts.progress = [&](std::size_t, std::size_t) { ++progress_calls; };
 
-    EXPECT_THROW(pdist(comparison, storage, opts), ComparisonError);
-    EXPECT_EQ(progress_calls, 0u);
+        EXPECT_THROW(pdist(comparison, storage, opts), ComparisonError);
+        EXPECT_EQ(progress_calls, 0u);
+        storage.Finalize();
+        EXPECT_TRUE(storage.Entries().empty());
+    }
 }
 
 TEST_F(PDistCutoffOrientationTest, SimilarityIntoZeroCutoffSparseStorageThrows) {
     // A zero cutoff still filters: SparseStorage drops every value above it.
-    FingerprintComparison comparison = MakeComparison(true);
-    SparseStorage storage(comparison.Size(), 0.0);
-    EXPECT_THROW(pdist(comparison, storage), ComparisonError);
+    for (const bool bulk : {false, true}) {
+        SCOPED_TRACE(testing::Message() << "bulk = " << bulk);
+        TableComparison comparison(N, true, bulk);
+        SparseStorage storage(N, 0.0);
+        EXPECT_THROW(pdist(comparison, storage), ComparisonError);
+    }
 }
 
 TEST_F(PDistCutoffOrientationTest, DistanceIntoSparseStorageStillWorks) {
-    FingerprintComparison comparison = MakeComparison(false);
-    ASSERT_EQ(comparison.Facts().is_distance, Capability::Yes);
-    const double cutoff = 0.9;
-    SparseStorage storage(comparison.Size(), cutoff);
+    for (const bool bulk : {false, true}) {
+        SCOPED_TRACE(testing::Message() << "bulk = " << bulk);
+        TableComparison comparison(N, false, bulk);
+        ASSERT_EQ(comparison.Facts().is_distance, Capability::YES);
+        const double cutoff = 0.5;
+        SparseStorage storage(N, cutoff);
 
-    pdist(comparison, storage);
+        pdist(comparison, storage);
 
-    size_t expected = 0;
-    for (size_t i = 0; i < comparison.Size(); ++i) {
-        for (size_t j = i + 1; j < comparison.Size(); ++j) {
-            const double distance = comparison.Compare(i, j);
-            if (distance <= cutoff) {
-                ++expected;
-                EXPECT_NEAR(storage.Get(i, j), distance, 1e-12);
+        std::size_t expected = 0;
+        for (std::size_t i = 0; i < N; ++i) {
+            for (std::size_t j = i + 1; j < N; ++j) {
+                const double distance = comparison.Compare(i, j);
+                if (distance <= cutoff) {
+                    ++expected;
+                    EXPECT_DOUBLE_EQ(storage.Get(i, j), distance);
+                }
             }
         }
+        // Two of the three pairs, so the cutoff has something to drop.
+        EXPECT_EQ(expected, 2u);
+        EXPECT_EQ(storage.Entries().size(), expected);
     }
-    EXPECT_EQ(storage.Entries().size(), expected);
 }
 
 TEST_F(PDistCutoffOrientationTest, SimilarityIntoDenseStorageStillWorks) {
-    FingerprintComparison comparison = MakeComparison(true);
-    DenseStorage storage(comparison.Size());
+    for (const bool bulk : {false, true}) {
+        SCOPED_TRACE(testing::Message() << "bulk = " << bulk);
+        TableComparison comparison(N, true, bulk);
+        DenseStorage storage(N);
 
-    pdist(comparison, storage);
+        pdist(comparison, storage);
 
-    for (size_t i = 0; i < comparison.Size(); ++i) {
-        for (size_t j = i + 1; j < comparison.Size(); ++j) {
-            EXPECT_NEAR(storage.Get(i, j), comparison.Compare(i, j), 1e-12);
+        for (std::size_t i = 0; i < N; ++i) {
+            for (std::size_t j = i + 1; j < N; ++j) {
+                EXPECT_DOUBLE_EQ(storage.Get(i, j), comparison.Compare(i, j));
+            }
         }
     }
 }
+
+namespace {
 
 /// MockComparison whose clones share one Clone() counter.
 class CloneCountingComparison : public MockComparison {
 public:
-    explicit CloneCountingComparison(size_t n)
-        : MockComparison(n), clones_(std::make_shared<std::atomic<size_t>>(0)) {}
+    explicit CloneCountingComparison(std::size_t n)
+        : MockComparison(n), clones_(std::make_shared<std::atomic<std::size_t>>(0)) {}
 
-    std::unique_ptr<PairwiseComparison> Clone() const override {
+    std::unique_ptr<Comparison> Clone() const override {
         clones_->fetch_add(1);
         return std::make_unique<CloneCountingComparison>(*this);
     }
 
-    size_t Clones() const { return clones_->load(); }
+    std::size_t Clones() const { return clones_->load(); }
 
 private:
-    std::shared_ptr<std::atomic<size_t>> clones_;
+    std::shared_ptr<std::atomic<std::size_t>> clones_;
 };
 
+} // namespace
+
 TEST(PDistTest, AOneChunkProblemBuildsOneClone) {
-    CloneCountingComparison comparison(4);  // 6 pairs, one chunk of 256
+    CloneCountingComparison comparison(4); // 6 pairs, one chunk of 256
     DenseStorage storage(4);
     PDistOptions opts;
     opts.num_threads = 8;
@@ -257,8 +270,8 @@ TEST(PDistTest, AnAbsurdThreadCountBuildsAtMostOneClonePerChunk) {
     CloneCountingComparison comparison(4);
     DenseStorage storage(4);
     PDistOptions opts;
-    opts.num_threads = size_t{1} << 61;
-    opts.chunk_size = 2;  // 6 pairs, 3 chunks
+    opts.num_threads = std::size_t{1} << 61;
+    opts.chunk_size = 2; // 6 pairs, 3 chunks
     EXPECT_NO_THROW(pdist(comparison, storage, opts));
     EXPECT_LE(comparison.Clones(), 3u);
     EXPECT_DOUBLE_EQ(storage.Get(0, 3), 0.75);
@@ -269,13 +282,49 @@ TEST(PDistTest, AChunkSizeNearSizeMaxFillsTheMatrix) {
     DenseStorage storage(4);
     PDistOptions opts;
     opts.num_threads = 8;
-    opts.chunk_size = std::numeric_limits<size_t>::max();
+    opts.chunk_size = std::numeric_limits<std::size_t>::max();
     pdist(comparison, storage, opts);
-    for (size_t i = 0; i < 4; ++i) {
-        for (size_t j = i + 1; j < 4; ++j) {
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = i + 1; j < 4; ++j) {
             EXPECT_DOUBLE_EQ(storage.Get(i, j), static_cast<double>(j - i) / 4.0)
                 << "pair (" << i << ", " << j << ")";
         }
     }
     EXPECT_EQ(comparison.Clones(), 1u);
+}
+
+// The memory-mapped writers share one mapping, which nothing else here fills
+// from several threads.
+TEST(PDistTest, FillsMemoryMappedStorageFromSeveralThreads) {
+    const TempFile file("pdist.bin");
+    MockComparison comparison(60);
+    MMapStorage storage(file.String(), 60);
+    PDistOptions opts;
+    opts.num_threads = 4;
+    opts.chunk_size = 16;
+    pdist(comparison, storage, opts);
+    for (std::size_t i = 0; i < 60; ++i) {
+        for (std::size_t j = i + 1; j < 60; ++j) {
+            ASSERT_DOUBLE_EQ(storage.Get(i, j), static_cast<double>(j - i) / 60.0)
+                << "pair (" << i << ", " << j << ")";
+        }
+    }
+}
+
+TEST(PDistTest, AProgressCallbackThatThrowsStopsTheRun) {
+    MockComparison comparison(100);
+    DenseStorage storage(100);
+    PDistOptions opts;
+    opts.num_threads = 4;
+    opts.chunk_size = 16;
+    std::size_t calls = 0;
+    opts.progress = [&](std::size_t, std::size_t) {
+        ++calls;
+        throw std::domain_error("stop");
+    };
+    EXPECT_THROW(pdist(comparison, storage, opts), std::domain_error);
+    // The callbacks are serialised, and each worker makes at most one before
+    // it sees the failure: far fewer than the 310 chunks.
+    EXPECT_GE(calls, 1u);
+    EXPECT_LE(calls, 4u);
 }

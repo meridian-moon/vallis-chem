@@ -1,20 +1,26 @@
 #include <gtest/gtest.h>
+
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <system_error>
-#include "oecluster/StorageBackend.h"
-#include "../../src/StorageOverflow.h"
 
-using namespace OECluster;
+#include "distance/storage_overflow.h"
+#include "distance_test_support.h"
+#include "vallis/chem/distance/error.h"
+#include "vallis/chem/distance/storage.h"
+
+using namespace vallis::chem::distance;
+using vallis::chem::distance::detail::check_condensed_product;
+using vallis::chem::distance::detail::checked_pair_count;
+using vallis::chem::distance::test::TempFile;
 
 TEST(DenseStorageTest, ConstructorSetsSize) {
     DenseStorage storage(5);
     EXPECT_EQ(storage.NumSamples(), 5);
-    EXPECT_EQ(storage.NumPairs(), 10);  // 5*4/2
+    EXPECT_EQ(storage.NumPairs(), 10); // 5*4/2
 }
 
 TEST(DenseStorageTest, SetAndGet) {
@@ -45,7 +51,7 @@ TEST(DenseStorageTest, DataPointerNotNull) {
 }
 
 TEST(DenseStorageTest, DataPointerMatchesCondensedIndex) {
-    DenseStorage storage(4);  // N=4, pairs=6
+    DenseStorage storage(4); // N=4, pairs=6
     storage.Set(0, 1, 1.0);
     storage.Set(0, 2, 2.0);
     storage.Set(0, 3, 3.0);
@@ -64,7 +70,7 @@ TEST(DenseStorageTest, DataPointerMatchesCondensedIndex) {
 
 TEST(DenseStorageTest, InitializedToZero) {
     DenseStorage storage(4);
-    for (size_t i = 0; i < storage.NumPairs(); ++i) {
+    for (std::size_t i = 0; i < storage.NumPairs(); ++i) {
         EXPECT_DOUBLE_EQ(storage.Data()[i], 0.0);
     }
 }
@@ -88,8 +94,7 @@ TEST(DenseStorageTest, GetOutOfRangeMessageNamesIndexAndCount) {
         storage.Get(1, 1399);
         FAIL() << "Expected std::out_of_range";
     } catch (const std::out_of_range& e) {
-        EXPECT_STREQ(e.what(),
-                     "DenseStorage index 1399 is outside the storage range of 2 samples");
+        EXPECT_STREQ(e.what(), "DenseStorage index 1399 is outside the storage range of 2 samples");
     }
 }
 
@@ -116,8 +121,7 @@ TEST(DenseStorageTest, SetOutOfRangeMessageNamesIndexAndCount) {
         storage.Set(1, 1399, 0.5);
         FAIL() << "Expected std::out_of_range";
     } catch (const std::out_of_range& e) {
-        EXPECT_STREQ(e.what(),
-                     "DenseStorage index 1399 is outside the storage range of 2 samples");
+        EXPECT_STREQ(e.what(), "DenseStorage index 1399 is outside the storage range of 2 samples");
     }
 }
 
@@ -144,7 +148,8 @@ TEST(DenseStorageTest, SetDiagonalMessageNamesTheIndex) {
 }
 
 TEST(MMapStorageTest, CreateAndWrite) {
-    auto path = std::filesystem::temp_directory_path() / "test_mmap.bin";
+    const TempFile file("mmap.bin");
+    const auto& path = file.Path();
     {
         MMapStorage storage(path.string(), 4);
         storage.Set(0, 1, 0.5);
@@ -154,11 +159,11 @@ TEST(MMapStorageTest, CreateAndWrite) {
         EXPECT_NE(storage.Data(), nullptr);
     }
     EXPECT_TRUE(std::filesystem::exists(path));
-    std::filesystem::remove(path);
 }
 
 TEST(MMapStorageTest, PersistsAfterDestruction) {
-    auto path = std::filesystem::temp_directory_path() / "test_mmap_persist.bin";
+    const TempFile file("mmap_persist.bin");
+    const auto& path = file.Path();
     {
         MMapStorage storage(path.string(), 4);
         storage.Set(0, 1, 0.5);
@@ -169,23 +174,23 @@ TEST(MMapStorageTest, PersistsAfterDestruction) {
         EXPECT_DOUBLE_EQ(storage.Get(0, 1), 0.5);
         EXPECT_DOUBLE_EQ(storage.Get(1, 2), 0.9);
     }
-    std::filesystem::remove(path);
 }
 
 TEST(MMapStorageTest, GetOutOfRangeThrows) {
-    auto path = std::filesystem::temp_directory_path() / "test_mmap_range.bin";
+    const TempFile file("mmap_range.bin");
+    const auto& path = file.Path();
     {
         MMapStorage storage(path.string(), 2);
         EXPECT_THROW(storage.Get(0, 2), std::out_of_range);
         EXPECT_THROW(storage.Get(1000, 1000), std::out_of_range);
     }
-    std::filesystem::remove(path);
 }
 
 TEST(MMapStorageTest, SetOutOfRangeThrows) {
     // The mapping is sized for exactly NumPairs doubles, so an unchecked write
     // past the end is a write past the mapping, not merely past a vector.
-    auto path = std::filesystem::temp_directory_path() / "test_mmap_set_range.bin";
+    const TempFile file("mmap_set_range.bin");
+    const auto& path = file.Path();
     {
         MMapStorage storage(path.string(), 2);
         EXPECT_THROW(storage.Set(0, 2, 1.0), std::out_of_range);
@@ -194,7 +199,6 @@ TEST(MMapStorageTest, SetOutOfRangeThrows) {
         EXPECT_THROW(storage.Set(1000, 1000, 1.0), std::out_of_range);
         EXPECT_THROW(storage.Set(1, 1, 1.0), std::invalid_argument);
     }
-    std::filesystem::remove(path);
 }
 
 // Fewer than two samples own no pair, so the file is sized to 0 bytes, and a
@@ -202,11 +206,10 @@ TEST(MMapStorageTest, SetOutOfRangeThrows) {
 // used to truncate the file and only then fail to map it, so the caller lost
 // both the matrix and whatever the file held before.
 TEST(MMapStorageTest, NoPairsCreatesAnEmptyFile) {
-    for (const size_t n : {size_t{0}, size_t{1}}) {
+    for (const std::size_t n : {std::size_t{0}, std::size_t{1}}) {
         SCOPED_TRACE("n = " + std::to_string(n));
-        const auto path =
-            std::filesystem::temp_directory_path() / "test_mmap_no_pairs.bin";
-        std::filesystem::remove(path);
+        const TempFile file("mmap_no_pairs.bin");
+        const auto& path = file.Path();
         {
             MMapStorage storage(path.string(), n);
             EXPECT_EQ(storage.NumSamples(), n);
@@ -230,10 +233,10 @@ TEST(MMapStorageTest, NoPairsCreatesAnEmptyFile) {
 }
 
 TEST(MMapStorageTest, NoPairsEmptiesAnExistingFile) {
-    for (const size_t n : {size_t{0}, size_t{1}}) {
+    for (const std::size_t n : {std::size_t{0}, std::size_t{1}}) {
         SCOPED_TRACE("n = " + std::to_string(n));
-        const auto path = std::filesystem::temp_directory_path() /
-                          "test_mmap_no_pairs_existing.bin";
+        const TempFile file("mmap_no_pairs_existing.bin");
+        const auto& path = file.Path();
         {
             std::ofstream stale(path, std::ios::binary | std::ios::trunc);
             stale << "stale";
@@ -249,11 +252,68 @@ TEST(MMapStorageTest, NoPairsEmptiesAnExistingFile) {
     }
 }
 
+TEST(MMapStorageTest, ASmallerFileIsExtendedAndZeroFilled) {
+    const TempFile file("mmap_extend.bin");
+    {
+        MMapStorage storage(file.String(), 2);
+        storage.Set(0, 1, 0.5);
+    }
+    // The one value it holds belongs to another matrix, so it goes as well.
+    MMapStorage storage(file.String(), 4);
+    EXPECT_EQ(std::filesystem::file_size(file.Path()), 6 * sizeof(double));
+    for (std::size_t k = 0; k < storage.NumPairs(); ++k) {
+        EXPECT_EQ(storage.Data()[k], 0.0) << "pair " << k;
+    }
+}
+
+TEST(MMapStorageTest, ALargerFileIsCutAndKeepsItsLeadingValues) {
+    const TempFile file("mmap_cut.bin");
+    {
+        MMapStorage storage(file.String(), 4);
+        for (std::size_t k = 0; k < storage.NumPairs(); ++k) {
+            storage.Data()[k] = static_cast<double>(k + 1);
+        }
+    }
+    const MMapStorage storage(file.String(), 3);
+    EXPECT_EQ(std::filesystem::file_size(file.Path()), 3 * sizeof(double));
+    EXPECT_EQ(storage.Get(0, 1), 1.0);
+    EXPECT_EQ(storage.Get(0, 2), 2.0);
+    EXPECT_EQ(storage.Get(1, 2), 3.0);
+}
+
+TEST(MMapStorageTest, AFileThatCannotBeOpenedIsAStorageError) {
+    const TempFile missing("no_such_directory");
+    const std::string path = (missing.Path() / "matrix.bin").string();
+    try {
+        const MMapStorage storage(path, 4);
+        FAIL() << "Expected StorageError";
+    } catch (const StorageError& e) {
+        const std::string expected = "MMapStorage: Failed to open file " + path + ": ";
+        EXPECT_EQ(std::string(e.what()).substr(0, expected.size()), expected);
+        EXPECT_GT(std::string(e.what()).size(), expected.size()) << "names no reason";
+    }
+    EXPECT_FALSE(std::filesystem::exists(missing.Path()));
+}
+
+TEST(MMapStorageTest, ASizeTheSystemRefusesIsAStorageError) {
+    // The largest count whose byte count fits a file offset: just under 8 EiB.
+    // Some file systems refuse the size and the others give a file with no
+    // blocks, which no address space can map, so nothing is ever written.
+    const TempFile file("mmap_huge.bin");
+    const std::string path = file.String();
+    try {
+        const MMapStorage storage(path, 1518500250);
+        FAIL() << "Expected StorageError";
+    } catch (const StorageError& e) {
+        EXPECT_NE(std::string(e.what()).find(path), std::string::npos) << e.what();
+    }
+}
+
 TEST(SparseStorageTest, StoresOnlyBelowCutoff) {
-    SparseStorage storage(4, 0.5);  // cutoff = 0.5
-    storage.Set(0, 1, 0.3);  // below cutoff, stored
-    storage.Set(0, 2, 0.8);  // above cutoff, ignored
-    storage.Set(1, 2, 0.5);  // at cutoff, stored
+    SparseStorage storage(4, 0.5); // cutoff = 0.5
+    storage.Set(0, 1, 0.3);        // below cutoff, stored
+    storage.Set(0, 2, 0.8);        // above cutoff, ignored
+    storage.Set(1, 2, 0.5);        // at cutoff, stored
     storage.Finalize();
     auto& entries = storage.Entries();
     EXPECT_EQ(entries.size(), 2);
@@ -340,65 +400,37 @@ std::string overflow_message(Call call) {
     return "<threw nothing>";
 }
 
-/// Path for an MMapStorage refusal probe, removed at both ends of the test.
-/// Removing it first makes the existence check after the probe describe only
-/// the call under test; removing it again on the way out clears any residual
-/// artifact a regressed guard left, which for the counts constructed below is
-/// an 8-byte file or an empty one.
-class ProbePath {
-public:
-    explicit ProbePath(const char* name)
-        : path_((std::filesystem::temp_directory_path() / name).string()) {
-        std::filesystem::remove(path_);
-    }
-
-    ~ProbePath() {
-        // A destructor must not throw, and a probe that left nothing behind is
-        // the expected case rather than an error.
-        std::error_code ignored;
-        std::filesystem::remove(path_, ignored);
-    }
-
-    ProbePath(const ProbePath&) = delete;
-    ProbePath& operator=(const ProbePath&) = delete;
-
-    const std::string& Path() const { return path_; }
-
-private:
-    std::string path_;
-};
-
 /// Largest n accepted: 2305843008139952128 pairs, 18446744065119617024 bytes,
 /// both inside size_t.
-constexpr size_t LARGEST_ACCEPTED_N = 2147483648ULL;
+constexpr std::size_t LARGEST_ACCEPTED_N = 2147483648ULL;
 
 /// Largest n whose pair count fits in size_t (18446744070963499500). Its byte
 /// count does not, so it is refused -- but by the byte check, which is what
 /// distinguishes an exact predicate from one that divides SIZE_MAX by n and
 /// doubles, losing the remainder.
-constexpr size_t LARGEST_REPRESENTABLE_PAIRS_N = 6074001000ULL;
+constexpr std::size_t LARGEST_REPRESENTABLE_PAIRS_N = 6074001000ULL;
 
 /// Smallest n whose pair count exceeds size_t, one past the count above.
-constexpr size_t SMALLEST_WRAPPING_PAIRS_N = 6074001001ULL;
+constexpr std::size_t SMALLEST_WRAPPING_PAIRS_N = 6074001001ULL;
 
 /// Smallest n whose pair count fits in size_t while its byte count does not:
 /// 2305843010287435776 pairs, whose byte count wraps to 8 GiB.
-constexpr size_t SMALLEST_WRAPPING_BYTES_N = 2147483649ULL;
+constexpr std::size_t SMALLEST_WRAPPING_BYTES_N = 2147483649ULL;
 
 /// Smallest n whose byte count fits in size_t but exceeds the signed file
 /// offset the resize calls take: 9223372043074251000 bytes.
-constexpr size_t SMALLEST_UNMAPPABLE_N = 1518500251ULL;
+constexpr std::size_t SMALLEST_UNMAPPABLE_N = 1518500251ULL;
 
 /// Largest n whose n * (n - 1) fits in size_t: 4294967296 * 4294967295 is
 /// 18446744069414584320. Every condensed formula forms a product no larger
 /// than that before dividing.
-constexpr size_t LARGEST_CONDENSED_PRODUCT_N = 4294967296ULL;
+constexpr std::size_t LARGEST_CONDENSED_PRODUCT_N = 4294967296ULL;
 
 /// Smallest n whose n * (n - 1) does not fit: the product would be
 /// 18446744078004518912.
-constexpr size_t SMALLEST_WRAPPING_PRODUCT_N = 4294967297ULL;
+constexpr std::size_t SMALLEST_WRAPPING_PRODUCT_N = 4294967297ULL;
 
-}  // namespace
+} // namespace
 
 // The arithmetic. Nothing below this point until the wiring tests constructs
 // a backend, so no sample count here can allocate anything.
@@ -417,22 +449,20 @@ TEST(CheckedPairCountTest, AcceptsTheLargestSampleCountWhoseByteCountFits) {
     // reaches while still fitting size_t. One more sample crosses it, which
     // the refusal test below pins. Nothing constructs a backend for this
     // count -- accepting it means asking for 18 exabytes.
-    EXPECT_EQ(checked_pair_count(LARGEST_ACCEPTED_N, "DenseStorage"),
-              2305843008139952128ULL);
+    EXPECT_EQ(checked_pair_count(LARGEST_ACCEPTED_N, "DenseStorage"), 2305843008139952128ULL);
 }
 
 TEST(CheckedPairCountTest, AcceptsTheSmallestSampleCountNoFileCanHold) {
     // Past the signed offset the file APIs size files with, but that is
     // MMapStorage's complaint, not this helper's: both of its checks pass.
-    EXPECT_EQ(checked_pair_count(SMALLEST_UNMAPPABLE_N, "MMapStorage"),
-              1152921505384281375ULL);
+    EXPECT_EQ(checked_pair_count(SMALLEST_UNMAPPABLE_N, "MMapStorage"), 1152921505384281375ULL);
 }
 
 TEST(CheckedPairCountTest, RefusesTheSmallestSampleCountWhoseByteCountWraps) {
-    EXPECT_EQ(overflow_message(
-                  [] { checked_pair_count(SMALLEST_WRAPPING_BYTES_N, "DenseStorage"); }),
-              "DenseStorage: sample count 2147483649 needs more than size_t "
-              "bytes of storage");
+    EXPECT_EQ(
+        overflow_message([] { checked_pair_count(SMALLEST_WRAPPING_BYTES_N, "DenseStorage"); }),
+        "DenseStorage: sample count 2147483649 needs more than size_t "
+        "bytes of storage");
 }
 
 TEST(CheckedPairCountTest, RefusesTheLargestRepresentablePairCountAtTheByteCheck) {
@@ -440,37 +470,37 @@ TEST(CheckedPairCountTest, RefusesTheLargestRepresentablePairCountAtTheByteCheck
     // fitting size_t, so a predicate that discarded the remainder of its
     // division would refuse this n for having too many pairs. The refusal is
     // right; the reason would not be.
-    EXPECT_EQ(overflow_message(
-                  [] { checked_pair_count(LARGEST_REPRESENTABLE_PAIRS_N, "DenseStorage"); }),
-              "DenseStorage: sample count 6074001000 needs more than size_t "
-              "bytes of storage");
+    EXPECT_EQ(
+        overflow_message([] { checked_pair_count(LARGEST_REPRESENTABLE_PAIRS_N, "DenseStorage"); }),
+        "DenseStorage: sample count 6074001000 needs more than size_t "
+        "bytes of storage");
 }
 
 TEST(CheckedPairCountTest, RefusesTheSmallestSampleCountWhosePairCountWraps) {
-    EXPECT_EQ(overflow_message(
-                  [] { checked_pair_count(SMALLEST_WRAPPING_PAIRS_N, "DenseStorage"); }),
-              "DenseStorage: sample count 6074001001 has more pairs than "
-              "size_t can hold");
+    EXPECT_EQ(
+        overflow_message([] { checked_pair_count(SMALLEST_WRAPPING_PAIRS_N, "DenseStorage"); }),
+        "DenseStorage: sample count 6074001001 has more pairs than "
+        "size_t can hold");
 }
 
 TEST(CheckedPairCountTest, RefusesTheLargestSampleCountThereIs) {
     EXPECT_EQ(overflow_message([] {
-                  checked_pair_count(std::numeric_limits<size_t>::max(),
-                                     "DenseStorage");
+                  checked_pair_count(std::numeric_limits<std::size_t>::max(), "DenseStorage");
               }),
               "DenseStorage: sample count 18446744073709551615 has more pairs "
               "than size_t can hold");
 }
 
 TEST(CheckedPairCountTest, NamesTheBackendItWasGiven) {
-    EXPECT_EQ(overflow_message(
-                  [] { checked_pair_count(SMALLEST_WRAPPING_PAIRS_N, "MMapStorage"); }),
-              "MMapStorage: sample count 6074001001 has more pairs than "
-              "size_t can hold");
+    EXPECT_EQ(
+        overflow_message([] { checked_pair_count(SMALLEST_WRAPPING_PAIRS_N, "MMapStorage"); }),
+        "MMapStorage: sample count 6074001001 has more pairs than "
+        "size_t can hold");
 }
 
 TEST(CondensedProductTest, AcceptsCountsWhoseProductFits) {
-    for (const size_t n : {size_t{0}, size_t{1}, size_t{2}, LARGEST_CONDENSED_PRODUCT_N}) {
+    for (const std::size_t n :
+         {std::size_t{0}, std::size_t{1}, std::size_t{2}, LARGEST_CONDENSED_PRODUCT_N}) {
         EXPECT_EQ(overflow_message([n] { check_condensed_product(n, "SparseStorage"); }),
                   "<threw nothing>")
             << "n = " << n;
@@ -478,30 +508,28 @@ TEST(CondensedProductTest, AcceptsCountsWhoseProductFits) {
 }
 
 TEST(CondensedProductTest, RefusesTheSmallestSampleCountWhoseProductWraps) {
-    EXPECT_EQ(overflow_message([] {
-                  check_condensed_product(SMALLEST_WRAPPING_PRODUCT_N, "SparseStorage");
-              }),
+    EXPECT_EQ(overflow_message(
+                  [] { check_condensed_product(SMALLEST_WRAPPING_PRODUCT_N, "SparseStorage"); }),
               "SparseStorage: sample count 4294967297 is too large for condensed "
               "index arithmetic in size_t");
 }
 
 TEST(CondensedProductTest, RefusesTheLargestSampleCountThereIs) {
     EXPECT_EQ(overflow_message([] {
-                  check_condensed_product(std::numeric_limits<size_t>::max(),
-                                          "SparseStorage");
+                  check_condensed_product(std::numeric_limits<std::size_t>::max(), "SparseStorage");
               }),
               "SparseStorage: sample count 18446744073709551615 is too large for "
               "condensed index arithmetic in size_t");
 }
 
 TEST(CondensedProductTest, TheBoundaryIsWhereTheProductStopsFitting) {
-    if (sizeof(size_t) != 8) {
+    if (sizeof(std::size_t) != 8) {
         GTEST_SKIP() << "the boundary constants are for a 64-bit size_t";
     }
-    const size_t fits = LARGEST_CONDENSED_PRODUCT_N;
+    const std::size_t fits = LARGEST_CONDENSED_PRODUCT_N;
     EXPECT_EQ(fits * (fits - 1), 18446744069414584320ULL);
     // One more and the product wraps: dividing it back by n no longer gives n - 1.
-    const size_t wraps = SMALLEST_WRAPPING_PRODUCT_N;
+    const std::size_t wraps = SMALLEST_WRAPPING_PRODUCT_N;
     EXPECT_NE((wraps * (wraps - 1)) / wraps, wraps - 1);
 }
 
@@ -513,7 +541,7 @@ TEST(StorageOverflowTest, DenseRefusesASampleCountWhosePairCountWraps) {
     // 2, so the buffer is a single pair while NumSamples() reports SIZE_MAX.
     // That is the cheapest possible regression and the reason this count, not
     // one of the large ones, is the one constructed here.
-    const size_t n = std::numeric_limits<size_t>::max();
+    const std::size_t n = std::numeric_limits<std::size_t>::max();
     EXPECT_EQ(overflow_message([n] { DenseStorage storage(n); }),
               "DenseStorage: sample count 18446744073709551615 has more pairs "
               "than size_t can hold");
@@ -522,9 +550,9 @@ TEST(StorageOverflowTest, DenseRefusesASampleCountWhosePairCountWraps) {
 TEST(StorageOverflowTest, MMapRefusesASampleCountWhosePairCountWraps) {
     // Unguarded this creates and maps an 8-byte file, for the same wrap as
     // above.
-    const ProbePath probe("oecluster_overflow_pairs.bin");
-    const std::string& path = probe.Path();
-    const size_t n = std::numeric_limits<size_t>::max();
+    const TempFile file("overflow_pairs.bin");
+    const std::string path = file.String();
+    const std::size_t n = std::numeric_limits<std::size_t>::max();
     EXPECT_EQ(overflow_message([&path, n] { MMapStorage storage(path, n); }),
               "MMapStorage: sample count 18446744073709551615 has more pairs "
               "than size_t can hold");
@@ -538,10 +566,10 @@ TEST(StorageOverflowTest, MMapRefusesAByteCountPastTheFileOffsetLimit) {
     // rather than the 9 exabytes the count asks for. It is the only test of
     // this third refusal, which has no arithmetic half: the limit it compares
     // against is the platform's.
-    const ProbePath probe("oecluster_overflow_offset.bin");
-    const std::string& path = probe.Path();
-    const std::string message = overflow_message(
-        [&path] { MMapStorage storage(path, SMALLEST_UNMAPPABLE_N); });
+    const TempFile file("overflow_offset.bin");
+    const std::string path = file.String();
+    const std::string message =
+        overflow_message([&path] { MMapStorage storage(path, SMALLEST_UNMAPPABLE_N); });
     EXPECT_NE(message.find("MMapStorage: sample count 1518500251 needs "
                            "9223372043074251000 bytes"),
               std::string::npos)
@@ -559,9 +587,8 @@ TEST(StorageOverflowTest, SparseRefusesASampleCountWhoseProductWraps) {
     EXPECT_EQ(overflow_message([] { SparseStorage storage(SMALLEST_WRAPPING_PRODUCT_N, 0.5); }),
               "SparseStorage: sample count 4294967297 is too large for condensed "
               "index arithmetic in size_t");
-    EXPECT_EQ(overflow_message([] {
-                  SparseStorage storage(std::numeric_limits<size_t>::max(), 0.5);
-              }),
+    EXPECT_EQ(overflow_message(
+                  [] { SparseStorage storage(std::numeric_limits<std::size_t>::max(), 0.5); }),
               "SparseStorage: sample count 18446744073709551615 is too large for "
               "condensed index arithmetic in size_t");
 }
@@ -571,7 +598,7 @@ TEST(StorageOverflowTest, SparseAtTheLargestCountCountsAndIndexesEveryPair) {
     EXPECT_EQ(storage.NumSamples(), LARGEST_CONDENSED_PRODUCT_N);
     // 2^31 * (2^32 - 1).
     EXPECT_EQ(storage.NumPairs(), 9223372034707292160ULL);
-    const size_t last = LARGEST_CONDENSED_PRODUCT_N - 1;
+    const std::size_t last = LARGEST_CONDENSED_PRODUCT_N - 1;
     storage.Set(0, 1, 0.125);
     storage.Set(last - 1, last, 0.25);
     storage.Finalize();

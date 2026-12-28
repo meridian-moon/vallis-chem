@@ -1,30 +1,30 @@
 /**
- * @file CDist.h
+ * @file cdist.h
  * @brief Cross-distance computation engine.
  */
 
-#ifndef OECLUSTER_CDIST_H
-#define OECLUSTER_CDIST_H
+#ifndef VALLIS_DISTANCE_CDIST_H
+#define VALLIS_DISTANCE_CDIST_H
 
 #include <cstddef>
 #include <functional>
 
-namespace OECluster {
+namespace vallis::chem::distance {
 
-class PairwiseComparison;
+class Comparison;
 
 /**
  * @brief Options for controlling cross-distance computation.
  */
 struct CDistOptions {
-    size_t num_threads = 0;   ///< Number of threads (0 = auto-detect)
-    size_t chunk_size = 256;  ///< Number of pairs per work unit
+    std::size_t num_threads = 0;  ///< Number of threads (0 = auto-detect)
+    std::size_t chunk_size = 256; ///< Number of pairs per work unit
     /// Distance cutoff: when positive, values above it are written as 0.0.
     /// 0.0 means no cutoff. Refused for a comparison that reports similarities.
     double cutoff = 0.0;
 
     /// Progress callback: (completed_pairs, total_pairs)
-    std::function<void(size_t completed, size_t total)> progress;
+    std::function<void(std::size_t completed, std::size_t total)> progress;
 };
 
 /**
@@ -36,7 +36,7 @@ struct CDistOptions {
  *
  * A positive ``options.cutoff`` zeroes values above it, which for a similarity
  * would discard the highest values, so it is refused for a comparison whose
- * ``Facts().is_distance`` is ``Capability::No``. ``Capability::Unknown`` is
+ * ``Facts().is_distance`` is ``Capability::NO``. ``Capability::UNKNOWN`` is
  * accepted.
  *
  * :param comparison: Pairwise comparison constructed with concatenated items.
@@ -46,9 +46,9 @@ struct CDistOptions {
  * :raises ComparisonError: If ``options.cutoff > 0`` and the comparison
  *     reports similarities.
  */
-void cdist(PairwiseComparison& comparison, size_t n_a, double* output,
+void cdist(Comparison& comparison, std::size_t n_a, double* output,
            const CDistOptions& options = {});
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_CDIST_H
+#endif // VALLIS_DISTANCE_CDIST_H

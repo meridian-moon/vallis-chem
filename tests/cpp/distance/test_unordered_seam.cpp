@@ -1,23 +1,19 @@
 /**
  * @file test_unordered_seam.cpp
- * @brief The entry points that read the unordered-pair seam.
+ * @brief pdist reads the unordered-pair seam, and cdist does not.
  *
  * ROCS is the only comparison in the library that overrides
- * ``PairwiseComparison::CompareUnordered``, and the ROCS tests elsewhere
- * assert to 1e-6 rather than to the bit, because OEShape promises no
+ * ``Comparison::CompareUnordered``, and the ROCS tests elsewhere assert to
+ * 1e-6 rather than to the bit, because OEShape promises no
  * bit-reproducibility. The double below stands in for it: a directional
  * ``Compare`` over an asymmetric table, and an override that keeps the
  * smaller of the two orientations, exactly as ROCS keeps the better overlay.
  * Routing a reader through the seam is then visible as a different number
- * rather than as a different call, which is what these tests assert --
- * against the storage overload over each of the two matrices, to the bit.
+ * rather than as a different call, which is what these tests assert, to the
+ * bit.
  *
  * Every test here is non-vacuous only because the two matrices disagree, and
  * ``TheTwoMatricesDisagree`` is what establishes that for all of them.
- *
- * ``activity_landscape`` and ``logdet_diversity`` are not tested here because
- * each shares its one read with an entry point that is: ``modelability``'s
- * ``ComparisonSweep`` and ``vendi_score``'s ``ComparisonPairs`` respectively.
  */
 
 #include <gtest/gtest.h>
@@ -28,26 +24,21 @@
 #include <string>
 #include <vector>
 
-#include "oecluster/GateFacts.h"
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterReport.h"
-#include "oecluster/clustering/ClusterTypes.h"
-#include "oecluster/clustering/DiversitySelection.h"
-#include "oecluster/clustering/KNNGraph.h"
-#include "oecluster/clustering/SARCoherence.h"
-#include "oecluster/clustering/SetDiversity.h"
-#include "oecluster/clustering/SphereExclusion.h"
+#include "distance/compare_unordered.h"
+#include "vallis/chem/distance/cdist.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/pdist.h"
+#include "vallis/chem/distance/storage.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
 
 namespace {
 
-constexpr size_t N = 10;
+constexpr std::size_t N = 10;
 
 /// An asymmetric table of distances in (0, 1). Both triangles are needed, so
 /// this is the full n-by-n square; the diagonal is zero.
-double Directed(size_t i, size_t j) {
+double Directed(std::size_t i, std::size_t j) {
     if (i == j) {
         return 0.0;
     }
@@ -55,69 +46,43 @@ double Directed(size_t i, size_t j) {
 }
 
 /// What a caller reading Compare(min, max) sees: the upper triangle only.
-double UpperTriangle(size_t i, size_t j) {
+double UpperTriangle(std::size_t i, std::size_t j) {
     return Directed(std::min(i, j), std::max(i, j));
 }
 
 /// What the seam reports: the better -- here the smaller -- of the two
 /// orientations, as ROCS keeps the better overlay.
-double Unordered(size_t i, size_t j) {
-    return std::min(Directed(i, j), Directed(j, i));
-}
+double Unordered(std::size_t i, std::size_t j) { return std::min(Directed(i, j), Directed(j, i)); }
 
-DenseStorage MakeStorage(double (*value)(size_t, size_t)) {
-    DenseStorage storage(N);
-    for (size_t i = 0; i < N; ++i) {
-        for (size_t j = i + 1; j < N; ++j) {
-            storage.Set(i, j, value(i, j));
-        }
-    }
-    return storage;
-}
-
-/// Directional, and symmetrizing only through the seam. None of the readers
-/// below refuses an unrepeatable comparison, so it declares nothing about
-/// IsRepeatable().
-class DirectionalComparison : public PairwiseComparison {
+/// Directional, without an override of the seam.
+class DirectionalComparison : public Comparison {
 public:
-    double Compare(size_t i, size_t j) override { return Directed(i, j); }
+    double Compare(std::size_t i, std::size_t j) override { return Directed(i, j); }
 
-    GateFacts Facts() const override { return GateFacts(); }
-
-    std::unique_ptr<PairwiseComparison> Clone() const override {
+    std::unique_ptr<Comparison> Clone() const override {
         return std::make_unique<DirectionalComparison>(*this);
     }
 
-    size_t Size() const override { return N; }
+    std::size_t Size() const override { return N; }
     std::string ComparisonName() const override { return "directional"; }
-
-protected:
-    double CompareUnordered(size_t i, size_t j) override {
-        return Unordered(i, j);
-    }
 };
 
-ClusteringResult TwoClusters() {
-    std::vector<ClusterLabel> labels(N, 0);
-    for (size_t i = N / 2; i < N; ++i) {
-        labels[i] = 1;
+/// Directional, and symmetrizing only through the seam.
+class SymmetrizingComparison : public DirectionalComparison {
+public:
+    std::unique_ptr<Comparison> Clone() const override {
+        return std::make_unique<SymmetrizingComparison>(*this);
     }
-    return ClusteringResult(labels, labels_to_clusters(labels));
-}
 
-std::vector<std::string> TwoClasses() {
-    std::vector<std::string> classes(N, "a");
-    for (size_t i = N / 2; i < N; ++i) {
-        classes[i] = "b";
-    }
-    return classes;
-}
+protected:
+    double CompareUnordered(std::size_t i, std::size_t j) override { return Unordered(i, j); }
+};
 
 TEST(UnorderedSeam, TheTwoMatricesDisagree) {
     // Without this the tests below would pass on a build that routed nothing.
-    size_t differing = 0;
-    for (size_t i = 0; i < N; ++i) {
-        for (size_t j = i + 1; j < N; ++j) {
+    std::size_t differing = 0;
+    for (std::size_t i = 0; i < N; ++i) {
+        for (std::size_t j = i + 1; j < N; ++j) {
             if (UpperTriangle(i, j) != Unordered(i, j)) {
                 ++differing;
             }
@@ -128,92 +93,44 @@ TEST(UnorderedSeam, TheTwoMatricesDisagree) {
                                  "on the pairs the tests below rely on";
 }
 
-TEST(UnorderedSeam, ClusterReportReadsTheSeam) {
-    DirectionalComparison comparison;
-    const ClusteringResult result = TwoClusters();
-    const DenseStorage seam = MakeStorage(&Unordered);
-    const DenseStorage direct = MakeStorage(&UpperTriangle);
-
-    const double lazy = cluster_report(result, comparison).silhouette;
-    EXPECT_EQ(lazy, cluster_report(result, seam).silhouette);
-    EXPECT_NE(lazy, cluster_report(result, direct).silhouette);
-}
-
-TEST(UnorderedSeam, ModelabilityReadsTheSeam) {
-    DirectionalComparison comparison;
-    const std::vector<std::string> classes = TwoClasses();
-    const DenseStorage seam = MakeStorage(&Unordered);
-    const DenseStorage direct = MakeStorage(&UpperTriangle);
-
-    const double lazy = modelability(comparison, classes).modi;
-    EXPECT_EQ(lazy, modelability(seam, classes).modi);
-    EXPECT_NE(lazy, modelability(direct, classes).modi);
-}
-
-TEST(UnorderedSeam, MaxMinSelectionReadsTheSeam) {
-    DirectionalComparison comparison;
-    MaxMinOptions options;
-    options.count = 4;
-    const DenseStorage seam = MakeStorage(&Unordered);
-    const DenseStorage direct = MakeStorage(&UpperTriangle);
-
-    const std::vector<size_t> lazy = maxmin_select(comparison, options).indices;
-    EXPECT_EQ(lazy, maxmin_select(seam, options).indices);
-    EXPECT_NE(lazy, maxmin_select(direct, options).indices);
-}
-
-TEST(UnorderedSeam, CirclesReadsTheSeamUnderBothMethods) {
-    DirectionalComparison comparison;
-    const DenseStorage seam = MakeStorage(&Unordered);
-    const DenseStorage direct = MakeStorage(&UpperTriangle);
-    // Both methods, because they read through two different call sites.
-    for (CirclesMethod method : {CirclesMethod::MaxMin, CirclesMethod::Sequential}) {
-        CirclesOptions options;
-        options.method = method;
-        const std::vector<size_t> lazy =
-            circles(comparison, 0.5, options).members;
-        EXPECT_EQ(lazy, circles(seam, 0.5, options).members)
-            << static_cast<int>(method);
-        EXPECT_NE(lazy, circles(direct, 0.5, options).members)
-            << static_cast<int>(method);
+TEST(UnorderedSeam, PDistReadsTheSeam) {
+    SymmetrizingComparison comparison;
+    DenseStorage storage(N);
+    pdist(comparison, storage);
+    std::size_t differing = 0;
+    for (std::size_t i = 0; i < N; ++i) {
+        for (std::size_t j = i + 1; j < N; ++j) {
+            EXPECT_EQ(storage.Get(i, j), Unordered(i, j)) << "pair (" << i << ", " << j << ")";
+            differing += storage.Get(i, j) != UpperTriangle(i, j) ? 1 : 0;
+        }
     }
+    EXPECT_EQ(differing, 21u);
 }
 
-TEST(UnorderedSeam, KNNGraphReadsTheSeam) {
+TEST(UnorderedSeam, CDistKeepsTheDirection) {
+    // Rows are references and columns fits, so the direction is the question.
+    SymmetrizingComparison comparison;
+    constexpr std::size_t N_A = 4;
+    std::vector<double> output(N_A * (N - N_A));
+    cdist(comparison, N_A, output.data());
+    std::size_t differing = 0;
+    for (std::size_t k = 0; k < output.size(); ++k) {
+        const std::size_t i = k / (N - N_A);
+        const std::size_t j = N_A + k % (N - N_A);
+        EXPECT_EQ(output[k], Directed(i, j)) << "pair (" << i << ", " << j << ")";
+        differing += output[k] != Unordered(i, j) ? 1 : 0;
+    }
+    EXPECT_GT(differing, 0u);
+}
+
+TEST(UnorderedSeam, TheAccessorOrdersThePairOfAComparisonWithoutAnOverride) {
+    // The base seam forwards to Compare as it is called, so the accessor's
+    // order is all that makes a directional comparison answer (i, j) and
+    // (j, i) alike.
     DirectionalComparison comparison;
-    KNNGraphOptions options;
-    options.k = 3;
-    const DenseStorage seam = MakeStorage(&Unordered);
-    const DenseStorage direct = MakeStorage(&UpperTriangle);
-
-    const std::vector<double> lazy = knn_graph(comparison, options).Distances();
-    EXPECT_EQ(lazy, knn_graph(seam, options).Distances());
-    EXPECT_NE(lazy, knn_graph(direct, options).Distances());
+    ASSERT_NE(Directed(2, 7), Directed(7, 2));
+    EXPECT_EQ(detail::compare_unordered(comparison, 2, 7), Directed(2, 7));
+    EXPECT_EQ(detail::compare_unordered(comparison, 7, 2), Directed(2, 7));
 }
 
-TEST(UnorderedSeam, SphereExclusionReadsTheSeamAwayFromTheNeighborOrder) {
-    DirectionalComparison comparison;
-    SphereExclusionOptions options;
-    options.distance_threshold = 0.4;
-    options.order = SphereOrder::Input;
-    const DenseStorage seam = MakeStorage(&Unordered);
-    const DenseStorage direct = MakeStorage(&UpperTriangle);
-
-    const std::vector<ClusterLabel> lazy =
-        sphere_exclusion(comparison, options).Labels();
-    EXPECT_EQ(lazy, sphere_exclusion(seam, options).Labels());
-    EXPECT_NE(lazy, sphere_exclusion(direct, options).Labels());
-}
-
-TEST(UnorderedSeam, VendiScoreReadsTheSeam) {
-    DirectionalComparison comparison;
-    VendiOptions options;
-    const DenseStorage seam = MakeStorage(&Unordered);
-    const DenseStorage direct = MakeStorage(&UpperTriangle);
-
-    const double lazy = vendi_score(comparison, options).score;
-    EXPECT_EQ(lazy, vendi_score(seam, options).score);
-    EXPECT_NE(lazy, vendi_score(direct, options).score);
-}
-
-}  // namespace
+} // namespace

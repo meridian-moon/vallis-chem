@@ -1,17 +1,16 @@
 /**
- * @file Subset.h
- * @brief Row-subset gathers over distance storage and fingerprint batches.
+ * @file subset.h
+ * @brief Row-subset gathers over distance storage.
  */
-#ifndef OECLUSTER_SUBSET_H
-#define OECLUSTER_SUBSET_H
+#ifndef VALLIS_DISTANCE_SUBSET_H
+#define VALLIS_DISTANCE_SUBSET_H
 
 #include <cstddef>
 #include <vector>
 
-#include "oecluster/StorageBackend.h"
-#include "oefp/batch.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster {
+namespace vallis::chem::distance {
 
 /**
  * @brief Copy the pairwise distances among selected items into a smaller storage.
@@ -43,25 +42,10 @@ namespace OECluster {
  *     (sparse source), unequal sparse cutoffs, or a sparse destination
  *     that already holds entries (finalized or not).
  */
-void take_pairs(const StorageBackend& source,
-                const std::vector<size_t>& indices,
-                StorageBackend& destination,
-                size_t num_threads = 0,
-                size_t chunk_size = 4096);
+void take_pairs(const StorageBackend& source, const std::vector<std::size_t>& indices,
+                StorageBackend& destination, std::size_t num_threads = 0,
+                std::size_t chunk_size = 4096);
 
-/**
- * @brief Build a batch holding the selected rows of another, in the given order.
- *
- * :param batch: Source batch.
- * :param indices: Distinct row positions in ``[0, batch.Size())``.
- * :returns: A new batch with the source's fingerprint spec and the selected
- *     rows.
- * :raises std::invalid_argument: For empty indices, an index out of range or
- *     a repeated index.
- */
-OEFP::OEFPBatch take_fingerprints(const OEFP::OEFPBatch& batch,
-                                  const std::vector<size_t>& indices);
+} // namespace vallis::chem::distance
 
-}  // namespace OECluster
-
-#endif  // OECLUSTER_SUBSET_H
+#endif // VALLIS_DISTANCE_SUBSET_H

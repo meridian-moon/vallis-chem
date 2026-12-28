@@ -1,20 +1,20 @@
 /**
- * @file StorageBackend.h
+ * @file storage.h
  * @brief Storage backend interface for distance matrices.
  */
 
-#ifndef OECLUSTER_STORAGEBACKEND_H
-#define OECLUSTER_STORAGEBACKEND_H
+#ifndef VALLIS_DISTANCE_STORAGE_H
+#define VALLIS_DISTANCE_STORAGE_H
 
 #include <cstddef>
-#include <string>
-#include <vector>
-#include <unordered_map>
-#include <tuple>
-#include <thread>
 #include <shared_mutex>
+#include <string>
+#include <thread>
+#include <tuple>
+#include <unordered_map>
+#include <vector>
 
-namespace OECluster {
+namespace vallis::chem::distance {
 
 /**
  * @brief Abstract base class for storing pairwise distance matrices.
@@ -41,7 +41,7 @@ public:
      * :raises std::out_of_range: If either index is at or beyond NumSamples().
      * :raises std::invalid_argument: If the indices are in range but equal.
      */
-    virtual void Set(size_t i, size_t j, double value) = 0;
+    virtual void Set(std::size_t i, std::size_t j, double value) = 0;
 
     /**
      * @brief Retrieve a distance value for a pair of items.
@@ -56,21 +56,21 @@ public:
      * :raises std::out_of_range: If either index is at or beyond NumSamples(),
      *     including on the diagonal.
      */
-    virtual double Get(size_t i, size_t j) const = 0;
+    virtual double Get(std::size_t i, std::size_t j) const = 0;
 
     /**
      * @brief Get the number of items in the dataset.
      *
      * :returns: Number of items N.
      */
-    virtual size_t NumSamples() const = 0;
+    virtual std::size_t NumSamples() const = 0;
 
     /**
      * @brief Get the number of pairwise distances stored.
      *
      * :returns: Number of pairs, equal to N * (N - 1) / 2.
      */
-    virtual size_t NumPairs() const = 0;
+    virtual std::size_t NumPairs() const = 0;
 
     /**
      * @brief Get a pointer to the raw distance data.
@@ -123,12 +123,12 @@ public:
      *     or more pair bytes than size_t can address. The message names n and
      *     which of the two limits it crossed.
      */
-    explicit DenseStorage(size_t n);
+    explicit DenseStorage(std::size_t n);
 
-    void Set(size_t i, size_t j, double value) override;
-    double Get(size_t i, size_t j) const override;
-    size_t NumSamples() const override;
-    size_t NumPairs() const override;
+    void Set(std::size_t i, std::size_t j, double value) override;
+    double Get(std::size_t i, std::size_t j) const override;
+    std::size_t NumSamples() const override;
+    std::size_t NumPairs() const override;
     double* Data() override;
     const double* Data() const override;
 
@@ -141,10 +141,10 @@ private:
      * :param j: Index of second item (must be greater than i).
      * :returns: Condensed index in the range [0, n*(n-1)/2).
      */
-    static size_t CondensedIndex(size_t n, size_t i, size_t j);
+    static std::size_t CondensedIndex(std::size_t n, std::size_t i, std::size_t j);
 
-    size_t n_;                    ///< Number of items
-    std::vector<double> data_;    ///< Condensed distance array
+    std::size_t n_;            ///< Number of items
+    std::vector<double> data_; ///< Condensed distance array
 };
 
 /**
@@ -179,19 +179,19 @@ public:
      *     more pair bytes than size_t can address, or more bytes than this
      *     platform's file size limit. The message names n and which limit it
      *     crossed, and the refusal happens before the file is created.
-     * :raises std::runtime_error: If opening, sizing or mapping the file
+     * :raises StorageError: If opening, sizing or mapping the file
      *     fails. The message names the path and the operating system's error.
      */
-    MMapStorage(const std::string& path, size_t n);
+    MMapStorage(const std::string& path, std::size_t n);
     ~MMapStorage() override;
 
     MMapStorage(const MMapStorage&) = delete;
     MMapStorage& operator=(const MMapStorage&) = delete;
 
-    void Set(size_t i, size_t j, double value) override;
-    double Get(size_t i, size_t j) const override;
-    size_t NumSamples() const override;
-    size_t NumPairs() const override;
+    void Set(std::size_t i, std::size_t j, double value) override;
+    double Get(std::size_t i, std::size_t j) const override;
+    std::size_t NumSamples() const override;
+    std::size_t NumPairs() const override;
     double* Data() override;
     const double* Data() const override;
 
@@ -204,21 +204,21 @@ private:
      * :param j: Index of second item (must be greater than i).
      * :returns: Condensed index in the range [0, n*(n-1)/2).
      */
-    static size_t CondensedIndex(size_t n, size_t i, size_t j);
+    static std::size_t CondensedIndex(std::size_t n, std::size_t i, std::size_t j);
 
-    size_t n_;              ///< Number of items
-    size_t num_pairs_;      ///< Number of pairs
-    size_t file_size_;      ///< Size of the mapped file in bytes
+    std::size_t n_;         ///< Number of items
+    std::size_t num_pairs_; ///< Number of pairs
+    std::size_t file_size_; ///< Size of the mapped file in bytes
     std::string path_;      ///< File path
 #ifdef _WIN32
     // HANDLE is void* in <windows.h>; use void* here so public consumers of
     // this header don't need to pull in <windows.h>.
-    void* file_handle_;     ///< Win32 file HANDLE
-    void* mapping_handle_;  ///< Win32 file-mapping HANDLE
+    void* file_handle_;              ///< Win32 file HANDLE
+    void* mapping_handle_ = nullptr; ///< Win32 file-mapping HANDLE
 #else
-    int fd_;                ///< File descriptor
+    int fd_ = -1; ///< File descriptor
 #endif
-    double* data_;          ///< Pointer to mapped memory
+    double* data_ = nullptr; ///< Pointer to mapped memory
 };
 
 /**
@@ -249,13 +249,13 @@ public:
      *     represent: the condensed index arithmetic forms that product. The
      *     message names n.
      */
-    SparseStorage(size_t n, double cutoff);
+    SparseStorage(std::size_t n, double cutoff);
     ~SparseStorage() override = default;
 
-    void Set(size_t i, size_t j, double value) override;
-    double Get(size_t i, size_t j) const override;
-    size_t NumSamples() const override;
-    size_t NumPairs() const override;
+    void Set(std::size_t i, std::size_t j, double value) override;
+    double Get(std::size_t i, std::size_t j) const override;
+    std::size_t NumSamples() const override;
+    std::size_t NumPairs() const override;
 
     /**
      * @brief Return the maximum distance retained by this sparse storage.
@@ -273,7 +273,7 @@ public:
      *
      * :returns: Vector of tuples (i, j, value) for all stored distances.
      */
-    const std::vector<std::tuple<size_t, size_t, double>>& Entries() const;
+    const std::vector<std::tuple<std::size_t, std::size_t, double>>& Entries() const;
 
 private:
     /**
@@ -284,21 +284,21 @@ private:
      * :param j: Index of second item (must be greater than i).
      * :returns: Condensed index in the range [0, n*(n-1)/2).
      */
-    static size_t CondensedIndex(size_t n, size_t i, size_t j);
+    static std::size_t CondensedIndex(std::size_t n, std::size_t i, std::size_t j);
 
-    size_t n_;                ///< Number of items
-    double cutoff_;           ///< Maximum distance value to store
+    std::size_t n_; ///< Number of items
+    double cutoff_; ///< Maximum distance value to store
 
     /// Per-thread buffers for concurrent Set() calls
     std::shared_mutex buffers_mutex_;
-    std::unordered_map<std::thread::id,
-                       std::vector<std::tuple<size_t, size_t, double>>> thread_buffers_;
+    std::unordered_map<std::thread::id, std::vector<std::tuple<std::size_t, std::size_t, double>>>
+        thread_buffers_;
 
     /// Merged results after Finalize()
-    std::vector<std::tuple<size_t, size_t, double>> merged_entries_;
-    std::unordered_map<size_t, double> lookup_;  ///< condensed index -> value
+    std::vector<std::tuple<std::size_t, std::size_t, double>> merged_entries_;
+    std::unordered_map<std::size_t, double> lookup_; ///< condensed index -> value
 };
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_STORAGEBACKEND_H
+#endif // VALLIS_DISTANCE_STORAGE_H

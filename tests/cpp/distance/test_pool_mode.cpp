@@ -5,29 +5,26 @@
 
 #include <gtest/gtest.h>
 
+#include <oesystem.h>
+
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
 #include <thread>
 #include <type_traits>
-#include <vector>
 
-#include <oechem.h>
-#include <oesystem.h>
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/detail/pool_mode.h"
 
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/PoolMode.h"
-#include "oecluster/comparisons/DescriptorComparison.h"
-#include "oecluster/comparisons/FingerprintComparison.h"
+using vallis::chem::distance::detail::callbacks_on_calling_thread;
+using vallis::chem::distance::detail::CallerPoolModeScope;
+using vallis::chem::distance::detail::effective_pool_mode;
+using vallis::chem::distance::detail::pool_is_thread_safe;
+using vallis::chem::distance::detail::resolve_pool_mode;
+using vallis::chem::distance::detail::safe_worker_count;
 
-#include "../../src/DescriptorBuild.h"
-
-using OECluster::callbacks_on_calling_thread;
-using OECluster::CallerPoolModeScope;
-using OECluster::effective_pool_mode;
-using OECluster::pool_is_thread_safe;
-using OECluster::resolve_pool_mode;
-using OECluster::safe_worker_count;
+using vallis::chem::distance::Comparison;
 
 namespace {
 
@@ -35,14 +32,14 @@ const unsigned int SAFE = OESystem::OEMemPoolMode::Default;
 const unsigned int UNSAFE = OESystem::OEMemPoolMode::UnboundedCache;
 
 /// A comparison that answers RunsOpenEyeCode as told.
-class FixedComparison : public OECluster::PairwiseComparison {
+class FixedComparison : public Comparison {
 public:
     explicit FixedComparison(bool runs_openeye) : runs_openeye_(runs_openeye) {}
-    double Compare(size_t, size_t) override { return 0.0; }
-    std::unique_ptr<PairwiseComparison> Clone() const override {
+    double Compare(std::size_t, std::size_t) override { return 0.0; }
+    std::unique_ptr<Comparison> Clone() const override {
         return std::make_unique<FixedComparison>(*this);
     }
-    size_t Size() const override { return 2; }
+    std::size_t Size() const override { return 2; }
     std::string ComparisonName() const override { return "fixed"; }
     bool RunsOpenEyeCode() const override { return runs_openeye_; }
 
@@ -51,13 +48,13 @@ private:
 };
 
 /// A comparison that does not override RunsOpenEyeCode.
-class SilentComparison : public OECluster::PairwiseComparison {
+class SilentComparison : public Comparison {
 public:
-    double Compare(size_t, size_t) override { return 0.0; }
-    std::unique_ptr<PairwiseComparison> Clone() const override {
+    double Compare(std::size_t, std::size_t) override { return 0.0; }
+    std::unique_ptr<Comparison> Clone() const override {
         return std::make_unique<SilentComparison>(*this);
     }
-    size_t Size() const override { return 2; }
+    std::size_t Size() const override { return 2; }
     std::string ComparisonName() const override { return "silent"; }
 };
 
@@ -67,7 +64,7 @@ template <typename T>
 struct plain_new_compiles<T, std::void_t<decltype(new T(std::optional<unsigned int>{}))>>
     : std::true_type {};
 
-}  // namespace
+} // namespace
 
 static_assert(!std::is_copy_constructible_v<CallerPoolModeScope>);
 static_assert(!std::is_move_constructible_v<CallerPoolModeScope>);
@@ -112,8 +109,8 @@ TEST(PoolModeTest, RecognizesOnlyTheThreadSafeModes) {
 TEST(PoolModeTest, EveryCombinationOfTheModeBitsIsClassifiedByItsSafeBits) {
     // The six documented bits: Mutexed 1, ThreadLocal 2, BoundedCache 4,
     // UnboundedCache 8, System 16, Spinlocked 32.
-    const unsigned int safe_bits = OESystem::OEMemPoolMode::Mutexed |
-                                   OESystem::OEMemPoolMode::ThreadLocal;
+    const unsigned int safe_bits =
+        OESystem::OEMemPoolMode::Mutexed | OESystem::OEMemPoolMode::ThreadLocal;
     for (unsigned int mode = 0; mode < 64u; ++mode) {
         SCOPED_TRACE(testing::Message() << "mode = " << mode);
         EXPECT_EQ(pool_is_thread_safe(mode), (mode & safe_bits) != 0u);
@@ -183,7 +180,7 @@ TEST(PoolModeTest, ResolvePrefersTheCallerModeThenTheEffectiveOne) {
 TEST(PoolModeTest, SafeWorkerCountCapsOnlyOpenEyeWorkUnderAnUnsafeMode) {
     const FixedComparison openeye(true);
     const FixedComparison plain(false);
-    for (const size_t requested : {size_t{0}, size_t{1}, size_t{8}}) {
+    for (const std::size_t requested : {std::size_t{0}, std::size_t{1}, std::size_t{8}}) {
         SCOPED_TRACE(testing::Message() << "requested = " << requested);
         {
             CallerPoolModeScope scope(SAFE);
@@ -200,46 +197,4 @@ TEST(PoolModeTest, SafeWorkerCountCapsOnlyOpenEyeWorkUnderAnUnsafeMode) {
 
 TEST(PoolModeTest, AComparisonIsAssumedToRunOpenEyeCode) {
     EXPECT_TRUE(SilentComparison().RunsOpenEyeCode());
-}
-
-TEST(PoolModeTest, FingerprintAndDescriptorScoringRunNoOpenEyeCode) {
-    std::vector<OEChem::OEGraphMol> owned(2);
-    OEChem::OESmilesToMol(owned[0], "c1ccccc1");
-    OEChem::OESmilesToMol(owned[1], "Cc1ccccc1");
-    // OEGraphMol reaches OEMolBase through a conversion, not inheritance, as
-    // test_descriptor_comparison.cpp:155 spells it.
-    std::vector<OEChem::OEMolBase*> mols = {
-        &static_cast<OEChem::OEMolBase&>(owned[0]),
-        &static_cast<OEChem::OEMolBase&>(owned[1])};
-
-    const OECluster::FingerprintComparison fingerprint(mols);
-    EXPECT_FALSE(fingerprint.RunsOpenEyeCode());
-
-    OECluster::DescriptorOptions options;
-    options.metric = "euclidean";
-    const OECluster::DescriptorComparison descriptor(mols, options);
-    EXPECT_FALSE(descriptor.RunsOpenEyeCode());
-}
-
-TEST(PoolModeTest, DescriptorRowsAreTheSameUnderAnUnsafePool) {
-    std::vector<OEChem::OEGraphMol> owned(4);
-    const char* smiles[] = {"c1ccccc1", "Cc1ccccc1", "CCO", "c1ccncc1"};
-    std::vector<const OEChem::OEMolBase*> inputs;
-    for (size_t i = 0; i < owned.size(); ++i) {
-        OEChem::OESmilesToMol(owned[i], smiles[i]);
-        inputs.push_back(&static_cast<const OEChem::OEMolBase&>(owned[i]));
-    }
-    const auto calculator = OECluster::make_descriptor_calculator({"openeye"});
-    const auto selection = OEFP::DescriptorSelection::Names({"MolecularWeight"});
-    const OEFP::DescriptorNumericMatrix parallel =
-        calculator->CalculateBatch(inputs).ToNumericMatrix(selection);
-
-    CallerPoolModeScope scope(UNSAFE);
-    const OEFP::DescriptorNumericMatrix serial =
-        OECluster::detail::calculate_descriptor_batch(*calculator, inputs)
-            .ToNumericMatrix(selection);
-
-    EXPECT_EQ(serial.rows, inputs.size());
-    EXPECT_EQ(serial.values, parallel.values);
-    EXPECT_EQ(serial.validity, parallel.validity);
 }

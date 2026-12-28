@@ -1,9 +1,21 @@
 add_executable(vallis_chem_distance_tests
+    test_cdist.cpp
+    test_condensed_index.cpp
+    test_facts.cpp
+    test_matrix.cpp
+    test_pdist.cpp
+    test_pool_mode.cpp
+    test_storage.cpp
+    test_subset.cpp
     test_thread_pool.cpp
+    test_umbrella_header.cpp
+    test_unordered_seam.cpp
+    test_worker_gate.cpp
 )
 
-# test_thread_pool.cpp tests src/detail/thread_pool.h, which is not part of the
-# public headers.
+# test_thread_pool.cpp tests src/detail/thread_pool.h, and test_storage.cpp and
+# test_unordered_seam.cpp include headers of src/distance; none of them is part
+# of the public headers.
 target_include_directories(vallis_chem_distance_tests
     PRIVATE
         ${PROJECT_SOURCE_DIR}/src

@@ -1,17 +1,20 @@
 #include <gtest/gtest.h>
-#include "oecluster/CondensedIndex.h"
-#include "oecluster/Error.h"
 
-using namespace OECluster;
+#include <cstddef>
+
+#include "vallis/chem/distance/condensed_index.h"
+#include "vallis/chem/distance/error.h"
+
+using namespace vallis::chem::distance;
 
 TEST(CondensedIndexTest, RoundTripsEveryPair) {
-    for (size_t n : {2, 3, 5, 7, 12, 64, 200}) {
-        size_t expected_index = 0;
-        for (size_t i = 0; i < n; ++i) {
-            for (size_t j = i + 1; j < n; ++j) {
+    for (std::size_t n : {2, 3, 5, 7, 12, 64, 200}) {
+        std::size_t expected_index = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t j = i + 1; j < n; ++j) {
                 EXPECT_EQ(pair_to_condensed(i, j, n), expected_index) << "n=" << n;
-                size_t decoded_i = 0;
-                size_t decoded_j = 0;
+                std::size_t decoded_i = 0;
+                std::size_t decoded_j = 0;
                 condensed_to_pair(expected_index, n, decoded_i, decoded_j);
                 EXPECT_EQ(decoded_i, i) << "n=" << n;
                 EXPECT_EQ(decoded_j, j) << "n=" << n;
@@ -27,8 +30,8 @@ TEST(CondensedIndexTest, PairOrderDoesNotMatter) {
 }
 
 TEST(CondensedIndexTest, RejectsOutOfRangeIndex) {
-    size_t i = 0;
-    size_t j = 0;
+    std::size_t i = 0;
+    std::size_t j = 0;
     EXPECT_THROW(condensed_to_pair(10, 5, i, j), ComparisonError);
 }
 
@@ -46,8 +49,8 @@ TEST(CondensedIndexTest, RejectsIndexNotBelowN) {
 }
 
 TEST(CondensedIndexTest, RejectsEveryIndexAtDegenerateSizes) {
-    size_t i = 0;
-    size_t j = 0;
+    std::size_t i = 0;
+    std::size_t j = 0;
     EXPECT_THROW(condensed_to_pair(0, 0, i, j), ComparisonError);
     EXPECT_THROW(condensed_to_pair(0, 1, i, j), ComparisonError);
     EXPECT_THROW(pair_to_condensed(0, 1, 1), ComparisonError);
@@ -56,10 +59,10 @@ TEST(CondensedIndexTest, RejectsEveryIndexAtDegenerateSizes) {
 // The offsets a row-boundary bug is most likely to land on: the first and last
 // pair overall, and the pairs straddling the seam between two rows.
 TEST(CondensedIndexTest, DecodesRowBoundaryOffsets) {
-    const size_t n = 6;
-    const size_t last = n * (n - 1) / 2 - 1;
-    size_t i = 0;
-    size_t j = 0;
+    const std::size_t n = 6;
+    const std::size_t last = n * (n - 1) / 2 - 1;
+    std::size_t i = 0;
+    std::size_t j = 0;
 
     condensed_to_pair(0, n, i, j);
     EXPECT_EQ(i, 0u);

@@ -1,37 +1,46 @@
 /**
- * @file DistanceMatrix.h
- * @brief Distance matrix container and operations.
+ * @file matrix.h
+ * @brief Matrix of the distances among one set of items.
  */
 
-#ifndef OECLUSTER_DISTANCEMATRIX_H
-#define OECLUSTER_DISTANCEMATRIX_H
+#ifndef VALLIS_DISTANCE_MATRIX_H
+#define VALLIS_DISTANCE_MATRIX_H
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
 
-namespace OECluster {
+#include "vallis/chem/distance/facts.h"
+
+namespace vallis::chem::distance {
 
 class StorageBackend;
 
 /**
  * @brief Container for a distance matrix with metadata.
  *
- * Wraps a StorageBackend and associates it with a comparison name and
- * optional item labels.
+ * Wraps a StorageBackend and associates it with a comparison name, optional
+ * item labels, the comparison's parameters and what is known about the values.
  */
-class DistanceMatrix {
+class Matrix {
 public:
     /**
-     * @brief Construct a DistanceMatrix.
+     * @brief Construct a Matrix.
      *
-     * :param storage: Owned storage backend containing the distances.
+     * :param storage: Storage backend containing the distances. It is shared:
+     *     whoever else holds the pointer, such as a view of its values, keeps
+     *     it alive after the matrix is gone.
      * :param comparison_name: Name of the comparison used to compute distances.
      * :param labels: Optional labels for each item.
+     * :param params_json: The comparison's parameters as a JSON object. It is
+     *     kept as it is given, without being parsed.
+     * :param facts: What is known about the values.
+     * :raises std::invalid_argument: If ``storage`` is null.
      */
-    DistanceMatrix(std::unique_ptr<StorageBackend> storage,
-                   std::string comparison_name,
-                   std::vector<std::string> labels = {});
+    Matrix(std::shared_ptr<StorageBackend> storage, std::string comparison_name,
+           std::vector<std::string> labels = {}, std::string params_json = "{}",
+           MatrixFacts facts = {});
 
     /**
      * @brief Access the underlying storage backend.
@@ -48,6 +57,13 @@ public:
     const StorageBackend& Storage() const;
 
     /**
+     * @brief Get the owner of the underlying storage backend.
+     *
+     * :returns: The shared pointer the matrix holds; never null.
+     */
+    const std::shared_ptr<StorageBackend>& SharedStorage() const;
+
+    /**
      * @brief Get the comparison name.
      *
      * :returns: Name of the comparison.
@@ -62,25 +78,48 @@ public:
     const std::vector<std::string>& Labels() const;
 
     /**
+     * @brief Get the comparison's parameters.
+     *
+     * :returns: The JSON object given to the constructor.
+     */
+    const std::string& ParamsJson() const;
+
+    /**
+     * @brief Get what is known about the values.
+     *
+     * :returns: The facts.
+     */
+    const MatrixFacts& Facts() const;
+
+    /**
+     * @brief Replace what is known about the values.
+     *
+     * :param facts: The new facts.
+     */
+    void SetFacts(const MatrixFacts& facts);
+
+    /**
      * @brief Get the number of items.
      *
      * :returns: Number of items N.
      */
-    size_t NumSamples() const;
+    std::size_t NumSamples() const;
 
     /**
      * @brief Get the number of pairwise distances.
      *
      * :returns: Number of pairs N*(N-1)/2.
      */
-    size_t NumPairs() const;
+    std::size_t NumPairs() const;
 
 private:
-    std::unique_ptr<StorageBackend> storage_;
+    std::shared_ptr<StorageBackend> storage_;
     std::string comparison_name_;
     std::vector<std::string> labels_;
+    std::string params_json_;
+    MatrixFacts facts_;
 };
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_DISTANCEMATRIX_H
+#endif // VALLIS_DISTANCE_MATRIX_H

@@ -1,24 +1,24 @@
 /**
- * @file StorageOverflow.h
+ * @file storage_overflow.h
  * @brief Buffer-length arithmetic shared by the contiguous storage backends.
  *
  * Private to the storage implementation: not installed, not exposed through SWIG.
  *
  * Declaring the helper here gives it external linkage, which it did not have
- * while it sat in an anonymous namespace in StorageBackend.cpp. That is the
+ * while it sat in an anonymous namespace in storage.cpp. That is the
  * trade being made rather than an oversight: the arithmetic below decides
  * whether a sample count is representable, the counts that exercise it are
  * ones no test can afford to allocate, and reaching it from the test suite is
- * what makes them affordable. DescriptorBuild.h declares its private helpers
+ * what makes them affordable. descriptor_build.h declares its private helpers
  * the same way, and one shared pattern is worth more than one fewer symbol.
  */
 
-#ifndef OECLUSTER_STORAGEOVERFLOW_H
-#define OECLUSTER_STORAGEOVERFLOW_H
+#ifndef VALLIS_DISTANCE_SRC_STORAGE_OVERFLOW_H
+#define VALLIS_DISTANCE_SRC_STORAGE_OVERFLOW_H
 
 #include <cstddef>
 
-namespace OECluster {
+namespace vallis::chem::distance::detail {
 
 /**
  * @brief Pair count for n items, refusing a count whose buffer cannot be sized.
@@ -41,7 +41,7 @@ namespace OECluster {
  * :raises std::overflow_error: If that pair count, or the byte count it
  *     implies, exceeds what size_t can represent.
  */
-size_t checked_pair_count(size_t n, const char* backend);
+std::size_t checked_pair_count(std::size_t n, const char* backend);
 
 /**
  * @brief Refuse a sample count too large for the condensed index arithmetic.
@@ -59,8 +59,8 @@ size_t checked_pair_count(size_t n, const char* backend);
  * :raises std::overflow_error: If n * (n - 1) exceeds what size_t can
  *     represent.
  */
-void check_condensed_product(size_t n, const char* backend);
+void check_condensed_product(std::size_t n, const char* backend);
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance::detail
 
-#endif  // OECLUSTER_STORAGEOVERFLOW_H
+#endif // VALLIS_DISTANCE_SRC_STORAGE_OVERFLOW_H

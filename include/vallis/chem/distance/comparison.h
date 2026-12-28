@@ -1,35 +1,36 @@
 /**
- * @file PairwiseComparison.h
+ * @file comparison.h
  * @brief Pairwise comparison interface.
  */
 
-#ifndef OECLUSTER_PAIRWISECOMPARISON_H
-#define OECLUSTER_PAIRWISECOMPARISON_H
+#ifndef VALLIS_DISTANCE_COMPARISON_H
+#define VALLIS_DISTANCE_COMPARISON_H
 
 #include <cstddef>
 #include <memory>
 #include <string>
-#include "oecluster/GateFacts.h"
 
-namespace OECluster {
+#include "vallis/chem/distance/facts.h"
+
+namespace vallis::chem::distance {
 
 struct CDistOptions;
 struct PDistOptions;
 class StorageBackend;
-class PairwiseComparison;
+class Comparison;
 
 #ifndef SWIG
 namespace detail {
 /// Declared here so the class below can name it a friend, and documented in
-/// src/CompareUnordered.h, which is where its contract is written.
+/// src/distance/compare_unordered.h, which is where its contract is written.
 ///
-/// Hidden from SWIG, and not merely for tidiness: measured on 2026-10-16 with
-/// the guard removed, SWIG flattens the namespace and generates
-/// ``oecluster.compare_unordered``, a public Python function that reaches the
-/// protected seam on any comparison. The guard is what keeps the bindings
-/// from offering a second way to compare two items.
-double compare_unordered(PairwiseComparison& comparison, size_t i, size_t j);
-}  // namespace detail
+/// Hidden from SWIG, and not merely for tidiness: without the guard SWIG
+/// flattens the namespace and generates a public Python function
+/// ``compare_unordered`` that reaches the protected seam on any comparison.
+/// The guard is what keeps the bindings from offering a second way to compare
+/// two items.
+double compare_unordered(Comparison& comparison, std::size_t i, std::size_t j);
+} // namespace detail
 #endif
 
 /**
@@ -39,9 +40,9 @@ double compare_unordered(PairwiseComparison& comparison, size_t i, size_t j);
  * items. They must be cloneable so each worker thread can evaluate pairs
  * without synchronizing scorer internals.
  */
-class PairwiseComparison {
+class Comparison {
 public:
-    virtual ~PairwiseComparison() = default;
+    virtual ~Comparison() = default;
 
     /**
      * @brief Compare items i and j.
@@ -57,27 +58,27 @@ public:
      * :param j: Index of second item.
      * :returns: Comparison value between items i and j.
      */
-    virtual double Compare(size_t i, size_t j) = 0;
+    virtual double Compare(std::size_t i, std::size_t j) = 0;
 
     /**
      * @brief Report the metric facts the capability gate checks.
      *
-     * The base implementation reports ``Capability::Unknown`` for all three
+     * The base implementation reports ``Capability::UNKNOWN`` for all three
      * capability facts -- ``is_distance``, ``zero_self`` and ``triangle`` --
-     * and ``DataIntegrity::Complete``. Subclasses that can prove a
+     * and ``DataIntegrity::COMPLETE``. Subclasses that can prove a
      * property should override this; the gate reads facts off the comparison
      * object rather than off the Python builder so that directly constructed
      * objects cannot bypass it.
      *
      * :returns: The facts describing this comparison's scores.
      */
-    virtual GateFacts Facts() const { return GateFacts(); }
+    virtual distance::Facts Facts() const { return {}; }
 
     /**
      * @brief Whether any scoring entry point runs OpenEye code: ``Compare``,
      * the protected ``CompareUnordered`` seam, ``TryPDist`` or ``TryCDist``.
      *
-     * safe_worker_count() (``oecluster/PoolMode.h``) reads this to decide
+     * safe_worker_count() (``distance/detail/pool_mode.h``) reads this to decide
      * whether an unsafe OpenEye memory-pool mode must keep this comparison's
      * scoring on one thread. The default is ``true``, so a comparison that
      * says nothing is treated as unsafe. It describes scoring only: building
@@ -153,7 +154,7 @@ public:
      * :param options: Cross-distance computation options.
      * :returns: ``true`` when the implementation handled the computation.
      */
-    virtual bool TryCDist(size_t n_a, double* output, const CDistOptions& options) {
+    virtual bool TryCDist(std::size_t n_a, double* output, const CDistOptions& options) {
         (void)n_a;
         (void)output;
         (void)options;
@@ -165,14 +166,14 @@ public:
      *
      * :returns: A new comparison instance that can be used independently.
      */
-    virtual std::unique_ptr<PairwiseComparison> Clone() const = 0;
+    virtual std::unique_ptr<Comparison> Clone() const = 0;
 
     /**
      * @brief Number of items loaded into this comparison.
      *
      * :returns: Number of items.
      */
-    virtual size_t Size() const = 0;
+    virtual std::size_t Size() const = 0;
 
     /**
      * @brief Human-readable comparison name.
@@ -194,13 +195,13 @@ protected:
      * has to deal with that too. ``ROCSComparison`` is both, and does both.
      *
      * ``pdist`` fills its single triangle through here, and so does every
-     * other reader of a symmetric distance -- ``cluster_report``,
+     * other reader of a symmetric distance -- in ``cluster``, ``report``,
      * ``activity_landscape``, ``modelability``, ``maxmin_select``, ``circles``,
      * ``knn_graph``, ``sphere_exclusion`` away from the neighbor order,
      * ``vendi_score`` and ``logdet_diversity`` -- so that the lazy route and a
      * matrix from ``pdist`` answer with the same number. The paths that still
      * read ``Compare(min(i, j), max(i, j))`` instead are the ones that refuse
-     * ROCS outright; ``src/clustering/DiversityValidation.h`` is where that
+     * ROCS outright; ``src/cluster/diversity_validation.h`` is where that
      * refusal and the consequence of lifting it are recorded.
      *
      * It is protected because it is not a second public way to compare two
@@ -210,27 +211,20 @@ protected:
      * ascending index order -- that, and not this default, is what makes the
      * unoverridden forward to ``Compare`` a function of the unordered pair.
      */
-    virtual double CompareUnordered(size_t i, size_t j) { return Compare(i, j); }
+    virtual double CompareUnordered(std::size_t i, std::size_t j) { return Compare(i, j); }
 
 #ifndef SWIG
     /// The one friend, and the reason the accessor exists: every caller of
     /// the seam is a free function rather than a member, so without a shared
-    /// accessor each would need a friend declaration of its own. ``pdist``
-    /// had one until 2026-10-16 and no longer does; it goes through the
-    /// accessor like everything else.
+    /// accessor each would need a friend declaration of its own.
     ///
     /// Guarded for the reason given on the declaration above, and the guard
     /// has to cover this line too: the friend names ``detail::`` and will not
-    /// compile where that declaration is hidden. A second, smaller reason
-    /// retired with the ``friend void pdist`` this replaces -- measured on
-    /// 2026-10-15, SWIG matched that declaration to the ``pdist`` it already
-    /// wraps and attached the comment above it to the generated
-    /// ``oecluster.pdist`` as that function's Python docstring.
-    friend double detail::compare_unordered(PairwiseComparison& comparison,
-                                            size_t i, size_t j);
+    /// compile where that declaration is hidden.
+    friend double detail::compare_unordered(Comparison& comparison, std::size_t i, std::size_t j);
 #endif
 };
 
-}  // namespace OECluster
+} // namespace vallis::chem::distance
 
-#endif  // OECLUSTER_PAIRWISECOMPARISON_H
+#endif // VALLIS_DISTANCE_COMPARISON_H
