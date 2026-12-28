@@ -161,7 +161,9 @@ private:
 /// ``heavy_atom_delta`` and ``heavy_bond_delta`` (int64) and
 /// ``environment_smirks`` (large_list of struct ``radius`` int64, ``smirks``
 /// large_string), then ``<property>_delta`` (double) for each delta property.
-/// The stream owns copies of the values.
+/// A delta property named ``heavy_atom`` or ``heavy_bond`` replaces that pair
+/// column in its place, as setting the key on the row's dict does. The stream
+/// owns copies of the values.
 ///
 /// \param pairs Pairs to export.
 /// \param delta_properties Properties whose target-minus-source delta each row adds.

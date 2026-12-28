@@ -117,6 +117,45 @@ TEST(Arrow, PairQueryAddsItsDeltaColumns) {
     EXPECT_EQ(table.rows, static_cast<std::int64_t>(query.Size()));
 }
 
+// to_dicts() sets "<property>_delta" on the pair's dict, so a property named
+// heavy_atom or heavy_bond replaces that pair column's value in its place, as
+// in oemmpa; the stream must have the same single column.
+TEST(Arrow, PairDeltaNamedAsAPairColumnReplacesIt) {
+    for (const std::string property : {"heavy_atom", "heavy_bond"}) {
+        SCOPED_TRACE(property);
+        Analyzer analyzer;
+        const std::vector<std::pair<const char*, const char*>> molecules = {
+            {"Cc1ccccc1", "toluene"}, {"Oc1ccccc1", "phenol"}, {"Nc1ccccc1", "aniline"}};
+        double value = 1.0;
+        for (const auto& [smiles, id] : molecules) {
+            analyzer.AddMolecule(smiles, id);
+            analyzer.AddProperty(id, property, value);
+            value += 0.5;
+        }
+        analyzer.Analyze();
+        const PairQuery query = analyzer.QueryPairs().WithDelta(property);
+        ASSERT_GT(query.Size(), 0U);
+
+        ArrowStreamReader reader(query.ToArrow());
+        const ArrowSchema& schema = reader.Schema();
+        std::vector<std::string> names;
+        for (std::int64_t i = 0; i < schema.n_children; ++i) {
+            names.emplace_back(schema.children[i]->name);
+        }
+        EXPECT_EQ(names, PairColumns());
+        const std::size_t column = property == "heavy_atom" ? 7 : 8;
+        EXPECT_STREQ(schema.children[column]->format, "g");
+
+        ArrowArrayHolder batch;
+        ASSERT_TRUE(reader.Next(batch));
+        ASSERT_EQ(batch.array.n_children, static_cast<std::int64_t>(PairColumns().size()));
+        const auto* deltas = static_cast<const double*>(batch.array.children[column]->buffers[1]);
+        for (std::size_t row = 0; row < query.Size(); ++row) {
+            EXPECT_DOUBLE_EQ(deltas[row], query.Get(row).GetPropertyDelta(property));
+        }
+    }
+}
+
 TEST(Arrow, EmptyListsExportTheirColumns) {
     const Table pairs = ReadTable(to_arrow(std::vector<MatchedPair>{}));
     EXPECT_EQ(pairs.names, PairColumns());

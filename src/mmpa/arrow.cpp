@@ -19,6 +19,7 @@
 #include "vallis/chem/mmpa/transform_application.h"
 #include "vallis/chem/mmpa/transform_query.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -235,7 +236,18 @@ private:
         node.children = std::move(children);
         node.null_count = validity.Nulls();
         node.nullable = nullable;
-        columns_.push_back(std::move(node));
+        // The columns are a to_dicts() row's keys, and setting a key a dict
+        // has already keeps its place and replaces its value: a delta property
+        // named heavy_atom gives heavy_atom_delta, a pair column. The replaced
+        // column's storage stays owned until the stream is released.
+        const auto existing = std::find_if(
+            columns_.begin(), columns_.end(),
+            [&node](const ArrowExportNode& column) { return column.name == node.name; });
+        if (existing != columns_.end()) {
+            *existing = std::move(node);
+        } else {
+            columns_.push_back(std::move(node));
+        }
         if (validity.Bits()) {
             owners_.push_back(validity.Bits());
         }

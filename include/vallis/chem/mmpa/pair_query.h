@@ -99,8 +99,9 @@ public:
     /// \brief Export the selected pairs as an Arrow C stream of one record batch.
     ///
     /// The columns are those of ``to_arrow`` over the pairs, with a
-    /// ``<property>_delta`` column for each of GetDeltaProperties(). The pairs
-    /// are read in place, not copied first.
+    /// ``<property>_delta`` column for each of GetDeltaProperties(), which
+    /// replaces a pair column of the same name in its place. The pairs are
+    /// read in place, not copied first.
     ///
     /// \returns The stream, which owns copies of the values.
     /// \throws std::invalid_argument When a delta property name is not valid UTF-8.

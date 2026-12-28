@@ -211,6 +211,30 @@ def test_query_export_has_delta_columns(analyzer):
     assert "pIC50_delta" not in pyarrow.table(analyzer.query_pairs()).column_names
 
 
+@pytest.mark.parametrize("prop", ["heavy_atom", "heavy_bond"])
+def test_delta_named_as_a_pair_column_replaces_it(prop):
+    # oemmpa's to_dicts() sets <property>_delta on the pair's dict, so this
+    # delta takes the pair column's place and value; every export must agree.
+    analyzer = mmpa.Analyzer()
+    for k, smiles in enumerate(("Cc1ccccc1", "Oc1ccccc1", "Nc1ccccc1", "CCc1ccccc1")):
+        analyzer.add_molecule(smiles, id=f"m{k}")
+        analyzer.add_property(f"m{k}", prop, 1.0 + 0.5 * k)
+    analyzer.analyze()
+    query = analyzer.query_pairs().with_delta(prop)
+    keys = list(query.to_dicts()[0])
+    assert keys == list(EMPTY["MatchedPairList"][1])
+
+    table = pyarrow.table(query)
+    assert table.column_names == keys
+    assert table.schema.field(f"{prop}_delta").type == pyarrow.float64()
+    assert table.to_pylist() == query.to_dicts()
+    assert list(query.to_dataframe().columns) == keys
+    empty = query.where_constant_matches("[U]")
+    assert pyarrow.table(empty).column_names == keys
+    pytest.importorskip("polars")
+    assert query.to_dataframe(library="polars").columns == keys
+
+
 def test_stream_outlives_the_collection(analyzer):
     pairs = analyzer.get_pairs()
     expected = pairs.to_dicts()
