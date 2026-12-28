@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -145,6 +146,124 @@ ResidueRenumbering shifted(const OEChem::OEMolBase& mol, int shift, bool back = 
                                 : RenumberedResidue{entry.key, to, polymer});
     }
     return ResidueRenumbering(std::move(residues));
+}
+
+// --- rename_chains
+// ------------------------------------------------------------------------------
+
+ResidueKey glycine(const std::string& chain, int number, const std::string& component = "") {
+    return {chain, number, ' ', "GLY", component};
+}
+
+/// Every chain of the keys of a target, with its component, in the order of the fields.
+std::vector<std::string> chains_in(const Target& t) {
+    std::vector<std::string> out;
+    const auto add = [&out](const ResidueKey& key) { out.push_back(key.chain + key.component); };
+    switch (t.form) {
+        case TargetForm::ATOM:
+            add(t.atom.residue);
+            break;
+        case TargetForm::RESIDUE:
+            add(t.residue);
+            break;
+        case TargetForm::RESIDUE_RANGE:
+        case TargetForm::REFERENCE_RANGE:
+            out.push_back(t.chain + t.component);
+            break;
+        default:
+            for (const AtomKey& a : t.atoms) add(a.residue);
+            for (const ResidueKey& r : t.residues) add(r);
+            for (const AtomKey& a : t.begin_atoms) add(a.residue);
+            for (const AtomKey& a : t.end_atoms) add(a.residue);
+            break;
+    }
+    return out;
+}
+
+TEST(AnnotationRenameChains, EveryTargetFormFollows) {
+    const AtomKey a{glycine("A", 1), "CA", ' '};
+    const AtomKey b{glycine("B", 1), "CA", ' '};
+    Target of_chain = Target::ReferenceRange("P1", 1, 3);
+    of_chain.chain = "A";
+    const std::vector<Target> targets = {
+        Target::Atom(a),
+        Target::Residue(glycine("B", 2)),
+        range(1, 3),
+        Target::FragmentOfAtoms({a, b}),
+        Target::FragmentOfResidues({glycine("B", 1), glycine("C", 1)}),
+        Target::Interaction("contact", {a}, {b}),
+        of_chain,
+        Target::ReferenceRange("P1", 1, 3),
+        Target::Component("A"),
+    };
+    const AnnotationSet set = set_of(targets);
+    const AnnotationSet swapped = rename_chains(set, {{"A", "B"}, {"B", "A"}});
+    std::vector<std::vector<std::string>> chains;
+    for (const Target& target : targets_of(swapped)) chains.push_back(chains_in(target));
+    EXPECT_EQ(chains,
+              (std::vector<std::vector<std::string>>{
+                  {"B"}, {"A"}, {"B"}, {"B", "A"}, {"A", "C"}, {"B", "A"}, {"B"}, {""}, {}}));
+    EXPECT_EQ(targets_of(swapped)[8].component, "A");
+    EXPECT_EQ(targets_of(swapped)[0].atom.residue.name, "GLY");
+    EXPECT_EQ(to_json(rename_chains(swapped, {{"A", "B"}, {"B", "A"}})), to_json(set));
+    EXPECT_EQ(targets_of(set)[0].atom.residue.chain, "A");
+}
+
+TEST(AnnotationRenameChains, OnlyTheComponentChanges) {
+    const AnnotationSet set =
+        set_of({Target::Residue(glycine("A", 1)), Target::Residue(glycine("A", 1, "protein")),
+                range(1, 3, "protein")});
+    const auto chains = [](const AnnotationSet& s) {
+        std::vector<std::string> out;
+        for (const Target& target : targets_of(s)) out.push_back(chains_in(target).front());
+        return out;
+    };
+    EXPECT_EQ(chains(rename_chains(set, {{"A", "X"}})),
+              (std::vector<std::string>{"X", "Aprotein", "Aprotein"}));
+    EXPECT_EQ(chains(rename_chains(set, {{"A", "X"}}, "protein")),
+              (std::vector<std::string>{"A", "Xprotein", "Xprotein"}));
+    EXPECT_EQ(chains(rename_chains(set, {{"A", "X"}}, "ligand")), chains(set));
+}
+
+TEST(AnnotationRenameChains, SequenceMapsFollow) {
+    ConstructResidue seen;
+    seen.code = 'G';
+    seen.observed = true;
+    seen.key = glycine("A", 1);
+    ConstructResidue unseen;
+    unseen.code = 'A';
+    AnnotationSet set;
+    ReferenceSequence reference;
+    reference.id = "P1";
+    reference.sequence = "GA";
+    set.AddReference(reference);
+    set.AddSequenceMap(SequenceMap("P1", "A", "", {{RunType::MATCH, 1, 1, 2}}, {seen, unseen}));
+    const AnnotationSet renamed = rename_chains(set, {{"A", "LONG"}});
+    const std::vector<SequenceMap> maps = renamed.SequenceMaps();
+    ASSERT_EQ(maps.size(), 1u);
+    const SequenceMap& map = maps[0];
+    EXPECT_EQ(map.GetChain(), "LONG");
+    EXPECT_EQ(map.ResidueToReference(glycine("LONG", 1)), 1);
+    EXPECT_EQ(map.ResidueToReference(glycine("A", 1)), -1);
+    EXPECT_EQ(map.GetResidues()[1].key.chain, "");
+    EXPECT_EQ(to_json(rename_chains(renamed, {{"LONG", "A"}})), to_json(set));
+}
+
+TEST(AnnotationRenameChains, RefusesBadNames) {
+    const AnnotationSet set =
+        set_of({Target::Residue(glycine("A", 1)), Target::Residue(glycine("C", 1)),
+                Target::Residue(glycine("D", 1, "protein"))});
+    using Names = std::map<std::string, std::string>;
+    for (const Names& names :
+         {Names{{"A", ""}}, Names{{"A", "A,B"}}, Names{{"A", "A B"}}, Names{{"A", "A:B"}},
+          Names{{"A", "A'"}}, Names{{"A", "C"}}, Names{{"A", "X"}, {"C", "X"}}}) {
+        EXPECT_THROW(rename_chains(set, names), std::invalid_argument) << names.begin()->second;
+    }
+    // A chain of another component does not count, and one that no key names is ignored.
+    EXPECT_NO_THROW(rename_chains(set, {{"A", "D"}}));
+    EXPECT_EQ(to_json(rename_chains(set, {{"Z", "Y"}})), to_json(set));
+    EXPECT_EQ(to_json(rename_chains(set, {{"A", "A"}})), to_json(set));
+    EXPECT_EQ(to_json(rename_chains(set, {})), to_json(set));
 }
 
 } // namespace

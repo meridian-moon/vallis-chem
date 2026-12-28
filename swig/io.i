@@ -277,6 +277,41 @@ struct WriterConfig {
 }  // namespace vallis::chem::io
 
 // ============================================================================
+// Chains
+// ============================================================================
+// A chain the molecule lacks and a name it cannot take are bad arguments, so
+// std::invalid_argument is a ValueError here; elsewhere in this module it stays a
+// RuntimeError.
+%define IO_CHAIN_FUNCTION(NAME)
+%feature("kwargs") NAME;
+%feature("compactdefaultargs") NAME;
+%exception NAME {
+    try {
+        $action
+    } catch (const std::invalid_argument& e) {
+        SWIG_exception(SWIG_ValueError, e.what());
+    } catch (const vallis::chem::io::FormatError& e) {
+        PyErr_SetString(_io_py_FormatError, e.what());
+        SWIG_fail;
+    } catch (const vallis::chem::io::Error& e) {
+        PyErr_SetString(_io_py_Error, e.what());
+        SWIG_fail;
+    } catch (const std::exception& e) {
+        SWIG_exception(SWIG_RuntimeError, e.what());
+    } catch (...) {
+        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
+    }
+}
+%enddef
+IO_CHAIN_FUNCTION(vallis::chem::io::rename_chains)
+IO_CHAIN_FUNCTION(vallis::chem::io::remove_chains)
+
+%include "sequence_in.i"
+VALLIS_CHAIN_ARGUMENTS
+
+%include "vallis/chem/io/chains.h"
+
+// ============================================================================
 // In-memory serialization (Capability A)
 // ============================================================================
 %{

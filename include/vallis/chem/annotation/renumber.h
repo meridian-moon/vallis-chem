@@ -1,10 +1,12 @@
 /// \file renumber.h
-/// \brief Rewrite the residue keys of an annotation set after a renumbering.
+/// \brief Rewrite the residue keys of an annotation set after a renumbering or a change of chain
+/// ids.
 #pragma once
 
 #include "vallis/chem/annotation/annotation_set.h"
 #include "vallis/chem/hierarchy/residue_renumbering.h"
 
+#include <map>
 #include <string>
 
 namespace vallis::chem::annotation {
@@ -41,5 +43,24 @@ namespace vallis::chem::annotation {
 AnnotationSet renumber_residues(const AnnotationSet& set,
                                 const hierarchy::ResidueRenumbering& renumbering,
                                 const std::string& component = "");
+
+/// \brief A copy of the set with the chains of its residue keys renamed.
+///
+/// Rewritten are the chains of ATOM, RESIDUE, RESIDUE_RANGE, FRAGMENT and INTERACTION targets, of
+/// REFERENCE_RANGE targets that name one, and of the sequence maps with their residues, each when
+/// its component equals ``component`` exactly. All names apply at once, so
+/// ``{{"A", "B"}, {"B", "A"}}`` swaps two chains. A chain that no key names is ignored.
+///
+/// Everything else stays as it is, as in renumber_residues. Text that happens to hold a chain id,
+/// such as a label, a string property or a provenance record id, is not rewritten.
+/// \param set The set to copy; it is never changed.
+/// \param names New chain ids by old ones; the id of atoms without a chain is "".
+/// \param component The component of the keys to rewrite; empty for keys without one.
+/// \throws std::invalid_argument when a new id is empty or has a comma, a colon, a quotation mark
+///     or white space, or when two chains of the component would have one id: two in ``names``, or
+///     one there and another that the set names.
+AnnotationSet rename_chains(const AnnotationSet& set,
+                            const std::map<std::string, std::string>& names,
+                            const std::string& component = "");
 
 } // namespace vallis::chem::annotation

@@ -4,6 +4,7 @@
 /// \brief io umbrella header — includes the entire public API.
 
 #include "vallis/chem/io/arrow_stream.h"
+#include "vallis/chem/io/chains.h"
 #include "vallis/chem/io/exceptions.h"
 #include "vallis/chem/io/format_handler.h"
 #include "vallis/chem/io/format_registry.h"

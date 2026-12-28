@@ -311,6 +311,7 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/write.cpp
     src/io/serialize.cpp
     src/io/pipeline.cpp
+    src/io/chains.cpp
     src/io/cube_grid.cpp
     src/io/cube_reader.cpp
     src/io/cube_writer.cpp
@@ -336,6 +337,7 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/structure/oemol_to.cpp
     src/io/structure/oemol_from.cpp
     src/io/structure/renumber.cpp
+    src/io/structure/chains.cpp
     src/io/maestro/mol.cpp
     src/io/maestro/ct_reader.cpp
     src/io/maestro/ct_writer.cpp
@@ -396,6 +398,7 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     # not in vallis_chem_arrow_objects.
     src/detail/arrow_export.cpp
     src/detail/build_pipeline.cpp
+    src/detail/chain_names.cpp
     src/detail/identity.cpp
     src/detail/record_producer.cpp
 )

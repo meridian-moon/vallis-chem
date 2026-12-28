@@ -9,6 +9,18 @@
   of spheres that a solvent probe can touch, in which spheres of different
   alternate locations never cover each other. In Python it takes centers and
   radii and returns a numpy array.
+- `io::rename_chains` and `io::remove_chains` (`vallis.chem.io`) rename and
+  remove chains of a molecule, in its atoms and in every header record that names
+  one: SEQRES, DBREF, SEQADV, MODRES, HET, HELIX, SHEET, SSBOND, LINK, CISPEP,
+  SITE, REMARK 350, 465 and 470, the entities, and the mmCIF items beside them.
+  Several names apply at once, so two chains can be swapped. An attached
+  annotation set stops a renaming unless `attached` says to clear or rewrite it.
+  PDB records hold the first character of a longer name only.
+- `io::structure::rename_chains` and `io::structure::remove_chains` (C++) do the
+  same for a `Structure`. Their header lists what keeps the old names, such as
+  text, label ids and mmCIF categories that the library does not model.
+- `annotation::rename_chains` (`vallis.chem.annotation.rename_chains`) returns a
+  copy of an annotation set with the chains of its keys renamed.
 
 ### Changed
 
