@@ -169,9 +169,9 @@ std::string normalize_family(const std::string& fp_type) {
                               "Tanimoto scores it correctly. Supported types are " +
                               SUPPORTED_FAMILIES);
     }
-    // "topological_torsions" and "topological_atom_pair", oecluster's names for
-    // the torsion and atom-pair generators, land here too: the fingerprint
-    // module dropped them, and the message lists the names that replaced them.
+    // "topological_torsions" and "topological_atom_pair", longer names for the
+    // torsion and atom-pair generators, land here too: the fingerprint module
+    // does not accept them, and the message lists the names it does.
     throw ComparisonError("Unknown fingerprint type: " + fp_type + ". Supported types are " +
                           SUPPORTED_FAMILIES);
 }
