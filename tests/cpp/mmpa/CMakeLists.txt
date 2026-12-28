@@ -28,6 +28,7 @@ add_executable(vallis_chem_mmpa_tests
     test_analysis_workflow.cpp
     test_rule_selection.cpp
     test_wizepairz.cpp
+    test_arrow.cpp
 )
 
 # Tests reach the private headers src/mmpa/mcs_common.h and

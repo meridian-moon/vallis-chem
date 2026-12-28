@@ -1,142 +1,71 @@
-"""Shared dataframe export helpers."""
+"""Dataframes of the mmpa result collections, read from their Arrow C streams."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import importlib
 import math
 
 
-PAIR_SMILES_COLUMNS = (
-    "constant",
-    "source_variable",
-    "target_variable",
-)
-PRODUCT_SMILES_COLUMNS = ("smiles",)
-RULE_ENVIRONMENT_SMILES_COLUMNS = (
-    "from_smiles",
-    "to_smiles",
-)
-SERIES_SMILES_COLUMNS = ("constant", "rgroup")
-RANKING_SMILES_COLUMNS = ("rgroup",)
-RANKING_EVIDENCE_SMILES_COLUMNS = ("constant", "rgroup")
-SIMILARITY_SMILES_COLUMNS = ("constant",)
-SIMILARITY_EVIDENCE_SMILES_COLUMNS = ("rgroup",)
-TRANSFORM_SMIRKS_COLUMNS = ("transform",)
-
-# Aggregate statistic fields shared by transform and rule-environment
-# statistics results, in MMPDB column order.
-AGGREGATE_FIELDS = (
-    "count",
-    "avg",
-    "std",
-    "kurtosis",
-    "skewness",
-    "min",
-    "q1",
-    "median",
-    "q3",
-    "max",
-    "paired_t",
-    "p_value",
-)
-
-
-def dataframe_from_dicts(
-    rows,
+def dataframe_from_arrow(
+    source,
     *,
     library="pandas",
     molecules=False,
     smiles_columns=(),
     smirks_columns=(),
-    columns=None,
 ):
-    """Return rows as a pandas or polars dataframe.
+    """Return an Arrow stream producer's table as a pandas or polars dataframe.
 
-    :param rows: Iterable of row dictionaries.
+    pandas reads the stream through pyarrow and polars reads it itself, so the
+    columns and their types are the stream's, also when it has no rows.
+
+    :param source: An object with ``__arrow_c_stream__``.
     :param library: Dataframe library to use, either ``"pandas"`` or
         ``"polars"``.
-    :param molecules: When ``True``, replace configured chemical text columns
-        with OpenEye molecule objects using the dataframe backend's molecule
-        dtype.
+    :param molecules: When ``True``, replace the chemical text columns with
+        OpenEye molecule objects using the dataframe backend's molecule dtype.
     :param smiles_columns: Columns containing molecule or fragment SMILES.
     :param smirks_columns: Columns containing transform SMIRKS.
-    :param columns: Optional column list to use for empty frames; if omitted,
-        an empty frame has no columns.
     :returns: Dataframe from the requested backend.
     :raises ValueError: If ``library`` is unsupported.
+    :raises ImportError: If the library, pyarrow for pandas, or the molecule
+        backend ``molecules`` needs is missing.
     """
     if library == "pandas":
-        return _pandas_dataframe(
-            rows,
-            molecules=molecules,
-            smiles_columns=smiles_columns,
-            smirks_columns=smirks_columns,
-            columns=columns,
-        )
+        pyarrow = importlib.import_module("pyarrow")
+        frame = pyarrow.table(source).to_pandas()
+        if molecules and not frame.empty:
+            _pandas_molecules(frame, smiles_columns, smirks_columns)
+        return frame
     if library == "polars":
-        return _polars_dataframe(
-            rows,
-            molecules=molecules,
-            smiles_columns=smiles_columns,
-            smirks_columns=smirks_columns,
-            columns=columns,
-        )
+        polars = importlib.import_module("polars")
+        frame = polars.DataFrame(source)
+        if molecules and not frame.is_empty():
+            frame = _polars_molecules(polars, frame, smiles_columns, smirks_columns)
+        return frame
     raise ValueError(f"unsupported dataframe library: {library}")
 
 
-def rows_from(rows_or_result):
-    """Return row dictionaries from a result object or row iterable."""
-    if hasattr(rows_or_result, "to_dicts"):
-        return rows_or_result.to_dicts()
-    if isinstance(rows_or_result, Mapping):
-        return [dict(rows_or_result)]
-    return list(rows_or_result)
-
-
-def _pandas_dataframe(rows, *, molecules, smiles_columns, smirks_columns, columns):
+def _pandas_molecules(frame, smiles_columns, smirks_columns):
     pandas = importlib.import_module("pandas")
-    row_list = list(rows)
-    if not row_list and columns is not None:
-        frame = pandas.DataFrame(columns=columns)
-    else:
-        frame = pandas.DataFrame(row_list)
-    if not molecules or frame.empty:
-        return frame
-
     oepandas = _import_molecule_backend("oepandas", library="pandas")
     for column in _present_columns(frame.columns, smiles_columns):
         frame[column] = pandas.Series(
-            oepandas.MoleculeArray(
-                [_smiles_to_mol(value) for value in frame[column]]
-            ),
+            oepandas.MoleculeArray([_smiles_to_mol(value) for value in frame[column]]),
             index=frame.index,
             dtype=oepandas.MoleculeDtype(),
         )
     for column in _present_columns(frame.columns, smirks_columns):
         frame[column] = pandas.Series(
             oepandas.MoleculeArray(
-                [
-                    _smirks_to_mol(value, graph_mol=True)
-                    for value in frame[column]
-                ]
+                [_smirks_to_mol(value, graph_mol=True) for value in frame[column]]
             ),
             index=frame.index,
             dtype=oepandas.MoleculeDtype(),
         )
-    return frame
 
 
-def _polars_dataframe(rows, *, molecules, smiles_columns, smirks_columns, columns):
-    polars = importlib.import_module("polars")
-    row_list = list(rows)
-    if not row_list and columns is not None:
-        frame = polars.DataFrame(schema={col: polars.Utf8 for col in columns})
-    else:
-        frame = polars.DataFrame(row_list)
-    if not molecules or frame.is_empty():
-        return frame
-
+def _polars_molecules(polars, frame, smiles_columns, smirks_columns):
     oepolars = _import_molecule_backend("oepolars", library="polars")
     for column in _present_columns(frame.columns, smiles_columns):
         frame = frame.with_columns(
@@ -150,10 +79,7 @@ def _polars_dataframe(rows, *, molecules, smiles_columns, smirks_columns, column
         frame = frame.with_columns(
             polars.Series(
                 column,
-                [
-                    _smirks_to_mol(value, graph_mol=False)
-                    for value in frame[column].to_list()
-                ],
+                [_smirks_to_mol(value, graph_mol=False) for value in frame[column].to_list()],
                 dtype=oepolars.MoleculeType(),
             )
         )

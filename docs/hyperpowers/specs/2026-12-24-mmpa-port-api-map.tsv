@@ -757,7 +757,7 @@ Python	oemmpa	oemmpa.find_transform_environments	vallis.chem.mmpa.find_transform
 Python	oemmpa	oemmpa.generate_products	vallis.chem.mmpa.generate_products	renamed	returns GeneratedProductList; an invalid source raises InvalidMoleculeError, not ValueError
 Python	oemmpa	oemmpa.generate_products_from_rule_environments	vallis.chem.mmpa.generate_products_from_rule_environments	renamed	returns GeneratedProductList; rows hold no store, so a list of rows needs store= (TypeError without it); the transforms are built in C++ by the binding's DuckDBStore %extend TransformsForRuleEnvironments
 Python	oemmpa	oemmpa.GeneratedProductCollection	vallis.chem.mmpa.GeneratedProductList	replaced	SWIG vector of GeneratedProduct
-Python	oemmpa	oemmpa.GeneratedProductCollection.to_dataframe	vallis.chem.mmpa.GeneratedProductList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.GeneratedProductCollection.to_dataframe	vallis.chem.mmpa.GeneratedProductList.to_dataframe	renamed	through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow; known_product_ids cells are numpy arrays, not lists
 Python	oemmpa	oemmpa.GeneratedProductCollection.to_dicts	vallis.chem.mmpa.GeneratedProductList.to_dicts	renamed	
 Python	oemmpa	oemmpa.GeneratedProductCollection.with_known_products		removed	Analyzer.generate fills the known product IDs
 Python	oemmpa	oemmpa.GeneratedProductResult	vallis.chem.mmpa.GeneratedProduct	replaced	the SWIG class; ._raw_product gone
@@ -823,12 +823,12 @@ Python	oemmpa	oemmpa.OpportunityResult.summary	vallis.chem.mmpa.Opportunity.summ
 Python	oemmpa	oemmpa.OpportunityResult.to_dict	vallis.chem.mmpa.Opportunity.to_dict	renamed	
 Python	oemmpa	oemmpa.PairCollection	vallis.chem.mmpa.MatchedPairList	replaced	SWIG vector of MatchedPair; attach_raw gone
 Python	oemmpa	oemmpa.PairCollection.attach_raw		removed	the list is the SWIG vector
-Python	oemmpa	oemmpa.PairCollection.to_dataframe	vallis.chem.mmpa.MatchedPairList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.PairCollection.to_dataframe	vallis.chem.mmpa.MatchedPairList.to_dataframe	renamed	through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow; environment_smirks cells are numpy arrays of dicts, not lists; a pair without external IDs has its internal ID as a decimal string, not an int
 Python	oemmpa	oemmpa.PairCollection.to_dicts	vallis.chem.mmpa.MatchedPairList.to_dicts	renamed	
 Python	oemmpa	oemmpa.PairQuery	vallis.chem.mmpa.PairQuery	replaced	C++ class; chaining copies indices, not pairs; a sequence over size() and get(), a slice a list
 Python	oemmpa	oemmpa.PairQuery.decreases	vallis.chem.mmpa.PairQuery.decreases	replaced	C++
 Python	oemmpa	oemmpa.PairQuery.improves	vallis.chem.mmpa.PairQuery.improves	replaced	C++
-Python	oemmpa	oemmpa.PairQuery.to_dataframe	vallis.chem.mmpa.PairQuery.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.PairQuery.to_dataframe	vallis.chem.mmpa.PairQuery.to_dataframe	renamed	through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow; environment_smirks cells are numpy arrays of dicts, not lists; a pair without external IDs has its internal ID as a decimal string, not an int
 Python	oemmpa	oemmpa.PairQuery.to_dicts	vallis.chem.mmpa.PairQuery.to_dicts	renamed	
 Python	oemmpa	oemmpa.PairQuery.unchanged	vallis.chem.mmpa.PairQuery.unchanged	replaced	C++
 Python	oemmpa	oemmpa.PairQuery.where_constant_matches	vallis.chem.mmpa.PairQuery.where_constant_matches	replaced	C++
@@ -919,7 +919,7 @@ Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection	vallis.chem.mmpa.RuleEn
 Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.filter	vallis.chem.mmpa.RuleEnvironmentStatisticsList.filter	replaced	C++ filter_rule_environments; takes a RuleSelection
 Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.get	vallis.chem.mmpa.RuleEnvironmentStatisticsList.get	renamed	%extend; looks up by transform SMILES
 Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.select_rule_view	vallis.chem.mmpa.RuleEnvironmentStatisticsList.select_rule_view	replaced	C++
-Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.to_dataframe	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.to_dataframe	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dataframe	renamed	through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow; rule_environment_id is uint64, not int64
 Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.to_dicts	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dicts	renamed	
 Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult	vallis.chem.mmpa.RuleEnvironmentStatistics	replaced	the SWIG class
 Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.avg	vallis.chem.mmpa.RuleEnvironmentStatistics.get_avg	renamed	method, not field
@@ -978,12 +978,12 @@ Python	oemmpa	oemmpa.SeriesNetworkCollection.from_raw		removed	the result is the
 Python	oemmpa	oemmpa.SeriesNetworkCollection.measure	vallis.chem.mmpa.SeriesNetworkRequest.measure	replaced	read from the request
 Python	oemmpa	oemmpa.SeriesNetworkCollection.nodes	vallis.chem.mmpa.SeriesNetworkResult.nodes	renamed	a SeriesNetworkNodeVector
 Python	oemmpa	oemmpa.SeriesNetworkCollection.threshold	vallis.chem.mmpa.SeriesNetworkRequest.threshold	replaced	read from the request; has_threshold says whether set
-Python	oemmpa	oemmpa.SeriesNetworkCollection.to_dataframe	vallis.chem.mmpa.SeriesNetworkResult.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.SeriesNetworkCollection.to_dataframe	vallis.chem.mmpa.SeriesNetworkResult.to_dataframe	renamed	through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow; source_id and target_id are uint64, not int64
 Python	oemmpa	oemmpa.SeriesNetworkCollection.to_dicts	vallis.chem.mmpa.SeriesNetworkResult.to_dicts	renamed	
 Python	oemmpa	oemmpa.SeriesNetworkCollection.top	vallis.chem.mmpa.SeriesNetworkRequest.top	replaced	read from the request
 Python	oemmpa	oemmpa.SeriesQuery	vallis.chem.mmpa.SeriesList	replaced	SWIG vector of Series; filter() becomes SeriesSelection fields
 Python	oemmpa	oemmpa.SeriesQuery.filter	vallis.chem.mmpa.SeriesSelection	replaced	pass constant, cut_count and min_series_length to get_series; the selection is applied before the series are read, and cut_count=0 means any cut count, where oemmpa's filter(cut_count=0) kept none
-Python	oemmpa	oemmpa.SeriesQuery.to_dataframe	vallis.chem.mmpa.SeriesList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.SeriesQuery.to_dataframe	vallis.chem.mmpa.SeriesList.to_dataframe	renamed	through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow; series_id is uint64, not int64
 Python	oemmpa	oemmpa.SeriesQuery.to_dicts	vallis.chem.mmpa.SeriesList.to_dicts	renamed	
 Python	oemmpa	oemmpa.SeriesSelectionOptions	vallis.chem.mmpa.SeriesSelection	replaced	the SWIG struct its to_raw() built, constructed by keyword with oemmpa's validation; adds constant (None or empty means any), which the three series queries reject with ValueError
 Python	oemmpa	oemmpa.SeriesSelectionOptions.cut_count	vallis.chem.mmpa.SeriesSelection.cut_count	renamed	
@@ -998,7 +998,7 @@ Python	oemmpa	oemmpa.SeriesSimilarityCollection.evidence	vallis.chem.mmpa.Series
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.filter	vallis.chem.mmpa.SeriesSimilarityResult.filter	renamed	%extend
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.from_raw		removed	the result is the SWIG struct
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.query_size	vallis.chem.mmpa.SeriesSimilarityResult.query_size	renamed	
-Python	oemmpa	oemmpa.SeriesSimilarityCollection.to_dataframe	vallis.chem.mmpa.SeriesSimilarityResult.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.to_dataframe	vallis.chem.mmpa.SeriesSimilarityResult.to_dataframe	renamed	through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow; series_id and environment_fingerprint_id are uint64, not int64
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.to_dicts	vallis.chem.mmpa.SeriesSimilarityResult.to_dicts	renamed	
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.top	vallis.chem.mmpa.SeriesSimilarityResult.top	renamed	%extend; the returned result carries a copy of the evidence rather than sharing it
 Python	oemmpa	oemmpa.SubstituentRankingCollection	vallis.chem.mmpa.SubstituentRankingResult	replaced	SWIG struct with candidates, query_used, dropped and evidence; len, iteration, indexing and repr read the candidates, as oemmpa's collection's did
@@ -1010,10 +1010,10 @@ Python	oemmpa	oemmpa.SubstituentRankingCollection.from_raw		removed	the result i
 Python	oemmpa	oemmpa.SubstituentRankingCollection.matched_series	vallis.chem.mmpa.SubstituentRankingResult.matched_series	renamed	
 Python	oemmpa	oemmpa.SubstituentRankingCollection.query_used	vallis.chem.mmpa.SubstituentRankingResult.query_used	renamed	
 Python	oemmpa	oemmpa.SubstituentRankingCollection.support_level	vallis.chem.mmpa.SubstituentRankingResult.support_level	renamed	
-Python	oemmpa	oemmpa.SubstituentRankingCollection.to_dataframe	vallis.chem.mmpa.SubstituentRankingResult.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.SubstituentRankingCollection.to_dataframe	vallis.chem.mmpa.SubstituentRankingResult.to_dataframe	renamed	through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow
 Python	oemmpa	oemmpa.SubstituentRankingCollection.to_dicts	vallis.chem.mmpa.SubstituentRankingResult.to_dicts	renamed	
 Python	oemmpa	oemmpa.TransformCollection	vallis.chem.mmpa.TransformList	replaced	SWIG vector of Transform
-Python	oemmpa	oemmpa.TransformCollection.to_dataframe	vallis.chem.mmpa.TransformList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.TransformCollection.to_dataframe	vallis.chem.mmpa.TransformList.to_dataframe	renamed	through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow
 Python	oemmpa	oemmpa.TransformCollection.to_dicts	vallis.chem.mmpa.TransformList.to_dicts	renamed	
 Python	oemmpa	oemmpa.TransformEffectModel		removed	only AnalyticKramerModel implemented it; the C++ overlay takes no Python model
 Python	oemmpa	oemmpa.TransformEffectModel.annotate		removed	the model= hook is gone
@@ -1021,7 +1021,7 @@ Python	oemmpa	oemmpa.TransformQuery	vallis.chem.mmpa.TransformQuery	replaced	C++
 Python	oemmpa	oemmpa.TransformQuery.decreases	vallis.chem.mmpa.TransformQuery.decreases	replaced	C++
 Python	oemmpa	oemmpa.TransformQuery.improves	vallis.chem.mmpa.TransformQuery.improves	replaced	C++
 Python	oemmpa	oemmpa.TransformQuery.statistics	vallis.chem.mmpa.TransformQuery.get_statistics	replaced	C++; method, not property
-Python	oemmpa	oemmpa.TransformQuery.to_dataframe	vallis.chem.mmpa.TransformQuery.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.TransformQuery.to_dataframe	vallis.chem.mmpa.TransformQuery.to_dataframe	renamed	through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow
 Python	oemmpa	oemmpa.TransformQuery.to_dicts	vallis.chem.mmpa.TransformQuery.to_dicts	renamed	
 Python	oemmpa	oemmpa.TransformQuery.top	vallis.chem.mmpa.TransformQuery.top	replaced	C++
 Python	oemmpa	oemmpa.TransformQuery.unchanged	vallis.chem.mmpa.TransformQuery.unchanged	replaced	C++
@@ -1032,7 +1032,7 @@ Python	oemmpa	oemmpa.TransformResult.to_dict	vallis.chem.mmpa.Transform.to_dict	
 Python	oemmpa	oemmpa.TransformResult.transform	vallis.chem.mmpa.Transform.get_transform_smiles	renamed	method, not property
 Python	oemmpa	oemmpa.TransformStatisticsCollection	vallis.chem.mmpa.TransformStatisticsList	replaced	SWIG vector of TransformStatistics; a str index looks a row up by transform and raises KeyError when absent, as oemmpa did
 Python	oemmpa	oemmpa.TransformStatisticsCollection.get	vallis.chem.mmpa.TransformStatisticsList.get	renamed	%extend; looks up by transform SMILES
-Python	oemmpa	oemmpa.TransformStatisticsCollection.to_dataframe	vallis.chem.mmpa.TransformStatisticsList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.TransformStatisticsCollection.to_dataframe	vallis.chem.mmpa.TransformStatisticsList.to_dataframe	renamed	through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow
 Python	oemmpa	oemmpa.TransformStatisticsCollection.to_dicts	vallis.chem.mmpa.TransformStatisticsList.to_dicts	renamed	
 Python	oemmpa	oemmpa.TransformStatisticsResult	vallis.chem.mmpa.TransformStatistics	replaced	C++ struct mmpa::TransformStatistics
 Python	oemmpa	oemmpa.TransformStatisticsResult.avg	vallis.chem.mmpa.TransformStatistics.avg	renamed	
@@ -1055,7 +1055,7 @@ Python	oemmpa	oemmpa.TransformStatisticsResult.transform	vallis.chem.mmpa.Transf
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection	vallis.chem.mmpa.RuleEnvironmentStatisticsList	replaced	Kramer values are in the optional kramer field; no wrapper type
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.filter	vallis.chem.mmpa.RuleEnvironmentStatisticsList.filter	replaced	C++; takes a RuleSelection
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.get	vallis.chem.mmpa.RuleEnvironmentStatisticsList.get	replaced	the list holds RuleEnvironmentStatistics
-Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.to_dataframe	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dataframe	replaced	the kramer columns appear when at least one row has kramer set, None in a row without it; a list annotated with an uncertainty that covers none of its rows has no kramer columns, where oemmpa always had them
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.to_dataframe	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dataframe	replaced	the kramer columns appear when at least one row has kramer set, None in a row without it; a list annotated with an uncertainty that covers none of its rows has no kramer columns, where oemmpa always had them; through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.to_dicts	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dicts	replaced	the kramer columns appear when at least one row has kramer set, None in a row without it; a list annotated with an uncertainty that covers none of its rows has no kramer columns, where oemmpa always had them
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult	vallis.chem.mmpa.RuleEnvironmentStatistics	replaced	Kramer values are in the optional kramer field; no wrapper type
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult.base		removed	the row is the RuleEnvironmentStatistics itself
@@ -1063,7 +1063,7 @@ Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult.kramer	vallis.ch
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult.to_dict	vallis.chem.mmpa.RuleEnvironmentStatistics.to_dict	replaced	includes the kramer columns when the kramer field is set
 Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection	vallis.chem.mmpa.TransformStatisticsList	replaced	Kramer values are in the optional kramer field; no wrapper type
 Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.get	vallis.chem.mmpa.TransformStatisticsList.get	replaced	the list holds TransformStatistics
-Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.to_dataframe	vallis.chem.mmpa.TransformStatisticsList.to_dataframe	replaced	the kramer columns appear when at least one row has kramer set, None in a row without it; a list annotated with an uncertainty that covers none of its rows has no kramer columns, where oemmpa always had them
+Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.to_dataframe	vallis.chem.mmpa.TransformStatisticsList.to_dataframe	replaced	the kramer columns appear when at least one row has kramer set, None in a row without it; a list annotated with an uncertainty that covers none of its rows has no kramer columns, where oemmpa always had them; through __arrow_c_stream__, so the frame has the stream's types where oemmpa's inferred them from to_dicts(): a column with no row has its type, a number column with no value is NaN float64 not object None, and pandas reads it through pyarrow
 Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.to_dicts	vallis.chem.mmpa.TransformStatisticsList.to_dicts	replaced	the kramer columns appear when at least one row has kramer set, None in a row without it; a list annotated with an uncertainty that covers none of its rows has no kramer columns, where oemmpa always had them
 Python	oemmpa	oemmpa.UncertaintyTransformStatisticsResult	vallis.chem.mmpa.TransformStatistics	replaced	Kramer values are in the optional kramer field; no wrapper type
 Python	oemmpa	oemmpa.UncertaintyTransformStatisticsResult.base		removed	the row is the TransformStatistics itself

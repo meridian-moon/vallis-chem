@@ -8,6 +8,7 @@
 
 #include <oechem.h>
 
+#include "vallis/chem/io/arrow_stream.h"
 #include "vallis/chem/mmpa/matched_pair.h"
 #include "vallis/chem/mmpa/statistics.h"
 #include "vallis/chem/mmpa/transform.h"
@@ -269,6 +270,18 @@ public:
         const GenerationOptions& options = GenerationOptions(),
         const desalt::Desalter* desalter = nullptr);
 };
+
+/// \brief Export generated products as an Arrow C stream of one record batch.
+///
+/// The columns are the keys of the products' ``to_dicts()``: ``smiles``,
+/// ``transform`` and ``evidence_count``; ``is_known_product`` (bool) and
+/// ``known_product_ids`` (large_list of large_string) when any product had a
+/// known-product lookup, and ``property``, ``predicted_delta``, ``count``,
+/// ``std`` and ``p_value`` when any has statistics, null in the other rows.
+///
+/// \param products Products to export.
+/// \returns The stream, which owns copies of the values.
+io::ArrowStream to_arrow(const std::vector<GeneratedProduct>& products);
 
 namespace detail {
 

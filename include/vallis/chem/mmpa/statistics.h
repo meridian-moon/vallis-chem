@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "vallis/chem/io/arrow_stream.h"
 #include "vallis/chem/mmpa/delta_statistics.h"
 #include "vallis/chem/mmpa/kramer.h"
 #include "vallis/chem/mmpa/transform.h"
@@ -128,6 +129,18 @@ struct Prediction {
     /// The row's Kramer statistics, when it has them.
     std::optional<KramerResult> kramer;
 };
+
+/// \brief Export statistics rows as an Arrow C stream of one record batch.
+///
+/// The columns are the keys of the rows' ``to_dicts()``: ``transform`` and
+/// ``property`` (large_string), ``count`` (int64), then the other statistics
+/// (double, null where a row has none) and, when any row has Kramer
+/// statistics, the KRAMER_FIELDS columns (double, or bool for ``significant``
+/// and ``variance_clamped``; null in a row without them).
+///
+/// \param rows Rows to export.
+/// \returns The stream, which owns copies of the values.
+io::ArrowStream to_arrow(const std::vector<TransformStatistics>& rows);
 
 /// \brief Property-delta statistics for each transform.
 ///

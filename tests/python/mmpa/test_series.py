@@ -123,7 +123,28 @@ def test_analysis_result_exposes_series():
     )
     result = mmpa.analyze_dataframe(frame, smiles="smiles", id="id")
     assert len(_phenyl_rows(result.get_series().to_dicts())) == 3
-    assert result.get_summary().series == len(result.get_series())
+    assert result.get_summary().to_dict()["series"] == len(result.get_series())
+
+
+def test_analysis_summary_to_dict():
+    analyzer = Analyzer()
+    analyzer.add_molecule("Cc1ccccc1", id="toluene")
+    analyzer.add_molecule("Oc1ccccc1", id="phenol")
+    analyzer.add_property("toluene", "pIC50", 6.0)
+    analyzer.add_property("phenol", "pIC50", 7.0)
+    analyzer.analyze()
+    summary = analyzer.get_summary()
+    # The keys of oemmpa's AnalysisResult.summary() (_query.py:618-631), in its order.
+    assert list(summary.to_dict()) == [
+        "method", "molecules", "pairs", "transforms", "series", "properties"]
+    assert summary.to_dict() == {
+        "method": summary.method,
+        "molecules": 2,
+        "pairs": summary.pairs,
+        "transforms": summary.transforms,
+        "series": summary.series,
+        "properties": ["pIC50"],
+    }
 
 
 def test_mcs_analyzer_produces_no_series():

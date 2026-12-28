@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "vallis/chem/io/arrow_stream.h"
 #include "vallis/chem/mmpa/series.h"
 
 namespace vallis::chem::mmpa {
@@ -199,6 +200,23 @@ struct RankCorrelation {
 /// \throws std::invalid_argument With SERIES_QUERY_INVALID_PREFIX for an
 ///         unparsable, disconnected, unlabelled or gapped fragment.
 CanonicalQueryRGroup canonicalize_query_rgroup(const std::string& smiles);
+
+/// \name Arrow export of the series query rows
+/// Each exports its rows as an Arrow C stream of one record batch whose
+/// columns are the keys of the rows' ``to_dicts()``, in their order. The
+/// 64-bit IDs (``series_id``, ``environment_fingerprint_id``, a node's ``id``,
+/// an edge's ``source_id`` and ``target_id``) are uint64, the other integers
+/// int64, the text large_string, ``win`` bool, ``spearman`` a double that is
+/// null where it is undefined and the other numbers double. The stream owns
+/// copies of the values.
+/// @{
+io::ArrowStream to_arrow(const std::vector<SubstituentRanking>& rows);
+io::ArrowStream to_arrow(const std::vector<SubstituentRankingEvidence>& rows);
+io::ArrowStream to_arrow(const std::vector<SeriesSimilarity>& rows);
+io::ArrowStream to_arrow(const std::vector<SeriesSimilarityEvidence>& rows);
+io::ArrowStream to_arrow(const std::vector<SeriesNetworkNode>& rows);
+io::ArrowStream to_arrow(const std::vector<SeriesNetworkEdge>& rows);
+/// @}
 
 namespace detail {
 

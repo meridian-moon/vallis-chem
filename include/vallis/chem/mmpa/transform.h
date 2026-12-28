@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "vallis/chem/io/arrow_stream.h"
 #include "vallis/chem/mmpa/matched_pair.h"
 
 namespace vallis::chem::mmpa {
@@ -36,6 +37,15 @@ private:
     std::string transform_smiles_;
     std::vector<MatchedPair> pairs_;
 };
+
+/// \brief Export transforms as an Arrow C stream of one record batch.
+///
+/// The columns are the keys of the transforms' ``to_dicts()`` rows:
+/// ``transform`` (large_string) and ``evidence_count`` (int64).
+///
+/// \param transforms Transforms to export.
+/// \returns The stream, which owns copies of the values.
+io::ArrowStream to_arrow(const std::vector<Transform>& transforms);
 
 namespace detail {
 

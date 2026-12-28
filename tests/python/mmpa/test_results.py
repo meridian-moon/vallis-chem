@@ -82,30 +82,32 @@ def test_pair_collection_to_dicts():
 
 
 def test_pair_collection_to_dataframe_imports_pandas_lazily(monkeypatch):
+    # pandas reads the collection's Arrow stream through pyarrow, so the
+    # stand-in is pyarrow's table() and the frame is its to_pandas().
     calls = []
-    fake_pandas = types.SimpleNamespace(
-        DataFrame=lambda rows: calls.append(rows) or ("pandas-frame", rows)
+    fake_pyarrow = types.SimpleNamespace(
+        table=lambda source: (
+            calls.append(source)
+            or types.SimpleNamespace(to_pandas=lambda: ("pandas-frame", source))
+        )
     )
-    monkeypatch.setitem(sys.modules, "pandas", fake_pandas)
+    monkeypatch.setitem(sys.modules, "pyarrow", fake_pyarrow)
     collection = mmpa.MatchedPairList([_pair()])
 
-    assert collection.to_dataframe() == ("pandas-frame", collection.to_dicts())
-    assert calls == [collection.to_dicts()]
+    assert collection.to_dataframe() == ("pandas-frame", collection)
+    assert calls == [collection]
 
 
 def test_pair_collection_to_dataframe_imports_polars_lazily(monkeypatch):
     calls = []
     fake_polars = types.SimpleNamespace(
-        DataFrame=lambda rows: calls.append(rows) or ("polars-frame", rows)
+        DataFrame=lambda source: calls.append(source) or ("polars-frame", source)
     )
     monkeypatch.setitem(sys.modules, "polars", fake_polars)
     collection = mmpa.MatchedPairList([_pair()])
 
-    assert collection.to_dataframe(library="polars") == (
-        "polars-frame",
-        collection.to_dicts(),
-    )
-    assert calls == [collection.to_dicts()]
+    assert collection.to_dataframe(library="polars") == ("polars-frame", collection)
+    assert calls == [collection]
 
 
 def test_pair_collection_to_dataframe_can_return_molecule_columns():

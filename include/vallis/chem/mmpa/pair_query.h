@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "vallis/chem/io/arrow_stream.h"
 #include "vallis/chem/mmpa/matched_pair.h"
 
 namespace vallis::chem::mmpa {
@@ -94,6 +95,17 @@ public:
 
     /// \brief Properties whose deltas an export adds, in the order added.
     const std::vector<std::string>& GetDeltaProperties() const;
+
+    /// \brief Export the selected pairs as an Arrow C stream of one record batch.
+    ///
+    /// The columns are those of ``to_arrow`` over the pairs, with a
+    /// ``<property>_delta`` column for each of GetDeltaProperties(). The pairs
+    /// are read in place, not copied first.
+    ///
+    /// \returns The stream, which owns copies of the values.
+    /// \throws std::invalid_argument When a delta property name is not valid UTF-8.
+    /// \throws MissingPropertyError When a pair lacks a delta property.
+    io::ArrowStream ToArrow() const;
 
 private:
     friend class Analyzer;

@@ -4,7 +4,9 @@ Another thread may set a string field of an options struct, or append to a
 ``*List``, while a wrapper runs its C++ call with the GIL released; reading
 that object in place would then read freed or moved storage. These tests scan
 the generated wrapper source, as oemmpa's ``test_gil_release.py`` did, for the
-copy swig/mmpa.i takes before the release.
+copy swig/mmpa.i takes before the release. That file's tests are ported at the
+end of this one: which wrappers release the GIL (the %threadallow list of
+swig/mmpa.i) and the by-value copies of a selection, request or options.
 """
 
 import re
@@ -158,3 +160,104 @@ def test_every_releasing_wrapper_copies_its_python_owned_arguments(wrapper_text)
             if f"arg{argument} = &{local}{argument};" not in before:
                 unguarded.append(f"{name}: arg{argument} ({pointee})")
     assert not unguarded, "read in place with the GIL released: " + ", ".join(unguarded)
+
+
+# ---------------------------------------------------------------------------
+# oemmpa's test_gil_release.py, ported against the generated _mmpa wrapper.
+# ---------------------------------------------------------------------------
+SWIG_INTERFACE = REPO_ROOT / "swig" / "mmpa.i"
+
+
+def _snake(name):
+    """SWIG's undercase rename of a C++ method name."""
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+
+
+def _threadallow_wrappers():
+    """The wrapper name prefix of each %threadallow line of swig/mmpa.i.
+
+    A method ``Class::Method`` is wrapped as ``Class_method`` (or
+    ``Class__method`` when Python renames it private), a free function under
+    its own name.
+    """
+    names = re.findall(
+        r"^%threadallow vallis::chem::mmpa::([\w:]+);", SWIG_INTERFACE.read_text(), re.M
+    )
+    assert len(names) > 30, "expected the %threadallow list of swig/mmpa.i"
+    prefixes = []
+    for name in names:
+        owner, _, method = name.rpartition("::")
+        prefixes.append(f"{owner}_" + _snake(method) if owner else name)
+    return prefixes
+
+
+def _wrappers_of(text, prefix):
+    """Every wrapper body of ``prefix``: the method itself or one of its overloads."""
+    private = re.escape(prefix).replace("_", "__", 1)
+    pattern = rf"^SWIGINTERN PyObject \*_wrap_({re.escape(prefix)}|{private})(__SWIG_\d+)?\("
+    return [match.group(0) for match in re.finditer(pattern, text, re.M)]
+
+
+def test_target_methods_release_gil(wrapper_text):
+    releasing = set(dict(_releasing_wrappers(wrapper_text)))
+    listed = set()
+    for prefix in _threadallow_wrappers():
+        bodies = _wrappers_of(wrapper_text, prefix)
+        assert bodies, f"{prefix} is not a wrapper any more"
+        names = {re.match(r"SWIGINTERN PyObject \*_wrap_(\w+)\(", body).group(1) for body in bodies}
+        # An overloaded method's dispatcher only picks an overload; each overload releases.
+        overloads = {name for name in names if "__SWIG_" in name} or names
+        assert overloads <= releasing, f"{prefix}: {sorted(overloads - releasing)} hold the GIL"
+        listed |= overloads
+    # Exclusivity: no wrapper outside the list releases the GIL.
+    assert releasing <= listed, f"not in the %threadallow list: {sorted(releasing - listed)}"
+    # Getters, and the Arrow exports, which read the Python-owned rows in place,
+    # stay GIL-held.
+    for name in ("Analyzer_get_method_name", "Analyzer_get_stripped_names",
+                 "Analyzer_produces_series", "DuckDBStore_get_series_count",
+                 "MatchedPairList__to_arrow", "PairQuery__to_arrow"):
+        assert re.search(rf"^SWIGINTERN PyObject \*_wrap_{name}\(", wrapper_text, re.M), name
+        assert name not in releasing, f"{name} should not release the GIL"
+
+
+def _assert_held_by_value(text, wrapper, record):
+    """Assert that ``wrapper`` copies its ``record`` argument before releasing the GIL.
+
+    The argument is a Python object whose fields are writable, so the GIL-free
+    call must read a copy taken while the GIL is still held: reading it through
+    a pointer after the release would let another thread change it mid-call.
+    """
+    before, macro, after = _wrapper_source(text, wrapper).partition(RELEASE)
+    assert macro, f"{wrapper} should release the GIL"
+    assert re.search(rf"{MMPA}{record} arg\d+ ;", before), f"{wrapper} must take it by value"
+    assert re.search(r"arg\d+ = \*\w+;", before), f"{wrapper} must copy it before the release"
+    assert record not in after, f"{wrapper} must not read the Python-owned {record} afterwards"
+
+
+def test_series_selection_is_copied_before_the_gil_is_released(wrapper_text):
+    # All three Analyzer.get_series overloads release; only the selection one
+    # takes a Python object, and it copies it first. The store's read likewise.
+    for overload in ("Analyzer_get_series__SWIG_0", "Analyzer_get_series__SWIG_1",
+                     "DuckDBStore_get_series__SWIG_1"):
+        _, macro, after = _wrapper_source(wrapper_text, overload).partition(RELEASE)
+        assert macro, f"{overload} should release the GIL"
+        assert "SeriesSelection" not in after
+    _assert_held_by_value(wrapper_text, "Analyzer_get_series__SWIG_2", "SeriesSelection")
+    _assert_held_by_value(wrapper_text, "DuckDBStore_get_series__SWIG_0", "SeriesSelection")
+
+
+@pytest.mark.parametrize(("wrapper", "record"), (
+    ("DuckDBStore_rank_next_substituents", "SubstituentRankingRequest"),
+    ("DuckDBStore_find_similar_series", "SeriesSimilarityRequest"),
+    ("DuckDBStore_build_series_network", "SeriesNetworkRequest"),
+))
+def test_query_requests_are_copied_before_the_gil_is_released(wrapper_text, wrapper, record):
+    _assert_held_by_value(wrapper_text, wrapper, record)
+
+
+@pytest.mark.parametrize("wrapper", (
+    "Analyzer_get_pairs__SWIG_1", "Analyzer_get_transforms__SWIG_1",
+    "DuckDBStore_save_analyzer__SWIG_1",
+))
+def test_query_options_are_copied_before_the_gil_is_released(wrapper_text, wrapper):
+    _assert_held_by_value(wrapper_text, wrapper, "QueryOptions")

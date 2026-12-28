@@ -2,9 +2,11 @@
 
 import sys
 
+from vallis.chem import mmpa
+
 
 def test_preview_table_escapes_user_values_and_truncates():
-    from oemmpa._display import html_preview_table
+    from vallis.chem.mmpa._display import html_preview_table
 
     rows = [
         {"smiles": "C<bad>", "transform": "[*:1]C>>[*:1]O"},
@@ -21,7 +23,7 @@ def test_preview_table_escapes_user_values_and_truncates():
 
 
 def test_summary_card_escapes_values():
-    from oemmpa._display import html_summary_card
+    from vallis.chem.mmpa._display import html_summary_card
 
     html = html_summary_card(
         "Analysis<Result>",
@@ -35,7 +37,7 @@ def test_summary_card_escapes_values():
 
 
 def test_preview_helpers_handle_mappings_and_to_dicts_objects():
-    from oemmpa._display import (
+    from vallis.chem.mmpa._display import (
         html_collection_preview,
         html_preview_table,
         text_collection_summary,
@@ -59,7 +61,7 @@ def test_preview_helpers_handle_mappings_and_to_dicts_objects():
 
 
 def test_collection_preview_falls_back_when_row_serialization_fails():
-    from oemmpa._display import html_collection_preview
+    from vallis.chem.mmpa._display import html_collection_preview
 
     class BrokenRows:
         def __len__(self):
@@ -76,7 +78,7 @@ def test_collection_preview_falls_back_when_row_serialization_fails():
 
 
 def test_collection_preview_serializes_only_visible_rows():
-    from oemmpa._display import html_collection_preview
+    from vallis.chem.mmpa._display import html_collection_preview
 
     serialized = []
 
@@ -120,7 +122,7 @@ def test_display_module_does_not_import_optional_notebook_packages(monkeypatch):
     for name in forbidden:
         monkeypatch.delitem(sys.modules, name, raising=False)
 
-    import oemmpa._display  # noqa: F401
+    import vallis.chem.mmpa._display  # noqa: F401
 
     assert forbidden.isdisjoint(sys.modules)
 
@@ -133,63 +135,51 @@ def _frame():
     }
 
 
+# oemmpa's AnalysisResult is the Analyzer that analyze() returns; its
+# ObjectiveAnalysis view, removed by the spec, has no card to check.
 def test_analysis_repr_html_summary_escapes_and_reports_counts():
-    from oemmpa import Objective, analyze
+    analysis = mmpa.analyze(_frame(), smiles="smiles", id="id", properties=["pIC50"])
 
-    analysis = analyze(
-        _frame(),
-        smiles="smiles",
-        id="id",
-        properties=["pIC50"],
-    )
-
-    summary = analysis.summary()
-    text = repr(analysis)
+    summary = analysis.get_summary().to_dict()
+    text = repr(analysis.get_summary())
     html = analysis._repr_html_()
-    objective_html = analysis.objective(Objective("pIC50"))._repr_html_()
 
     assert summary["molecules"] == 3
     assert summary["properties"] == ["pIC50"]
-    assert "AnalysisResult" in text
+    assert "AnalysisSummary" in text
     assert "molecules=3" in text
-    assert "AnalysisResult" in html
-    assert "analysis.pairs.to_dataframe()" in html
-    assert "analysis.objective(&quot;pIC50&quot;).generate(...)" in html
-    assert "ObjectiveAnalysis" in objective_html
-    assert "pIC50" in objective_html
+    assert "Analyzer" in html
+    assert "analyzer.get_pairs().to_dataframe()" in html
+    assert "analyzer.generate(..., property_name=&quot;pIC50&quot;)" in html
 
 
 def test_analysis_repr_html_handles_no_property_analysis():
-    from oemmpa import analyze
-
-    analysis = analyze(_frame(), smiles="smiles", id="id")
+    analysis = mmpa.analyze(_frame(), smiles="smiles", id="id")
     html = analysis._repr_html_()
 
-    assert analysis.summary()["properties"] == []
+    assert analysis.get_summary().to_dict()["properties"] == []
     assert "properties are optional" in html
-    assert "analysis.objective" not in html
+    assert "property_name" not in html
+
+
+def test_analysis_repr_html_before_analysis_shows_the_method():
+    html = mmpa.Analyzer()._repr_html_()
+
+    assert "fragmentation" in html
+    assert "analyzer.analyze()" in html
 
 
 def test_opportunity_repr_html_groups_rules_pairs_and_products():
-    from oemmpa import analyze
-
-    analysis = analyze(
-        _frame(),
-        smiles="smiles",
-        id="id",
-        properties=["pIC50"],
-    )
-    opportunities = analysis.opportunities(
-        "tol<script>",
-        property_name="pIC50",
-        min_evidence=1,
+    analysis = mmpa.analyze(_frame(), smiles="smiles", id="id", properties=["pIC50"])
+    opportunities = analysis.find_opportunities(
+        "tol<script>", property_name="pIC50", min_evidence=1
     )
 
     text = repr(opportunities)
     html = opportunities._repr_html_()
 
     assert opportunities.summary()["molecule_id"] == "tol<script>"
-    assert "OpportunityResult" in text
+    assert "Opportunity" in text
     assert "tol&lt;script&gt;" in html
     assert "Rules" in html
     assert "Pairs" in html
@@ -197,9 +187,7 @@ def test_opportunity_repr_html_groups_rules_pairs_and_products():
 
 
 def test_result_collection_repr_html_preview_is_bounded():
-    from oemmpa import analyze
-
-    analysis = analyze(
+    analysis = mmpa.analyze(
         {
             "smiles": [
                 "Cc1ccccc1",
@@ -217,102 +205,76 @@ def test_result_collection_repr_html_preview_is_bounded():
         properties=["pIC50"],
     )
 
-    pairs_html = analysis.pairs._repr_html_()
-    transforms_html = analysis.transforms._repr_html_()
+    pairs_html = analysis.query_pairs()._repr_html_()
+    transforms_html = analysis.query_transforms()._repr_html_()
     products_html = analysis.generate("Cc1ccccc1")._repr_html_()
 
     assert "PairQuery" in pairs_html
     assert "TransformQuery" in transforms_html
-    assert "GeneratedProductCollection" in products_html
+    assert "GeneratedProductList" in products_html
     assert "more rows" in pairs_html
     assert "source_id" in pairs_html
     assert "transform" in transforms_html
 
 
 def test_statistics_and_rule_environment_collections_have_repr_html(tmp_path):
-    from oemmpa import (
-        DuckDBStore,
-        analyze,
-        compute_transform_statistics,
-        find_transform_environments,
+    analysis = mmpa.analyze(_frame(), smiles="smiles", id="id", properties=["pIC50"])
+    statistics = mmpa.compute_transform_statistics(analysis.get_transforms(), "pIC50")
+    store = mmpa.DuckDBStore(str(tmp_path / "analysis.duckdb"))
+    store.save_analyzer(analysis)
+    rows = store.get_rule_environment_statistics("pIC50")
+    matches = mmpa.find_transform_environments(
+        store, transform="[*:1]C>>[*:1]O", property_name="pIC50", min_pairs=0
     )
 
-    analysis = analyze(
-        _frame(),
-        smiles="smiles",
-        id="id",
-        properties=["pIC50"],
-    )
-    statistics = compute_transform_statistics(
-        analysis.analyzer.transforms(),
-        "pIC50",
-    )
-    store = DuckDBStore(tmp_path / "analysis.duckdb").save_analyzer(analysis.analyzer)
-    rows = store.refresh_rule_environment_statistics().rule_environment_statistics(
-        "pIC50"
-    )
-    matches = find_transform_environments(
-        store,
-        transform="[*:1]C>>[*:1]O",
-        property_name="pIC50",
-        min_pairs=0,
-    )
-
-    assert "TransformStatisticsCollection" in repr(statistics)
-    assert "TransformStatisticsCollection" in statistics._repr_html_()
-    assert "RuleEnvironmentStatisticsCollection" in repr(rows)
-    assert "RuleEnvironmentStatisticsCollection" in rows._repr_html_()
-    assert "RuleEnvironmentMatchCollection" in repr(matches)
-    assert "RuleEnvironmentMatchCollection" in matches._repr_html_()
+    assert "TransformStatisticsList" in repr(statistics)
+    assert "TransformStatisticsList" in statistics._repr_html_()
+    assert "RuleEnvironmentStatisticsList" in repr(rows)
+    assert "RuleEnvironmentStatisticsList" in rows._repr_html_()
+    assert "RuleEnvironmentStatisticsList" in repr(matches)
+    assert "RuleEnvironmentStatisticsList" in matches._repr_html_()
 
 
-# Moved here from test_series.py by Task 24: they test the series preview, which
-# is _repr_html_ (Task 25), so they wait in this unported file with the others.
+# Moved here from test_series.py by Task 24.
 def test_series_query_preview_bounds_materialization():
-    from oemmpa import Analyzer
-
     # Create a large enough dataset that preview would show only a subset.
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
     for i in range(10):
         analyzer.add_molecule(f"{'C' * (i + 1)}c1ccccc1", id=f"mol_{i}")
     analyzer.analyze()
 
-    query = analyzer.series()
+    query = analyzer.get_series()
     all_rows = query.to_dicts()
     # The phenyl core with 10 different alkyl chains = 10 member rows.
     assert len(all_rows) >= 10
 
-    # Trigger the HTML preview.
     html = query._repr_html_()
     assert isinstance(html, str)
 
-    # The preview limit is 5 rows. Verify not all 10 compound IDs appear.
-    # The preview shows at most 5 rows (with "has more" indicator).
+    # The preview shows at most 5 rows (with "has more" detection).
     mol_ids_in_html = sum(1 for i in range(10) if f"mol_{i}" in html)
-    assert mol_ids_in_html <= 6  # Limit (5) + 1 for "has more" detection.
-    assert mol_ids_in_html < 10  # Not all rows materialized in preview.
+    assert mol_ids_in_html <= 6
+    assert mol_ids_in_html < 10
 
 
 def test_series_preview_converts_only_the_series_it_shows(monkeypatch):
-    from oemmpa import Analyzer, _oemmpa
-
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
     for i in range(12):
         for group in ("C", "O", "N"):
             analyzer.add_molecule(f"{group}c1ccc({'C' * (i + 1)})cc1", id=f"m{i}-{group}")
     analyzer.analyze()
-    query = analyzer.series()
+    query = analyzer.get_series()
     assert len(query) >= 12
     converted = []
-    original = _oemmpa.series_row_dicts
+    original = mmpa.SeriesList._series_dicts
 
-    def counting(series):
-        converted.append(len(series))
-        return original(series)
+    def counting(self, index):
+        rows = original(self, index)
+        converted.append(len(rows))
+        return rows
 
-    monkeypatch.setattr(_oemmpa, "series_row_dicts", counting)
+    monkeypatch.setattr(mmpa.SeriesList, "_series_dicts", counting)
     html = query._repr_html_()
-    assert "SeriesQuery" in html
+    assert "SeriesList" in html
     # The preview shows a bounded number of rows, so it must not convert every series.
-    assert sum(converted) < len(query)
-    assert all(count == 1 for count in converted)
+    assert len(converted) < len(query)

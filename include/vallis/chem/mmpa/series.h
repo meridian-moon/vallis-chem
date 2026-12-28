@@ -1,6 +1,7 @@
 #ifndef VALLIS_MMPA_SERIES_H
 #define VALLIS_MMPA_SERIES_H
 
+#include "vallis/chem/io/arrow_stream.h"
 #include "vallis/chem/mmpa/fragmentation.h"
 
 #include <cstddef>
@@ -134,6 +135,19 @@ struct SeriesSelection {
     /// value, because a query's profiles are not selected by constant.
     std::string constant;
 };
+
+/// \brief Export series as an Arrow C stream of one record batch, one row per
+/// compound of each member.
+///
+/// The columns are the keys of the series' ``to_dicts()`` rows: ``series_id``
+/// (uint64), ``constant`` (large_string), ``cut_count``,
+/// ``constant_num_heavies`` and ``num_members`` (int64), ``rgroup``
+/// (large_string), ``rgroup_num_heavies`` and ``molecule_id`` (int64), then
+/// ``compound_id`` and ``enumeration_label`` (large_string).
+///
+/// \param series Series to export.
+/// \returns The stream, which owns copies of the values.
+io::ArrowStream to_arrow(const std::vector<Series>& series);
 
 namespace detail {
 

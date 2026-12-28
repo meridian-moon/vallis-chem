@@ -11,12 +11,10 @@ tests/python/mmpa/test_docs_boundary.py
 tests/python/mmpa/test_docs_build.py
 tests/python/mmpa/test_docs_examples.py
 tests/python/mmpa/test_duckdb_runtime_conflict.py
-tests/python/mmpa/test_gil_release.py
 tests/python/mmpa/test_head_to_head.py
 tests/python/mmpa/test_mmpdb_parity.py
 tests/python/mmpa/test_mmpdb_surplus_classification.py
 tests/python/mmpa/test_no_unclassified_ingestion_sites.py
-tests/python/mmpa/test_notebook_display.py
 tests/python/mmpa/test_oemmpa.py
 tests/python/mmpa/test_package_imports.py
 tests/python/mmpa/test_parity_fixtures.py
@@ -30,4 +28,3 @@ tests/python/mmpa/test_series_queries_benchmark.py
 tests/python/mmpa/test_stage_benchmark.py
 tests/python/mmpa/test_stereo_parity.py
 tests/python/mmpa/test_stereo_parity_tool.py
-tests/python/mmpa/test_visualize.py

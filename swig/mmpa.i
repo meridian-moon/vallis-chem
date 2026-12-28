@@ -28,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -589,6 +590,24 @@ static PyObject* vallis_mmpa_summary_dict(const vallis::chem::mmpa::DatabaseSumm
     return row;
 }
 
+/* The keys and values of oemmpa's AnalysisResult.summary(). */
+static PyObject* vallis_mmpa_analysis_summary_dict(const vallis::chem::mmpa::AnalysisSummary& summary) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "method", vallis_mmpa_str(summary.method)) < 0 ||
+        vallis_mmpa_dict_set(row, "molecules", PyLong_FromSize_t(summary.molecules)) < 0 ||
+        vallis_mmpa_dict_set(row, "pairs", PyLong_FromSize_t(summary.pairs)) < 0 ||
+        vallis_mmpa_dict_set(row, "transforms", PyLong_FromSize_t(summary.transforms)) < 0 ||
+        vallis_mmpa_dict_set(row, "series", PyLong_FromSize_t(summary.series)) < 0 ||
+        vallis_mmpa_dict_set(row, "properties", vallis_mmpa_str_list(summary.properties)) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
 /* oemmpa's PairQuery.to_dicts(): each pair's dict, then ``<property>_delta``
    for each property the query filtered on. */
 static PyObject* vallis_mmpa_pair_query_dicts(const vallis::chem::mmpa::PairQuery& query) {
@@ -724,7 +743,7 @@ static PyObject* vallis_mmpa_series_row(const vallis::chem::mmpa::Series& entry,
 /* oemmpa's series_row_dicts: one row per (member, compound), the rows
    counted first so the list is allocated once. Py_DECREF of a list whose tail
    slots are still NULL is safe, so a failure part way releases what was built. */
-static PyObject* vallis_mmpa_series_dicts(const std::vector<vallis::chem::mmpa::Series>& series) {
+static PyObject* vallis_mmpa_series_dicts(std::span<const vallis::chem::mmpa::Series> series) {
     std::size_t total = 0;
     for (const vallis::chem::mmpa::Series& entry : series) {
         for (const vallis::chem::mmpa::SeriesMember& member : entry.GetMembers()) {
@@ -995,6 +1014,23 @@ static std::vector<Row>* vallis_mmpa_new_kept_rows(const std::vector<Row>& rows,
 %include "exception.i"
 
 // ============================================================================
+// Version macros
+// ============================================================================
+// mmpa shares libvallis_chem's version, so the macros come from the one
+// header that defines it rather than from a second copy here. This precedes
+// %import "io.i", which includes the header too: SWIG reads a file once, and
+// read first under %import it would wrap nothing here.
+%include "vallis/chem/io/version.h"
+
+// ============================================================================
+// io types
+// ============================================================================
+// The result lists export through io.ArrowStream, as the fingerprint batches
+// do; Python hands it over as __arrow_c_stream__. This precedes the
+// %exception below, which replaces io's for this module's wrappers.
+%import "io.i"
+
+// ============================================================================
 // Exception handling
 // ============================================================================
 // The mmpa exceptions become the module's own classes, created in %init above.
@@ -1065,13 +1101,6 @@ StorageError = _mmpa_ext.StorageError
 # here because class bodies below use it as a default.
 _UNSET = object()
 %}
-
-// ============================================================================
-// Version macros
-// ============================================================================
-// mmpa shares libvallis_chem's version, so the macros come from the one
-// header that defines it rather than from a second copy here.
-%include "vallis/chem/io/version.h"
 
 // ============================================================================
 // Python naming and value semantics
@@ -1207,6 +1236,38 @@ VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesNetworkEdge)
 %extend std::vector<vallis::chem::mmpa::SeriesNetworkEdge> {
     /// \brief One dict per edge, with the keys of SeriesNetworkEdge.to_dict().
     PyObject* ToDicts() const { return vallis_mmpa_dict_list(*$self, vallis_mmpa_network_edge_dict); }
+}
+
+// The Arrow C stream of a list's rows, whose columns are its to_dicts() keys
+// (to_arrow in the row headers). Python reads it through __arrow_c_stream__;
+// to_dataframe builds the frame from it.
+%define VALLIS_MMPA_ARROW_LIST(ROW)
+%rename(_to_arrow) std::vector<ROW>::ToArrow;
+%extend std::vector<ROW> {
+    /// \brief The rows as an Arrow C stream of one record batch, columns as in to_dicts().
+    vallis::chem::io::ArrowStream ToArrow() const { return vallis::chem::mmpa::to_arrow(*$self); }
+}
+%enddef
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::MatchedPair)
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::Transform)
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::GeneratedProduct)
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::TransformStatistics)
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::RuleEnvironmentStatistics)
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::Series)
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::SubstituentRanking)
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::SubstituentRankingEvidence)
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::SeriesSimilarity)
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::SeriesSimilarityEvidence)
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::SeriesNetworkNode)
+VALLIS_MMPA_ARROW_LIST(vallis::chem::mmpa::SeriesNetworkEdge)
+
+// A notebook preview converts only the series it shows, one at a time.
+%rename(_series_dicts) std::vector<vallis::chem::mmpa::Series>::SeriesDicts;
+%extend std::vector<vallis::chem::mmpa::Series> {
+    /// \brief The to_dicts() rows of series `index` alone.
+    PyObject* SeriesDicts(std::size_t index) const {
+        return vallis_mmpa_series_dicts(std::span(&$self->at(index), 1));
+    }
 }
 
 // A function returning one of the *List element types by value hands Python the
@@ -1714,7 +1775,7 @@ VALLIS_MMPA_INPUT(std::vector<vallis::chem::mmpa::Measurement>, vallis_mmpa_as_m
 // These are the only wrappers that release the GIL: every method that analyzes,
 // loads, saves, reads the store, queries or computes statistics over a
 // collection. oemmpa's eleven come first, under their new names (Analyzer::SaveTo
-// became DuckDBStore::SaveAnalyzer); tests/python/mmpa/test_gil_release.py
+// became DuckDBStore::SaveAnalyzer); tests/python/mmpa/test_mmpa_gil_release.py
 // checks the list.
 %threadallow vallis::chem::mmpa::Analyzer::Analyze;
 %threadallow vallis::chem::mmpa::Analyzer::GetPairs;
@@ -1794,6 +1855,11 @@ VALLIS_MMPA_INPUT(std::vector<vallis::chem::mmpa::Measurement>, vallis_mmpa_as_m
 // Python reaches queries through Analyzer::QueryPairs and QueryTransforms; the
 // constructors take a shared_ptr Python cannot build.
 %ignore vallis::chem::mmpa::PairQuery::PairQuery;
+// Python reads the Arrow exports through __arrow_c_stream__ and to_dataframe;
+// the lists' own _to_arrow (above) wraps to_arrow.
+%ignore vallis::chem::mmpa::to_arrow;
+%rename(_to_arrow) vallis::chem::mmpa::PairQuery::ToArrow;
+%rename(_to_arrow) vallis::chem::mmpa::TransformQuery::ToArrow;
 %ignore vallis::chem::mmpa::TransformQuery::TransformQuery;
 
 // Accessors that return a reference into their owner of a type with no Python
@@ -2194,9 +2260,13 @@ VALLIS_MMPA_RESULT_ROWS(vallis::chem::mmpa::SeriesNetworkResult,
                         vallis::chem::mmpa::SeriesNetworkEdge, edges)
 
 %rename(_filter) vallis::chem::mmpa::SubstituentRankingResult::Filter;
+%rename(_to_arrow) vallis::chem::mmpa::SubstituentRankingResult::ToArrow;
 %extend vallis::chem::mmpa::SubstituentRankingResult {
     /// \brief One dict per candidate, as oemmpa's SubstituentRankingCollection.to_dicts().
     PyObject* ToDicts() const { return vallis_mmpa_dict_list($self->candidates, vallis_mmpa_ranking_dict); }
+
+    /// \brief The candidates as an Arrow C stream, columns as in to_dicts().
+    vallis::chem::io::ArrowStream ToArrow() const { return vallis::chem::mmpa::to_arrow($self->candidates); }
 
     /// \brief A copy holding the candidates within every given bound.
     vallis::chem::mmpa::SubstituentRankingResult Filter(std::optional<double> min_support,
@@ -2225,9 +2295,13 @@ def filter(self, *, min_support=None, min_fraction=None, max_rgroup_heavies=None
 
 %rename(_filter) vallis::chem::mmpa::SeriesSimilarityResult::Filter;
 %rename(_top) vallis::chem::mmpa::SeriesSimilarityResult::Top;
+%rename(_to_arrow) vallis::chem::mmpa::SeriesSimilarityResult::ToArrow;
 %extend vallis::chem::mmpa::SeriesSimilarityResult {
     /// \brief One dict per match, as oemmpa's SeriesSimilarityCollection.to_dicts().
     PyObject* ToDicts() const { return vallis_mmpa_dict_list($self->matches, vallis_mmpa_similarity_dict); }
+
+    /// \brief The matches as an Arrow C stream, columns as in to_dicts().
+    vallis::chem::io::ArrowStream ToArrow() const { return vallis::chem::mmpa::to_arrow($self->matches); }
 
     /// \brief A copy holding the matches within every given bound.
     vallis::chem::mmpa::SeriesSimilarityResult Filter(std::optional<double> min_overlap,
@@ -2277,14 +2351,32 @@ def top(self, n):
 %}
 }
 
+%rename(_to_arrow) vallis::chem::mmpa::SeriesNetworkResult::ToArrow;
 %extend vallis::chem::mmpa::SeriesNetworkResult {
     /// \brief One dict per edge, as oemmpa's SeriesNetworkCollection.to_dicts().
     PyObject* ToDicts() const { return vallis_mmpa_dict_list($self->edges, vallis_mmpa_network_edge_dict); }
+
+    /// \brief The edges as an Arrow C stream, columns as in to_dicts().
+    vallis::chem::io::ArrowStream ToArrow() const { return vallis::chem::mmpa::to_arrow($self->edges); }
 }
 
 %extend vallis::chem::mmpa::DatabaseSummary {
     /// \brief The totals as a dict with the keys of oemmpa's DuckDBStore.summary().
     PyObject* ToDict() const { return vallis_mmpa_summary_dict(*$self); }
+}
+
+%extend vallis::chem::mmpa::AnalysisSummary {
+    /// \brief The counts as a dict with the keys of oemmpa's AnalysisResult.summary():
+    /// ``method``, ``molecules``, ``pairs``, ``transforms``, ``series`` and
+    /// ``properties`` (a list).
+    PyObject* ToDict() const { return vallis_mmpa_analysis_summary_dict(*$self); }
+
+%pythoncode %{
+def __repr__(self):
+    from vallis.chem.mmpa._display import text_summary
+
+    return text_summary(type(self).__name__, self.to_dict())
+%}
 }
 
 %extend vallis::chem::mmpa::FragmentationSettings {
@@ -2623,6 +2715,22 @@ def summary(self):
         "pairs": len(self.pairs),
         "products": len(self.products),
     }
+
+def __repr__(self):
+    from vallis.chem.mmpa._display import text_summary
+
+    return text_summary(type(self).__name__, self.summary())
+
+def _repr_html_(self):
+    """A summary card and bounded previews of the rules, pairs and products."""
+    from vallis.chem.mmpa._display import html_collection_preview, html_summary_card
+
+    return (
+        html_summary_card(type(self).__name__, self.summary())
+        + html_collection_preview("Rules", self.rules)
+        + html_collection_preview("Pairs", self.pairs)
+        + html_collection_preview("Products", self.products)
+    )
 %}
 }
 
@@ -2898,6 +3006,32 @@ def get_series(self, selection=None):
     The read releases the GIL.
     """
     return _read_series(_mmpa_ext.Analyzer_get_series, self, selection)
+
+def _repr_html_(self):
+    """A summary card of the analysis and the calls that read it, for notebooks.
+
+    Before an analysis the card shows the method alone.
+    """
+    from vallis.chem.mmpa._display import html_summary_card
+
+    try:
+        summary = self.get_summary().to_dict()
+    except AnalysisStateError:
+        return html_summary_card(
+            type(self).__name__, {"method": self.get_method_name(), "analyzed": False},
+            actions=["analyzer.analyze()"])
+    actions = [
+        "analyzer.get_pairs().to_dataframe()",
+        "analyzer.get_transforms().to_dataframe()",
+        "analyzer.save(...)",
+    ]
+    if summary["properties"]:
+        actions.insert(2, f'analyzer.generate(..., property_name="{summary["properties"][0]}")')
+        return html_summary_card(type(self).__name__, summary, actions=actions)
+    return (
+        html_summary_card(type(self).__name__, summary, actions=actions)
+        + '<p class="vallis-mmpa-note">properties are optional</p>'
+    )
 
 def analyze(self, threads=None):
     """Run the analysis and return this analyzer.
@@ -3326,7 +3460,22 @@ def _fragmentation_count(name, value):
 # Lists
 # ---------------------------------------------------------------------------
 def _list_repr(self):
-    return f"{type(self).__name__}({len(self)} rows)"
+    from vallis.chem.mmpa._display import text_collection_summary
+
+    return text_collection_summary(type(self).__name__, len(self))
+
+
+def _repr_html_(self):
+    """Return a bounded HTML preview of the first rows, for notebooks.
+
+    Only the rows shown are converted; a class whose rows are not its
+    elements gives them through ``_preview_rows()``.
+    """
+    from vallis.chem.mmpa._display import html_collection_preview
+
+    preview_rows = getattr(self, "_preview_rows", None)
+    return html_collection_preview(
+        type(self).__name__, self if preview_rows is None else preview_rows())
 
 
 for _list in (
@@ -3351,6 +3500,16 @@ for _list in (
     TransformStatisticsList,
 ):
     _list.__repr__ = _list_repr
+    _list._repr_html_ = _repr_html_
+
+
+def _series_preview_rows(self):
+    """The rows of each series in turn, converting one series per step."""
+    for index in range(len(self)):
+        yield from self._series_dicts(index)
+
+
+SeriesList._preview_rows = _series_preview_rows
 
 
 def _row_sequence(cls, size, get):
@@ -3394,40 +3553,78 @@ for _rows in (SubstituentRankingResult, SeriesSimilarityResult, SeriesNetworkRes
     _row_sequence(_rows, _rows._size, _rows._get)
 
 
-def _to_dataframe_method(smiles_columns, smirks_columns, columns=None):
-    def to_dataframe(self, library="pandas", molecules=False):
-        """Return the rows of ``to_dicts()`` as a pandas or polars dataframe.
+def _arrow_c_stream(self, requested_schema=None):
+    """Export the rows as an Arrow C stream PyCapsule.
 
-        The library is imported only when this is called.
+    The columns are the keys of ``to_dicts()``, in their order, typed as their
+    values: ``int64`` (``uint64`` for the 64-bit IDs), ``double``,
+    ``large_string`` and ``bool``, a list as a ``large_list``, ``None`` as a
+    null. The stream holds a copy of the rows, so a table made from it
+    (``pyarrow.table(rows)``) outlives the collection and does not change with it.
+
+    :param requested_schema: ``None``, or an ``arrow_schema`` PyCapsule naming
+        the same fields in the same order; the stream cannot be cast.
+    :returns: A PyCapsule named ``"arrow_array_stream"``.
+    :raises ValueError: When the requested schema has other fields.
+    """
+    return self._to_arrow().__arrow_c_stream__(requested_schema)
+
+
+def _to_dataframe_method(smiles_columns=(), smirks_columns=()):
+    def to_dataframe(self, library="pandas", molecules=False):
+        """Return the rows as a pandas or polars dataframe, read from ``__arrow_c_stream__``.
+
+        The columns are those of ``to_dicts()``, also when there are no rows.
+        The library is imported only when this is called; pandas reads the
+        stream through pyarrow.
 
         :param library: ``"pandas"`` or ``"polars"``.
         :param molecules: Make the SMILES and SMIRKS columns OpenEye molecule
             columns (oepandas or oepolars).
         :returns: The dataframe.
         :raises ValueError: If ``library`` is unsupported.
+        :raises ImportError: If ``molecules`` is set and oepandas or oepolars
+            is missing.
         """
-        from vallis.chem.mmpa._dataframe import dataframe_from_dicts
+        from vallis.chem.mmpa._dataframe import dataframe_from_arrow
 
-        return dataframe_from_dicts(
-            self.to_dicts(), library=library, molecules=molecules,
-            smiles_columns=smiles_columns, smirks_columns=smirks_columns, columns=columns)
+        return dataframe_from_arrow(
+            self, library=library, molecules=molecules,
+            smiles_columns=smiles_columns, smirks_columns=smirks_columns)
 
     return to_dataframe
 
 
-MatchedPairList.to_dataframe = _to_dataframe_method(
-    ("constant", "source_variable", "target_variable"), ("transform",))
-TransformList.to_dataframe = _to_dataframe_method((), ("transform",))
-GeneratedProductList.to_dataframe = _to_dataframe_method(("smiles",), ("transform",))
-TransformStatisticsList.to_dataframe = _to_dataframe_method((), ("transform",))
-RuleEnvironmentStatisticsList.to_dataframe = _to_dataframe_method(
-    ("from_smiles", "to_smiles"), ("transform",))
-PairQuery.to_dataframe = _to_dataframe_method(
-    ("constant", "source_variable", "target_variable"), ("transform",))
-TransformQuery.to_dataframe = _to_dataframe_method((), ("transform",))
+# Each Arrow-exported collection, and its SMILES and SMIRKS columns, which
+# to_dataframe(molecules=True) makes molecule columns.
+_PAIR_MOLECULES = (("constant", "source_variable", "target_variable"), ("transform",))
+_TRANSFORM_MOLECULES = ((), ("transform",))
+_RANKING_MOLECULES = (("rgroup",), ())
+_SIMILARITY_MOLECULES = (("constant",), ())
+for _table, (_smiles, _smirks) in {
+    MatchedPairList: _PAIR_MOLECULES,
+    PairQuery: _PAIR_MOLECULES,
+    TransformList: _TRANSFORM_MOLECULES,
+    TransformQuery: _TRANSFORM_MOLECULES,
+    TransformStatisticsList: _TRANSFORM_MOLECULES,
+    GeneratedProductList: (("smiles",), ("transform",)),
+    RuleEnvironmentStatisticsList: (("from_smiles", "to_smiles"), ("transform",)),
+    SeriesList: (("constant", "rgroup"), ()),
+    SubstituentRankingVector: _RANKING_MOLECULES,
+    SubstituentRankingResult: _RANKING_MOLECULES,
+    SubstituentRankingEvidenceVector: (("constant", "rgroup"), ()),
+    SeriesSimilarityVector: _SIMILARITY_MOLECULES,
+    SeriesSimilarityResult: _SIMILARITY_MOLECULES,
+    SeriesSimilarityEvidenceVector: (("rgroup",), ()),
+    SeriesNetworkNodeVector: ((), ()),
+    SeriesNetworkEdgeVector: ((), ()),
+    SeriesNetworkResult: ((), ()),
+}.items():
+    _table.__arrow_c_stream__ = _arrow_c_stream
+    _table.to_dataframe = _to_dataframe_method(_smiles, _smirks)
 
-# oemmpa's series column tuples, read from the C++ row builders, so an empty
-# frame still has its columns.
+# oemmpa's series column tuples, read from the C++ row builders, so they
+# cannot disagree with to_dicts(); the CLI writes its TSV columns in this order.
 SERIES_ROW_COLUMNS = tuple(
     SeriesList([Series(0, "", 0, 0, [SeriesMember("", 0, [0], [""])])]).to_dicts()[0])
 RANKING_ROW_COLUMNS = tuple(SubstituentRanking().to_dict())
@@ -3436,20 +3633,6 @@ SIMILARITY_ROW_COLUMNS = tuple(SeriesSimilarity().to_dict())
 SIMILARITY_EVIDENCE_COLUMNS = tuple(SeriesSimilarityEvidence().to_dict())
 NETWORK_NODE_COLUMNS = tuple(SeriesNetworkNode().to_dict())
 NETWORK_EDGE_COLUMNS = tuple(SeriesNetworkEdge().to_dict())
-
-SeriesList.to_dataframe = _to_dataframe_method(("constant", "rgroup"), (), SERIES_ROW_COLUMNS)
-SubstituentRankingVector.to_dataframe = _to_dataframe_method(("rgroup",), (), RANKING_ROW_COLUMNS)
-SubstituentRankingResult.to_dataframe = SubstituentRankingVector.to_dataframe
-SubstituentRankingEvidenceVector.to_dataframe = _to_dataframe_method(
-    ("constant", "rgroup"), (), RANKING_EVIDENCE_COLUMNS)
-SeriesSimilarityVector.to_dataframe = _to_dataframe_method(
-    ("constant",), (), SIMILARITY_ROW_COLUMNS)
-SeriesSimilarityResult.to_dataframe = SeriesSimilarityVector.to_dataframe
-SeriesSimilarityEvidenceVector.to_dataframe = _to_dataframe_method(
-    ("rgroup",), (), SIMILARITY_EVIDENCE_COLUMNS)
-SeriesNetworkNodeVector.to_dataframe = _to_dataframe_method((), (), NETWORK_NODE_COLUMNS)
-SeriesNetworkEdgeVector.to_dataframe = _to_dataframe_method((), (), NETWORK_EDGE_COLUMNS)
-SeriesNetworkResult.to_dataframe = SeriesNetworkEdgeVector.to_dataframe
 
 
 def _index_by_transform(cls):

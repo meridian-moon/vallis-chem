@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "vallis/chem/io/arrow_stream.h"
 #include "vallis/chem/mmpa/statistics.h"
 #include "vallis/chem/mmpa/transform.h"
 
@@ -113,6 +114,16 @@ public:
 
     /// \brief Statistic a predicted delta is read from.
     Aggregation GetAggregation() const;
+
+    /// \brief Export the selected transforms as an Arrow C stream of one record batch.
+    ///
+    /// The columns are the keys of ``to_dicts()``: ``transform`` and
+    /// ``evidence_count``, then, when any selected transform has a statistics
+    /// row, ``property``, ``predicted_delta`` (under GetAggregation()),
+    /// ``count``, ``std`` and ``p_value``, null for a transform without one.
+    ///
+    /// \returns The stream, which owns copies of the values.
+    io::ArrowStream ToArrow() const;
 
 private:
     friend class Analyzer;

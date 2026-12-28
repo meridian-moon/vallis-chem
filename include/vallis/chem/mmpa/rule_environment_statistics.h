@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "vallis/chem/io/arrow_stream.h"
 #include "vallis/chem/mmpa/delta_statistics.h"
 #include "vallis/chem/mmpa/kramer.h"
 #include "vallis/chem/mmpa/statistics.h"
@@ -80,6 +81,19 @@ private:
     DeltaStatistics statistics_;
     std::string environment_smirks_;
 };
+
+/// \brief Export rule-environment statistics rows as an Arrow C stream of one
+/// record batch.
+///
+/// The columns are the keys of the rows' ``to_dicts()``: ``rule_environment_id``
+/// (uint64), ``property``, ``from_smiles``, ``to_smiles``, ``transform``,
+/// ``radius`` (int64), ``smarts``, ``pseudosmiles``, ``parent_smarts``, the
+/// statistics as for TransformStatistics, ``environment_smirks`` (null when
+/// empty) and, when any row has Kramer statistics, the KRAMER_FIELDS columns.
+///
+/// \param rows Rows to export.
+/// \returns The stream, which owns copies of the values.
+io::ArrowStream to_arrow(const std::vector<RuleEnvironmentStatistics>& rows);
 
 } // namespace vallis::chem::mmpa
 

@@ -6,6 +6,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "vallis/chem/io/arrow_stream.h"
+
 namespace vallis::chem::mmpa {
 
 namespace detail {
@@ -149,6 +151,25 @@ private:
     std::optional<unsigned int> source_variable_heavy_atoms_;
     std::optional<unsigned int> target_variable_heavy_atoms_;
 };
+
+/// \brief Export pairs as an Arrow C stream of one record batch.
+///
+/// The columns are the keys of the pairs' ``to_dicts()`` rows, in their order:
+/// ``source_id``, ``target_id``, ``constant``, ``source_variable``,
+/// ``target_variable`` and ``transform`` (large_string; an ID is the internal
+/// ID in decimal for a pair built without external IDs), ``cut_count``,
+/// ``heavy_atom_delta`` and ``heavy_bond_delta`` (int64) and
+/// ``environment_smirks`` (large_list of struct ``radius`` int64, ``smirks``
+/// large_string), then ``<property>_delta`` (double) for each delta property.
+/// The stream owns copies of the values.
+///
+/// \param pairs Pairs to export.
+/// \param delta_properties Properties whose target-minus-source delta each row adds.
+/// \returns The stream.
+/// \throws std::invalid_argument When a delta property name is not valid UTF-8.
+/// \throws MissingPropertyError When a pair lacks a delta property.
+io::ArrowStream to_arrow(const std::vector<MatchedPair>& pairs,
+                         const std::vector<std::string>& delta_properties = {});
 
 } // namespace vallis::chem::mmpa
 
