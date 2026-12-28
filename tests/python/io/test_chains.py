@@ -75,6 +75,21 @@ def test_bad_names_raise_value_error(insulin):
     assert _chains(insulin) == {"A", "B", "C", "D"}
 
 
+def test_control_characters_raise_value_error(insulin):
+    _annotate(insulin)
+    before = io.to_string(insulin, "pdb")
+    # The NUL reaches C++, which refuses it, rather than cutting the name to "X".
+    for names in ({"A": "X\x00A"}, {"A": "X\x00A", "B": "X\x00B"}, {"A": "\x01"}):
+        with pytest.raises(ValueError, match="control character"):
+            io.rename_chains(insulin, names, attached=io.AttachedAnnotations_REWRITE)
+    assert _chains(insulin) == {"A", "B", "C", "D"}
+    assert io.to_string(insulin, "pdb") == before
+    assert _annotated_chain(insulin) == "A"
+    # The message writes the NUL out, because a C++ message would end at it.
+    with pytest.raises(ValueError, match=r"new name 'X\\x00A' of chain 'A' .*control character"):
+        annotation.rename_chains(annotation.get_annotations(insulin), {"A": "X\x00A"})
+
+
 def test_wrong_types_raise_type_error(insulin):
     for names in ("AB", [("A", "B")], {"A": 1}, {1: "A"}, None):
         with pytest.raises(TypeError, match="dict of str"):

@@ -15,7 +15,8 @@ namespace vallis::chem::detail {
 /// \param known Every chain id in use.
 /// \param function The start of a message: "io: rename_chains".
 /// \throws std::invalid_argument when a new id is empty or has a comma, a colon, a semicolon, a
-///     quotation mark or white space, or when two chains would have one id. An old id that \p known
+///     quotation mark, white space or a control character (NUL among them), or when two chains
+///     would have one id. An old id that \p known
 ///     lacks is ignored; its new id can still meet that of another chain.
 std::map<std::string, std::string> changed_chain_names(
     const std::map<std::string, std::string>& names, const std::set<std::string>& known,

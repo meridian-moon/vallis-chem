@@ -501,6 +501,45 @@ TEST(RenameChains, RefusesBadNames) {
     }
 }
 
+TEST(RenameChains, RefusesControlCharacters) {
+    // OEChem cuts a chain id at a NUL, so "X\0A" and "X\0B" would merge A and B into X.
+    const std::string with_nul("X\0A", 3);
+    for (const std::string source : SOURCES) {
+        SCOPED_TRACE(source);
+        OEChem::OEGraphMol mol;
+        load(source, mol);
+        annotation::AnnotationSet set;
+        annotation::Annotation note("note");
+        note.AddTarget(annotation::Target::Residue({"A", 1, ' ', "GLY", ""}));
+        set.Add(note);
+        annotation::set_annotations(mol, set);
+        const std::string before = state_of(mol);
+        const Structure s = from_oemol(mol);
+        for (const Names& names :
+             {Names{{"A", with_nul}}, Names{{"A", with_nul}, {"B", std::string("X\0B", 3)}},
+              Names{{"A", "\x01"}}, Names{{"A", "A\x7f"}}, Names{{"A", std::string(1, '\0')}}}) {
+            SCOPED_TRACE(names.begin()->first + " to " +
+                         std::to_string(names.begin()->second.size()) + " characters");
+            for (const io::AttachedAnnotations attached :
+                 {io::AttachedAnnotations::THROW, io::AttachedAnnotations::CLEAR,
+                  io::AttachedAnnotations::REWRITE}) {
+                try {
+                    io::rename_chains(mol, names, attached);
+                    ADD_FAILURE() << "no exception";
+                } catch (const std::invalid_argument& e) {
+                    EXPECT_NE(std::string(e.what()).find("control character"), std::string::npos)
+                        << e.what();
+                }
+                EXPECT_EQ(state_of(mol), before);
+            }
+            Structure edited = s;
+            EXPECT_THROW(structure::rename_chains(edited, names), std::invalid_argument);
+            expect_equal(edited, s);
+            EXPECT_THROW(annotation::rename_chains(set, names), std::invalid_argument);
+        }
+    }
+}
+
 TEST(RenameChains, NamesThatStayChangeNothing) {
     OEChem::OEGraphMol mol;
     load("pdb", mol);

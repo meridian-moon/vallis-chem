@@ -57,8 +57,8 @@ AnnotationSet renumber_residues(const AnnotationSet& set,
 /// \param names New chain ids by old ones; the id of atoms without a chain is "".
 /// \param component The component of the keys to rewrite; empty for keys without one.
 /// \throws std::invalid_argument when a new id is empty or has a comma, a colon, a semicolon, a
-///     quotation mark or white space, or when two chains of the component would have one id: two in
-///     ``names``, or one there and another that the set names.
+///     quotation mark, white space or a control character, or when two chains of the component
+///     would have one id: two in ``names``, or one there and another that the set names.
 AnnotationSet rename_chains(const AnnotationSet& set,
                             const std::map<std::string, std::string>& names,
                             const std::string& component = "");

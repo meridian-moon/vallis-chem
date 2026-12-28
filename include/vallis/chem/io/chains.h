@@ -65,8 +65,8 @@ enum class AttachedAnnotations {
 /// \throws std::invalid_argument
 ///
 ///     - if the molecule has no chain with one of the old ids, also one that maps to itself;
-///     - if a new id is empty or has a comma, a colon, a semicolon, a quotation mark or white
-///       space;
+///     - if a new id is empty or has a comma, a colon, a semicolon, a quotation mark, white space
+///       or a control character;
 ///     - if two chains would have one id, which includes a chain that \p names does not list;
 ///     - if a new id is ``NULL`` and a chain without an id stays, which lists of chains call that;
 ///     - if \p attached is no value of AttachedAnnotations;

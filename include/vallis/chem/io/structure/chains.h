@@ -60,10 +60,10 @@ namespace vallis::chem::io::structure {
 /// \param names New ids by old ones.
 /// \throws std::invalid_argument when \p s has no chain of one of the old ids, also one that maps
 /// to
-///     itself; when a new id is empty or has a comma, a colon, a semicolon, a quotation mark or
-///     white space; when a new id is ``NULL`` and a chain without an id stays; or when two chains
-///     would have one id, which includes a chain that \p names does not list. \p s is unchanged
-///     after a throw.
+///     itself; when a new id is empty or has a comma, a colon, a semicolon, a quotation mark,
+///     white space or a control character; when a new id is ``NULL`` and a chain without an id
+///     stays; or when two chains would have one id, which includes a chain that \p names does not
+///     list. \p s is unchanged after a throw.
 void rename_chains(Structure& s, const std::map<std::string, std::string>& names);
 
 /// \brief Remove chains from \p s, with the header records that name them.
