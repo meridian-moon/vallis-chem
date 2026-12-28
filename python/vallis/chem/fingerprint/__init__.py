@@ -1,7 +1,8 @@
 """vallis.chem.fingerprint - RDKit-compatible fingerprints on the OpenEye Toolkits.
 
 Morgan, Atom Pair and Topological Torsion fingerprints come dense, sparse and
-counted, singly or in contiguous batches.
+counted, singly or in contiguous batches. :class:`OpenEyeGenerator` makes
+OpenEye's own circular, tree, path and MACCS fingerprints, dense and sparse.
 
 The classes are the SWIG classes of the ``_fingerprint`` extension, so a batch
 built here is accepted by the other vallis extensions. This module adds what
@@ -58,6 +59,11 @@ from vallis.chem._fingerprint import (
     MappedSparseFingerprint,
     MorganOptions,
     MorganProfile,
+    OpenEyeOptions,
+    OpenEyeType_CIRCULAR,
+    OpenEyeType_MACCS,
+    OpenEyeType_PATH,
+    OpenEyeType_TREE,
     SparseBatch,
     SparseFingerprint,
     Spec,
@@ -75,6 +81,7 @@ from vallis.chem._fingerprint_options import (
     normalized_atom_pair_values,
     normalized_morgan_values,
     normalized_topological_torsion_values,
+    openeye_options,
     topological_torsion_options,
 )
 from vallis.chem._presentation import (
@@ -104,6 +111,12 @@ __all__ = [
     "MorganGenerator",
     "MorganOptions",
     "MorganProfile",
+    "OpenEyeGenerator",
+    "OpenEyeOptions",
+    "OpenEyeType_CIRCULAR",
+    "OpenEyeType_MACCS",
+    "OpenEyeType_PATH",
+    "OpenEyeType_TREE",
     "SparseBatch",
     "SparseFingerprint",
     "Spec",
@@ -280,10 +293,12 @@ def _from_on_bits(
 Fingerprint.from_on_bits = classmethod(_from_on_bits)
 
 
-_ANY_GENERATOR = """A :class:`MorganGenerator`, :class:`AtomPairGenerator`
-        or :class:`TopologicalTorsionGenerator`. A Morgan generator with
-        ``count_simulation=True`` builds a :class:`Batch` only; for it,
-        :class:`SparseBatch` and :class:`CountBatch` raise a ``ValueError``."""
+_ANY_GENERATOR = """A :class:`MorganGenerator`, :class:`AtomPairGenerator`,
+        :class:`TopologicalTorsionGenerator` or :class:`OpenEyeGenerator`. A
+        Morgan generator with ``count_simulation=True`` builds a :class:`Batch`
+        only; for it, :class:`SparseBatch` and :class:`CountBatch` raise a
+        ``ValueError``. An OpenEye generator has no counts, so for it the count
+        batches raise a ``TypeError``."""
 
 
 def _from_reader_doc(
@@ -446,8 +461,8 @@ def _count_batch_builder() -> tuple[Any, ...]:
         :class:`TopologicalTorsionGenerator`'s identifiers need 64 bits; build
         those rows with :class:`CountBatch64`.""",
         type_error=""",
-        or ``unfolded`` is set and the generator has no 32-bit unfolded count
-        form; nothing is read from ``source`` then""",
+        or it has no count form, or ``unfolded`` is set and it has no 32-bit
+        unfolded one; nothing is read from ``source`` then""",
     )
     from_molecules.__doc__ = _from_molecules_doc(
         """ ``unfolded=True``
@@ -473,8 +488,8 @@ CountBatch64.from_reader, CountBatch64.from_molecules = _batch_builder(
         "the generator's unfolded count fingerprint\n"
         "    (:func:`topological_torsion_sparse_count`)",
         generator="""A :class:`TopologicalTorsionGenerator`, whose ``num_bits``
-        and count simulation do not affect the rows. The unfolded counts of the
-        other generators have 32-bit indices; build those with
+        and count simulation do not affect the rows. The unfolded counts of
+        Morgan and atom pair have 32-bit indices; build those with
         :class:`CountBatch` and ``unfolded=True``.""",
         type_error=""",
         or has no 64-bit unfolded count form; nothing is read from ``source``
@@ -574,6 +589,49 @@ class TopologicalTorsionGenerator(_fingerprint.TopologicalTorsionGenerator):
             topological_torsion_options(
                 torsion_atom_count, num_bits, use_chirality, count_simulation, count_bounds
             )
+        )
+
+
+class OpenEyeGenerator(_fingerprint.OpenEyeGenerator):
+    """Reusable generator for OpenEye's circular, tree, path and MACCS fingerprints.
+
+    The bits are those of ``OEMakeCircularFP``, ``OEMakeTreeFP``,
+    ``OEMakePathFP`` and ``OEMakeMACCS166FP``. ``options()`` returns the
+    options with every default resolved. OEGraphSim makes no fingerprint of an
+    empty molecule, so ``fingerprint`` raises a ``ValueError`` for one.
+    """
+
+    def __init__(
+        self,
+        type: str = "circular",
+        *,
+        num_bits: int | None = None,
+        min_distance: int | None = None,
+        max_distance: int | None = None,
+        atom_type: str | None = None,
+        bond_type: str | None = None,
+    ) -> None:
+        """Validate the options and create the C++ generator.
+
+        An option left at ``None`` takes OpenEye's default for the type.
+        ``"maccs"`` takes no option but the type.
+
+        :param type: ``"circular"``, ``"tree"``, ``"path"`` or ``"maccs"``, in
+            any case.
+        :param num_bits: Fingerprint size in bits.
+        :param min_distance: Smallest radius (circular) or number of bonds
+            (tree and path).
+        :param max_distance: Largest radius or number of bonds.
+        :param atom_type: Atom type expression, such as
+            ``"AtmNum|Arom|Chiral"`` or ``"DefaultCircularAtom"``.
+        :param bond_type: Bond type expression, such as ``"Order|Chiral"``.
+        :raises TypeError: When an option has the wrong type.
+        :raises ValueError: When the type is unknown, or an option is out of
+            range, not an expression OpenEye can parse, a value OEGraphSim
+            would replace with one of its own, or set for ``"maccs"``.
+        """
+        super().__init__(
+            openeye_options(type, num_bits, min_distance, max_distance, atom_type, bond_type)
         )
 
 

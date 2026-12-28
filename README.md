@@ -622,8 +622,21 @@ descriptors from files"), `titles()` and `record_indices()`, and read-only
 numpy views of its storage (`Batch.words`, `SparseBatch.indices`,
 `CountBatch.indices` and `counts`). A view is a snapshot: appending to the batch
 afterwards copies the storage once and leaves the view as it was. The generators
-are `MorganGenerator`, `AtomPairGenerator` and `TopologicalTorsionGenerator`; in
-C++ they derive from `fingerprint::Generator`, which batch builds take.
+are `MorganGenerator`, `AtomPairGenerator`, `TopologicalTorsionGenerator` and
+`OpenEyeGenerator`; in C++ they derive from `fingerprint::Generator`, which batch
+builds take. `Batch.take(indices)` returns the chosen rows of a dense batch, with
+their titles and record indices.
+
+`OpenEyeGenerator` makes OpenEye's own `"circular"`, `"tree"`, `"path"` and
+`"maccs"` fingerprints. An option that is not given takes OpenEye's default, and a
+value OEGraphSim would replace with one of its own is an error. These
+fingerprints hold no counts, so a count batch refuses the generator:
+
+```python
+trees = fingerprint.OpenEyeGenerator("tree", num_bits=2048)
+batch = fingerprint.Batch.from_molecules(mols, trees)
+print(batch.take([2, 0]).record_indices())  # [2, 0]
+```
 
 A `CountBatch` built from molecules or a reader holds folded counts, or with
 `unfolded=True` the counts of `morgan_sparse_count` or `atom_pair_sparse_count`.

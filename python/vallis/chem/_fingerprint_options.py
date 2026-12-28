@@ -11,12 +11,31 @@ from collections.abc import Iterable, Sequence
 from numbers import Integral
 from typing import Any
 
-from vallis.chem._fingerprint import AtomPairOptions, MorganOptions, TopologicalTorsionOptions
+from vallis.chem._fingerprint import (
+    AtomPairOptions,
+    MorganOptions,
+    OpenEyeOptions,
+    OpenEyeType_CIRCULAR,
+    OpenEyeType_MACCS,
+    OpenEyeType_PATH,
+    OpenEyeType_TREE,
+    TopologicalTorsionOptions,
+)
 
+INT32_MAX = 2**31 - 1
 UINT32_MAX = 2**32 - 1
 
+OPENEYE_TYPES = {
+    "circular": OpenEyeType_CIRCULAR,
+    "tree": OpenEyeType_TREE,
+    "path": OpenEyeType_PATH,
+    "maccs": OpenEyeType_MACCS,
+}
 
-def uint32_option(context: str, name: str, value: Any, *, positive: bool) -> int:
+
+def uint32_option(
+    context: str, name: str, value: Any, *, positive: bool, maximum: int = UINT32_MAX
+) -> int:
     if not isinstance(value, Integral):
         raise TypeError(f"{context} {name} must be an integer.")
     normalized = int(value)
@@ -25,8 +44,8 @@ def uint32_option(context: str, name: str, value: Any, *, positive: bool) -> int
             raise ValueError(f"{context} {name} must be greater than zero.")
     elif normalized < 0:
         raise ValueError(f"{context} {name} must be non-negative.")
-    if normalized > UINT32_MAX:
-        raise ValueError(f"{context} {name} must be no greater than {UINT32_MAX}.")
+    if normalized > maximum:
+        raise ValueError(f"{context} {name} must be no greater than {maximum}.")
     return normalized
 
 
@@ -217,4 +236,42 @@ def topological_torsion_options(
     options.use_chirality = values[2]
     options.count_simulation = values[3]
     options.count_bounds = list(values[4])
+    return options
+
+
+def openeye_options(
+    fp_type: str,
+    num_bits: int | None,
+    min_distance: int | None,
+    max_distance: int | None,
+    atom_type: str | None,
+    bond_type: str | None,
+) -> OpenEyeOptions:
+    """Fill an ``OpenEyeOptions``; an option that is None stays OpenEye's default.
+
+    The C++ generator checks the rest. -1 stands for the default there, so a
+    negative number is refused here instead of being read as that.
+    """
+    if not isinstance(fp_type, str):
+        raise TypeError("OpenEye type must be a string.")
+    if fp_type.lower() not in OPENEYE_TYPES:
+        names = ", ".join(repr(name) for name in OPENEYE_TYPES)
+        raise ValueError(
+            f"Unknown OpenEye fingerprint type {fp_type!r}. Supported types are {names}."
+        )
+    options = OpenEyeOptions()
+    options.type = OPENEYE_TYPES[fp_type.lower()]
+    for name, number, positive in (
+        ("num_bits", num_bits, True),
+        ("min_distance", min_distance, False),
+        ("max_distance", max_distance, False),
+    ):
+        if number is not None:
+            checked = uint32_option("OpenEye", name, number, positive=positive, maximum=INT32_MAX)
+            setattr(options, name, checked)
+    for name, expression in (("atom_type", atom_type), ("bond_type", bond_type)):
+        if expression is not None:
+            if not isinstance(expression, str):
+                raise TypeError(f"OpenEye {name} must be a string.")
+            setattr(options, name, expression)
     return options

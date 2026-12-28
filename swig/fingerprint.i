@@ -159,6 +159,7 @@ VALLIS_DEFAULT_EXCEPTION
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::MorganGenerator::Fingerprint)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::AtomPairGenerator::Fingerprint)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::TopologicalTorsionGenerator::Fingerprint)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::OpenEyeGenerator::Fingerprint)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_with_mapping)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_count)
@@ -199,7 +200,8 @@ VALLIS_RETURN_COPY(
     vallis::chem::fingerprint::Spec,
     vallis::chem::fingerprint::MorganOptions,
     vallis::chem::fingerprint::AtomPairOptions,
-    vallis::chem::fingerprint::TopologicalTorsionOptions)
+    vallis::chem::fingerprint::TopologicalTorsionOptions,
+    vallis::chem::fingerprint::OpenEyeOptions)
 
 // ============================================================================
 // Python presentation
@@ -381,6 +383,69 @@ VALLIS_IDENTITY_OUT
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::CountSpec;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::SparseCount64;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::SparseCount64Spec;
+%ignore vallis::chem::fingerprint::OpenEyeGenerator::Sparse;
+%ignore vallis::chem::fingerprint::OpenEyeGenerator::Count;
+%ignore vallis::chem::fingerprint::OpenEyeGenerator::BinarySpec;
+%ignore vallis::chem::fingerprint::OpenEyeGenerator::SparseSpec;
+%ignore vallis::chem::fingerprint::OpenEyeGenerator::CountSpec;
+
+// Batch.take copies its indices in from any iterable of integers, anything with
+// __index__. One that no std::size_t holds, a negative one included, is out of range for
+// every batch, so it is the same IndexError as one past the last row.
+%typemap(in) const std::vector< std::size_t >& indices (std::vector< std::size_t > items) {
+    if (!vallis_sequence_in($input, "$symname", $argnum, "int", [&](PyObject* item) {
+            PyObject* integer = PyNumber_Index(item);
+            if (!integer) {
+                if (PyErr_ExceptionMatches(PyExc_TypeError)) {
+                    PyErr_Clear();
+                }
+                return false;
+            }
+            const std::size_t index = PyLong_AsSize_t(integer);
+            if (index == static_cast<std::size_t>(-1) && PyErr_Occurred()) {
+                if (PyErr_ExceptionMatches(PyExc_OverflowError)) {
+                    PyErr_Clear();
+                    PyErr_Format(PyExc_IndexError, "Batch index %S is out of range.", integer);
+                    // Python refuses to print an integer of thousands of digits.
+                    if (!PyErr_ExceptionMatches(PyExc_IndexError)) {
+                        PyErr_SetString(PyExc_IndexError, "Batch index is out of range.");
+                    }
+                }
+                Py_DECREF(integer);
+                return false;
+            }
+            Py_DECREF(integer);
+            items.push_back(index);
+            return true;
+        })) {
+        SWIG_fail;
+    }
+    $1 = &items;
+}
+%typemap(freearg) const std::vector< std::size_t >& indices ""
+
+%exception vallis::chem::fingerprint::Batch::Take {
+    try {
+        $action
+    } catch (const std::out_of_range& e) {
+        SWIG_exception(SWIG_IndexError, e.what());
+    } catch (const std::exception& e) {
+        SWIG_exception(SWIG_RuntimeError, e.what());
+    }
+}
+
+%feature("docstring") vallis::chem::fingerprint::Batch::Take "
+Return a batch of the chosen rows, with their titles and record indices.
+
+The rows come in the order of ``indices``, which may repeat one or be empty.
+The new batch has this batch's spec.
+
+:param indices: Row positions: any iterable of integers, such as a numpy
+    array. A negative index does not count from the end.
+:returns: A new :class:`Batch`.
+:raises IndexError: When an index is negative or not smaller than ``size``.
+:raises TypeError: When ``indices`` is not an iterable of integers.
+"
 // The headers describe C++ copies of a batch, which share storage and then
 // change separately. copy.copy() in Python makes a second proxy of one batch.
 %feature("docstring") vallis::chem::fingerprint::Batch "
@@ -438,25 +503,26 @@ Dense binary Morgan fingerprint plus separate environment mappings.
 %include "vallis/chem/fingerprint/atom_pair.h"
 %include "vallis/chem/fingerprint/topological_torsion.h"
 %include "vallis/chem/fingerprint/openeye.h"
+%include "vallis/chem/fingerprint/openeye_generator.h"
 
 // ============================================================================
 // Batch builds from readers and iterables
 // ============================================================================
 // The package's from_reader methods call these with the source vallis/chem/_build.py
 // prepares: a producer capsule for an io Reader, or the iterable itself. The C++
-// Generator base is not wrapped, so the generator converts from any of the three
+// Generator base is not wrapped, so the generator converts from any of the four
 // wrapped generator classes.
 %{
 #include "vallis/chem/fingerprint/detail/build.h"
 
 namespace {
 
-// Raises TypeError when GENERATOR lacks the unfolded count form SPEC_OF describes: it is
+// Raises TypeError when GENERATOR lacks the count form SPEC_OF describes: it is
 // the wrong type of argument. Asking for the spec before the build, rather than catching
 // std::logic_error from it, keeps any other logic error a RuntimeError, and leaves the
 // source untouched. Options that rule the form out are a std::invalid_argument, which
 // stays a ValueError.
-void vallis_require_unfolded_form(
+void vallis_require_count_form(
     const vallis::chem::fingerprint::Generator& generator,
     vallis::chem::fingerprint::Spec (vallis::chem::fingerprint::Generator::*spec_of)() const) {
     try {
@@ -488,10 +554,15 @@ void vallis_require_unfolded_form(
                    $descriptor(vallis::chem::fingerprint::TopologicalTorsionGenerator*), 0)) &&
                generator_ptr) {
         $1 = static_cast<vallis::chem::fingerprint::TopologicalTorsionGenerator*>(generator_ptr);
+    } else if (SWIG_IsOK(SWIG_ConvertPtr($input, &generator_ptr,
+                                         $descriptor(vallis::chem::fingerprint::OpenEyeGenerator*),
+                                         0)) &&
+               generator_ptr) {
+        $1 = static_cast<vallis::chem::fingerprint::OpenEyeGenerator*>(generator_ptr);
     } else {
         PyErr_Format(PyExc_TypeError,
-                     "generator must be a MorganGenerator, AtomPairGenerator or "
-                     "TopologicalTorsionGenerator, not %R",
+                     "generator must be a MorganGenerator, AtomPairGenerator, "
+                     "TopologicalTorsionGenerator or OpenEyeGenerator, not %R",
                      reinterpret_cast<PyObject*>(Py_TYPE($input)));
         SWIG_fail;
     }
@@ -529,10 +600,9 @@ vallis::chem::fingerprint::CountBatch
 _count_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Generator& generator,
                          std::size_t threads, std::size_t chunk_size, bool raise_errors,
                          bool unfolded) {
-    if (unfolded) {
-        vallis_require_unfolded_form(generator,
-                                     &vallis::chem::fingerprint::Generator::SparseCountSpec);
-    }
+    vallis_require_count_form(generator,
+                              unfolded ? &vallis::chem::fingerprint::Generator::SparseCountSpec
+                                       : &vallis::chem::fingerprint::Generator::CountSpec);
     const auto form = unfolded ? vallis::chem::fingerprint::CountForm::UNFOLDED
                                : vallis::chem::fingerprint::CountForm::FOLDED;
     return vallis_build_from_source(
@@ -546,8 +616,7 @@ _count_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Gene
 vallis::chem::fingerprint::CountBatch64
 _count_batch64_from_source(PyObject* source, const vallis::chem::fingerprint::Generator& generator,
                            std::size_t threads, std::size_t chunk_size, bool raise_errors) {
-    vallis_require_unfolded_form(generator,
-                                 &vallis::chem::fingerprint::Generator::SparseCount64Spec);
+    vallis_require_count_form(generator, &vallis::chem::fingerprint::Generator::SparseCount64Spec);
     return vallis_build_from_source(
         source, threads, chunk_size, raise_errors,
         [&generator](auto& producer, const auto& options, const auto& checkpoint) {
@@ -890,6 +959,25 @@ VALLIS_FINGERPRINT_MAPPED_PRESENTATION(MappedSparseCountFingerprint)
         return (
             f"{type(self).__name__}(torsion_atom_count={options.torsion_atom_count}, "
             f"num_bits={options.num_bits})"
+        )
+%}
+}
+
+%extend vallis::chem::fingerprint::OpenEyeGenerator {
+%pythoncode %{
+    def __repr__(self):
+        options = self.options()
+        name = type(self).__name__
+        if options.type == OpenEyeType_MACCS:
+            return f"{name}(type='maccs')"
+        type_name = {
+            OpenEyeType_CIRCULAR: "circular",
+            OpenEyeType_TREE: "tree",
+            OpenEyeType_PATH: "path",
+        }[options.type]
+        return (
+            f"{name}(type={type_name!r}, num_bits={options.num_bits}, "
+            f"min_distance={options.min_distance}, max_distance={options.max_distance})"
         )
 %}
 }

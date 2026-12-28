@@ -12,6 +12,7 @@
 #include <functional>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -67,6 +68,30 @@ void Batch::Append(const fingerprint::Fingerprint& fp, std::string_view title,
     identity.Append(title, record_index);
     storage.words.insert(storage.words.end(), fp_words.begin(), fp_words.end());
     storage.popcounts.push_back(static_cast<std::uint32_t>(popcount));
+}
+
+Batch Batch::Take(const std::vector<std::size_t>& indices) const {
+    const std::size_t row_count = Size();
+    for (const std::size_t index : indices) {
+        if (index >= row_count) {
+            throw std::out_of_range("Batch index " + std::to_string(index) +
+                                    " is out of range for " + std::to_string(row_count) + " rows.");
+        }
+    }
+
+    Batch taken(spec_);
+    taken.ReserveRows(indices.size());
+    const Storage& source = Data();
+    const chem::detail::IdentityColumns& source_identity = Identity();
+    for (const std::size_t index : indices) {
+        const std::uint64_t* row = source.words.data() + index * words_per_fingerprint_;
+        taken.storage_->words.insert(taken.storage_->words.end(), row,
+                                     row + words_per_fingerprint_);
+        taken.storage_->popcounts.push_back(source.popcounts[index]);
+        taken.identity_->Append(source_identity.Title(index),
+                                source_identity.record_indices[index]);
+    }
+    return taken;
 }
 
 const fingerprint::Spec& Batch::Spec() const { return spec_; }

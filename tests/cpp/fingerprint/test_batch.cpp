@@ -2,7 +2,9 @@
 
 #include "vallis/chem/fingerprint/batch.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -180,6 +182,72 @@ TEST(BatchTest, PointerHelpersExposeEmptyAndNonEmptyStorage) {
     EXPECT_EQ(batch.PopCountData(), batch.PopCounts().data());
     EXPECT_EQ(batch.WordDataAddress(), reinterpret_cast<std::uintptr_t>(batch.WordData()));
     EXPECT_EQ(batch.PopCountDataAddress(), reinterpret_cast<std::uintptr_t>(batch.PopCountData()));
+}
+
+TEST(BatchTest, TakeKeepsIdentityOrderAndRepeats) {
+    const auto spec = binary_spec(128);
+    std::vector<fingerprint::Fingerprint> rows;
+    Batch batch(spec);
+    const std::vector<std::string> titles{"first", "", "third"};
+    const std::vector<std::uint64_t> records{4u, 7u, 9u};
+    for (std::size_t row = 0; row < titles.size(); ++row) {
+        fingerprint::Fingerprint fp(spec);
+        fp.SetBit(row);
+        fp.SetBit(64 + 2 * row);
+        if (row == 1) {
+            fp.SetBit(127);
+        }
+        rows.push_back(fp);
+        batch.Append(fp, titles[row], records[row]);
+    }
+    const Batch before = batch;
+
+    const Batch taken = batch.Take({2, 0, 2, 1});
+
+    Batch expected(spec);
+    for (const std::size_t row : {2u, 0u, 2u, 1u}) {
+        expected.Append(rows[row], titles[row], records[row]);
+    }
+    EXPECT_EQ(taken, expected);
+    EXPECT_EQ(taken.PopCounts(), (std::vector<std::uint32_t>{2u, 2u, 2u, 3u}));
+    EXPECT_EQ(taken.Titles(), (std::vector<std::string>{"third", "first", "third", ""}));
+    EXPECT_EQ(taken.RecordIndices(), (std::vector<std::uint64_t>{9u, 4u, 9u, 7u}));
+    EXPECT_EQ(batch, before);
+}
+
+TEST(BatchTest, TakeOfNoRowsKeepsTheSpec) {
+    const auto spec = binary_spec(128);
+    const Batch empty(spec);
+    EXPECT_EQ(empty.Take({}), empty);
+    EXPECT_EQ(Batch::FromFingerprints({fingerprint::Fingerprint(spec)}).Take({}), empty);
+    EXPECT_EQ(Batch().Take({}), Batch());
+
+    // The result is a batch like any other: it takes further rows.
+    Batch taken = empty.Take({});
+    taken.Append(fingerprint::Fingerprint(spec), "added", 3);
+    EXPECT_EQ(taken.Titles(), std::vector<std::string>{"added"});
+    EXPECT_TRUE(empty.Titles().empty());
+}
+
+TEST(BatchTest, TakeRefusesAnIndexOutOfRange) {
+    const auto message = [](const Batch& batch, const std::vector<std::size_t>& indices) {
+        try {
+            static_cast<void>(batch.Take(indices));
+        } catch (const std::out_of_range& error) {
+            return std::string(error.what());
+        }
+        return std::string("no exception");
+    };
+    const auto spec = binary_spec(64);
+    const Batch batch =
+        Batch::FromFingerprints({fingerprint::Fingerprint(spec), fingerprint::Fingerprint(spec)});
+
+    EXPECT_EQ(message(batch, {1, 5, 9}), "Batch index 5 is out of range for 2 rows.");
+    EXPECT_EQ(message(batch, {2}), "Batch index 2 is out of range for 2 rows.");
+    EXPECT_EQ(message(Batch(spec), {0}), "Batch index 0 is out of range for 0 rows.");
+    const std::size_t largest = std::numeric_limits<std::size_t>::max();
+    EXPECT_EQ(message(batch, {largest}),
+              "Batch index " + std::to_string(largest) + " is out of range for 2 rows.");
 }
 
 } // namespace vallis::chem::fingerprint::test

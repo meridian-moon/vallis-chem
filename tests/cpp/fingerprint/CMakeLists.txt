@@ -10,6 +10,7 @@ add_executable(vallis_chem_fingerprint_tests
     test_from_reader.cpp
     test_identity.cpp
     test_morgan.cpp
+    test_openeye_generator.cpp
     test_openeye_interop.cpp
     test_sparse.cpp
     test_sparse_batch.cpp

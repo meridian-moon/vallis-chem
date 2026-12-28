@@ -388,6 +388,7 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     src/fingerprint/fingerprint.cpp
     src/fingerprint/morgan.cpp
     src/fingerprint/openeye.cpp
+    src/fingerprint/openeye_generator.cpp
     src/fingerprint/sparse.cpp
     src/fingerprint/sparse_batch.cpp
     src/fingerprint/topological_torsion.cpp
