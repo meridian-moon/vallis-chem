@@ -391,7 +391,7 @@ oemmpa's existing `view._owner` pins on the three request types stay.
 The GIL is released for every method that analyzes, saves, reads the store,
 queries or computes statistics over a collection: oemmpa's eleven
 `%threadallow` methods under their new names, plus the C++ code that replaces
-Python loops. `tests/python/mmpa/test_gil_release.py` checks the list.
+Python loops. `tests/python/mmpa/test_mmpa_gil_release.py` checks the list.
 
 Importing `vallis.chem.mmpa` does not import `openeye.oechem`, pandas, polars,
 RDKit or SciPy.
