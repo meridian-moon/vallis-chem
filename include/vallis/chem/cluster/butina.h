@@ -1,19 +1,19 @@
 /**
- * @file Butina.h
+ * @file butina.h
  * @brief Butina clustering over a distance matrix or a comparison.
  */
 
-#ifndef OECLUSTER_CLUSTERING_BUTINA_H
-#define OECLUSTER_CLUSTERING_BUTINA_H
+#ifndef VALLIS_CLUSTER_BUTINA_H
+#define VALLIS_CLUSTER_BUTINA_H
 
 #include <cstddef>
 #include <string>
 
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterTypes.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /**
  * @brief Options for Butina clustering.
@@ -21,22 +21,22 @@ namespace OECluster {
 struct ButinaOptions {
     double distance_threshold = 0.0;
     bool reordering = false;
-    size_t num_threads = 0;
-    size_t chunk_size = 4096;
+    std::size_t num_threads = 0;
+    std::size_t chunk_size = 4096;
     /// Comparison overload only: the most memory the threshold graph may
     /// take, in bytes. 0 applies the default limit, the larger of the
     /// condensed matrix the graph replaces and 1 GiB. The storage overload
     /// refuses any other value.
-    size_t max_graph_bytes = 0;
+    std::size_t max_graph_bytes = 0;
 };
 
 /**
  * @brief Butina clustering result. Carries only labels and members; the first
  *     member of each cluster is the highest-neighborhood representative.
  */
-class ButinaResult : public ClusteringResult {
+class ButinaResult : public Result {
 public:
-    using ClusteringResult::ClusteringResult;
+    using Result::Result;
 
     std::string Method() const override { return "butina"; }
 };
@@ -52,7 +52,7 @@ public:
  * :raises std::invalid_argument: On a negative threshold or a non-zero
  *     max_graph_bytes.
  */
-ButinaResult butina_cluster(const StorageBackend& storage, const ButinaOptions& options);
+ButinaResult butina(const distance::StorageBackend& storage, const ButinaOptions& options);
 
 /**
  * @brief Cluster a comparison with the Butina algorithm, holding no matrix.
@@ -77,13 +77,13 @@ ButinaResult butina_cluster(const StorageBackend& storage, const ButinaOptions& 
  * :raises std::invalid_argument: On a negative threshold.
  * :raises ComparisonError: If the comparison reports similarities, a
  *     non-zero self-distance, or values that may be NaN; or if it does not
- *     declare PairwiseComparison::IsRepeatable(), as ROCS does not.
+ *     declare Comparison::IsRepeatable(), as ROCS does not.
  * :raises std::runtime_error: If a comparison returns NaN or infinity.
  * :raises std::length_error: If the graph would exceed its limit.
  * :raises std::logic_error: If the two passes disagree on a row's size.
  */
-ButinaResult butina_cluster(PairwiseComparison& comparison, const ButinaOptions& options);
+ButinaResult butina(distance::Comparison& comparison, const ButinaOptions& options);
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_BUTINA_H
+#endif // VALLIS_CLUSTER_BUTINA_H

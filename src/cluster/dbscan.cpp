@@ -1,17 +1,17 @@
 /**
- * @file DBSCAN.cpp
+ * @file dbscan.cpp
  * @brief DBSCAN clustering implementation.
  */
 
-#include "oecluster/clustering/DBSCAN.h"
+#include "vallis/chem/cluster/dbscan.h"
 
 #include <stdexcept>
 #include <vector>
 
-#include "DiversityValidation.h"
-#include "ThresholdGraph.h"
+#include "diversity_validation.h"
+#include "threshold_graph.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 namespace {
 
@@ -28,13 +28,12 @@ void validate_dbscan_options(const DBSCANOptions& options) {
 
 // Everything after the graph is shared, so the two overloads cannot drift
 // apart once the graphs agree.
-DBSCANResult dbscan_from_graph(const ThresholdNeighborGraph& graph,
-                               size_t min_samples) {
-    std::vector<ClusterLabel> labels(graph.Size(), NOISE_LABEL);
+DBSCANResult dbscan_from_graph(const ThresholdNeighborGraph& graph, std::size_t min_samples) {
+    std::vector<Label> labels(graph.Size(), NOISE_LABEL);
     Cluster core_sample_indices;
 
     std::vector<bool> is_core(graph.Size(), false);
-    for (size_t i = 0; i < graph.Size(); ++i) {
+    for (std::size_t i = 0; i < graph.Size(); ++i) {
         if (graph.Neighbors(i).size() >= min_samples) {
             is_core[i] = true;
             core_sample_indices.push_back(i);
@@ -42,19 +41,19 @@ DBSCANResult dbscan_from_graph(const ThresholdNeighborGraph& graph,
     }
 
     // Iterative stack-based region growing avoids stack overflow on large clusters.
-    ClusterLabel label = 0;
-    std::vector<size_t> stack;
-    for (size_t seed = 0; seed < graph.Size(); ++seed) {
+    Label label = 0;
+    std::vector<std::size_t> stack;
+    for (std::size_t seed = 0; seed < graph.Size(); ++seed) {
         if (labels[seed] != NOISE_LABEL || !is_core[seed]) {
             continue;
         }
 
-        size_t current = seed;
+        std::size_t current = seed;
         while (true) {
             if (labels[current] == NOISE_LABEL) {
                 labels[current] = label;
                 if (is_core[current]) {
-                    for (const size_t neighbor : graph.Neighbors(current)) {
+                    for (const std::size_t neighbor : graph.Neighbors(current)) {
                         if (labels[neighbor] == NOISE_LABEL) {
                             stack.push_back(neighbor);
                         }
@@ -73,13 +72,12 @@ DBSCANResult dbscan_from_graph(const ThresholdNeighborGraph& graph,
     }
 
     Clusters members = labels_to_clusters(labels);
-    return DBSCANResult(std::move(labels), std::move(members),
-                        std::move(core_sample_indices));
+    return DBSCANResult(std::move(labels), std::move(members), std::move(core_sample_indices));
 }
 
-}  // namespace
+} // namespace
 
-DBSCANResult dbscan_cluster(const StorageBackend& storage, const DBSCANOptions& options) {
+DBSCANResult dbscan(const distance::StorageBackend& storage, const DBSCANOptions& options) {
     validate_dbscan_options(options);
     // Refused rather than ignored: a budget the matrix path never reads would
     // read as protection that is not there.
@@ -96,7 +94,7 @@ DBSCANResult dbscan_cluster(const StorageBackend& storage, const DBSCANOptions& 
                              options.min_samples);
 }
 
-DBSCANResult dbscan_cluster(PairwiseComparison& comparison, const DBSCANOptions& options) {
+DBSCANResult dbscan(distance::Comparison& comparison, const DBSCANOptions& options) {
     validate_dbscan_options(options);
     detail::validate_distance_facts(comparison, DBSCAN_NAME);
 
@@ -110,4 +108,4 @@ DBSCANResult dbscan_cluster(PairwiseComparison& comparison, const DBSCANOptions&
                              options.min_samples);
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster

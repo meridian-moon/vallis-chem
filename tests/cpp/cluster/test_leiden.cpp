@@ -18,18 +18,20 @@
 #include <utility>
 #include <vector>
 
-#include "oecluster/GateFacts.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/KNNGraph.h"
-#include "oecluster/clustering/Leiden.h"
+#include "vallis/chem/cluster/knn_graph.h"
+#include "vallis/chem/cluster/leiden.h"
+#include "vallis/chem/distance/facts.h"
+#include "vallis/chem/distance/storage.h"
 
-#include "../../src/clustering/LeidenEngine.h"
-#include "../../src/clustering/SNNWeights.h"
+#include "cluster/leiden_engine.h"
+#include "cluster/snn_weights.h"
 #include "diversity_test_support.h"
 #include "knn_test_support.h"
 
-using namespace OECluster;
-using namespace OECluster::detail;
+using namespace vallis::chem::distance;
+using namespace vallis::chem::cluster;
+namespace cluster = vallis::chem::cluster;
+using namespace vallis::chem::cluster::detail;
 using namespace diversity_test;
 using namespace knn_test;
 
@@ -37,7 +39,7 @@ namespace {
 
 using Edge = std::tuple<uint32_t, uint32_t, double>;
 
-WeightedGraph Graph(size_t n, const std::vector<Edge>& edges) {
+WeightedGraph Graph(std::size_t n, const std::vector<Edge>& edges) {
     std::vector<std::vector<std::pair<uint32_t, double>>> rows(n);
     for (const auto& [a, b, w] : edges) {
         rows[a].emplace_back(b, w);
@@ -57,12 +59,11 @@ WeightedGraph Graph(size_t n, const std::vector<Edge>& edges) {
     return graph;
 }
 
-LeidenLevel Level(size_t n, const std::vector<Edge>& edges) {
+LeidenLevel Level(std::size_t n, const std::vector<Edge>& edges) {
     return make_base_level(Graph(n, edges));
 }
 
-void AddClique(std::vector<Edge>& edges, uint32_t first, uint32_t count,
-               double weight = 1.0) {
+void AddClique(std::vector<Edge>& edges, uint32_t first, uint32_t count, double weight = 1.0) {
     for (uint32_t a = first; a < first + count; ++a) {
         for (uint32_t b = a + 1; b < first + count; ++b) {
             edges.emplace_back(a, b, weight);
@@ -70,8 +71,7 @@ void AddClique(std::vector<Edge>& edges, uint32_t first, uint32_t count,
     }
 }
 
-LeidenParams Params(LeidenObjective objective, double resolution,
-                    double theta = 0.01) {
+LeidenParams Params(LeidenObjective objective, double resolution, double theta = 0.01) {
     LeidenParams params;
     params.objective = objective;
     params.resolution = resolution;
@@ -79,28 +79,27 @@ LeidenParams Params(LeidenObjective objective, double resolution,
     return params;
 }
 
-std::vector<uint32_t> Iota(size_t n) {
+std::vector<uint32_t> Iota(std::size_t n) {
     std::vector<uint32_t> values(n);
     std::iota(values.begin(), values.end(), uint32_t{0});
     return values;
 }
 
-std::vector<ClusterLabel> Blocks(const std::vector<size_t>& sizes) {
-    std::vector<ClusterLabel> labels;
-    for (size_t block = 0; block < sizes.size(); ++block) {
-        labels.insert(labels.end(), sizes[block], static_cast<ClusterLabel>(block));
+std::vector<Label> Blocks(const std::vector<std::size_t>& sizes) {
+    std::vector<Label> labels;
+    for (std::size_t block = 0; block < sizes.size(); ++block) {
+        labels.insert(labels.end(), sizes[block], static_cast<Label>(block));
     }
     return labels;
 }
 
 // Whether the nodes labeled `label` induce a connected subgraph.
 template <typename Label>
-bool InducesConnected(const WeightedGraph& graph, const std::vector<Label>& labels,
-                      Label label) {
+bool InducesConnected(const WeightedGraph& graph, const std::vector<Label>& labels, Label label) {
     std::vector<char> seen(graph.num_nodes, 0);
-    size_t start = graph.num_nodes;
-    size_t members = 0;
-    for (size_t v = 0; v < graph.num_nodes; ++v) {
+    std::size_t start = graph.num_nodes;
+    std::size_t members = 0;
+    for (std::size_t v = 0; v < graph.num_nodes; ++v) {
         if (labels[v] == label) {
             ++members;
             start = std::min(start, v);
@@ -109,14 +108,14 @@ bool InducesConnected(const WeightedGraph& graph, const std::vector<Label>& labe
     if (members == 0) {
         return true;
     }
-    std::queue<size_t> frontier;
+    std::queue<std::size_t> frontier;
     frontier.push(start);
     seen[start] = 1;
-    size_t reached = 1;
+    std::size_t reached = 1;
     while (!frontier.empty()) {
-        const size_t v = frontier.front();
+        const std::size_t v = frontier.front();
         frontier.pop();
-        for (size_t e = graph.offsets[v]; e < graph.offsets[v + 1]; ++e) {
+        for (std::size_t e = graph.offsets[v]; e < graph.offsets[v + 1]; ++e) {
             const uint32_t u = graph.neighbors[e];
             if (labels[u] == label && !seen[u]) {
                 seen[u] = 1;
@@ -128,10 +127,9 @@ bool InducesConnected(const WeightedGraph& graph, const std::vector<Label>& labe
     return reached == members;
 }
 
-void ExpectAllClustersConnected(const WeightedGraph& graph,
-                                const std::vector<ClusterLabel>& labels) {
-    const std::set<ClusterLabel> distinct(labels.begin(), labels.end());
-    for (const ClusterLabel label : distinct) {
+void ExpectAllClustersConnected(const WeightedGraph& graph, const std::vector<Label>& labels) {
+    const std::set<Label> distinct(labels.begin(), labels.end());
+    for (const Label label : distinct) {
         EXPECT_TRUE(InducesConnected(graph, labels, label)) << "cluster " << label;
     }
 }
@@ -173,11 +171,11 @@ WeightedGraph CliquesOfCliques() {
     return Graph(12, edges);
 }
 
-WeightedGraph RandomSNN(size_t n, unsigned seed, size_t k) {
+WeightedGraph RandomSNN(std::size_t n, unsigned seed, std::size_t k) {
     return snn_weights(Oracle(n, Quantized(n, seed, 9), k), 1.0 / 15.0, 1);
 }
 
-LeidenOptions Options(size_t k) {
+LeidenOptions Options(std::size_t k) {
     LeidenOptions options;
     options.k = k;
     return options;
@@ -193,7 +191,7 @@ void ExpectSameResult(const LeidenResult& actual, const LeidenResult& expected) 
     EXPECT_EQ(actual.K(), expected.K());
 }
 
-}  // namespace
+} // namespace
 
 // ---------------------------------------------------------------------------
 // Level, RNG, quality, gain, well-connectedness and candidate selection.
@@ -203,7 +201,7 @@ TEST(LeidenEngineTest, TheBaseLevelHasUnitSizesAndNoSelfLoops) {
     EXPECT_EQ(level.num_nodes, 3u);
     EXPECT_EQ(level.self, (std::vector<double>{0.0, 0.0, 0.0}));
     EXPECT_EQ(level.strength, (std::vector<double>{2.0, 2.5, 0.5}));
-    EXPECT_EQ(level.size, (std::vector<size_t>{1, 1, 1}));
+    EXPECT_EQ(level.size, (std::vector<std::size_t>{1, 1, 1}));
     EXPECT_EQ(level.m, 2.5);
 }
 
@@ -250,13 +248,11 @@ TEST(LeidenEngineTest, QualityMatchesHandComputedValues) {
     const LeidenLevel level = Level(4, {{0, 1, 1.0}, {2, 3, 1.0}});
     const std::vector<uint32_t> pairs = {0, 0, 2, 2};
     // Each pair: e = 1, K = 2: 1/2 - (2/4)^2 = 0.25, twice.
-    EXPECT_DOUBLE_EQ(leiden_quality(level, pairs, Params(LeidenObjective::Modularity, 1.0)),
-                     0.5);
+    EXPECT_DOUBLE_EQ(leiden_quality(level, pairs, Params(LeidenObjective::MODULARITY, 1.0)), 0.5);
     // Each pair: e = 1, N = 2: 1 - 0.5 * 1 = 0.5, twice.
     EXPECT_DOUBLE_EQ(leiden_quality(level, pairs, Params(LeidenObjective::CPM, 0.5)), 1.0);
     const LeidenLevel empty = Level(3, {});
-    EXPECT_EQ(leiden_quality(empty, Iota(3), Params(LeidenObjective::Modularity, 1.0)),
-              0.0);
+    EXPECT_EQ(leiden_quality(empty, Iota(3), Params(LeidenObjective::MODULARITY, 1.0)), 0.0);
     EXPECT_EQ(leiden_quality(empty, Iota(3), Params(LeidenObjective::CPM, 1.0)), 0.0);
 }
 
@@ -269,12 +265,12 @@ TEST(LeidenEngineTest, TheGainOfAMoveEqualsTheChangeInQuality) {
     const std::vector<uint32_t> after = {1, 1, 1, 3, 3};
     const double w = 1.0 + 0.5;
     for (const double r : {0.5, 1.0, 1.7}) {
-        const LeidenParams modularity = Params(LeidenObjective::Modularity, r);
+        const LeidenParams modularity = Params(LeidenObjective::MODULARITY, r);
         const double community_strength = level.strength[1] + level.strength[2];
-        const double gain = leiden_gain(w, level.strength[0], 1.0,
-                                        community_strength, 2.0, level.m, modularity);
-        const double change = leiden_quality(level, after, modularity) -
-                              leiden_quality(level, before, modularity);
+        const double gain =
+            leiden_gain(w, level.strength[0], 1.0, community_strength, 2.0, level.m, modularity);
+        const double change =
+            leiden_quality(level, after, modularity) - leiden_quality(level, before, modularity);
         EXPECT_NEAR(gain, level.m * change, 1e-12) << "modularity r " << r;
         const LeidenParams cpm = Params(LeidenObjective::CPM, r);
         const double cpm_gain =
@@ -287,15 +283,14 @@ TEST(LeidenEngineTest, TheGainOfAMoveEqualsTheChangeInQuality) {
 
 TEST(LeidenEngineTest, WellConnectednessAcceptsItsExactBoundary) {
     // Modularity: 1.0 * 2 * (6 - 2) / (2 * 4) = 1.
-    const LeidenParams modularity = Params(LeidenObjective::Modularity, 1.0);
+    const LeidenParams modularity = Params(LeidenObjective::MODULARITY, 1.0);
     EXPECT_TRUE(leiden_well_connected(1.0, 2.0, 1.0, 6.0, 3.0, 4.0, modularity));
-    EXPECT_FALSE(leiden_well_connected(std::nextafter(1.0, 0.0), 2.0, 1.0, 6.0, 3.0,
-                                       4.0, modularity));
+    EXPECT_FALSE(
+        leiden_well_connected(std::nextafter(1.0, 0.0), 2.0, 1.0, 6.0, 3.0, 4.0, modularity));
     // CPM: 0.5 * 2 * (5 - 2) = 3.
     const LeidenParams cpm = Params(LeidenObjective::CPM, 0.5);
     EXPECT_TRUE(leiden_well_connected(3.0, 9.0, 2.0, 9.0, 5.0, 4.0, cpm));
-    EXPECT_FALSE(
-        leiden_well_connected(std::nextafter(3.0, 0.0), 9.0, 2.0, 9.0, 5.0, 4.0, cpm));
+    EXPECT_FALSE(leiden_well_connected(std::nextafter(3.0, 0.0), 9.0, 2.0, 9.0, 5.0, 4.0, cpm));
 }
 
 TEST(LeidenEngineTest, CandidateSelectionFollowsTheExponentialWeights) {
@@ -325,8 +320,7 @@ TEST(LeidenEngineTest, LocalMovingBreaksAGainTieTowardTheLowestId) {
     // Node 0, alone in community 0, gains 1 toward community 3 (via node 1)
     // and toward community 2 (via node 2); the tie goes to 2. Every other
     // node is held in place by a weight-4 edge, whatever the visit order.
-    const LeidenLevel level =
-        Level(5, {{0, 1, 1.0}, {0, 2, 1.0}, {1, 3, 4.0}, {2, 4, 4.0}});
+    const LeidenLevel level = Level(5, {{0, 1, 1.0}, {0, 2, 1.0}, {1, 3, 4.0}, {2, 4, 4.0}});
     for (const uint64_t seed : {0u, 1u, 2u, 3u, 4u}) {
         std::vector<uint32_t> community = {0, 3, 2, 3, 2};
         LeidenRng rng(seed);
@@ -357,8 +351,7 @@ TEST(LeidenEngineTest, LocalMovingTakesTheSmallestEmptyId) {
         std::vector<uint32_t> community = {5, 5, 1, 1, 4, 3};
         LeidenRng rng(seed);
         leiden_local_move(level, community, Params(LeidenObjective::CPM, 2.0), rng);
-        EXPECT_EQ((std::set<uint32_t>{community[0], community[1]}),
-                  (std::set<uint32_t>{0, 5}))
+        EXPECT_EQ((std::set<uint32_t>{community[0], community[1]}), (std::set<uint32_t>{0, 5}))
             << "seed " << seed;
         EXPECT_EQ(community[2], 1u);
         EXPECT_EQ(community[3], 1u);
@@ -376,7 +369,7 @@ TEST(LeidenEngineTest, LocalMovingOnATieHeavyFixtureIsPinned) {
     const LeidenLevel level = Level(8, edges);
     std::vector<uint32_t> community = Iota(8);
     LeidenRng rng(7);
-    leiden_local_move(level, community, Params(LeidenObjective::Modularity, 1.0), rng);
+    leiden_local_move(level, community, Params(LeidenObjective::MODULARITY, 1.0), rng);
     EXPECT_EQ(community, (std::vector<uint32_t>{7, 1, 1, 4, 4, 6, 6, 7}));
 }
 
@@ -401,8 +394,7 @@ TEST(LeidenEngineTest, LocalMovingFromSingletonsFindsTheTriangles) {
 TEST(LeidenEngineTest, RefinementLeavesAPoorlyConnectedNodeAlone) {
     // Node 0 hangs off triangle 1-2-3 by 0.5, below 0.4 * 1 * (4 - 1) = 1.2,
     // so {0} is neither a mover nor a target.
-    const LeidenLevel level =
-        Level(4, {{0, 1, 0.5}, {1, 2, 4.0}, {1, 3, 4.0}, {2, 3, 4.0}});
+    const LeidenLevel level = Level(4, {{0, 1, 0.5}, {1, 2, 4.0}, {1, 3, 4.0}, {2, 3, 4.0}});
     for (const uint64_t seed : {0u, 1u, 2u, 3u, 4u}) {
         LeidenRng rng(seed);
         const std::vector<uint32_t> refined =
@@ -422,8 +414,7 @@ TEST(LeidenEngineTest, RefinementSkipsTargetsThatAreNotWellConnected) {
     const LeidenLevel level = Level(3, {{0, 1, 1.0}, {1, 2, 1.0}});
     for (const uint64_t seed : {0u, 1u, 2u, 3u, 4u}) {
         LeidenRng rng(seed);
-        EXPECT_EQ(leiden_refine(level, {0, 0, 0}, Params(LeidenObjective::CPM, 0.6), rng),
-                  Iota(3))
+        EXPECT_EQ(leiden_refine(level, {0, 0, 0}, Params(LeidenObjective::CPM, 0.6), rng), Iota(3))
             << "seed " << seed;
     }
 }
@@ -439,8 +430,7 @@ TEST(LeidenEngineTest, RefinementNeverJoinsTheDisconnectedPiecesOfACommunity) {
     edges.emplace_back(4, 8, 1.0);
     const LeidenLevel level = Level(9, edges);
     const std::vector<uint32_t> community = {0, 0, 0, 0, 0, 0, 0, 0, 1};
-    for (const LeidenObjective objective :
-         {LeidenObjective::Modularity, LeidenObjective::CPM}) {
+    for (const LeidenObjective objective : {LeidenObjective::MODULARITY, LeidenObjective::CPM}) {
         for (const uint64_t seed : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u}) {
             LeidenRng rng(seed);
             const std::vector<uint32_t> refined =
@@ -459,15 +449,15 @@ TEST(LeidenEngineTest, RefinedCommunitiesNestAndAreConnected) {
     for (const unsigned seed : {1u, 2u, 3u}) {
         const WeightedGraph graph = RandomSNN(80, seed, 6);
         const LeidenLevel level = make_base_level(graph);
-        const LeidenParams params = Params(LeidenObjective::Modularity, 1.0);
+        const LeidenParams params = Params(LeidenObjective::MODULARITY, 1.0);
         std::vector<uint32_t> community = Iota(80);
         LeidenRng rng(seed);
         leiden_local_move(level, community, params, rng);
         const std::vector<uint32_t> refined = leiden_refine(level, community, params, rng);
-        const size_t distinct_refined =
+        const std::size_t distinct_refined =
             std::set<uint32_t>(refined.begin(), refined.end()).size();
         EXPECT_LT(distinct_refined, 80u) << "seed " << seed;
-        for (size_t v = 0; v < 80; ++v) {
+        for (std::size_t v = 0; v < 80; ++v) {
             EXPECT_EQ(community[refined[v]], community[v]);
             EXPECT_TRUE(InducesConnected(graph, refined, refined[v]));
         }
@@ -491,15 +481,14 @@ TEST(LeidenEngineTest, AggregationBuildsTheExactNextLevel) {
     EXPECT_EQ(aggregate.community, (std::vector<uint32_t>{0, 1, 1}));
     const LeidenLevel& next = aggregate.level;
     EXPECT_EQ(next.num_nodes, 3u);
-    EXPECT_EQ(next.offsets, (std::vector<size_t>{0, 2, 4, 6}));
+    EXPECT_EQ(next.offsets, (std::vector<std::size_t>{0, 2, 4, 6}));
     EXPECT_EQ(next.neighbors, (std::vector<uint32_t>{1, 2, 0, 2, 0, 1}));
     EXPECT_EQ(next.weights, (std::vector<double>{1.5, 4.0, 1.5, 0.25, 4.0, 0.25}));
     EXPECT_EQ(next.self, (std::vector<double>{2.75, 0.0, 0.0}));
     EXPECT_EQ(next.strength, (std::vector<double>{11.0, 1.75, 4.25}));
-    EXPECT_EQ(next.size, (std::vector<size_t>{2, 2, 3}));
+    EXPECT_EQ(next.size, (std::vector<std::size_t>{2, 2, 3}));
     EXPECT_EQ(next.m, 8.5);
-    for (const LeidenObjective objective :
-         {LeidenObjective::Modularity, LeidenObjective::CPM}) {
+    for (const LeidenObjective objective : {LeidenObjective::MODULARITY, LeidenObjective::CPM}) {
         const LeidenParams params = Params(objective, 0.3);
         EXPECT_DOUBLE_EQ(leiden_quality(next, aggregate.community, params),
                          leiden_quality(level, community, params));
@@ -521,14 +510,11 @@ TEST(LeidenEngineTest, APassProjectsAMultiLevelPartitionToTheBase) {
 }
 
 TEST(LeidenEngineTest, ABridgedPairOfCliquesSplitsUnderBothObjectives) {
-    const std::vector<ClusterLabel> expected = Blocks({5, 5});
+    const std::vector<Label> expected = Blocks({5, 5});
     for (const uint64_t seed : {0u, 1u, 2u}) {
-        EXPECT_EQ(run_leiden(Barbell(), Params(LeidenObjective::Modularity, 1.0), -1,
-                             seed)
-                      .labels,
+        EXPECT_EQ(run_leiden(Barbell(), Params(LeidenObjective::MODULARITY, 1.0), -1, seed).labels,
                   expected);
-        EXPECT_EQ(run_leiden(Barbell(), Params(LeidenObjective::CPM, 0.1), -1, seed)
-                      .labels,
+        EXPECT_EQ(run_leiden(Barbell(), Params(LeidenObjective::CPM, 0.1), -1, seed).labels,
                   expected);
     }
 }
@@ -539,23 +525,23 @@ TEST(LeidenEngineTest, CPMResolutionSpansSingletonsToComponents) {
     AddClique(edges, 3, 3);
     const WeightedGraph graph = Graph(7, edges);
     EXPECT_EQ(run_leiden(graph, Params(LeidenObjective::CPM, 1.5), -1, 0).labels,
-              (std::vector<ClusterLabel>{0, 1, 2, 3, 4, 5, 6}));
+              (std::vector<Label>{0, 1, 2, 3, 4, 5, 6}));
     EXPECT_EQ(run_leiden(graph, Params(LeidenObjective::CPM, 0.0), -1, 0).labels,
-              (std::vector<ClusterLabel>{0, 0, 0, 1, 1, 1, 2}));
+              (std::vector<Label>{0, 0, 0, 1, 1, 1, 2}));
 }
 
 TEST(LeidenEngineTest, ARingOfCliquesSplitsIntoTheCliques) {
-    const std::vector<ClusterLabel> expected = Blocks({5, 5, 5, 5, 5, 5});
+    const std::vector<Label> expected = Blocks({5, 5, 5, 5, 5, 5});
     for (const uint64_t seed : {0u, 1u, 2u, 3u, 4u}) {
         const LeidenRun run =
-            run_leiden(RingOfCliques(), Params(LeidenObjective::Modularity, 1.0), -1, seed);
+            run_leiden(RingOfCliques(), Params(LeidenObjective::MODULARITY, 1.0), -1, seed);
         EXPECT_EQ(run.labels, expected) << "seed " << seed;
     }
 }
 
 TEST(LeidenEngineTest, TheSameSeedGivesTheSameRun) {
     const WeightedGraph graph = RandomSNN(120, 6, 8);
-    const LeidenParams params = Params(LeidenObjective::Modularity, 1.0);
+    const LeidenParams params = Params(LeidenObjective::MODULARITY, 1.0);
     const LeidenRun first = run_leiden(graph, params, -1, 11);
     const LeidenRun second = run_leiden(graph, params, -1, 11);
     EXPECT_EQ(first.labels, second.labels);
@@ -565,8 +551,8 @@ TEST(LeidenEngineTest, TheSameSeedGivesTheSameRun) {
         const LeidenRun run = run_leiden(graph, params, -1, seed);
         ASSERT_EQ(run.labels.size(), 120u);
         EXPECT_EQ(run.labels[0], 0);
-        ClusterLabel highest = 0;
-        for (const ClusterLabel label : run.labels) {
+        Label highest = 0;
+        for (const Label label : run.labels) {
             EXPECT_LE(label, highest + 1);
             highest = std::max(highest, label);
         }
@@ -575,10 +561,10 @@ TEST(LeidenEngineTest, TheSameSeedGivesTheSameRun) {
 
 TEST(LeidenEngineTest, AFixedIterationCountRunsThatManyPasses) {
     const WeightedGraph graph = RandomSNN(60, 7, 5);
-    const LeidenParams params = Params(LeidenObjective::Modularity, 1.0);
+    const LeidenParams params = Params(LeidenObjective::MODULARITY, 1.0);
     const LeidenRun none = run_leiden(graph, params, 0, 0);
     EXPECT_EQ(none.iterations, 0u);
-    std::vector<ClusterLabel> singletons(60);
+    std::vector<Label> singletons(60);
     std::iota(singletons.begin(), singletons.end(), 0);
     EXPECT_EQ(none.labels, singletons);
     EXPECT_EQ(run_leiden(graph, params, 3, 0).iterations, 3u);
@@ -587,15 +573,14 @@ TEST(LeidenEngineTest, AFixedIterationCountRunsThatManyPasses) {
 TEST(LeidenEngineTest, IteratingToConvergenceStopsAfterTheFirstUnchangedPass) {
     for (const unsigned seed : {1u, 2u, 3u, 4u}) {
         const WeightedGraph graph = RandomSNN(60, seed, 5);
-        const LeidenParams params = Params(LeidenObjective::Modularity, 1.0);
+        const LeidenParams params = Params(LeidenObjective::MODULARITY, 1.0);
         const LeidenRun converged = run_leiden(graph, params, -1, seed);
         ASSERT_GE(converged.iterations, 1u);
         const int64_t passes = static_cast<int64_t>(converged.iterations);
         EXPECT_EQ(run_leiden(graph, params, passes - 1, seed).labels, converged.labels)
             << "seed " << seed;
         if (passes >= 2) {
-            EXPECT_NE(run_leiden(graph, params, passes - 2, seed).labels,
-                      converged.labels)
+            EXPECT_NE(run_leiden(graph, params, passes - 2, seed).labels, converged.labels)
                 << "seed " << seed;
         }
     }
@@ -603,17 +588,15 @@ TEST(LeidenEngineTest, IteratingToConvergenceStopsAfterTheFirstUnchangedPass) {
 
 TEST(LeidenEngineTest, AGraphWithoutEdgesGivesSingletonsAndZeroQuality) {
     const WeightedGraph graph = Graph(4, {});
-    for (const LeidenObjective objective :
-         {LeidenObjective::Modularity, LeidenObjective::CPM}) {
+    for (const LeidenObjective objective : {LeidenObjective::MODULARITY, LeidenObjective::CPM}) {
         const LeidenRun run = run_leiden(graph, Params(objective, 1.0), -1, 0);
-        EXPECT_EQ(run.labels, (std::vector<ClusterLabel>{0, 1, 2, 3}));
+        EXPECT_EQ(run.labels, (std::vector<Label>{0, 1, 2, 3}));
         EXPECT_EQ(run.quality, 0.0);
     }
 }
 
 TEST(LeidenEngineTest, ZeroNodesGiveAnEmptyRun) {
-    const LeidenRun run =
-        run_leiden(Graph(0, {}), Params(LeidenObjective::Modularity, 1.0), -1, 0);
+    const LeidenRun run = run_leiden(Graph(0, {}), Params(LeidenObjective::MODULARITY, 1.0), -1, 0);
     EXPECT_TRUE(run.labels.empty());
     EXPECT_EQ(run.quality, 0.0);
 }
@@ -635,17 +618,16 @@ TEST(LeidenEngineTest, EveryClusterIsConnected) {
     const WeightedGraph figure = Graph(11, edges);
     for (const uint64_t seed : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u}) {
         for (const LeidenObjective objective :
-             {LeidenObjective::Modularity, LeidenObjective::CPM}) {
-            ExpectAllClustersConnected(
-                figure, run_leiden(figure, Params(objective, 0.3), -1, seed).labels);
+             {LeidenObjective::MODULARITY, LeidenObjective::CPM}) {
+            ExpectAllClustersConnected(figure,
+                                       run_leiden(figure, Params(objective, 0.3), -1, seed).labels);
         }
     }
     for (const unsigned seed : {1u, 2u, 3u, 4u, 5u}) {
         const WeightedGraph graph = RandomSNN(150, seed, 7);
         for (const LeidenObjective objective :
-             {LeidenObjective::Modularity, LeidenObjective::CPM}) {
-            const double resolution =
-                objective == LeidenObjective::Modularity ? 1.0 : 0.05;
+             {LeidenObjective::MODULARITY, LeidenObjective::CPM}) {
+            const double resolution = objective == LeidenObjective::MODULARITY ? 1.0 : 0.05;
             ExpectAllClustersConnected(
                 graph, run_leiden(graph, Params(objective, resolution), -1, seed).labels);
         }
@@ -656,7 +638,7 @@ TEST(LeidenEngineTest, EveryClusterIsConnected) {
 // Public overloads and the result type.
 
 TEST(LeidenTest, TheGraphAndRawInputOverloadsAgree) {
-    const size_t n = 40;
+    const std::size_t n = 40;
     const std::vector<double> condensed = Quantized(n, 9, 7);
     const DenseStorage dense = MakeStorage(n, condensed);
     const auto sparse = MakeSparse(n, condensed, 2.0);
@@ -665,7 +647,7 @@ TEST(LeidenTest, TheGraphAndRawInputOverloadsAgree) {
     options.seed = 5;
     const LeidenResult expected = leiden(Oracle(n, condensed, 6), options);
     EXPECT_EQ(expected.K(), 6u);
-    for (const size_t threads : {size_t{1}, size_t{4}}) {
+    for (const std::size_t threads : {std::size_t{1}, std::size_t{4}}) {
         options.num_threads = threads;
         ExpectSameResult(leiden(dense, options), expected);
         ExpectSameResult(leiden(*sparse, options), expected);
@@ -674,7 +656,7 @@ TEST(LeidenTest, TheGraphAndRawInputOverloadsAgree) {
 }
 
 TEST(LeidenTest, TheResultCarriesTheEngineOutput) {
-    const size_t n = 40;
+    const std::size_t n = 40;
     const std::vector<double> condensed = Quantized(n, 10, 7);
     LeidenOptions options = Options(5);
     options.objective = LeidenObjective::CPM;
@@ -710,7 +692,7 @@ TEST(LeidenTest, TheResultCarriesTheEngineOutput) {
 
 TEST(LeidenTest, InvalidOptionsAreRefusedBeforeAnyComparison) {
     const auto refused = [](LeidenOptions options, const std::string& message) {
-        CountingComparison comparison(8, GateFacts());
+        CountingComparison comparison(8, Facts());
         ExpectInvalidArgument([&] { leiden(comparison, options); }, message);
         EXPECT_EQ(comparison.Count(), 0u) << message;
         ExpectInvalidArgument([&] { leiden(Oracle(4, Line(4), 2), options); }, message);
@@ -741,7 +723,7 @@ TEST(LeidenTest, InvalidOptionsAreRefusedBeforeAnyComparison) {
 }
 
 TEST(LeidenTest, RawInputBoundsNameLeiden) {
-    CountingComparison comparison(4, GateFacts());
+    CountingComparison comparison(4, Facts());
     LeidenOptions chunk = Options(1);
     chunk.chunk_size = 0;
     ExpectInvalidArgument([&] { leiden(comparison, chunk); },
@@ -774,8 +756,8 @@ TEST(LeidenTest, ValidationOrderHoldsWhenSeveralInputsAreInvalid) {
     ExpectInvalidArgument([&] { leiden(MakeStorage(4, Line(4)), theta); },
                           "leiden theta must be finite and positive");
     // The options before the comparison facts.
-    GateFacts similarity;
-    similarity.is_distance = Capability::No;
+    Facts similarity;
+    similarity.is_distance = Capability::NO;
     CountingComparison counting(4, similarity);
     ExpectInvalidArgument([&] { leiden(counting, theta); },
                           "leiden theta must be finite and positive");
@@ -786,10 +768,9 @@ TEST(LeidenTest, ZeroItemsGiveAnEmptyResultOnEveryOverload) {
     LeidenOptions options = Options(4);
     options.objective = LeidenObjective::CPM;
     options.resolution = 0.25;
-    CountingComparison empty(0, GateFacts());
+    CountingComparison empty(0, Facts());
     for (const LeidenResult& result :
-         {leiden(KNNGraph(), options), leiden(DenseStorage(0), options),
-          leiden(empty, options)}) {
+         {leiden(KNNGraph(), options), leiden(DenseStorage(0), options), leiden(empty, options)}) {
         EXPECT_TRUE(result.Labels().empty());
         EXPECT_TRUE(result.Members().empty());
         EXPECT_EQ(result.Quality(), 0.0);
@@ -806,16 +787,15 @@ TEST(LeidenTest, TheDefaultResultHasZeroFields) {
     EXPECT_TRUE(result.Labels().empty());
     EXPECT_EQ(result.Quality(), 0.0);
     EXPECT_EQ(result.Iterations(), 0u);
-    EXPECT_EQ(result.Objective(), LeidenObjective::Modularity);
+    EXPECT_EQ(result.Objective(), LeidenObjective::MODULARITY);
     EXPECT_EQ(result.Resolution(), 0.0);
     EXPECT_EQ(result.K(), 0u);
     EXPECT_EQ(result.Method(), "leiden");
 }
 
 TEST(LeidenTest, TheValueConstructorStoresEveryField) {
-    const LeidenResult result({0, 1, 0}, {{0, 2}, {1}}, 0.75, 4, LeidenObjective::CPM,
-                              0.2, 7);
-    EXPECT_EQ(result.Labels(), (std::vector<ClusterLabel>{0, 1, 0}));
+    const LeidenResult result({0, 1, 0}, {{0, 2}, {1}}, 0.75, 4, LeidenObjective::CPM, 0.2, 7);
+    EXPECT_EQ(result.Labels(), (std::vector<Label>{0, 1, 0}));
     EXPECT_EQ(result.Members(), (Clusters{{0, 2}, {1}}));
     EXPECT_EQ(result.Quality(), 0.75);
     EXPECT_EQ(result.Iterations(), 4u);

@@ -1,43 +1,40 @@
 /**
- * @file DistanceAccess.h
+ * @file distance_access.h
  * @brief Internal helpers for dense precomputed distance access.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_DISTANCEACCESS_H
-#define OECLUSTER_SRC_CLUSTERING_DISTANCEACCESS_H
+#ifndef VALLIS_CLUSTER_SRC_DISTANCE_ACCESS_H
+#define VALLIS_CLUSTER_SRC_DISTANCE_ACCESS_H
 
 #include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
 
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterTypes.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/condensed_index.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
-inline size_t condensed_index(size_t n, size_t i, size_t j) {
+// The offset of pair (i, j), in either order, in the condensed matrix of n
+// items. n is a storage's sample count, which the storage's constructor
+// checked, so the offset is formed by the unchecked helper.
+inline std::size_t condensed_index(std::size_t n, std::size_t i, std::size_t j) {
     if (i == j) {
         throw std::invalid_argument("condensed_index requires distinct indices");
     }
-    if (i > j) {
-        const size_t tmp = i;
-        i = j;
-        j = tmp;
-    }
-    return n * i - i * (i + 1) / 2 + j - i - 1;
+    return distance::detail::pair_to_condensed_unchecked(i, j, n);
 }
 
-inline double dense_distance(const double* data, size_t n, size_t i, size_t j) {
+// d(i, j) from the condensed matrix of n items, 0 on the diagonal. The matrix
+// paths call it once per pair, so it has no check of its own, for the reason
+// above.
+inline double dense_distance(const double* data, std::size_t n, std::size_t i, std::size_t j) {
     if (i == j) {
         return 0.0;
     }
-    if (i > j) {
-        const size_t tmp = i;
-        i = j;
-        j = tmp;
-    }
-    return data[condensed_index(n, i, j)];
+    return data[distance::detail::pair_to_condensed_unchecked(i, j, n)];
 }
 
 /**
@@ -58,14 +55,14 @@ inline double dense_distance(const double* data, size_t n, size_t i, size_t j) {
  * :raises std::invalid_argument: If the cluster is empty or repeats a member.
  * :raises std::out_of_range: If a member is at or beyond num_samples.
  */
-inline void validate_cluster_members(const Cluster& cluster, const size_t num_samples) {
+inline void validate_cluster_members(const Cluster& cluster, const std::size_t num_samples) {
     if (cluster.empty()) {
         throw std::invalid_argument("Cluster must contain at least one member");
     }
 
-    std::unordered_set<size_t> seen;
+    std::unordered_set<std::size_t> seen;
     seen.reserve(cluster.size());
-    for (const size_t member : cluster) {
+    for (const std::size_t member : cluster) {
         if (member >= num_samples) {
             throw std::out_of_range("Cluster member index is outside the storage range");
         }
@@ -75,20 +72,19 @@ inline void validate_cluster_members(const Cluster& cluster, const size_t num_sa
     }
 }
 
-inline void validate_complete_distance_storage(
-    const StorageBackend& storage,
-    const std::string& algorithm_name) {
-    if (dynamic_cast<const SparseStorage*>(&storage) != nullptr) {
-        throw std::invalid_argument(
-            algorithm_name + " requires complete pairwise distances; "
-            "SparseStorage is not supported");
+inline void validate_complete_distance_storage(const distance::StorageBackend& storage,
+                                               const std::string& algorithm_name) {
+    if (dynamic_cast<const distance::SparseStorage*>(&storage) != nullptr) {
+        throw std::invalid_argument(algorithm_name +
+                                    " requires complete pairwise distances; "
+                                    "SparseStorage is not supported");
     }
     if (storage.NumPairs() > 0 && storage.Data() == nullptr) {
-        throw std::invalid_argument(
-            algorithm_name + " requires contiguous dense or memory-mapped storage");
+        throw std::invalid_argument(algorithm_name +
+                                    " requires contiguous dense or memory-mapped storage");
     }
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_DISTANCEACCESS_H
+#endif // VALLIS_CLUSTER_SRC_DISTANCE_ACCESS_H

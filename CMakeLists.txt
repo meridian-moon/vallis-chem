@@ -306,8 +306,8 @@ endif()
 # VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # io format registry in particular).
-set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity distance grid
-    desalt geometry hierarchy)
+set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity distance
+    cluster grid desalt geometry hierarchy)
 
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
@@ -470,6 +470,23 @@ set(VALLIS_CHEM_distance_SOURCES
     src/distance/rocs_comparison.cpp
     src/distance/storage.cpp
     src/distance/subset.cpp
+)
+
+# Only the sources ported so far; the other imported files in src/cluster are
+# not built yet.
+set(VALLIS_CHEM_cluster_SOURCES
+    src/cluster/butina.cpp
+    src/cluster/dbscan.cpp
+    src/cluster/jarvis_patrick.cpp
+    src/cluster/knn_graph.cpp
+    src/cluster/leiden.cpp
+    src/cluster/leiden_engine.cpp
+    src/cluster/positions.cpp
+    src/cluster/snn_weights.cpp
+    src/cluster/sphere_exclusion.cpp
+    src/cluster/streaming_core_distances.cpp
+    src/cluster/threshold_graph.cpp
+    src/cluster/types.cpp
 )
 
 set(VALLIS_CHEM_select_SOURCES

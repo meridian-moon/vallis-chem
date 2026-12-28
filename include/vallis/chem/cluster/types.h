@@ -1,23 +1,23 @@
 /**
- * @file ClusterTypes.h
+ * @file types.h
  * @brief Shared clustering result types.
  */
 
-#ifndef OECLUSTER_CLUSTERING_CLUSTERTYPES_H
-#define OECLUSTER_CLUSTERING_CLUSTERTYPES_H
+#ifndef VALLIS_CLUSTER_TYPES_H
+#define VALLIS_CLUSTER_TYPES_H
 
 #include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
-using Cluster = std::vector<size_t>;
+using Cluster = std::vector<std::size_t>;
 using Clusters = std::vector<Cluster>;
-using ClusterLabel = int;
+using Label = int;
 
-constexpr ClusterLabel NOISE_LABEL = -1;
+constexpr Label NOISE_LABEL = -1;
 
 /**
  * @brief Shared clustering result with integer labels and grouped members.
@@ -25,27 +25,27 @@ constexpr ClusterLabel NOISE_LABEL = -1;
  * Labels use -1 for noise. Non-negative labels identify clusters. Results are
  * immutable: construct with labels and members, then read via const getters.
  */
-class ClusteringResult {
+class Result {
 public:
-    ClusteringResult() = default;
-    ClusteringResult(std::vector<ClusterLabel> labels, Clusters members)
+    Result() = default;
+    Result(std::vector<Label> labels, Clusters members)
         : labels_(std::move(labels)), members_(std::move(members)) {}
-    virtual ~ClusteringResult() = default;
+    virtual ~Result() = default;
 
     /** @brief Per-item labels; -1 marks noise. */
-    const std::vector<ClusterLabel>& Labels() const { return labels_; }
+    const std::vector<Label>& Labels() const { return labels_; }
     /** @brief Cluster member-index lists. */
     const Clusters& Members() const { return members_; }
     /** @brief Number of clusters. */
-    size_t NumClusters() const { return members_.size(); }
+    std::size_t NumClusters() const { return members_.size(); }
     /** @brief Number of items (length of the labels vector). */
-    size_t NumSamples() const { return labels_.size(); }
+    std::size_t NumSamples() const { return labels_.size(); }
 
     /** @brief Clustering method name (e.g. "butina"); empty for the base. */
     virtual std::string Method() const { return ""; }
 
 protected:
-    std::vector<ClusterLabel> labels_;
+    std::vector<Label> labels_;
     Clusters members_;
 };
 
@@ -55,8 +55,8 @@ protected:
  * :param labels: Per-item labels, where negative values are ignored as noise.
  * :returns: Clusters ordered by non-negative label, preserving item order.
  */
-Clusters labels_to_clusters(const std::vector<ClusterLabel>& labels);
+Clusters labels_to_clusters(const std::vector<Label>& labels);
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_CLUSTERTYPES_H
+#endif // VALLIS_CLUSTER_TYPES_H

@@ -1,33 +1,33 @@
 /**
- * @file JarvisPatrick.h
+ * @file jarvis_patrick.h
  * @brief Jarvis-Patrick shared-nearest-neighbor clustering.
  */
 
-#ifndef OECLUSTER_CLUSTERING_JARVISPATRICK_H
-#define OECLUSTER_CLUSTERING_JARVISPATRICK_H
+#ifndef VALLIS_CLUSTER_JARVIS_PATRICK_H
+#define VALLIS_CLUSTER_JARVIS_PATRICK_H
 
 #include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterTypes.h"
-#include "oecluster/clustering/KNNGraph.h"
+#include "vallis/chem/cluster/knn_graph.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /** @brief Options for jarvis_patrick over raw input. */
 struct JarvisPatrickOptions {
     /// Neighbors per item for the graph; 1 <= k <= n - 1 for n >= 1 items.
-    size_t k = 0;
+    std::size_t k = 0;
     /// Shared neighbors required to link a mutual pair; kmin < k.
-    size_t kmin = 0;
+    std::size_t kmin = 0;
     /// Worker threads for the graph; 0 selects the hardware concurrency.
-    size_t num_threads = 0;
+    std::size_t num_threads = 0;
     /// Pairwise distances per work unit for the graph; at least one.
-    size_t chunk_size = 4096;
+    std::size_t chunk_size = 4096;
 };
 
 /**
@@ -36,24 +36,22 @@ struct JarvisPatrickOptions {
  * Clusters are ordered by their smallest member and list members in
  * ascending index. Every item is assigned; an unlinked item is a singleton.
  */
-class JarvisPatrickResult : public ClusteringResult {
+class JarvisPatrickResult : public Result {
 public:
     JarvisPatrickResult() = default;
-    JarvisPatrickResult(std::vector<ClusterLabel> labels, Clusters clusters,
-                        size_t k, size_t kmin)
-        : ClusteringResult(std::move(labels), std::move(clusters)),
-          k_(k),
-          kmin_(kmin) {}
+    JarvisPatrickResult(std::vector<Label> labels, Clusters clusters, std::size_t k,
+                        std::size_t kmin)
+        : Result(std::move(labels), std::move(clusters)), k_(k), kmin_(kmin) {}
 
     /// Neighbors per item in the graph; 0 on a default-constructed result.
-    size_t K() const { return k_; }
+    std::size_t K() const { return k_; }
     /// Shared neighbors required to link; 0 on a default-constructed result.
-    size_t KMin() const { return kmin_; }
+    std::size_t KMin() const { return kmin_; }
     std::string Method() const override { return "jarvis_patrick"; }
 
 private:
-    size_t k_ = 0;
-    size_t kmin_ = 0;
+    std::size_t k_ = 0;
+    std::size_t kmin_ = 0;
 };
 
 /**
@@ -69,7 +67,7 @@ private:
  * :returns: The clustering; empty for a zero-item graph whatever kmin is.
  * :raises std::invalid_argument: If kmin >= graph.K() on a non-empty graph.
  */
-JarvisPatrickResult jarvis_patrick(const KNNGraph& graph, size_t kmin);
+JarvisPatrickResult jarvis_patrick(const KNNGraph& graph, std::size_t kmin);
 
 /**
  * @brief Jarvis-Patrick clustering over a precomputed distance matrix.
@@ -83,7 +81,7 @@ JarvisPatrickResult jarvis_patrick(const KNNGraph& graph, size_t kmin);
  * :raises std::invalid_argument: On knn_graph()'s refusals, or kmin >= k.
  * :raises std::runtime_error: If a distance read is NaN or infinite.
  */
-JarvisPatrickResult jarvis_patrick(const StorageBackend& storage,
+JarvisPatrickResult jarvis_patrick(const distance::StorageBackend& storage,
                                    const JarvisPatrickOptions& options);
 
 /**
@@ -97,9 +95,9 @@ JarvisPatrickResult jarvis_patrick(const StorageBackend& storage,
  * :raises ComparisonError: If the comparison's facts rule out ranking.
  * :raises std::runtime_error: If a comparison returns NaN or infinity.
  */
-JarvisPatrickResult jarvis_patrick(PairwiseComparison& comparison,
+JarvisPatrickResult jarvis_patrick(distance::Comparison& comparison,
                                    const JarvisPatrickOptions& options);
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_JARVISPATRICK_H
+#endif // VALLIS_CLUSTER_JARVIS_PATRICK_H

@@ -1,9 +1,9 @@
 /**
- * @file KNNGraph.cpp
+ * @file knn_graph.cpp
  * @brief k-nearest-neighbor graph: validation and row-owned construction.
  */
 
-#include "oecluster/clustering/KNNGraph.h"
+#include "vallis/chem/cluster/knn_graph.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,30 +15,29 @@
 #include <utility>
 #include <vector>
 
-#include "../CompareUnordered.h"
-#include "ChunkedComparisons.h"
-#include "DistanceAccess.h"
-#include "DiversityValidation.h"
-#include "KNNGraphBuild.h"
-#include "oecluster/Error.h"
-#include "oecluster/ThreadPool.h"
+#include "../detail/thread_pool.h"
+#include "../distance/compare_unordered.h"
+#include "chunked_comparisons.h"
+#include "distance_access.h"
+#include "diversity_validation.h"
+#include "knn_graph_build.h"
+#include "vallis/chem/distance/error.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 namespace {
 
 constexpr const char* KNN_NAME = "knn_graph";
 
-std::runtime_error knn_non_finite_error(const std::string& caller, size_t a,
-                                        size_t b) {
+std::runtime_error knn_non_finite_error(const std::string& caller, std::size_t a, std::size_t b) {
     return std::runtime_error(caller + " read a non-finite distance between items " +
                               std::to_string(std::min(a, b)) + " and " +
                               std::to_string(std::max(a, b)));
 }
 
 // Checked before the product is formed, so no later offset can wrap.
-size_t checked_graph_size(size_t num_items, size_t k) {
-    if (k != 0 && num_items > std::numeric_limits<size_t>::max() / k) {
+std::size_t checked_graph_size(std::size_t num_items, std::size_t k) {
+    if (k != 0 && num_items > std::numeric_limits<std::size_t>::max() / k) {
         throw std::invalid_argument("KNNGraph num_items * k overflows size_t");
     }
     return num_items * k;
@@ -47,8 +46,8 @@ size_t checked_graph_size(size_t num_items, size_t k) {
 // chunk_size counts pairwise distances, as in the threshold graph, and a row
 // reads n - 1 of them. A unit of more than n rows would still be one unit, so
 // the cap at n does not change the schedule.
-size_t rows_per_unit(size_t n, size_t chunk_size) {
-    return std::min(n, std::max<size_t>(1, chunk_size / (n - 1)));
+std::size_t rows_per_unit(std::size_t n, std::size_t chunk_size) {
+    return std::min(n, std::max<std::size_t>(1, chunk_size / (n - 1)));
 }
 
 // A bounded max-heap of (distance, index). The lexicographic order is total,
@@ -56,9 +55,9 @@ size_t rows_per_unit(size_t n, size_t chunk_size) {
 // what makes the result independent of threads and chunking.
 class RowSelector {
 public:
-    explicit RowSelector(size_t k) : k_(k) { heap_.reserve(k); }
+    explicit RowSelector(std::size_t k) : k_(k) { heap_.reserve(k); }
 
-    void Offer(double distance, size_t index) {
+    void Offer(double distance, std::size_t index) {
         const Candidate candidate(distance, index);
         if (heap_.size() < k_) {
             heap_.push_back(candidate);
@@ -71,9 +70,9 @@ public:
     }
 
     // Writes the kept candidates in ascending order and empties the heap.
-    void Drain(size_t* indices, double* distances) {
+    void Drain(std::size_t* indices, double* distances) {
         std::sort_heap(heap_.begin(), heap_.end());
-        for (size_t m = 0; m < heap_.size(); ++m) {
+        for (std::size_t m = 0; m < heap_.size(); ++m) {
             distances[m] = heap_[m].first;
             indices[m] = heap_[m].second;
         }
@@ -81,37 +80,36 @@ public:
     }
 
 private:
-    using Candidate = std::pair<double, size_t>;
-    size_t k_;
+    using Candidate = std::pair<double, std::size_t>;
+    std::size_t k_;
     std::vector<Candidate> heap_;
 };
 
-KNNGraph matrix_graph(const double* data, size_t n,
-                      const KNNGraphOptions& options,
+KNNGraph matrix_graph(const double* data, std::size_t n, const KNNGraphOptions& options,
                       const std::string& caller) {
-    const size_t k = options.k;
-    std::vector<size_t> indices(checked_graph_size(n, k));
+    const std::size_t k = options.k;
+    std::vector<std::size_t> indices(checked_graph_size(n, k));
     std::vector<double> distances(indices.size());
-    ThreadPool pool(detail::capped_threads(options.num_threads, n));
     // Each unit writes only its own rows' slots, which are sized before the
-    // pool starts, so the workers share no mutable state.
-    pool.ParallelFor(0, n, rows_per_unit(n, options.chunk_size),
-                     [&](size_t begin, size_t end) {
-        RowSelector row(k);
-        for (size_t i = begin; i < end; ++i) {
-            for (size_t j = 0; j < n; ++j) {
-                if (j == i) {
-                    continue;
+    // workers start, so they share no mutable state.
+    chem::detail::ParallelFor(
+        0, n, rows_per_unit(n, options.chunk_size), detail::capped_threads(options.num_threads, n),
+        [&](std::size_t begin, std::size_t end) {
+            RowSelector row(k);
+            for (std::size_t i = begin; i < end; ++i) {
+                for (std::size_t j = 0; j < n; ++j) {
+                    if (j == i) {
+                        continue;
+                    }
+                    const double distance = detail::dense_distance(data, n, i, j);
+                    if (!std::isfinite(distance)) {
+                        throw knn_non_finite_error(caller, i, j);
+                    }
+                    row.Offer(distance, j);
                 }
-                const double distance = detail::dense_distance(data, n, i, j);
-                if (!std::isfinite(distance)) {
-                    throw knn_non_finite_error(caller, i, j);
-                }
-                row.Offer(distance, j);
+                row.Drain(&indices[i * k], &distances[i * k]);
             }
-            row.Drain(&indices[i * k], &distances[i * k]);
-        }
-    });
+        });
     return KNNGraph(n, k, std::move(indices), std::move(distances));
 }
 
@@ -125,65 +123,60 @@ std::string format_cutoff(double cutoff) {
 // Entries() only. Each item's distinct neighbors are gathered first; the
 // storage keeps every Set() call, and a pair written twice must count once,
 // carrying the value Get() reports for it.
-KNNGraph sparse_graph(const SparseStorage& storage, size_t n,
-                      const KNNGraphOptions& options,
-                      const std::string& caller) {
-    const size_t k = options.k;
-    std::vector<std::vector<size_t>> neighbors(n);
+KNNGraph sparse_graph(const distance::SparseStorage& storage, std::size_t n,
+                      const KNNGraphOptions& options, const std::string& caller) {
+    const std::size_t k = options.k;
+    std::vector<std::vector<std::size_t>> neighbors(n);
     for (const auto& [i, j, value] : storage.Entries()) {
         neighbors[i].push_back(j);
         neighbors[j].push_back(i);
     }
     // Serial and ascending, so the item named is always the lowest short one.
-    for (size_t i = 0; i < n; ++i) {
-        std::vector<size_t>& group = neighbors[i];
+    for (std::size_t i = 0; i < n; ++i) {
+        std::vector<std::size_t>& group = neighbors[i];
         std::sort(group.begin(), group.end());
         group.erase(std::unique(group.begin(), group.end()), group.end());
         if (group.size() < k) {
             throw std::invalid_argument(
                 caller + " item " + std::to_string(i) + " has only " +
-                std::to_string(group.size()) + " of the k = " +
-                std::to_string(k) + " neighbors it needs within the sparse cutoff " +
-                format_cutoff(storage.Cutoff()) + "; raise the cutoff or lower k");
+                std::to_string(group.size()) + " of the k = " + std::to_string(k) +
+                " neighbors it needs within the sparse cutoff " + format_cutoff(storage.Cutoff()) +
+                "; raise the cutoff or lower k");
         }
     }
 
-    std::vector<size_t> indices(checked_graph_size(n, k));
+    std::vector<std::size_t> indices(checked_graph_size(n, k));
     std::vector<double> distances(indices.size());
-    ThreadPool pool(detail::capped_threads(options.num_threads, n));
-    pool.ParallelFor(0, n, rows_per_unit(n, options.chunk_size),
-                     [&](size_t begin, size_t end) {
-        RowSelector row(k);
-        for (size_t i = begin; i < end; ++i) {
-            for (const size_t j : neighbors[i]) {
-                const double distance = storage.Get(i, j);
-                if (!std::isfinite(distance)) {
-                    throw knn_non_finite_error(caller, i, j);
-                }
-                row.Offer(distance, j);
-            }
-            row.Drain(&indices[i * k], &distances[i * k]);
-        }
-    });
+    chem::detail::ParallelFor(0, n, rows_per_unit(n, options.chunk_size),
+                              detail::capped_threads(options.num_threads, n),
+                              [&](std::size_t begin, std::size_t end) {
+                                  RowSelector row(k);
+                                  for (std::size_t i = begin; i < end; ++i) {
+                                      for (const std::size_t j : neighbors[i]) {
+                                          const double distance = storage.Get(i, j);
+                                          if (!std::isfinite(distance)) {
+                                              throw knn_non_finite_error(caller, i, j);
+                                          }
+                                          row.Offer(distance, j);
+                                      }
+                                      row.Drain(&indices[i * k], &distances[i * k]);
+                                  }
+                              });
     return KNNGraph(n, k, std::move(indices), std::move(distances));
 }
 
-}  // namespace
+} // namespace
 
-KNNGraph::KNNGraph(size_t num_items, size_t k, std::vector<size_t> indices,
+KNNGraph::KNNGraph(std::size_t num_items, std::size_t k, std::vector<std::size_t> indices,
                    std::vector<double> distances)
-    : num_items_(num_items),
-      k_(k),
-      indices_(std::move(indices)),
-      distances_(std::move(distances)) {
-    const size_t total = checked_graph_size(num_items_, k_);
+    : num_items_(num_items), k_(k), indices_(std::move(indices)), distances_(std::move(distances)) {
+    const std::size_t total = checked_graph_size(num_items_, k_);
     if (indices_.size() != total || distances_.size() != total) {
-        throw std::invalid_argument(
-            "KNNGraph needs " + std::to_string(total) +
-            " indices and distances for " + std::to_string(num_items_) +
-            " items at k = " + std::to_string(k_) + ", got " +
-            std::to_string(indices_.size()) + " indices and " +
-            std::to_string(distances_.size()) + " distances");
+        throw std::invalid_argument("KNNGraph needs " + std::to_string(total) +
+                                    " indices and distances for " + std::to_string(num_items_) +
+                                    " items at k = " + std::to_string(k_) + ", got " +
+                                    std::to_string(indices_.size()) + " indices and " +
+                                    std::to_string(distances_.size()) + " distances");
     }
     if (num_items_ == 0) {
         return;
@@ -192,16 +185,16 @@ KNNGraph::KNNGraph(size_t num_items, size_t k, std::vector<size_t> indices,
 
     // last_row[j] == r marks j as already seen in row r; rows are sorted by
     // distance, so a repeated index need not be adjacent to its first copy.
-    std::vector<size_t> last_row(num_items_, std::numeric_limits<size_t>::max());
-    for (size_t r = 0; r < num_items_; ++r) {
+    std::vector<std::size_t> last_row(num_items_, std::numeric_limits<std::size_t>::max());
+    for (std::size_t r = 0; r < num_items_; ++r) {
         const std::string row = "KNNGraph row " + std::to_string(r);
-        for (size_t m = 0; m < k_; ++m) {
-            const size_t j = indices_[r * k_ + m];
+        for (std::size_t m = 0; m < k_; ++m) {
+            const std::size_t j = indices_[r * k_ + m];
             const double distance = distances_[r * k_ + m];
             if (j >= num_items_) {
                 throw std::invalid_argument(row + " names item " + std::to_string(j) +
-                                            ", outside the " +
-                                            std::to_string(num_items_) + " items");
+                                            ", outside the " + std::to_string(num_items_) +
+                                            " items");
             }
             if (j == r) {
                 throw std::invalid_argument(row + " contains its own item");
@@ -214,11 +207,11 @@ KNNGraph::KNNGraph(size_t num_items, size_t k, std::vector<size_t> indices,
                 throw std::invalid_argument(row + " has a non-finite distance");
             }
             if (m > 0) {
-                const std::pair<double, size_t> previous(distances_[r * k_ + m - 1],
-                                                         indices_[r * k_ + m - 1]);
+                const std::pair<double, std::size_t> previous(distances_[r * k_ + m - 1],
+                                                              indices_[r * k_ + m - 1]);
                 if (!(previous < std::make_pair(distance, j))) {
-                    throw std::invalid_argument(
-                        row + " is not ordered by ascending (distance, index)");
+                    throw std::invalid_argument(row +
+                                                " is not ordered by ascending (distance, index)");
                 }
             }
         }
@@ -227,51 +220,49 @@ KNNGraph::KNNGraph(size_t num_items, size_t k, std::vector<size_t> indices,
 
 namespace detail {
 
-KNNGraph build_knn_graph(const StorageBackend& storage,
-                         const KNNGraphOptions& options,
+KNNGraph build_knn_graph(const distance::StorageBackend& storage, const KNNGraphOptions& options,
                          const std::string& caller) {
     validate_chunk_size(options.chunk_size, caller);
-    const size_t n = storage.NumSamples();
+    const std::size_t n = storage.NumSamples();
     if (n == 0) {
         return KNNGraph(0, options.k, {}, {});
     }
     validate_knn_k(n, options.k, caller);
-    if (const auto* sparse = dynamic_cast<const SparseStorage*>(&storage)) {
+    if (const auto* sparse = dynamic_cast<const distance::SparseStorage*>(&storage)) {
         return sparse_graph(*sparse, n, options, caller);
     }
     const double* data = storage.Data();
     if (data == nullptr) {
-        throw std::invalid_argument(
-            caller + " requires dense, memory-mapped or sparse storage; this "
-            "storage has no data array");
+        throw std::invalid_argument(caller +
+                                    " requires dense, memory-mapped or sparse storage; this "
+                                    "storage has no data array");
     }
     return matrix_graph(data, n, options, caller);
 }
 
-KNNGraph build_knn_graph(PairwiseComparison& comparison,
-                         const KNNGraphOptions& options,
+KNNGraph build_knn_graph(distance::Comparison& comparison, const KNNGraphOptions& options,
                          const std::string& caller) {
     validate_chunk_size(options.chunk_size, caller);
-    const size_t n = comparison.Size();
+    const std::size_t n = comparison.Size();
     if (n == 0) {
         return KNNGraph(0, options.k, {}, {});
     }
     validate_knn_k(n, options.k, caller);
     validate_comparison_facts(comparison, caller);
 
-    const size_t k = options.k;
-    std::vector<size_t> indices(checked_graph_size(n, k));
+    const std::size_t k = options.k;
+    std::vector<std::size_t> indices(checked_graph_size(n, k));
     std::vector<double> distances(indices.size());
     ChunkedComparisons work(comparison, n, options.num_threads,
                             rows_per_unit(n, options.chunk_size));
-    work.Run(n, [&](PairwiseComparison& local, size_t begin, size_t end) {
+    work.Run(n, [&](distance::Comparison& local, std::size_t begin, std::size_t end) {
         RowSelector row(k);
-        for (size_t i = begin; i < end; ++i) {
-            for (size_t j = 0; j < n; ++j) {
+        for (std::size_t i = begin; i < end; ++i) {
+            for (std::size_t j = 0; j < n; ++j) {
                 if (j == i) {
                     continue;
                 }
-                const double distance = compare_unordered(local, i, j);
+                const double distance = distance::detail::compare_unordered(local, i, j);
                 if (!std::isfinite(distance)) {
                     throw knn_non_finite_error(caller, i, j);
                 }
@@ -283,14 +274,14 @@ KNNGraph build_knn_graph(PairwiseComparison& comparison,
     return KNNGraph(n, k, std::move(indices), std::move(distances));
 }
 
-}  // namespace detail
+} // namespace detail
 
-KNNGraph knn_graph(const StorageBackend& storage, const KNNGraphOptions& options) {
+KNNGraph knn_graph(const distance::StorageBackend& storage, const KNNGraphOptions& options) {
     return detail::build_knn_graph(storage, options, KNN_NAME);
 }
 
-KNNGraph knn_graph(PairwiseComparison& comparison, const KNNGraphOptions& options) {
+KNNGraph knn_graph(distance::Comparison& comparison, const KNNGraphOptions& options) {
     return detail::build_knn_graph(comparison, options, KNN_NAME);
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster

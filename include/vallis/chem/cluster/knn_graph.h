@@ -1,27 +1,27 @@
 /**
- * @file KNNGraph.h
+ * @file knn_graph.h
  * @brief k-nearest-neighbor graph over distance matrices and comparisons.
  */
 
-#ifndef OECLUSTER_CLUSTERING_KNNGRAPH_H
-#define OECLUSTER_CLUSTERING_KNNGRAPH_H
+#ifndef VALLIS_CLUSTER_KNN_GRAPH_H
+#define VALLIS_CLUSTER_KNN_GRAPH_H
 
 #include <cstddef>
 #include <vector>
 
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/StorageBackend.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /** @brief Options for knn_graph. */
 struct KNNGraphOptions {
     /// Neighbors per item; 1 <= k <= n - 1 for n >= 1 items.
-    size_t k = 0;
+    std::size_t k = 0;
     /// Worker threads; 0 selects the hardware concurrency.
-    size_t num_threads = 0;
+    std::size_t num_threads = 0;
     /// Pairwise distances per work unit; at least one.
-    size_t chunk_size = 4096;
+    std::size_t chunk_size = 4096;
 };
 
 /**
@@ -50,18 +50,18 @@ public:
      *     or one item twice, holds a non-finite distance, or is not ordered
      *     by ascending (distance, index).
      */
-    KNNGraph(size_t num_items, size_t k, std::vector<size_t> indices,
+    KNNGraph(std::size_t num_items, std::size_t k, std::vector<std::size_t> indices,
              std::vector<double> distances);
 
-    size_t NumItems() const { return num_items_; }
-    size_t K() const { return k_; }
-    const std::vector<size_t>& Indices() const { return indices_; }
+    std::size_t NumItems() const { return num_items_; }
+    std::size_t K() const { return k_; }
+    const std::vector<std::size_t>& Indices() const { return indices_; }
     const std::vector<double>& Distances() const { return distances_; }
 
 private:
-    size_t num_items_ = 0;
-    size_t k_ = 0;
-    std::vector<size_t> indices_;
+    std::size_t num_items_ = 0;
+    std::size_t k_ = 0;
+    std::vector<std::size_t> indices_;
     std::vector<double> distances_;
 };
 
@@ -84,7 +84,7 @@ private:
  * :raises std::runtime_error: If a distance read is NaN or infinite (sparse:
  *     stored entries only).
  */
-KNNGraph knn_graph(const StorageBackend& storage, const KNNGraphOptions& options);
+KNNGraph knn_graph(const distance::StorageBackend& storage, const KNNGraphOptions& options);
 
 /**
  * @brief The k-nearest-neighbor graph over a comparison, evaluated lazily.
@@ -104,8 +104,8 @@ KNNGraph knn_graph(const StorageBackend& storage, const KNNGraphOptions& options
  *     distances.
  * :raises std::runtime_error: If a comparison returns NaN or infinity.
  */
-KNNGraph knn_graph(PairwiseComparison& comparison, const KNNGraphOptions& options);
+KNNGraph knn_graph(distance::Comparison& comparison, const KNNGraphOptions& options);
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_KNNGRAPH_H
+#endif // VALLIS_CLUSTER_KNN_GRAPH_H

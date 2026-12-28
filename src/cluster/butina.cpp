@@ -1,19 +1,19 @@
 /**
- * @file Butina.cpp
+ * @file butina.cpp
  * @brief Butina clustering implementation.
  */
 
-#include "oecluster/clustering/Butina.h"
+#include "vallis/chem/cluster/butina.h"
 
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
-#include "DiversityValidation.h"
-#include "SphereExclusionEngine.h"
-#include "ThresholdGraph.h"
+#include "diversity_validation.h"
+#include "sphere_exclusion_engine.h"
+#include "threshold_graph.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 namespace {
 
@@ -25,25 +25,24 @@ void validate_butina_threshold(const ButinaOptions& options) {
     }
 }
 
-ButinaResult small_butina_result(size_t n) {
+ButinaResult small_butina_result(std::size_t n) {
     if (n == 1) {
-        return ButinaResult(std::vector<ClusterLabel>{0}, Clusters{Cluster{0}});
+        return ButinaResult(std::vector<Label>{0}, Clusters{Cluster{0}});
     }
     return ButinaResult();
 }
 
 ButinaResult butina_from_graph(const ThresholdNeighborGraph& graph, bool reordering) {
-    detail::SphereEngineResult result =
-        detail::sphere_neighbors_first(graph, reordering);
+    detail::SphereEngineResult result = detail::sphere_neighbors_first(graph, reordering);
     return ButinaResult(std::move(result.labels), std::move(result.clusters));
 }
 
-}  // namespace
+} // namespace
 
 // Butina is sphere exclusion under the neighbor-count order. It keeps its own
 // validation rather than routing through sphere_exclusion(), so it gains none
 // of that function's refusals and its outputs stay exactly as they were.
-ButinaResult butina_cluster(const StorageBackend& storage, const ButinaOptions& options) {
+ButinaResult butina(const distance::StorageBackend& storage, const ButinaOptions& options) {
     validate_butina_threshold(options);
     // Refused rather than ignored: a budget the matrix path never reads would
     // read as protection that is not there.
@@ -64,7 +63,7 @@ ButinaResult butina_cluster(const StorageBackend& storage, const ButinaOptions& 
                              options.reordering);
 }
 
-ButinaResult butina_cluster(PairwiseComparison& comparison, const ButinaOptions& options) {
+ButinaResult butina(distance::Comparison& comparison, const ButinaOptions& options) {
     validate_butina_threshold(options);
     detail::validate_distance_facts(comparison, BUTINA_NAME);
 
@@ -81,4 +80,4 @@ ButinaResult butina_cluster(PairwiseComparison& comparison, const ButinaOptions&
                              options.reordering);
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster

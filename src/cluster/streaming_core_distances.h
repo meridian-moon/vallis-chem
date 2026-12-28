@@ -1,20 +1,20 @@
 /**
- * @file StreamingCoreDistances.h
+ * @file streaming_core_distances.h
  * @brief HDBSCAN core distances from a matrix or from one pass over a comparison.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_STREAMINGCOREDISTANCES_H
-#define OECLUSTER_SRC_CLUSTERING_STREAMINGCOREDISTANCES_H
+#ifndef VALLIS_CLUSTER_SRC_STREAMING_CORE_DISTANCES_H
+#define VALLIS_CLUSTER_SRC_STREAMING_CORE_DISTANCES_H
 
 #include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/StorageBackend.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /** @brief Core distances and the largest distance read while computing them. */
 struct CoreDistances {
@@ -32,8 +32,8 @@ struct CoreDistances {
  * falls in exactly one tile of one round.
  */
 struct CoreBlockSchedule {
-    std::vector<size_t> bounds;
-    std::vector<std::vector<std::pair<size_t, size_t>>> rounds;
+    std::vector<std::size_t> bounds;
+    std::vector<std::vector<std::pair<std::size_t, std::size_t>>> rounds;
 };
 
 /**
@@ -43,7 +43,7 @@ struct CoreBlockSchedule {
  * :param participants: Workers, at least 1 when n > 0.
  * :returns: min(n, 4 x participants) blocks; an empty schedule when n is 0.
  */
-CoreBlockSchedule core_block_schedule(size_t n, size_t participants);
+CoreBlockSchedule core_block_schedule(std::size_t n, std::size_t participants);
 
 /**
  * @brief Core distances from one pass over a comparison, each pair compared once.
@@ -61,9 +61,8 @@ CoreBlockSchedule core_block_schedule(size_t n, size_t participants);
  * :raises std::length_error: If the per-item heaps' size overflows a size_t.
  * :raises std::runtime_error: For a non-finite or negative distance, naming the pair.
  */
-CoreDistances streaming_core_distances(PairwiseComparison& comparison,
-                                       size_t min_samples, size_t num_threads,
-                                       const std::string& caller);
+CoreDistances streaming_core_distances(distance::Comparison& comparison, std::size_t min_samples,
+                                       std::size_t num_threads, const std::string& caller);
 
 /**
  * @brief Core distances from a dense or memory-mapped matrix, row by row.
@@ -77,10 +76,10 @@ CoreDistances streaming_core_distances(PairwiseComparison& comparison,
  *     min_samples is 0 or above the item count.
  * :raises std::runtime_error: For a non-finite or negative distance, naming the pair.
  */
-CoreDistances matrix_core_distances(const StorageBackend& storage,
-                                    size_t min_samples, size_t num_threads,
-                                    size_t chunk_size, const std::string& caller);
+CoreDistances matrix_core_distances(const distance::StorageBackend& storage,
+                                    std::size_t min_samples, std::size_t num_threads,
+                                    std::size_t chunk_size, const std::string& caller);
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_STREAMINGCOREDISTANCES_H
+#endif // VALLIS_CLUSTER_SRC_STREAMING_CORE_DISTANCES_H

@@ -1,5 +1,5 @@
 /**
- * @file LeidenEngine.h
+ * @file leiden_engine.h
  * @brief The serial Leiden optimizer behind leiden, phase by phase.
  *
  * Every phase is a separate function so that tests can drive it on a
@@ -7,20 +7,20 @@
  * take by reference.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_LEIDENENGINE_H
-#define OECLUSTER_SRC_CLUSTERING_LEIDENENGINE_H
+#ifndef VALLIS_CLUSTER_SRC_LEIDEN_ENGINE_H
+#define VALLIS_CLUSTER_SRC_LEIDEN_ENGINE_H
 
 #include <cstddef>
 #include <cstdint>
 #include <random>
 #include <vector>
 
-#include "oecluster/clustering/ClusterTypes.h"
-#include "oecluster/clustering/Leiden.h"
+#include "vallis/chem/cluster/leiden.h"
+#include "vallis/chem/cluster/types.h"
 
-#include "SNNWeights.h"
+#include "snn_weights.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /**
  * @brief One level of the optimization: a symmetric CSR graph without
@@ -31,13 +31,13 @@ namespace OECluster::detail {
  * the row weights with each edge counted once, plus the sum of self.
  */
 struct LeidenLevel {
-    size_t num_nodes = 0;
-    std::vector<size_t> offsets;      // num_nodes + 1 entries
+    std::size_t num_nodes = 0;
+    std::vector<std::size_t> offsets; // num_nodes + 1 entries
     std::vector<uint32_t> neighbors;  // ascending within each node
     std::vector<double> weights;      // aligned with neighbors
     std::vector<double> self;
     std::vector<double> strength;
-    std::vector<size_t> size;
+    std::vector<std::size_t> size;
     double m = 0.0;
 };
 
@@ -71,7 +71,7 @@ private:
 
 /** @brief The optimization options the engine reads. */
 struct LeidenParams {
-    LeidenObjective objective = LeidenObjective::Modularity;
+    LeidenObjective objective = LeidenObjective::MODULARITY;
     double resolution = 1.0;
     double theta = 0.01;
 };
@@ -85,8 +85,7 @@ struct LeidenParams {
  *
  * :param community: Community id per node, each below num_nodes.
  */
-double leiden_quality(const LeidenLevel& level,
-                      const std::vector<uint32_t>& community,
+double leiden_quality(const LeidenLevel& level, const std::vector<uint32_t>& community,
                       const LeidenParams& params);
 
 /**
@@ -100,8 +99,8 @@ double leiden_quality(const LeidenLevel& level,
  * :param m: The level's total weight.
  */
 double leiden_gain(double weight_to, double node_strength, double node_size,
-                   double community_strength, double community_size,
-                   double m, const LeidenParams& params);
+                   double community_strength, double community_size, double m,
+                   const LeidenParams& params);
 
 /**
  * @brief Whether a set S inside community C is well connected to C.
@@ -113,9 +112,8 @@ double leiden_gain(double weight_to, double node_strength, double node_size,
  * :param community_size: Item count of C.
  * :param m: The level's total weight.
  */
-bool leiden_well_connected(double weight_to_rest, double set_strength,
-                           double set_size, double community_strength,
-                           double community_size, double m,
+bool leiden_well_connected(double weight_to_rest, double set_strength, double set_size,
+                           double community_strength, double community_size, double m,
                            const LeidenParams& params);
 
 /**
@@ -129,8 +127,7 @@ bool leiden_well_connected(double weight_to_rest, double set_strength,
  * :param u: A uniform double in [0, 1).
  * :returns: The chosen index, or gains.size() if no gain is >= 0.
  */
-size_t leiden_select_candidate(const std::vector<double>& gains, double theta,
-                               double u);
+std::size_t leiden_select_candidate(const std::vector<double>& gains, double theta, double u);
 
 /**
  * @brief Local moving: move nodes between communities until none gains.
@@ -168,8 +165,7 @@ struct LeidenAggregate {
  * :param community: The local-moving partition each refined community lies
  *     inside.
  */
-LeidenAggregate leiden_aggregate(const LeidenLevel& level,
-                                 const std::vector<uint32_t>& refined,
+LeidenAggregate leiden_aggregate(const LeidenLevel& level, const std::vector<uint32_t>& refined,
                                  const std::vector<uint32_t>& community);
 
 /**
@@ -178,16 +174,15 @@ LeidenAggregate leiden_aggregate(const LeidenLevel& level,
  * :param partition: Community id per base node, each below num_nodes.
  * :returns: Community id per base node after the pass (not renumbered).
  */
-std::vector<uint32_t> leiden_pass(const LeidenLevel& base,
-                                  const std::vector<uint32_t>& partition,
+std::vector<uint32_t> leiden_pass(const LeidenLevel& base, const std::vector<uint32_t>& partition,
                                   const LeidenParams& params, LeidenRng& rng);
 
 /** @brief The driver's output. */
 struct LeidenRun {
     /// Canonical labels: clusters numbered by their smallest member.
-    std::vector<ClusterLabel> labels;
+    std::vector<Label> labels;
     double quality = 0.0;
-    size_t iterations = 0;
+    std::size_t iterations = 0;
 };
 
 /**
@@ -197,9 +192,9 @@ struct LeidenRun {
  * :param n_iterations: -1 repeats passes until one leaves the canonical
  *     labels unchanged, counting that pass; otherwise exactly that many.
  */
-LeidenRun run_leiden(WeightedGraph graph, const LeidenParams& params,
-                     int64_t n_iterations, uint64_t seed);
+LeidenRun run_leiden(WeightedGraph graph, const LeidenParams& params, int64_t n_iterations,
+                     uint64_t seed);
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_LEIDENENGINE_H
+#endif // VALLIS_CLUSTER_SRC_LEIDEN_ENGINE_H

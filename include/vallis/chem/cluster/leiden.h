@@ -1,10 +1,10 @@
 /**
- * @file Leiden.h
+ * @file leiden.h
  * @brief Leiden community detection over a shared-nearest-neighbor graph.
  */
 
-#ifndef OECLUSTER_CLUSTERING_LEIDEN_H
-#define OECLUSTER_CLUSTERING_LEIDEN_H
+#ifndef VALLIS_CLUSTER_LEIDEN_H
+#define VALLIS_CLUSTER_LEIDEN_H
 
 #include <cstddef>
 #include <cstdint>
@@ -12,24 +12,24 @@
 #include <utility>
 #include <vector>
 
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterTypes.h"
-#include "oecluster/clustering/KNNGraph.h"
+#include "vallis/chem/cluster/knn_graph.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /** @brief Quality function optimized by leiden. */
 enum class LeidenObjective {
-    Modularity,  ///< Reichardt-Bornholdt modularity with a resolution.
-    CPM,         ///< Constant Potts Model.
+    MODULARITY, ///< Reichardt-Bornholdt modularity with a resolution.
+    CPM,        ///< Constant Potts Model.
 };
 
 /** @brief Options for leiden. */
 struct LeidenOptions {
     /// Neighbors per item for the graph (raw overloads only); 1 <= k <= n - 1.
-    size_t k = 0;
-    LeidenObjective objective = LeidenObjective::Modularity;
+    std::size_t k = 0;
+    LeidenObjective objective = LeidenObjective::MODULARITY;
     /// Resolution; finite and >= 0.
     double resolution = 1.0;
     /// SNN Jaccard weights below this are dropped; 0 <= prune < 1.
@@ -42,9 +42,9 @@ struct LeidenOptions {
     uint64_t seed = 0;
     /// Worker threads for the graph and the SNN weights; 0 selects the
     /// hardware concurrency.
-    size_t num_threads = 0;
+    std::size_t num_threads = 0;
     /// Pairwise distances per work unit for the graph; at least one.
-    size_t chunk_size = 4096;
+    std::size_t chunk_size = 4096;
 };
 
 /**
@@ -55,13 +55,13 @@ struct LeidenOptions {
  * ascending index. Every item is assigned; an item with no retained edge is
  * a singleton.
  */
-class LeidenResult : public ClusteringResult {
+class LeidenResult : public Result {
 public:
     LeidenResult() = default;
-    LeidenResult(std::vector<ClusterLabel> labels, Clusters clusters,
-                 double quality, size_t iterations, LeidenObjective objective,
-                 double resolution, size_t k)
-        : ClusteringResult(std::move(labels), std::move(clusters)),
+    LeidenResult(std::vector<Label> labels, Clusters clusters, double quality,
+                 std::size_t iterations, LeidenObjective objective, double resolution,
+                 std::size_t k)
+        : Result(std::move(labels), std::move(clusters)),
           quality_(quality),
           iterations_(iterations),
           objective_(objective),
@@ -71,19 +71,19 @@ public:
     /// Objective value of the returned partition on the SNN graph.
     double Quality() const { return quality_; }
     /// Full passes run, including a final pass that changed nothing.
-    size_t Iterations() const { return iterations_; }
+    std::size_t Iterations() const { return iterations_; }
     LeidenObjective Objective() const { return objective_; }
     double Resolution() const { return resolution_; }
     /// Neighbors per item in the graph; 0 on a default-constructed result.
-    size_t K() const { return k_; }
+    std::size_t K() const { return k_; }
     std::string Method() const override { return "leiden"; }
 
 private:
     double quality_ = 0.0;
-    size_t iterations_ = 0;
-    LeidenObjective objective_ = LeidenObjective::Modularity;
+    std::size_t iterations_ = 0;
+    LeidenObjective objective_ = LeidenObjective::MODULARITY;
     double resolution_ = 0.0;
-    size_t k_ = 0;
+    std::size_t k_ = 0;
 };
 
 /**
@@ -121,7 +121,7 @@ LeidenResult leiden(const KNNGraph& graph, const LeidenOptions& options);
  *     knn_graph()'s.
  * :raises std::runtime_error: If a distance read is NaN or infinite.
  */
-LeidenResult leiden(const StorageBackend& storage, const LeidenOptions& options);
+LeidenResult leiden(const distance::StorageBackend& storage, const LeidenOptions& options);
 
 /**
  * @brief Leiden community detection over a comparison, evaluated lazily.
@@ -134,8 +134,8 @@ LeidenResult leiden(const StorageBackend& storage, const LeidenOptions& options)
  * :raises ComparisonError: If the comparison's facts rule out ranking.
  * :raises std::runtime_error: If a comparison returns NaN or infinity.
  */
-LeidenResult leiden(PairwiseComparison& comparison, const LeidenOptions& options);
+LeidenResult leiden(distance::Comparison& comparison, const LeidenOptions& options);
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_LEIDEN_H
+#endif // VALLIS_CLUSTER_LEIDEN_H

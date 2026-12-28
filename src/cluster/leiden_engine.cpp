@@ -1,9 +1,9 @@
 /**
- * @file LeidenEngine.cpp
+ * @file leiden_engine.cpp
  * @brief The serial Leiden optimizer: local moving, refinement, aggregation.
  */
 
-#include "LeidenEngine.h"
+#include "leiden_engine.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 namespace {
 
@@ -26,7 +26,7 @@ std::vector<uint32_t> canonical(const std::vector<uint32_t>& community) {
     std::vector<uint32_t> label_of(community.size(), NO_COMMUNITY);
     std::vector<uint32_t> labels(community.size());
     uint32_t next = 0;
-    for (size_t v = 0; v < community.size(); ++v) {
+    for (std::size_t v = 0; v < community.size(); ++v) {
         uint32_t& label = label_of[community[v]];
         if (label == NO_COMMUNITY) {
             label = next++;
@@ -40,7 +40,7 @@ std::vector<uint32_t> canonical(const std::vector<uint32_t>& community) {
 // stamp matches the current epoch, so no O(n) clear runs per node.
 class WeightAccumulator {
 public:
-    explicit WeightAccumulator(size_t n) : weight_(n, 0.0), stamp_(n, 0) {}
+    explicit WeightAccumulator(std::size_t n) : weight_(n, 0.0), stamp_(n, 0) {}
 
     void Begin() {
         ++epoch_;
@@ -56,21 +56,19 @@ public:
         weight_[target] += weight;
     }
 
-    double Get(uint32_t target) const {
-        return stamp_[target] == epoch_ ? weight_[target] : 0.0;
-    }
+    double Get(uint32_t target) const { return stamp_[target] == epoch_ ? weight_[target] : 0.0; }
 
     /// Targets in order of first Add since Begin.
     std::vector<uint32_t>& Touched() { return touched_; }
 
 private:
     std::vector<double> weight_;
-    std::vector<size_t> stamp_;
+    std::vector<std::size_t> stamp_;
     std::vector<uint32_t> touched_;
-    size_t epoch_ = 0;
+    std::size_t epoch_ = 0;
 };
 
-}  // namespace
+} // namespace
 
 LeidenLevel make_base_level(WeightedGraph graph) {
     LeidenLevel level;
@@ -81,8 +79,8 @@ LeidenLevel make_base_level(WeightedGraph graph) {
     level.self.assign(level.num_nodes, 0.0);
     level.strength.assign(level.num_nodes, 0.0);
     level.size.assign(level.num_nodes, 1);
-    for (size_t v = 0; v < level.num_nodes; ++v) {
-        for (size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
+    for (std::size_t v = 0; v < level.num_nodes; ++v) {
+        for (std::size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
             level.strength[v] += level.weights[e];
             if (level.neighbors[e] > v) {
                 level.m += level.weights[e];
@@ -104,30 +102,27 @@ uint64_t LeidenRng::Below(uint64_t bound) {
     }
 }
 
-double LeidenRng::Uniform() {
-    return static_cast<double>(Next() >> 11) * 0x1.0p-53;
-}
+double LeidenRng::Uniform() { return static_cast<double>(Next() >> 11) * 0x1.0p-53; }
 
 void LeidenRng::Shuffle(std::vector<uint32_t>& values) {
-    for (size_t i = values.size(); i > 1; --i) {
-        const size_t j = static_cast<size_t>(Below(i));
+    for (std::size_t i = values.size(); i > 1; --i) {
+        const std::size_t j = static_cast<std::size_t>(Below(i));
         std::swap(values[i - 1], values[j]);
     }
 }
 
-double leiden_quality(const LeidenLevel& level,
-                      const std::vector<uint32_t>& community,
+double leiden_quality(const LeidenLevel& level, const std::vector<uint32_t>& community,
                       const LeidenParams& params) {
-    const size_t n = level.num_nodes;
+    const std::size_t n = level.num_nodes;
     std::vector<double> internal(n, 0.0);
     std::vector<double> strength(n, 0.0);
     std::vector<double> size(n, 0.0);
-    for (size_t v = 0; v < n; ++v) {
+    for (std::size_t v = 0; v < n; ++v) {
         const uint32_t c = community[v];
         internal[c] += level.self[v];
         strength[c] += level.strength[v];
         size[c] += static_cast<double>(level.size[v]);
-        for (size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
+        for (std::size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
             const uint32_t u = level.neighbors[e];
             if (u > v && community[u] == c) {
                 internal[c] += level.weights[e];
@@ -135,53 +130,48 @@ double leiden_quality(const LeidenLevel& level,
         }
     }
     double quality = 0.0;
-    if (params.objective == LeidenObjective::Modularity) {
+    if (params.objective == LeidenObjective::MODULARITY) {
         if (level.m == 0.0) {
             return 0.0;
         }
-        for (size_t c = 0; c < n; ++c) {
+        for (std::size_t c = 0; c < n; ++c) {
             const double share = strength[c] / (2.0 * level.m);
             quality += internal[c] / level.m - params.resolution * share * share;
         }
         return quality;
     }
-    for (size_t c = 0; c < n; ++c) {
+    for (std::size_t c = 0; c < n; ++c) {
         quality += internal[c] - params.resolution * size[c] * (size[c] - 1.0) / 2.0;
     }
     return quality;
 }
 
 double leiden_gain(double weight_to, double node_strength, double node_size,
-                   double community_strength, double community_size,
-                   double m, const LeidenParams& params) {
-    if (params.objective == LeidenObjective::Modularity) {
+                   double community_strength, double community_size, double m,
+                   const LeidenParams& params) {
+    if (params.objective == LeidenObjective::MODULARITY) {
         if (m == 0.0) {
             return weight_to;
         }
-        return weight_to -
-               params.resolution * node_strength * community_strength / (2.0 * m);
+        return weight_to - params.resolution * node_strength * community_strength / (2.0 * m);
     }
     return weight_to - params.resolution * node_size * community_size;
 }
 
-bool leiden_well_connected(double weight_to_rest, double set_strength,
-                           double set_size, double community_strength,
-                           double community_size, double m,
+bool leiden_well_connected(double weight_to_rest, double set_strength, double set_size,
+                           double community_strength, double community_size, double m,
                            const LeidenParams& params) {
-    if (params.objective == LeidenObjective::Modularity) {
+    if (params.objective == LeidenObjective::MODULARITY) {
         if (m == 0.0) {
             return weight_to_rest >= 0.0;
         }
-        return weight_to_rest >= params.resolution * set_strength *
-                                     (community_strength - set_strength) /
-                                     (2.0 * m);
+        return weight_to_rest >=
+               params.resolution * set_strength * (community_strength - set_strength) / (2.0 * m);
     }
-    return weight_to_rest >=
-           params.resolution * set_size * (community_size - set_size);
+    return weight_to_rest >= params.resolution * set_size * (community_size - set_size);
 }
 
-size_t leiden_select_candidate(const std::vector<double>& gains, double theta,
-                               double u) {
+std::size_t leiden_select_candidate(const std::vector<double>& gains, double theta, double u) {
     double best = -std::numeric_limits<double>::infinity();
     for (const double gain : gains) {
         if (gain >= 0.0 && gain > best) {
@@ -199,8 +189,8 @@ size_t leiden_select_candidate(const std::vector<double>& gains, double theta,
     }
     const double target = u * total;
     double cumulative = 0.0;
-    size_t last = gains.size();
-    for (size_t i = 0; i < gains.size(); ++i) {
+    std::size_t last = gains.size();
+    for (std::size_t i = 0; i < gains.size(); ++i) {
         if (gains[i] < 0.0) {
             continue;
         }
@@ -216,7 +206,7 @@ size_t leiden_select_candidate(const std::vector<double>& gains, double theta,
 
 void leiden_local_move(const LeidenLevel& level, std::vector<uint32_t>& community,
                        const LeidenParams& params, LeidenRng& rng) {
-    const size_t n = level.num_nodes;
+    const std::size_t n = level.num_nodes;
     // With m == 0 every pass starts from singletons (aggregation preserves
     // m), and a singleton's only empty candidate is its own id, so no node
     // can move under either objective.
@@ -225,8 +215,8 @@ void leiden_local_move(const LeidenLevel& level, std::vector<uint32_t>& communit
     }
     std::vector<double> total_strength(n, 0.0);
     std::vector<double> total_size(n, 0.0);
-    std::vector<size_t> members(n, 0);
-    for (size_t v = 0; v < n; ++v) {
+    std::vector<std::size_t> members(n, 0);
+    for (std::size_t v = 0; v < n; ++v) {
         total_strength[community[v]] += level.strength[v];
         total_size[community[v]] += static_cast<double>(level.size[v]);
         ++members[community[v]];
@@ -235,7 +225,7 @@ void leiden_local_move(const LeidenLevel& level, std::vector<uint32_t>& communit
     // emptied during the phase are then pushed LIFO, as the spec requires,
     // not re-sorted.
     std::vector<uint32_t> empty;
-    for (size_t id = n; id-- > 0;) {
+    for (std::size_t id = n; id-- > 0;) {
         if (members[id] == 0) {
             empty.push_back(static_cast<uint32_t>(id));
         }
@@ -247,8 +237,8 @@ void leiden_local_move(const LeidenLevel& level, std::vector<uint32_t>& communit
     // A ring buffer of capacity n: in_queue keeps each node in it at most
     // once.
     std::vector<char> in_queue(n, 1);
-    size_t head = 0;
-    size_t count = n;
+    std::size_t head = 0;
+    std::size_t count = n;
     WeightAccumulator weight_to(n);
 
     while (count > 0) {
@@ -270,12 +260,12 @@ void leiden_local_move(const LeidenLevel& level, std::vector<uint32_t>& communit
         }
 
         weight_to.Begin();
-        for (size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
+        for (std::size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
             weight_to.Add(community[level.neighbors[e]], level.weights[e]);
         }
         auto gain_of = [&](uint32_t c) {
-            return leiden_gain(weight_to.Get(c), node_strength, node_size,
-                               total_strength[c], total_size[c], level.m, params);
+            return leiden_gain(weight_to.Get(c), node_strength, node_size, total_strength[c],
+                               total_size[c], level.m, params);
         };
 
         // Non-empty candidates: the neighbors' communities, and d unless v
@@ -299,8 +289,7 @@ void leiden_local_move(const LeidenLevel& level, std::vector<uint32_t>& communit
         // ranks after every non-empty candidate with an equal gain.
         const uint32_t empty_candidate =
             members[d] == 0 ? d : (empty.empty() ? NO_COMMUNITY : empty.back());
-        if (empty_candidate != NO_COMMUNITY &&
-            (best == NO_COMMUNITY || 0.0 > best_gain)) {
+        if (empty_candidate != NO_COMMUNITY && (best == NO_COMMUNITY || 0.0 > best_gain)) {
             best = empty_candidate;
             best_gain = 0.0;
         }
@@ -320,7 +309,7 @@ void leiden_local_move(const LeidenLevel& level, std::vector<uint32_t>& communit
         ++members[target];
 
         if (target != d) {
-            for (size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
+            for (std::size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
                 const uint32_t u = level.neighbors[e];
                 if (community[u] != target && !in_queue[u]) {
                     in_queue[u] = 1;
@@ -335,7 +324,7 @@ void leiden_local_move(const LeidenLevel& level, std::vector<uint32_t>& communit
 std::vector<uint32_t> leiden_refine(const LeidenLevel& level,
                                     const std::vector<uint32_t>& community,
                                     const LeidenParams& params, LeidenRng& rng) {
-    const size_t n = level.num_nodes;
+    const std::size_t n = level.num_nodes;
     std::vector<uint32_t> refined(n);
     std::iota(refined.begin(), refined.end(), uint32_t{0});
     if (n == 0 || level.m == 0.0) {
@@ -343,17 +332,17 @@ std::vector<uint32_t> leiden_refine(const LeidenLevel& level,
     }
 
     // Members of each community in ascending node order.
-    std::vector<size_t> start(n + 1, 0);
-    for (size_t v = 0; v < n; ++v) {
+    std::vector<std::size_t> start(n + 1, 0);
+    for (std::size_t v = 0; v < n; ++v) {
         ++start[community[v] + 1];
     }
-    for (size_t c = 0; c < n; ++c) {
+    for (std::size_t c = 0; c < n; ++c) {
         start[c + 1] += start[c];
     }
     std::vector<uint32_t> members(n);
     {
-        std::vector<size_t> cursor(start.begin(), start.end() - 1);
-        for (size_t v = 0; v < n; ++v) {
+        std::vector<std::size_t> cursor(start.begin(), start.end() - 1);
+        for (std::size_t v = 0; v < n; ++v) {
             members[cursor[community[v]]++] = static_cast<uint32_t>(v);
         }
     }
@@ -363,14 +352,14 @@ std::vector<uint32_t> leiden_refine(const LeidenLevel& level,
     // Refined-community state, indexed by refined id.
     std::vector<double> set_strength(n);
     std::vector<double> set_size(n);
-    std::vector<size_t> set_count(n, 1);
+    std::vector<std::size_t> set_count(n, 1);
     std::vector<double> set_external(n, 0.0);
-    for (size_t v = 0; v < n; ++v) {
+    for (std::size_t v = 0; v < n; ++v) {
         community_strength[community[v]] += level.strength[v];
         community_size[community[v]] += static_cast<double>(level.size[v]);
         set_strength[v] = level.strength[v];
         set_size[v] = static_cast<double>(level.size[v]);
-        for (size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
+        for (std::size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
             if (community[level.neighbors[e]] == community[v]) {
                 set_external[v] += level.weights[e];
             }
@@ -381,7 +370,7 @@ std::vector<uint32_t> leiden_refine(const LeidenLevel& level,
     std::vector<uint32_t> order;
     std::vector<uint32_t> candidates;
     std::vector<double> gains;
-    for (size_t c = 0; c < n; ++c) {
+    for (std::size_t c = 0; c < n; ++c) {
         if (start[c] == start[c + 1]) {
             continue;
         }
@@ -394,13 +383,12 @@ std::vector<uint32_t> leiden_refine(const LeidenLevel& level,
             if (set_count[own] != 1) {
                 continue;
             }
-            if (!leiden_well_connected(set_external[own], set_strength[own],
-                                       set_size[own], c_strength, c_size,
-                                       level.m, params)) {
+            if (!leiden_well_connected(set_external[own], set_strength[own], set_size[own],
+                                       c_strength, c_size, level.m, params)) {
                 continue;
             }
             weight_to.Begin();
-            for (size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
+            for (std::size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
                 const uint32_t u = level.neighbors[e];
                 if (community[u] == c) {
                     weight_to.Add(refined[u], level.weights[e]);
@@ -411,21 +399,18 @@ std::vector<uint32_t> leiden_refine(const LeidenLevel& level,
             candidates.clear();
             gains.clear();
             for (const uint32_t t : touched) {
-                if (!leiden_well_connected(set_external[t], set_strength[t],
-                                           set_size[t], c_strength, c_size,
-                                           level.m, params)) {
+                if (!leiden_well_connected(set_external[t], set_strength[t], set_size[t],
+                                           c_strength, c_size, level.m, params)) {
                     continue;
                 }
                 candidates.push_back(t);
-                gains.push_back(leiden_gain(weight_to.Get(t), set_strength[own],
-                                            set_size[own], set_strength[t],
-                                            set_size[t], level.m, params));
+                gains.push_back(leiden_gain(weight_to.Get(t), set_strength[own], set_size[own],
+                                            set_strength[t], set_size[t], level.m, params));
             }
             if (candidates.empty()) {
                 continue;
             }
-            const size_t chosen =
-                leiden_select_candidate(gains, params.theta, rng.Uniform());
+            const std::size_t chosen = leiden_select_candidate(gains, params.theta, rng.Uniform());
             if (chosen == candidates.size()) {
                 continue;
             }
@@ -442,17 +427,16 @@ std::vector<uint32_t> leiden_refine(const LeidenLevel& level,
     return refined;
 }
 
-LeidenAggregate leiden_aggregate(const LeidenLevel& level,
-                                 const std::vector<uint32_t>& refined,
+LeidenAggregate leiden_aggregate(const LeidenLevel& level, const std::vector<uint32_t>& refined,
                                  const std::vector<uint32_t>& community) {
-    const size_t n = level.num_nodes;
+    const std::size_t n = level.num_nodes;
     LeidenAggregate result;
     result.node_of.resize(n);
     // Ascending nodes meet each refined community first at its smallest
     // member, which numbers the new nodes by smallest member.
     std::vector<uint32_t> id_of(n, NO_COMMUNITY);
     std::vector<uint32_t> first_member;
-    for (size_t v = 0; v < n; ++v) {
+    for (std::size_t v = 0; v < n; ++v) {
         uint32_t& id = id_of[refined[v]];
         if (id == NO_COMMUNITY) {
             id = static_cast<uint32_t>(first_member.size());
@@ -460,12 +444,12 @@ LeidenAggregate leiden_aggregate(const LeidenLevel& level,
         }
         result.node_of[v] = id;
     }
-    const size_t count = first_member.size();
+    const std::size_t count = first_member.size();
 
     std::vector<uint32_t> initial_of(n, NO_COMMUNITY);
     result.community.resize(count);
     uint32_t next_community = 0;
-    for (size_t a = 0; a < count; ++a) {
+    for (std::size_t a = 0; a < count; ++a) {
         uint32_t& initial = initial_of[community[first_member[a]]];
         if (initial == NO_COMMUNITY) {
             initial = next_community++;
@@ -480,21 +464,21 @@ LeidenAggregate leiden_aggregate(const LeidenLevel& level,
     next.size.assign(count, 0);
     next.m = level.m;
 
-    std::vector<size_t> start(count + 1, 0);
-    for (size_t v = 0; v < n; ++v) {
+    std::vector<std::size_t> start(count + 1, 0);
+    for (std::size_t v = 0; v < n; ++v) {
         const uint32_t a = result.node_of[v];
         ++start[a + 1];
         next.self[a] += level.self[v];
         next.strength[a] += level.strength[v];
         next.size[a] += level.size[v];
     }
-    for (size_t a = 0; a < count; ++a) {
+    for (std::size_t a = 0; a < count; ++a) {
         start[a + 1] += start[a];
     }
     std::vector<uint32_t> members(n);
     {
-        std::vector<size_t> cursor(start.begin(), start.end() - 1);
-        for (size_t v = 0; v < n; ++v) {
+        std::vector<std::size_t> cursor(start.begin(), start.end() - 1);
+        for (std::size_t v = 0; v < n; ++v) {
             members[cursor[result.node_of[v]]++] = static_cast<uint32_t>(v);
         }
     }
@@ -504,11 +488,11 @@ LeidenAggregate leiden_aggregate(const LeidenLevel& level,
     // hold the same double and no O(E) edge table is ever alive beside the
     // two levels.
     WeightAccumulator weight_to(count);
-    const auto sum_cross = [&](size_t a, bool add_self) {
+    const auto sum_cross = [&](std::size_t a, bool add_self) {
         weight_to.Begin();
-        for (size_t p = start[a]; p < start[a + 1]; ++p) {
+        for (std::size_t p = start[a]; p < start[a + 1]; ++p) {
             const uint32_t v = members[p];
-            for (size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
+            for (std::size_t e = level.offsets[v]; e < level.offsets[v + 1]; ++e) {
                 const uint32_t u = level.neighbors[e];
                 const uint32_t b = result.node_of[u];
                 if (b == a) {
@@ -523,20 +507,20 @@ LeidenAggregate leiden_aggregate(const LeidenLevel& level,
     };
 
     next.offsets.assign(count + 1, 0);
-    for (size_t a = 0; a < count; ++a) {
+    for (std::size_t a = 0; a < count; ++a) {
         sum_cross(a, true);
         next.offsets[a + 1] += weight_to.Touched().size();
         for (const uint32_t b : weight_to.Touched()) {
             ++next.offsets[b + 1];
         }
     }
-    for (size_t a = 0; a < count; ++a) {
+    for (std::size_t a = 0; a < count; ++a) {
         next.offsets[a + 1] += next.offsets[a];
     }
     next.neighbors.resize(next.offsets[count]);
     next.weights.resize(next.offsets[count]);
-    std::vector<size_t> cursor(next.offsets.begin(), next.offsets.end() - 1);
-    for (size_t a = 0; a < count; ++a) {
+    std::vector<std::size_t> cursor(next.offsets.begin(), next.offsets.end() - 1);
+    for (std::size_t a = 0; a < count; ++a) {
         sum_cross(a, false);
         for (const uint32_t b : weight_to.Touched()) {
             const double weight = weight_to.Get(b);
@@ -547,14 +531,14 @@ LeidenAggregate leiden_aggregate(const LeidenLevel& level,
         }
     }
     std::vector<std::pair<uint32_t, double>> row;
-    for (size_t a = 0; a < count; ++a) {
+    for (std::size_t a = 0; a < count; ++a) {
         row.clear();
-        for (size_t e = next.offsets[a]; e < next.offsets[a + 1]; ++e) {
+        for (std::size_t e = next.offsets[a]; e < next.offsets[a + 1]; ++e) {
             row.emplace_back(next.neighbors[e], next.weights[e]);
         }
         std::sort(row.begin(), row.end(),
                   [](const auto& x, const auto& y) { return x.first < y.first; });
-        for (size_t e = next.offsets[a]; e < next.offsets[a + 1]; ++e) {
+        for (std::size_t e = next.offsets[a]; e < next.offsets[a + 1]; ++e) {
             next.neighbors[e] = row[e - next.offsets[a]].first;
             next.weights[e] = row[e - next.offsets[a]].second;
         }
@@ -562,10 +546,9 @@ LeidenAggregate leiden_aggregate(const LeidenLevel& level,
     return result;
 }
 
-std::vector<uint32_t> leiden_pass(const LeidenLevel& base,
-                                  const std::vector<uint32_t>& partition,
+std::vector<uint32_t> leiden_pass(const LeidenLevel& base, const std::vector<uint32_t>& partition,
                                   const LeidenParams& params, LeidenRng& rng) {
-    const size_t n = base.num_nodes;
+    const std::size_t n = base.num_nodes;
     std::vector<uint32_t> community = partition;
     std::vector<uint32_t> node_of_base(n);
     std::iota(node_of_base.begin(), node_of_base.end(), uint32_t{0});
@@ -574,13 +557,12 @@ std::vector<uint32_t> leiden_pass(const LeidenLevel& base,
     LeidenLevel owned;
     for (;;) {
         leiden_local_move(*current, community, params, rng);
-        const std::vector<uint32_t> refined =
-            leiden_refine(*current, community, params, rng);
+        const std::vector<uint32_t> refined = leiden_refine(*current, community, params, rng);
         LeidenAggregate aggregate = leiden_aggregate(*current, refined, community);
         if (aggregate.level.num_nodes == current->num_nodes) {
             break;
         }
-        for (size_t i = 0; i < n; ++i) {
+        for (std::size_t i = 0; i < n; ++i) {
             node_of_base[i] = aggregate.node_of[node_of_base[i]];
         }
         community = std::move(aggregate.community);
@@ -588,14 +570,14 @@ std::vector<uint32_t> leiden_pass(const LeidenLevel& base,
         current = &owned;
     }
     std::vector<uint32_t> result(n);
-    for (size_t i = 0; i < n; ++i) {
+    for (std::size_t i = 0; i < n; ++i) {
         result[i] = community[node_of_base[i]];
     }
     return result;
 }
 
-LeidenRun run_leiden(WeightedGraph graph, const LeidenParams& params,
-                     int64_t n_iterations, uint64_t seed) {
+LeidenRun run_leiden(WeightedGraph graph, const LeidenParams& params, int64_t n_iterations,
+                     uint64_t seed) {
     const LeidenLevel base = make_base_level(std::move(graph));
     LeidenRng rng(seed);
     std::vector<uint32_t> labels(base.num_nodes);
@@ -608,8 +590,7 @@ LeidenRun run_leiden(WeightedGraph graph, const LeidenParams& params,
         }
     } else {
         for (;;) {
-            std::vector<uint32_t> next =
-                canonical(leiden_pass(base, labels, params, rng));
+            std::vector<uint32_t> next = canonical(leiden_pass(base, labels, params, rng));
             ++run.iterations;
             if (next == labels) {
                 break;
@@ -622,4 +603,4 @@ LeidenRun run_leiden(WeightedGraph graph, const LeidenParams& params,
     return run;
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail

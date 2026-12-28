@@ -1,0 +1,173 @@
+/**
+ * @file test_worker_gate.cpp
+ * @brief The clusterings that score a comparison honour the pool-mode gate.
+ *
+ * Under an unsafe memory-pool mode, a comparison that runs OpenEye code must
+ * be scored by one thread at a time. The measure is the peak number of Compare
+ * calls in flight, as in the distance module's test of the same name: a gated
+ * call can legitimately compare on a worker thread in one phase and inline on
+ * the calling thread in another.
+ */
+
+#include <gtest/gtest.h>
+
+#include <oesystem.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "cluster/streaming_core_distances.h"
+#include "vallis/chem/cluster/butina.h"
+#include "vallis/chem/cluster/dbscan.h"
+#include "vallis/chem/cluster/jarvis_patrick.h"
+#include "vallis/chem/cluster/knn_graph.h"
+#include "vallis/chem/cluster/leiden.h"
+#include "vallis/chem/cluster/sphere_exclusion.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/detail/pool_mode.h"
+
+namespace cluster = vallis::chem::cluster;
+namespace distance = vallis::chem::distance;
+using distance::detail::CallerPoolModeScope;
+
+namespace {
+
+const unsigned int SAFE = OESystem::OEMemPoolMode::Default;
+const unsigned int UNSAFE = OESystem::OEMemPoolMode::UnboundedCache;
+
+struct Overlap {
+    std::atomic<int> in_flight{0};
+    std::atomic<int> peak{0};
+};
+
+/// Distances |i - j|, a metric with zero self-distance. Compare counts the
+/// calls in flight across every clone and keeps the peak, and sleeps briefly
+/// so that workers which run at all run at once.
+class OverlapComparison : public distance::Comparison {
+public:
+    explicit OverlapComparison(std::size_t n) : n_(n), overlap_(std::make_shared<Overlap>()) {}
+
+    double Compare(std::size_t i, std::size_t j) override {
+        const int now = overlap_->in_flight.fetch_add(1) + 1;
+        int seen = overlap_->peak.load();
+        while (now > seen && !overlap_->peak.compare_exchange_weak(seen, now)) {
+        }
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+        overlap_->in_flight.fetch_sub(1);
+        return static_cast<double>(i > j ? i - j : j - i);
+    }
+
+    distance::Facts Facts() const override {
+        distance::Facts facts;
+        facts.is_distance = distance::Capability::YES;
+        facts.zero_self = distance::Capability::YES;
+        facts.triangle = distance::Capability::YES;
+        return facts;
+    }
+
+    bool RunsOpenEyeCode() const override { return true; }
+
+    std::unique_ptr<distance::Comparison> Clone() const override {
+        return std::make_unique<OverlapComparison>(*this);
+    }
+
+    std::size_t Size() const override { return n_; }
+    std::string ComparisonName() const override { return "overlap"; }
+    bool IsRepeatable() const override { return true; }
+    int Peak() const { return overlap_->peak.load(); }
+
+private:
+    std::size_t n_;
+    std::shared_ptr<Overlap> overlap_;
+};
+
+constexpr std::size_t N = 16;
+constexpr std::size_t THREADS = 4;
+// Small enough that every pass has several chunks to share out.
+constexpr std::size_t CHUNK = 4;
+
+/// The peak overlap of one run under a caller-reported mode.
+int peak(unsigned int mode, const std::function<void(OverlapComparison&)>& run) {
+    const CallerPoolModeScope scope(mode);
+    OverlapComparison comparison(N);
+    run(comparison);
+    return comparison.Peak();
+}
+
+/// Every entry point of this module that scores a comparison on workers.
+std::vector<std::pair<std::string, std::function<void(OverlapComparison&)>>> Runs() {
+    return {
+        {"butina",
+         [](OverlapComparison& comparison) {
+             cluster::ButinaOptions options;
+             options.distance_threshold = 2.0;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::butina(comparison, options);
+         }},
+        {"dbscan",
+         [](OverlapComparison& comparison) {
+             cluster::DBSCANOptions options;
+             options.eps = 2.0;
+             options.min_samples = 2;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::dbscan(comparison, options);
+         }},
+        {"sphere_exclusion",
+         [](OverlapComparison& comparison) {
+             cluster::SphereExclusionOptions options;
+             options.distance_threshold = 2.0;
+             options.assignment = cluster::SphereAssignment::NEAREST;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::sphere_exclusion(comparison, options);
+         }},
+        {"knn_graph",
+         [](OverlapComparison& comparison) {
+             cluster::KNNGraphOptions options;
+             options.k = 3;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::knn_graph(comparison, options);
+         }},
+        {"jarvis_patrick",
+         [](OverlapComparison& comparison) {
+             cluster::JarvisPatrickOptions options;
+             options.k = 3;
+             options.kmin = 2;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::jarvis_patrick(comparison, options);
+         }},
+        {"leiden",
+         [](OverlapComparison& comparison) {
+             cluster::LeidenOptions options;
+             options.k = 3;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::leiden(comparison, options);
+         }},
+        {"streaming_core_distances",
+         [](OverlapComparison& comparison) {
+             cluster::detail::streaming_core_distances(comparison, 3, THREADS, "test");
+         }},
+    };
+}
+
+} // namespace
+
+TEST(WorkerGateTest, NeighborClusteringsCompareOneAtATimeUnderAnUnsafePool) {
+    for (const auto& [name, run] : Runs()) {
+        SCOPED_TRACE(name);
+        EXPECT_EQ(peak(UNSAFE, run), 1);
+        EXPECT_GT(peak(SAFE, run), 1);
+    }
+}
