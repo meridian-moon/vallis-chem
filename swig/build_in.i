@@ -11,7 +11,8 @@
 // and takes it back only in the checkpoint, which runs Python's signal handlers,
 // so Ctrl-C stops a build. When OpenEye's memory pool is not thread-safe, the C++
 // build has no threads: the calling thread takes the items too, and it keeps the
-// GIL throughout, so that no other Python thread uses OpenEye meanwhile. A Python
+// GIL throughout, which keeps out other calls of this library, but not a thread
+// already inside OpenEye: the application answers for its own calls. A Python
 // exception raised in the producer or the checkpoint is fetched while the GIL is
 // held and raised again once the build has joined its threads.
 //

@@ -37,8 +37,8 @@ VALLIS_RELEASE_GIL_WHEN(function, true)
 %enddef
 
 // VALLIS_RELEASE_GIL for a function that runs OpenEye's own algorithms. Under a
-// memory-pool mode that is not thread-safe it keeps the GIL, so that no other
-// Python thread uses OpenEye meanwhile.
+// memory-pool mode that is not thread-safe it keeps the GIL, which keeps
+// out other such calls. The application answers for its own OpenEye calls.
 %define VALLIS_RELEASE_GIL_FOR_OPENEYE(function)
 VALLIS_RELEASE_GIL_WHEN(
     function, vallis::chem::detail::pool_is_thread_safe(OESystem::OEGetMemPoolMode()))
