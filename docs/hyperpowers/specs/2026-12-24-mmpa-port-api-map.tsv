@@ -972,7 +972,7 @@ Python	oemmpa	oemmpa.Selection.to_rule_selection_options		removed	Selection and 
 Python	oemmpa	oemmpa.Selection.variable_smarts	vallis.chem.mmpa.RuleSelection.variable_smarts	renamed	
 Python	oemmpa	oemmpa.Selection.where	vallis.chem.mmpa.RuleSelection.where	renamed	
 Python	oemmpa	oemmpa.series_network	vallis.chem.mmpa.series_network	renamed	returns SeriesNetworkResult
-Python	oemmpa	oemmpa.SeriesNetworkCollection	vallis.chem.mmpa.SeriesNetworkResult	replaced	SWIG struct with edges and nodes; measure, top and threshold stay on the request; no len, iteration or indexing of its own: those are on edges
+Python	oemmpa	oemmpa.SeriesNetworkCollection	vallis.chem.mmpa.SeriesNetworkResult	replaced	SWIG struct with edges and nodes; measure, top and threshold stay on the request; len, iteration, indexing and repr read the edges, as oemmpa's collection's did
 Python	oemmpa	oemmpa.SeriesNetworkCollection.environment_radius	vallis.chem.mmpa.SeriesNetworkResult.environment_radius	replaced	-1, not None, for stored series
 Python	oemmpa	oemmpa.SeriesNetworkCollection.from_raw		removed	the result is the SWIG struct
 Python	oemmpa	oemmpa.SeriesNetworkCollection.measure	vallis.chem.mmpa.SeriesNetworkRequest.measure	replaced	read from the request
@@ -992,19 +992,19 @@ Python	oemmpa	oemmpa.SeriesSelectionOptions.max_variable_heavy_atoms	vallis.chem
 Python	oemmpa	oemmpa.SeriesSelectionOptions.min_constant_heavy_atoms	vallis.chem.mmpa.SeriesSelection.min_constant_heavy_atoms	renamed	
 Python	oemmpa	oemmpa.SeriesSelectionOptions.min_series_length	vallis.chem.mmpa.SeriesSelection.min_series_length	renamed	
 Python	oemmpa	oemmpa.SeriesSelectionOptions.to_raw		removed	it is the SWIG struct
-Python	oemmpa	oemmpa.SeriesSimilarityCollection	vallis.chem.mmpa.SeriesSimilarityResult	replaced	SWIG struct with matches, query_size and evidence; no len, iteration or indexing of its own: those are on matches
+Python	oemmpa	oemmpa.SeriesSimilarityCollection	vallis.chem.mmpa.SeriesSimilarityResult	replaced	SWIG struct with matches, query_size and evidence; len, iteration, indexing and repr read the matches, as oemmpa's collection's did
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.environment_radius	vallis.chem.mmpa.SeriesSimilarityResult.environment_radius	replaced	-1, not None, for stored series
-Python	oemmpa	oemmpa.SeriesSimilarityCollection.evidence	vallis.chem.mmpa.SeriesSimilarityResult.evidence	renamed	a SeriesSimilarityEvidenceVector, not oemmpa's SimilarityEvidenceCollection: no filter(series_id); filter its rows with a comprehension
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.evidence	vallis.chem.mmpa.SeriesSimilarityResult.evidence	renamed	a SeriesSimilarityEvidenceVector; its filter(series_id=) returns another, as oemmpa's SimilarityEvidenceCollection.filter did
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.filter	vallis.chem.mmpa.SeriesSimilarityResult.filter	renamed	%extend
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.from_raw		removed	the result is the SWIG struct
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.query_size	vallis.chem.mmpa.SeriesSimilarityResult.query_size	renamed	
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.to_dataframe	vallis.chem.mmpa.SeriesSimilarityResult.to_dataframe	renamed	through __arrow_c_stream__
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.to_dicts	vallis.chem.mmpa.SeriesSimilarityResult.to_dicts	renamed	
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.top	vallis.chem.mmpa.SeriesSimilarityResult.top	renamed	%extend; the returned result carries a copy of the evidence rather than sharing it
-Python	oemmpa	oemmpa.SubstituentRankingCollection	vallis.chem.mmpa.SubstituentRankingResult	replaced	SWIG struct with candidates, query_used, dropped and evidence; no len, iteration or indexing of its own: those are on candidates
+Python	oemmpa	oemmpa.SubstituentRankingCollection	vallis.chem.mmpa.SubstituentRankingResult	replaced	SWIG struct with candidates, query_used, dropped and evidence; len, iteration, indexing and repr read the candidates, as oemmpa's collection's did
 Python	oemmpa	oemmpa.SubstituentRankingCollection.dropped	vallis.chem.mmpa.SubstituentRankingResult.dropped	renamed	
 Python	oemmpa	oemmpa.SubstituentRankingCollection.environment_radius	vallis.chem.mmpa.SubstituentRankingResult.environment_radius	replaced	-1, not None, for stored series
-Python	oemmpa	oemmpa.SubstituentRankingCollection.evidence	vallis.chem.mmpa.SubstituentRankingResult.evidence	renamed	a SubstituentRankingEvidenceVector, not oemmpa's RankingEvidenceCollection: no filter(series_id, role); filter its rows with a comprehension
+Python	oemmpa	oemmpa.SubstituentRankingCollection.evidence	vallis.chem.mmpa.SubstituentRankingResult.evidence	renamed	a SubstituentRankingEvidenceVector; its filter(series_id=, role=) returns another, as oemmpa's RankingEvidenceCollection.filter did
 Python	oemmpa	oemmpa.SubstituentRankingCollection.filter	vallis.chem.mmpa.SubstituentRankingResult.filter	renamed	%extend
 Python	oemmpa	oemmpa.SubstituentRankingCollection.from_raw		removed	the result is the SWIG struct
 Python	oemmpa	oemmpa.SubstituentRankingCollection.matched_series	vallis.chem.mmpa.SubstituentRankingResult.matched_series	renamed	

@@ -113,7 +113,7 @@ def test_rank_next_substituents_returns_the_matsy_fixture(store):
     assert rows[0]["rgroup"] == "[*:1]Br"
     assert (rows[0]["support"], rows[0]["wins"]) == (5, 1)
     assert rows[0]["fraction"] == pytest.approx(0.2)
-    assert len(ranking.candidates) == 1 and ranking.candidates[0].variable_smiles == "[*:1]Br"
+    assert len(ranking) == 1 and ranking[0].variable_smiles == "[*:1]Br"
     assert len(ranking.evidence) == 0
     assert ranking.evidence.to_dicts() == []
 
@@ -242,7 +242,7 @@ def test_integer_enum_values_are_the_binding_constants(store):
         rank_next_substituents(store, "act", 1, rgroups=QUERY, support_ladder=(5,)).matched_series
         == 5
     )
-    assert len(find_similar_series(store, "act", rgroups=QUERY, measure=1).matches) == 5
+    assert len(find_similar_series(store, "act", rgroups=QUERY, measure=1)) == 5
 
 
 @pytest.mark.parametrize(
@@ -300,16 +300,14 @@ def test_evidence_collection_rows_and_filters(store):
     assert len(rows) == 20
     assert tuple(rows[0]) == RANKING_EVIDENCE_COLUMNS
     assert rows[0]["role"] == "query" and rows[0]["position"] == 1 and rows[0]["win"] is False
-    # The evidence is a SubstituentRankingEvidence vector; oemmpa's evidence
-    # filter(role=..., series_id=...) is a comprehension over it.
-    candidates = [row for row in ranking.evidence if row.role == "candidate"]
+    candidates = ranking.evidence.filter(role="candidate")
     assert len(candidates) == 5
     winners = [row for row in candidates if row.win]
     assert len(winners) == 1 and winners[0].to_dict()["value"] == 4.0
-    one_series = [row for row in ranking.evidence if row.series_id == rows[0]["series_id"]]
+    one_series = ranking.evidence.filter(series_id=rows[0]["series_id"])
     assert len(one_series) == 4
     kept = ranking.filter(min_support=5)
-    assert len(kept.candidates) == 1
+    assert len(kept) == 1
     # Every metadata field survives the filter, so dropping one in the copy fails here.
     assert (kept.query_used, kept.dropped, kept.support_level, kept.matched_series) == (
         ranking.query_used,
@@ -318,8 +316,8 @@ def test_evidence_collection_rows_and_filters(store):
         ranking.matched_series,
     )
     assert len(kept.evidence) == 20
-    assert len(ranking.filter(min_fraction=0.5).candidates) == 0
-    assert len(ranking.filter(max_rgroup_heavies=0).candidates) == 0
+    assert len(ranking.filter(min_fraction=0.5)) == 0
+    assert len(ranking.filter(max_rgroup_heavies=0)) == 0
 
 
 def test_shortening_drops_the_unmatched_member_and_reports_it(store):
@@ -342,32 +340,98 @@ def test_shortening_drops_the_unmatched_member_and_reports_it(store):
     )
     assert unshortened.dropped == ()
     assert unshortened.query_used == ("[*:1][H]", "[*:1]F", "[*:1]Cl", "[*:1]I")
-    assert len(unshortened.candidates) == 0
+    assert len(unshortened) == 0
     assert (unshortened.matched_series, unshortened.support_level) == (0, 0)
 
 
 def test_similarity_collection_filters_and_top(store, tmp_path):
     similar = find_similar_series(store, "act", rgroups=QUERY, evidence=True)
-    assert len(similar.filter(min_overlap=4).matches) == 0
-    assert len(similar.filter(min_overlap=3).matches) == 5
-    assert len(similar.filter(max_centred_rmsd=0.0).matches) == 5
+    assert len(similar.filter(min_overlap=4)) == 0
+    assert len(similar.filter(min_overlap=3)) == 5
+    assert len(similar.filter(max_centred_rmsd=0.0)) == 5
     assert len(similar.evidence) == 15
-    first = similar.matches[0].series_id
-    assert len([row for row in similar.evidence if row.series_id == first]) == 3
+    assert len(similar.evidence.filter(series_id=similar[0].series_id)) == 3
     two = similar.top(2)
-    assert len(two.matches) == 2
+    assert len(two) == 2
     assert two.query_size == similar.query_size
     # The result is a struct, so top() copies the evidence rather than sharing it.
     assert two.evidence.to_dicts() == similar.evidence.to_dicts()
     # top() truncates the result; the request's top=0 instead keeps every match.
-    assert len(similar.top(0).matches) == 0
-    assert len(find_similar_series(store, "act", rgroups=QUERY, top=0).matches) == 5
+    assert len(similar.top(0)) == 0
+    assert len(find_similar_series(store, "act", rgroups=QUERY, top=0)) == 5
 
     flat = find_similar_series(_flat_store(tmp_path / "flat-filters.duckdb"), "act", rgroups=QUERY)
     assert [row["spearman"] is None for row in flat.to_dicts()] == [False, True]
     defined = "[*:1]c1ccc(cc1)C"
     assert [row["constant"] for row in flat.filter(min_spearman=-2.0).to_dicts()] == [defined]
     assert [row["constant"] for row in flat.filter(max_centred_rmsd=0.0).to_dicts()] == [defined]
+
+
+def _assert_reads_like_a_list(result):
+    """Check that ``result`` indexes, iterates and slices its rows as a list would."""
+    rows = result.to_dicts()
+    count = len(rows)
+    assert len(result) == count
+    assert [row.to_dict() for row in result] == rows
+    assert [result[index].to_dict() for index in range(-count, count)] == rows + rows
+    assert [row.to_dict() for row in result[1::2]] == rows[1::2]
+    with pytest.raises(IndexError):
+        result[count]
+    with pytest.raises(IndexError):
+        result[-count - 1]
+    assert repr(result) == f"{type(result).__name__}({count} rows)"
+
+
+def test_results_are_sequences_of_their_rows(store):
+    ranking = rank_next_substituents(store, "act", "higher", rgroups=QUERY, support_ladder=(5,))
+    _assert_reads_like_a_list(ranking)
+    similar = find_similar_series(store, "act", rgroups=QUERY)
+    assert len(similar) == 5
+    _assert_reads_like_a_list(similar)
+    network = series_network(store, "act")
+    assert len(network) > 2
+    _assert_reads_like_a_list(network)
+    empty = rank_next_substituents(
+        store, "act", "higher", rgroups=QUERY, support_ladder=(50,), shorten=False
+    )
+    assert not empty and list(empty) == []
+    _assert_reads_like_a_list(empty)
+
+
+def test_evidence_filters_keep_the_vector_type(store):
+    ranking = rank_next_substituents(
+        store, "act", "higher", rgroups=QUERY, support_ladder=(5,), evidence=True
+    )
+    rows = ranking.evidence.to_dicts()
+    first = rows[0]["series_id"]
+    both = ranking.evidence.filter(series_id=first, role="candidate")
+    assert type(both) is type(ranking.evidence)
+    assert both.to_dicts() == [
+        row for row in rows if row["series_id"] == first and row["role"] == "candidate"
+    ]
+    assert len(both) == 1
+    assert ranking.evidence.filter().to_dicts() == rows
+    # oemmpa compared int() of the argument, so a numeric string selects too and
+    # an id no row can carry keeps nothing.
+    assert ranking.evidence.filter(series_id=str(first)).to_dicts() == [
+        row for row in rows if row["series_id"] == first
+    ]
+    for absent in (-1, 2**64):
+        assert len(ranking.evidence.filter(series_id=absent)) == 0
+    assert len(ranking.evidence.filter(role="nobody")) == 0
+
+    similar = find_similar_series(store, "act", rgroups=QUERY, evidence=True)
+    one = similar.evidence.filter(series_id=similar[-1].series_id)
+    assert type(one) is type(similar.evidence)
+    assert {row["series_id"] for row in one.to_dicts()} == {similar[-1].series_id}
+    assert len(one) == 3
+    assert len(similar.evidence.filter(series_id=2**64)) == 0
+
+
+def test_similarity_top_keeps_every_match_for_any_large_count(store):
+    similar = find_similar_series(store, "act", rgroups=QUERY)
+    for count in (5, 2**64 - 1, 2**64, 2**70):
+        assert similar.top(count).to_dicts() == similar.to_dicts()
 
 
 def test_ranking_dataframes_carry_the_documented_columns(store):
@@ -401,11 +465,11 @@ def test_find_similar_series_orders_and_exposes_metadata(store):
     )
     assert [row["series_id"] for row in rows] == sorted(row["series_id"] for row in rows)
     two = find_similar_series(store, "act", rgroups=QUERY, top=2, evidence=True)
-    assert len(two.matches) == 2
+    assert len(two) == 2
     assert len(two.evidence) == 6
     assert tuple(two.evidence.to_dicts()[0]) == SIMILARITY_EVIDENCE_COLUMNS
     for measure in ("crmsd", "centred_rmsd", "CENTRED_RMSD", _mmpa.SimilarityMeasure_CENTRED_RMSD):
-        assert len(find_similar_series(store, "act", rgroups=QUERY, measure=measure).matches) == 5
+        assert len(find_similar_series(store, "act", rgroups=QUERY, measure=measure)) == 5
     with pytest.raises(ValueError, match="measure"):
         find_similar_series(store, "act", rgroups=QUERY, measure="cosine")
     with pytest.raises(ValueError, match="min_overlap"):
@@ -654,7 +718,7 @@ def test_series_network_threads_default_to_the_cpu_count(monkeypatch):
     monkeypatch.setattr("os.cpu_count", lambda: 6)
     network = series_network(capturing, "act")
     assert capturing.request.threads == 6
-    assert len(network.edges) == 0 and len(network.nodes) == 0
+    assert len(network) == 0 and len(network.nodes) == 0
     assert network.environment_radius == -1
     monkeypatch.setattr("os.cpu_count", lambda: None)
     series_network(capturing, "act")
@@ -672,6 +736,14 @@ def test_store_series_network_delegates_and_is_exported(store):
     assert mmpa.series_network is series_network
     assert mmpa.SeriesNetworkResult is SeriesNetworkResult
     assert {"series_network", "SeriesNetworkResult"} <= set(mmpa.__all__)
+
+
+def test_series_functions_live_in_the_binding_module():
+    # Like predict_query_property_delta, the keyword functions are the binding's
+    # own %pythoncode, not a separate facade module.
+    for name in ("rank_next_substituents", "find_similar_series", "series_network"):
+        assert getattr(mmpa, name) is getattr(_mmpa, name)
+        assert getattr(mmpa, name).__module__ == "vallis.chem._mmpa"
 
 
 def test_store_side_network_validation_becomes_value_error(store):

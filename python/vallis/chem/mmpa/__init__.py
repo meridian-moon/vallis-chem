@@ -73,6 +73,7 @@ from vallis.chem._mmpa import (
     compute_query_environments,
     compute_transform_statistics,
     find_query_environments,
+    find_similar_series,
     find_transform_environments,
     generate_products,
     generate_products_from_rule_environments,
@@ -81,17 +82,14 @@ from vallis.chem._mmpa import (
     predict_query_property_delta,
     predict_rule_environment_delta,
     predict_transform_delta,
+    rank_next_substituents,
+    series_network,
 )
 from vallis.chem.mmpa._loading import analyze, analyze_dataframe
 from vallis.chem.mmpa._rgroup import (
     read_rgroup_file,
     rgroup_smiles_to_smarts,
     rgroups_to_recursive_smarts,
-)
-from vallis.chem.mmpa._series import (
-    find_similar_series,
-    rank_next_substituents,
-    series_network,
 )
 
 # oemmpa's alias. It shadows the builtin within this module only.
