@@ -47,6 +47,8 @@ from vallis.chem._mmpa import (
     Prediction,
     QueryEnvironment,
     QueryEnvironmentList,
+    QueryEnvironmentMatch,
+    QueryEnvironmentMatchList,
     RingPerceptionError,
     RuleEnvironmentPrediction,
     RuleEnvironmentStatistics,
@@ -70,7 +72,13 @@ from vallis.chem._mmpa import (
     build_variable_transform_smirks,
     compute_query_environments,
     compute_transform_statistics,
+    find_query_environments,
+    find_transform_environments,
     generate_products,
+    generate_products_from_rule_environments,
+    open_store,
+    predict_property_delta,
+    predict_query_property_delta,
     predict_rule_environment_delta,
     predict_transform_delta,
 )
@@ -80,6 +88,9 @@ from vallis.chem.mmpa._rgroup import (
     rgroup_smiles_to_smarts,
     rgroups_to_recursive_smarts,
 )
+
+# oemmpa's alias. It shadows the builtin within this module only.
+open = open_store
 
 
 def duckdb_library_version() -> str:

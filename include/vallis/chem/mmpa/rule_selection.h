@@ -94,6 +94,17 @@ struct RuleEnvironmentPrediction {
     std::optional<QueryEnvironment> reference_environment;
 };
 
+/// \brief A stored rule environment that applies to a query molecule.
+///
+/// oemmpa's ``QueryEnvironmentMatch``, returned by
+/// DuckDBStore::FindQueryEnvironments.
+struct QueryEnvironmentMatch {
+    /// The query molecule's environment the row matched: the row's implicit
+    /// ``[*:1][H]`` environment when the query has no fragmentable cut.
+    QueryEnvironment query_environment;
+    RuleEnvironmentStatistics statistics;
+};
+
 /// \brief The rows of a rule view.
 ///
 /// \param rows Rule-environment statistics, in any order.

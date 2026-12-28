@@ -33,12 +33,12 @@ import tempfile
 from pathlib import Path
 
 GOLDEN_DIR = Path(__file__).resolve().parent
-REPO_ROOT = GOLDEN_DIR.parents[2]
+REPO_ROOT = GOLDEN_DIR.parents[3]
 
-# The compiled ``oemmpa`` package and the shared dump helpers live outside this
+# The compiled ``vallis.chem`` package and the shared dump helpers live outside this
 # directory, and this script is not collected by pytest, so neither
 # ``tests/python/conftest.py`` nor the project root is on ``sys.path`` yet.
-for path in (REPO_ROOT / "python", REPO_ROOT / "tests" / "python"):
+for path in (REPO_ROOT / "python", REPO_ROOT / "tests" / "python" / "mmpa"):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 

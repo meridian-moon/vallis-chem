@@ -11,13 +11,13 @@ from pathlib import Path
 
 import duckdb
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # The single input the golden fixtures and the equivalence test are both built
 # from, published here so the generator and the test cannot drift onto
 # different molecules. It is the public SureChEMBL extract; the proprietary
-# tests/data/dhu_glu_ymin.smi is never used for a committed fixture.
-GOLDEN_FIXTURE = REPO_ROOT / "tests" / "data" / "surechembl_mmp_fixture.smi"
+# tests/data/mmpa/dhu_glu_ymin.smi is never used for a committed fixture.
+GOLDEN_FIXTURE = REPO_ROOT / "tests" / "data" / "mmpa" / "surechembl_mmp_fixture.smi"
 
 # The golden is dumped with the synthetic properties attached. Both callers
 # must ask for them or compound_property and rule_environment_statistics would
@@ -50,8 +50,7 @@ _QUERIES = {
     # the "compound.id preserved verbatim" invariant — a rewrite that renumbered
     # it (even while consistently rewriting all FKs) would otherwise pass.
     "compound": (
-        "select id, public_id, clean_smiles, clean_num_heavies from compound "
-        "order by 1, 2, 3, 4"
+        "select id, public_id, clean_smiles, clean_num_heavies from compound order by 1, 2, 3, 4"
     ),
     "constant_smiles": "select smiles from constant_smiles order by 1",
     "rule_smiles": "select smiles, num_heavies from rule_smiles order by 1, 2",
@@ -61,8 +60,7 @@ _QUERIES = {
         "join rule_smiles t on t.id = r.to_smiles_id order by 1, 2"
     ),
     "environment_fingerprint": (
-        "select smarts, pseudosmiles, parent_smarts from environment_fingerprint "
-        "order by 1, 2, 3"
+        "select smarts, pseudosmiles, parent_smarts from environment_fingerprint order by 1, 2, 3"
     ),
     "rule_environment": (
         # The descriptive environment SMIRKS now lives in its own table; LEFT
@@ -143,7 +141,8 @@ _QUERIES = {
     # The label rides along so the golden pins which rows are up-enumerated
     # guesses ('constant-up' / 'variable-up') and which are observed ('none').
     "series_member": (
-        "select c.smiles, s.cut_count, rs.smiles, rs.num_heavies, cp.public_id, sm.enumeration_label "
+        "select c.smiles, s.cut_count, rs.smiles, rs.num_heavies, cp.public_id, "
+        "sm.enumeration_label "
         "from series_member sm "
         "join series s on s.id = sm.series_id "
         "join constant_smiles c on c.id = s.constant_id "
@@ -165,14 +164,15 @@ def dump_all(con: duckdb.DuckDBPyConnection) -> dict[str, list[tuple]]:
 def build_store_from_fixture(
     smiles_path: str, db_path: str, *, with_properties: bool, threads: int | None = None
 ) -> None:
-    from oemmpa import Analyzer, DuckDBStore, _oemmpa
+    from vallis.chem._mmpa import QueryOptions
+    from vallis.chem.mmpa import Analyzer, DuckDBStore
 
     analyzer = Analyzer()
     ids: list[str] = []
     with open(smiles_path, encoding="utf-8") as handle:
         for line in handle:
             smiles, molecule_id = line.split()
-            analyzer.add_molecule(smiles, id=molecule_id)
+            analyzer.add_molecule(smiles, molecule_id)
             ids.append(molecule_id)
 
     if with_properties:
@@ -186,10 +186,10 @@ def build_store_from_fixture(
     else:
         analyzer.analyze(threads)
 
-    options = _oemmpa.QueryOptions()
-    options.SetSymmetric(False)
+    options = QueryOptions()
+    options.set_symmetric(False)
     # The golden was recorded with no variable-size limit.
-    options.SetMaxVariableHeavies(-1)
+    options.set_max_variable_heavies(-1)
     store = DuckDBStore(db_path)
     store.save_analyzer(analyzer, query_options=options)
 

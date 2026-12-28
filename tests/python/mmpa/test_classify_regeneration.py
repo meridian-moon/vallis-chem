@@ -8,14 +8,11 @@ from pathlib import Path
 
 import pytest
 
+# The classifier reads its stores through the duckdb package.
 pytest.importorskip("duckdb")
-pytestmark = pytest.mark.skipif(
-    not pytest.importorskip("oemmpa").duckdb_available(),
-    reason="the classifier imports the compiled package",
-)
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = REPO_ROOT / "tests" / "data" / "duckdb_golden" / "classify_regeneration.py"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT = REPO_ROOT / "tests" / "data" / "mmpa" / "duckdb_golden" / "classify_regeneration.py"
 
 
 def _load_classifier():
@@ -69,9 +66,26 @@ SHARED_TABLES: dict[str, list[tuple[str, ...]]] = {
     "property_name": [("pIC50",)],
     "compound_property": [("M1", "pIC50", "5.0"), ("M2", "pIC50", "5.1")],
     "rule_environment_statistics": [
-        ("[*:1]Cl", "[*:1]Br", ENVIRONMENT, "0", "pIC50")
-        + ("1", "0.1", "0.0", "0.1", "0.1", "0.1", "0.1", "0.1", "0.0", "0.0", "0.0", "1.0")
-        + (ENVIRONMENT,)
+        (
+            "[*:1]Cl",
+            "[*:1]Br",
+            ENVIRONMENT,
+            "0",
+            "pIC50",
+            "1",
+            "0.1",
+            "0.0",
+            "0.1",
+            "0.1",
+            "0.1",
+            "0.1",
+            "0.1",
+            "0.0",
+            "0.0",
+            "0.0",
+            "1.0",
+            ENVIRONMENT,
+        )
     ],
 }
 
@@ -130,9 +144,7 @@ def _manifest_counts(path: Path) -> dict[tuple[str, str], int]:
     :returns: One entry per manifest row, header excluded.
     """
     lines = path.read_text(encoding="utf-8").splitlines()
-    return {
-        (row[0], row[1]): int(row[2]) for row in (line.split("\t") for line in lines[1:])
-    }
+    return {(row[0], row[1]): int(row[2]) for row in (line.split("\t") for line in lines[1:])}
 
 
 def test_a_table_missing_from_the_old_golden_reads_as_empty(tmp_path):
@@ -222,9 +234,7 @@ def test_a_changed_rule_smiles_row_is_booked_d_and_refused_by_main(tmp_path, mon
     """A SMILES that appears or disappears must not hide inside the ``h`` bucket."""
     classifier = _load_classifier()
     old_dir, new_dir = tmp_path / "old", tmp_path / "new"
-    _write_golden_pair(
-        old_dir, new_dir, new_rule_smiles=[("[*:1]Cl", "1"), ("[*:1]F", "1")]
-    )
+    _write_golden_pair(old_dir, new_dir, new_rule_smiles=[("[*:1]Cl", "1"), ("[*:1]F", "1")])
     manifest = tmp_path / "manifest.tsv"
     monkeypatch.setattr(
         sys, "argv", ["classify_regeneration.py", str(old_dir), str(new_dir), str(manifest)]
@@ -330,7 +340,7 @@ def test_two_empty_directories_are_not_a_byte_identical_regeneration(tmp_path):
 
 
 def test_committed_manifest_is_the_schema_five_one_and_books_no_unexplained_rows():
-    manifest = REPO_ROOT / "tests" / "data" / "duckdb_golden" / "schema5_regeneration.tsv"
+    manifest = REPO_ROOT / "tests" / "data" / "mmpa" / "duckdb_golden" / "schema5_regeneration.tsv"
     lines = manifest.read_text(encoding="utf-8").splitlines()
     header, rows = lines[0].split("\t"), [line.split("\t") for line in lines[1:]]
     assert header == ["file", "bucket", "count", "example_row", "rationale"]
@@ -348,12 +358,19 @@ def test_committed_manifest_shows_every_pre_existing_table_unchanged_except_rule
     in every bucket is the classifier's statement that the file is byte-identical;
     reading it here keeps the pair-side goldens pinned across the regeneration.
     """
-    manifest = REPO_ROOT / "tests" / "data" / "duckdb_golden" / "schema5_regeneration.tsv"
+    manifest = REPO_ROOT / "tests" / "data" / "mmpa" / "duckdb_golden" / "schema5_regeneration.tsv"
     lines = manifest.read_text(encoding="utf-8").splitlines()
     rows = [line.split("\t") for line in lines[1:]]
     pre_existing = {
-        "dataset", "compound", "constant_smiles", "rule", "environment_fingerprint",
-        "rule_environment", "pair", "property_name", "compound_property",
+        "dataset",
+        "compound",
+        "constant_smiles",
+        "rule",
+        "environment_fingerprint",
+        "rule_environment",
+        "pair",
+        "property_name",
+        "compound_property",
         "rule_environment_statistics",
     }
     for table in pre_existing:
@@ -400,7 +417,8 @@ def _write_seams_golden_pair(old_dir, new_dir, *, new_series_member, new_rule_sm
 def test_seams_label_column_on_every_existing_row_is_booked_l():
     classifier = _load_classifier()
     counts, examples = classifier.classify_label_column(
-        SEAMS_OLD_SERIES_MEMBER, LABELLED_SERIES_MEMBER, KNOWN_SERIES)
+        SEAMS_OLD_SERIES_MEMBER, LABELLED_SERIES_MEMBER, KNOWN_SERIES
+    )
     assert counts == {"l": 2}
     assert examples["l"] in LABELLED_SERIES_MEMBER
 
@@ -408,14 +426,15 @@ def test_seams_label_column_on_every_existing_row_is_booked_l():
 def test_seams_variant_row_of_a_series_the_old_golden_holds_is_booked_v():
     classifier = _load_classifier()
     counts, examples = classifier.classify_label_column(
-        SEAMS_OLD_SERIES_MEMBER, [*LABELLED_SERIES_MEMBER, VARIANT_ROW], KNOWN_SERIES)
+        SEAMS_OLD_SERIES_MEMBER, [*LABELLED_SERIES_MEMBER, VARIANT_ROW], KNOWN_SERIES
+    )
     assert counts == {"l": 2, "v": 1}
     assert examples["v"] == VARIANT_ROW
 
 
 def test_seams_rows_outside_the_two_buckets_are_unexplained():
     classifier = _load_classifier()
-    relabelled = (*SEAMS_OLD_SERIES_MEMBER[0], "variable-up")      # An observed row came back guessed.
+    relabelled = (*SEAMS_OLD_SERIES_MEMBER[0], "variable-up")  # An observed row came back guessed.
     unknown_series = ("[*:1]N", "1", "[*:1]I", "1", "M1", "variable-up")
     new_observed = ("[*:1]C", "1", "[*:1]F", "1", "M1", "none")
     counts, _ = classifier.classify_label_column(
@@ -433,12 +452,15 @@ def test_seams_classification_refuses_any_change_outside_series_member(tmp_path,
     classifier = _load_classifier()
     old_dir, new_dir = tmp_path / "old", tmp_path / "new"
     _write_seams_golden_pair(
-        old_dir, new_dir, new_series_member=LABELLED_SERIES_MEMBER,
+        old_dir,
+        new_dir,
+        new_series_member=LABELLED_SERIES_MEMBER,
         new_rule_smiles=[("[*:1]Cl", "1"), ("[*:1]F", "1")],
     )
     manifest = tmp_path / "seams.tsv"
     monkeypatch.setattr(
-        sys, "argv",
+        sys,
+        "argv",
         ["classify_regeneration.py", "--seams", str(old_dir), str(new_dir), str(manifest)],
     )
 
@@ -447,17 +469,22 @@ def test_seams_classification_refuses_any_change_outside_series_member(tmp_path,
 
     assert "unexplained" in str(failure.value)
     counts = _manifest_counts(manifest)
-    assert counts[("rule_smiles.tsv", "d")] == 2   # [*:1]Br removed, [*:1]F added.
+    assert counts[("rule_smiles.tsv", "d")] == 2  # [*:1]Br removed, [*:1]F added.
     assert counts[("series_member.tsv", "l")] == 2
 
 
-def test_classifying_a_synthetic_seams_regeneration_writes_the_seams_manifest(tmp_path, monkeypatch, capsys):
+def test_classifying_a_synthetic_seams_regeneration_writes_the_seams_manifest(
+    tmp_path, monkeypatch, capsys
+):
     classifier = _load_classifier()
     old_dir, new_dir = tmp_path / "old", tmp_path / "new"
-    _write_seams_golden_pair(old_dir, new_dir, new_series_member=[*LABELLED_SERIES_MEMBER, VARIANT_ROW])
+    _write_seams_golden_pair(
+        old_dir, new_dir, new_series_member=[*LABELLED_SERIES_MEMBER, VARIANT_ROW]
+    )
     manifest = tmp_path / "seams.tsv"
     monkeypatch.setattr(
-        sys, "argv",
+        sys,
+        "argv",
         ["classify_regeneration.py", "--seams", str(old_dir), str(new_dir), str(manifest)],
     )
 
@@ -489,7 +516,7 @@ def test_a_seams_regeneration_needs_every_table_on_the_old_side(tmp_path):
 
 def test_committed_seams_manifest_explains_the_label_column_and_nothing_else():
     classifier = _load_classifier()
-    golden = REPO_ROOT / "tests" / "data" / "duckdb_golden"
+    golden = REPO_ROOT / "tests" / "data" / "mmpa" / "duckdb_golden"
     lines = (golden / "seams_regeneration.tsv").read_text(encoding="utf-8").splitlines()
     header, rows = lines[0].split("\t"), [line.split("\t") for line in lines[1:]]
     assert header == ["file", "bucket", "count", "example_row", "rationale"]
@@ -521,7 +548,8 @@ def _run_seams(classifier, old_dir, new_dir, manifest, monkeypatch):
     :param monkeypatch: pytest's monkeypatch fixture, to set ``sys.argv``.
     """
     monkeypatch.setattr(
-        sys, "argv",
+        sys,
+        "argv",
         ["classify_regeneration.py", "--seams", str(old_dir), str(new_dir), str(manifest)],
     )
     classifier.main()
@@ -543,7 +571,9 @@ def test_seams_mode_refuses_two_swapped_rows_of_an_untouched_table(tmp_path, mon
     classifier = _load_classifier()
     old_dir, new_dir = tmp_path / "old", tmp_path / "new"
     _write_seams_golden_pair(
-        old_dir, new_dir, new_series_member=LABELLED_SERIES_MEMBER,
+        old_dir,
+        new_dir,
+        new_series_member=LABELLED_SERIES_MEMBER,
         new_rule_smiles=list(reversed(NEW_RULE_SMILES)),
     )
     manifest = tmp_path / "seams.tsv"
@@ -562,7 +592,8 @@ def test_seams_mode_refuses_two_swapped_observed_rows_of_series_member(tmp_path,
     classifier = _load_classifier()
     old_dir, new_dir = tmp_path / "old", tmp_path / "new"
     _write_seams_golden_pair(
-        old_dir, new_dir, new_series_member=list(reversed(LABELLED_SERIES_MEMBER)))
+        old_dir, new_dir, new_series_member=list(reversed(LABELLED_SERIES_MEMBER))
+    )
     manifest = tmp_path / "seams.tsv"
 
     with pytest.raises(SystemExit) as failure:
@@ -582,7 +613,8 @@ def test_seams_variant_row_must_sit_where_the_dump_order_puts_it():
     between = ("[*:1]C", "1", "[*:1]Br", "1", "M3", "variable-up")
     in_place = [LABELLED_SERIES_MEMBER[0], between, LABELLED_SERIES_MEMBER[1]]
     counts, examples = classifier.classify_label_column(
-        SEAMS_OLD_SERIES_MEMBER, in_place, KNOWN_SERIES)
+        SEAMS_OLD_SERIES_MEMBER, in_place, KNOWN_SERIES
+    )
     assert counts == {"l": 2, "v": 1}
     assert examples["v"] == between
 
@@ -591,7 +623,8 @@ def test_seams_variant_row_must_sit_where_the_dump_order_puts_it():
     # not pinned; exactly one is.
     appended = [*LABELLED_SERIES_MEMBER, between]
     counts, examples = classifier.classify_label_column(
-        SEAMS_OLD_SERIES_MEMBER, appended, KNOWN_SERIES)
+        SEAMS_OLD_SERIES_MEMBER, appended, KNOWN_SERIES
+    )
     assert counts["d"] == 1
     assert sum(counts.values()) == len(appended)
     assert examples["d"] in {between, LABELLED_SERIES_MEMBER[1]}
@@ -599,7 +632,7 @@ def test_seams_variant_row_must_sit_where_the_dump_order_puts_it():
 
 def test_the_committed_golden_satisfies_the_seams_order_rules(tmp_path):
     classifier = _load_classifier()
-    golden = REPO_ROOT / "tests" / "data" / "duckdb_golden"
+    golden = REPO_ROOT / "tests" / "data" / "mmpa" / "duckdb_golden"
     old_dir = tmp_path / "old"
     old_dir.mkdir()
     for table in classifier.TABLES:

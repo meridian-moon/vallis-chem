@@ -92,7 +92,9 @@ struct PairIdentityHash {
 /// once, readers included, because every member function shares the
 /// instance's single DuckDB connection. That covers the methods the Python
 /// binding runs with the GIL released (AddMoleculesFromSmilesFile,
-/// AddPropertiesFromCsvFile, GetSeries, RankNextSubstituents,
+/// AddPropertiesFromCsvFile, GetPairs, GetPairsForRuleEnvironment,
+/// GetTransforms, GetRuleEnvironmentStatistics, PredictQueryPropertyDelta,
+/// FindQueryEnvironments, GetSummary, GetSeries, RankNextSubstituents,
 /// FindSimilarSeries and BuildSeriesNetwork, the DuckDBStore methods
 /// swig/mmpa.i opts into GIL release) and SaveAnalyzer.
 /// Use one store per thread; several read-only stores may open the same
@@ -296,6 +298,30 @@ public:
         const std::string& smiles, const std::string& reference,
         const RuleSelection& selection = RuleSelection(),
         std::optional<double> value = std::nullopt,
+        const desalt::Desalter* desalter = nullptr) const;
+
+    /// \brief Find the stored rule environments that apply to a query molecule.
+    ///
+    /// oemmpa's ``find_query_environments``. The query's environments are
+    /// computed over the selection's radius range and matched, by variable
+    /// SMILES and environment key, against the ``from`` side of the stored
+    /// statistics, filtered as PredictQueryPropertyDelta filters them (the
+    /// openeye-native view whatever the selection's rule_view). A query with
+    /// no fragmentable cut, such as a bare ring, has no environments; then a
+    /// hydrogen-insertion row matches when applying its transform to
+    /// ``smiles`` gives a product with the row's ``to`` fragment in the row's
+    /// environment, and the match gets the row's implicit ``[*:1][H]``
+    /// environment.
+    ///
+    /// \param smiles Query molecule SMILES.
+    /// \param selection Filters and score.
+    /// \param desalter Applied to ``smiles`` before its environments are computed.
+    /// \returns The best match of each (property, transform) under the
+    ///     selection's score, sorted by property and transform.
+    /// \throws std::invalid_argument When ``selection`` is invalid.
+    /// \throws InvalidQueryError For a bad variable SMARTS or where expression.
+    std::vector<QueryEnvironmentMatch> FindQueryEnvironments(
+        const std::string& smiles, const RuleSelection& selection = RuleSelection(),
         const desalt::Desalter* desalter = nullptr) const;
 
     /// \brief Return cached or freshly counted database summary totals.

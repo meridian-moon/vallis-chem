@@ -8,7 +8,7 @@ dropped/added/de-duplicated row cannot hide.
 Every table of ``_duckdb_dump.TABLES`` is compared in full, with no column
 excluded: the schema-5 tables ``series`` and ``series_member`` and the
 populated ``rule_smiles.num_heavies`` are part of the golden and are pinned
-like everything else. ``tests/data/duckdb_golden/schema5_regeneration.tsv``
+like everything else. ``tests/data/mmpa/duckdb_golden/schema5_regeneration.tsv``
 records, row by row, what the schema-5 regeneration changed.
 """
 
@@ -21,21 +21,16 @@ from pathlib import Path
 
 import pytest
 
-# Skip cleanly on a build/environment without DuckDB. These guards MUST run
-# before importing _duckdb_dump, which imports the `duckdb` module at import
-# time — otherwise a DuckDB-less environment errors during collection instead
-# of skipping. importorskip both skips when the module is missing and gives the
-# module when present.
+# Skip cleanly without the duckdb package. This guard MUST run before importing
+# _duckdb_dump, which imports the `duckdb` module at import time -- otherwise a
+# DuckDB-less environment errors during collection instead of skipping. The
+# store itself is always built.
 pytest.importorskip("duckdb")
-pytestmark = pytest.mark.skipif(
-    not pytest.importorskip("oemmpa").duckdb_available(),
-    reason="DuckDB storage helpers require a DuckDB-enabled build",
-)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _duckdb_dump as dump
 
-GOLDEN_DIR = dump.REPO_ROOT / "tests" / "data" / "duckdb_golden"
+GOLDEN_DIR = dump.REPO_ROOT / "tests" / "data" / "mmpa" / "duckdb_golden"
 REGENERATION_MANIFEST = GOLDEN_DIR / "schema5_regeneration.tsv"
 
 
@@ -180,19 +175,21 @@ def test_regeneration_manifest_explains_every_changed_golden_row():
 
 
 def test_changed_property_reload_overwrites(tmp_path):
-    from oemmpa import DuckDBStore, _oemmpa
+    import duckdb
+
+    from vallis.chem import _mmpa
+    from vallis.chem.mmpa import DuckDBStore
 
     db = tmp_path / "props.duckdb"
-    store = DuckDBStore(str(db))
-    mol1 = _oemmpa.MoleculeRecord.FromSmiles(1, "Cc1ccccc1", "m1")
-    store.raw.AddMolecule(mol1)
-    store.raw.AddMoleculeProperty(1, "pIC50", 6.0)
-    assert store.raw.GetMoleculeProperty(1, "pIC50") == pytest.approx(6.0)
+    store = DuckDBStore(db)
+    store.add_molecule(_mmpa.MoleculeRecord.from_smiles(1, "Cc1ccccc1", "m1"))
+    store.add_molecule_property(1, "pIC50", 6.0)
+    assert store.get_molecule_property(1, "pIC50") == pytest.approx(6.0)
     # Re-load a different value for the same (compound, property): upsert must
     # overwrite, not append a duplicate.
-    store.raw.AddMoleculeProperty(1, "pIC50", 7.5)
-    assert store.raw.GetMoleculeProperty(1, "pIC50") == pytest.approx(7.5)
-    import duckdb
+    store.add_molecule_property(1, "pIC50", 7.5)
+    assert store.get_molecule_property(1, "pIC50") == pytest.approx(7.5)
+    del store
     con = duckdb.connect(str(db), read_only=True)
     try:
         count = con.execute("select count(*) from compound_property").fetchone()[0]

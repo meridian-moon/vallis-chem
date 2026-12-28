@@ -1,32 +1,27 @@
-import sys
 import pathlib
-
-REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT / "tests" / "python"))
+import sys
 
 import pytest
 
-FIXTURE = REPO_ROOT / "tests" / "data" / "surechembl_mmp_fixture.smi"
+from vallis.chem import mmpa
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO_ROOT / "tests" / "python" / "mmpa"))
+
+FIXTURE = REPO_ROOT / "tests" / "data" / "mmpa" / "surechembl_mmp_fixture.smi"
 
 
 def test_saved_store_identical_across_thread_counts(tmp_path):
-    # Skip cleanly on a build/environment without DuckDB. These guards MUST run
-    # before importing _duckdb_dump, which imports the `duckdb` module at import
-    # time — otherwise a DuckDB-less environment errors during collection instead
-    # of skipping.
-    pytest.importorskip("duckdb")
-    if not pytest.importorskip("oemmpa").duckdb_available():
-        pytest.skip("DuckDB storage helpers require a DuckDB-enabled build")
-    
-    import duckdb
+    # Skip cleanly without the duckdb package. This guard MUST run before
+    # importing _duckdb_dump, which imports the `duckdb` module at import time
+    # -- otherwise a DuckDB-less environment errors instead of skipping.
+    duckdb = pytest.importorskip("duckdb")
     import _duckdb_dump as dump
-    
+
     dumps = {}
     for threads in (1, 8):
         db = tmp_path / f"store-{threads}.duckdb"
-        dump.build_store_from_fixture(
-            str(FIXTURE), str(db), with_properties=True, threads=threads
-        )
+        dump.build_store_from_fixture(str(FIXTURE), str(db), with_properties=True, threads=threads)
         con = duckdb.connect(str(db), read_only=True)
         dumps[threads] = dump.dump_all(con)
         con.close()
@@ -34,10 +29,18 @@ def test_saved_store_identical_across_thread_counts(tmp_path):
         assert dumps[1][table] == dumps[8][table], f"table {table} differs across threads"
 
 
+def _pair_key(pair):
+    return (
+        pair.get_source_molecule_id(),
+        pair.get_target_molecule_id(),
+        pair.get_constant_smiles(),
+        pair.get_source_variable_smiles(),
+        pair.get_target_variable_smiles(),
+    )
+
+
 def test_up_enumeration_cap_survives_worker_fanout():
     """The cap must propagate to every parallel worker's Fragmenter copy."""
-    import oemmpa
-
     # Use two stereo-rich molecules to ensure molecule_count > 1, forcing the
     # parallel path. Each molecule creates stereocentres when fragmented.
     molecules = [
@@ -45,36 +48,26 @@ def test_up_enumeration_cap_survives_worker_fanout():
         ("OC(CC(CO)CO)CC(CO)CO", "mol2"),
     ]
 
+    def analyzer(max_up_enumerations):
+        result = mmpa.Analyzer()
+        result.configure_fragmentation(max_cuts=1, max_up_enumerations=max_up_enumerations)
+        for smiles, mol_id in molecules:
+            result.add_molecule(smiles, mol_id)
+        return result
+
     # Verify identical pair sets at threads=1 and threads=4 with a permissive
-    # cap. Collect pairs as (source_id, target_id, constant, source_var, target_var).
+    # cap.
     pair_sets = {}
     for threads in (1, 4):
-        analyzer = oemmpa.Analyzer()
-        analyzer.configure_fragmentation(max_cuts=1)
-        analyzer.set_fragmentation_max_up_enumerations(100)
-        for smiles, mol_id in molecules:
-            analyzer.add_molecule(smiles, id=mol_id)
-        analyzer.analyze(threads)
+        permissive = analyzer(100).analyze(threads)
 
         # Verify we actually used the expected number of workers.
         expected_workers = 1 if threads == 1 else min(threads, len(molecules))
-        assert analyzer._raw_analyzer.LastAnalyzeWorkerCount() == expected_workers, (
+        assert permissive.last_analyze_worker_count() == expected_workers, (
             f"threads={threads}: expected {expected_workers} workers, "
-            f"got {analyzer._raw_analyzer.LastAnalyzeWorkerCount()}"
+            f"got {permissive.last_analyze_worker_count()}"
         )
-
-        # Collect pairs via raw analyzer API.
-        pairs = analyzer._raw_analyzer.GetPairs()
-        pair_sets[threads] = {
-            (
-                p.GetSourceMoleculeId(),
-                p.GetTargetMoleculeId(),
-                p.GetConstantSmiles(),
-                p.GetSourceVariableSmiles(),
-                p.GetTargetVariableSmiles(),
-            )
-            for p in pairs
-        }
+        pair_sets[threads] = {_pair_key(pair) for pair in permissive.get_pairs()}
 
     # Assert the sets are identical and non-empty.
     assert pair_sets[1] == pair_sets[4], (
@@ -86,12 +79,8 @@ def test_up_enumeration_cap_survives_worker_fanout():
     # weren't propagated to workers, threads=4 would silently use the default (1000)
     # and pass where threads=1 throws.
     for threads in (1, 4):
-        analyzer = oemmpa.Analyzer()
-        analyzer.configure_fragmentation(max_cuts=1)
-        analyzer.set_fragmentation_max_up_enumerations(1)
-        for smiles, mol_id in molecules:
-            analyzer.add_molecule(smiles, id=mol_id)
+        restrictive = analyzer(1)
         with pytest.raises(
-            RuntimeError, match=r"up-enumeration exceeded max_up_enumerations"
+            mmpa.FragmentationError, match=r"up-enumeration exceeded max_up_enumerations"
         ):
-            analyzer.analyze(threads)
+            restrictive.analyze(threads)

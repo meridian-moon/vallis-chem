@@ -9,14 +9,15 @@ pair set and the pair set persisted into DuckDB.
 import importlib.util
 import itertools
 import pathlib
+import re
 from collections import Counter
 
-import oemmpa
 import pytest
-from oemmpa._storage import _apply_variable_fragment_filters
 
-REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-FIXTURE = REPO_ROOT / "tests" / "data" / "surechembl_mmp_fixture.smi"
+from vallis.chem import _mmpa, mmpa
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
+FIXTURE = REPO_ROOT / "tests" / "data" / "mmpa" / "surechembl_mmp_fixture.smi"
 HYDROGEN_VARIABLE = "[*:1][H]"
 
 # "fragmentation" is Analyzer.cpp's kFragmentationMethodName. It is the control
@@ -53,8 +54,8 @@ BOUNDS = [
 STORE_CELLS = list(itertools.product([CONTROL, "wizepairz", "oemedchem", "dmcss"], BOUNDS))
 
 duckdb_matrix = pytest.mark.skipif(
-    importlib.util.find_spec("duckdb") is None or not oemmpa.duckdb_available(),
-    reason="the DuckDB half needs the duckdb module and a DuckDB-enabled build",
+    importlib.util.find_spec("duckdb") is None,
+    reason="the DuckDB half reads the store through the duckdb module",
 )
 
 
@@ -81,7 +82,7 @@ def _variable_heavy_count(smiles):
 
 @pytest.mark.parametrize("method", METHODS)
 def test_default_query_bounds_variable_fragments_for_every_method(method):
-    analyzer = oemmpa.Analyzer(method=method)
+    analyzer = mmpa.Analyzer(method=method)
     if method == "wizepairz":
         # The default identity fraction of 0.90 finds no match on this fixture.
         analyzer.configure_wizepairz(identity_fraction=0.5)
@@ -89,29 +90,29 @@ def test_default_query_bounds_variable_fragments_for_every_method(method):
         analyzer.add_molecule(smiles, id=identifier)
     analyzer.analyze()
 
-    unlimited = oemmpa._oemmpa.QueryOptions()
-    unlimited.SetMaxVariableHeavies(-1)
-    pairs = analyzer.pairs(unlimited)
+    unlimited = _mmpa.QueryOptions()
+    unlimited.set_max_variable_heavies(-1)
+    pairs = analyzer.get_pairs(unlimited)
     # The unlimited arm proves the fixture really crosses the default bound.
     assert len(pairs) > 0
     assert any(
         _variable_heavy_count(variable) >= 11
         for pair in pairs
-        for variable in (pair.source_variable, pair.target_variable)
+        for variable in (pair.get_source_variable_smiles(), pair.get_target_variable_smiles())
     )
-    assert len(analyzer.transforms(unlimited)) > 0
+    assert len(analyzer.get_transforms(unlimited)) > 0
 
-    assert len(analyzer.pairs()) == 0
-    assert len(analyzer.transforms()) == 0
+    assert len(analyzer.get_pairs()) == 0
+    assert len(analyzer.get_transforms()) == 0
 
 
 def _analyzed(method):
     """Build and analyze the fixture under one method.
 
     :param method: Analyzer method name.
-    :returns: The analyzed :class:`oemmpa.Analyzer` facade.
+    :returns: The analyzed :class:`vallis.chem.mmpa.Analyzer`.
     """
-    analyzer = oemmpa.Analyzer(method=method)
+    analyzer = mmpa.Analyzer(method=method)
     with FIXTURE.open(encoding="utf-8") as handle:
         for line in handle:
             smiles, molecule_id = line.split()
@@ -121,31 +122,33 @@ def _analyzed(method):
 
 
 def _options(query):
-    """Build the raw QueryOptions one matrix cell asks for.
+    """Build the QueryOptions one matrix cell asks for.
 
-    There is no keyword-argument query surface on the facade: ``Analyzer.pairs``
-    takes a raw ``QueryOptions`` or nothing. Building the options object here is
-    also what lets the DuckDB half of the matrix persist *the same* selection,
-    via ``save_analyzer(query_options=...)``.
+    There is no keyword-argument query surface on the Analyzer:
+    ``Analyzer.get_pairs`` takes a ``QueryOptions`` or nothing. Building the
+    options object here is also what lets the DuckDB half of the matrix persist
+    *the same* selection, via ``save_analyzer(query_options=...)``.
 
     :param query: Mapping of any of the four bound names to their values, plus
-        optionally ``scoring_mode`` as a string enumerator name.
-    :returns: A raw ``_oemmpa.QueryOptions`` with ``symmetric`` off.
+        optionally ``scoring_mode`` as oemmpa's CamelCase enumerator name.
+    :returns: A ``QueryOptions`` with ``symmetric`` off.
     """
-    options = oemmpa._oemmpa.QueryOptions()
+    options = _mmpa.QueryOptions()
     # False is what index_mode="mmpdb" sets, so both halves of the matrix select
     # the same orientation.
-    options.SetSymmetric(False)
+    options.set_symmetric(False)
     # An empty query means unfiltered; a cell's own max_variable_heavies
     # overrides this.
-    options.SetMaxVariableHeavies(-1)
+    options.set_max_variable_heavies(-1)
     query = dict(query)
     if "scoring_mode" in query:
         mode_name = query.pop("scoring_mode")
-        scoring_options = oemmpa._oemmpa.ScoringOptions()
-        scoring_options.SetMode(getattr(oemmpa._oemmpa, f"ScoringMode_{mode_name}"))
-        options.SetScoringOptions(scoring_options)
-    _apply_variable_fragment_filters(options, **query)
+        enumerator = re.sub(r"(?<!^)(?=[A-Z])", "_", mode_name).upper()
+        scoring_options = _mmpa.ScoringOptions()
+        scoring_options.set_mode(getattr(_mmpa, f"ScoringMode_{enumerator}"))
+        options.set_scoring_options(scoring_options)
+    for name, value in query.items():
+        getattr(options, f"set_{name}")(value)
     return options
 
 
@@ -155,18 +158,18 @@ def _pair_keys(analyzer, query):
     A ``Counter`` rather than a ``set``: a bound that duplicates or drops one of
     several pairs sharing a transform must be visible.
 
-    :param analyzer: Analyzed facade from :func:`_analyzed`.
+    :param analyzer: Analyzer from :func:`_analyzed`.
     :param query: Query dict for :func:`_options`. Empty means unfiltered.
     :returns: ``collections.Counter`` keyed by the five-field pair key.
     """
-    pairs = analyzer.pairs(_options(query))
+    pairs = analyzer.get_pairs(_options(query))
     return Counter(
         (
-            pair.source_id,
-            pair.target_id,
-            pair.constant,
-            pair.source_variable,
-            pair.target_variable,
+            pair.get_source_external_id(),
+            pair.get_target_external_id(),
+            pair.get_constant_smiles(),
+            pair.get_source_variable_smiles(),
+            pair.get_target_variable_smiles(),
         )
         for pair in pairs
     )
@@ -175,19 +178,20 @@ def _pair_keys(analyzer, query):
 def _store_pair_keys(analyzer, query, db_path):
     """The same natural key, read back out of a saved DuckDB store.
 
-    :param analyzer: Analyzed facade from :func:`_analyzed`.
+    :param analyzer: Analyzer from :func:`_analyzed`.
     :param query: Query dict for :func:`_options`.
     :param db_path: Path of the DuckDB database to create.
     :returns: ``collections.Counter`` keyed by the five-field pair key.
     """
     import duckdb
-    from oemmpa import DuckDBStore
 
-    store = DuckDBStore(str(db_path))
+    store = mmpa.DuckDBStore(db_path)
     # query_options carries the bounds and makes index_mode moot -- _options
     # already set symmetric=False, which is what index_mode="mmpdb" would have
     # set. Passing both a query_options and a *_variable_* keyword raises.
     store.save_analyzer(analyzer, query_options=_options(query))
+    # Closed so the duckdb package reads a checkpointed file.
+    del store
     con = duckdb.connect(str(db_path), read_only=True)
     try:
         rows = con.execute(
@@ -208,7 +212,7 @@ def _store_pair_keys(analyzer, query, db_path):
 def _assert_store_matches_memory(analyzer, bound, db_path, label):
     """One store cell: the persisted pair set is the bounded in-memory one.
 
-    :param analyzer: Analyzed facade from :func:`_analyzed`.
+    :param analyzer: Analyzer from :func:`_analyzed`.
     :param bound: ``(name, value)`` pair from :data:`BOUNDS`.
     :param db_path: Path of the DuckDB database to create.
     :param label: Method/bound description used in failure messages.
@@ -219,9 +223,7 @@ def _assert_store_matches_memory(analyzer, bound, db_path, label):
     # Two empty pair sets compare equal, so the cell would prove nothing if the
     # bound happened to delete everything.
     assert in_memory, f"{label}: the bounded in-memory pair set is empty"
-    assert persisted == in_memory, (
-        f"{label}: the store and the in-memory query disagree"
-    )
+    assert persisted == in_memory, f"{label}: the store and the in-memory query disagree"
 
 
 def _assert_narrows(bounded, unbounded, label):
@@ -239,14 +241,19 @@ def _assert_narrows(bounded, unbounded, label):
 def _group_sizes(analyzer):
     """Compute per-group candidate counts for the KeepAll pair set.
 
-    :param analyzer: Analyzed facade from :func:`_analyzed`.
+    :param analyzer: Analyzer from :func:`_analyzed`.
     :returns: List of group sizes (one int per (constant, source_id, target_id)).
     """
     from collections import defaultdict
-    pairs = analyzer.pairs(_options({}))
+
+    pairs = analyzer.get_pairs(_options({}))
     groups = defaultdict(list)
     for pair in pairs:
-        key = (pair.constant, pair.source_id, pair.target_id)
+        key = (
+            pair.get_constant_smiles(),
+            pair.get_source_external_id(),
+            pair.get_target_external_id(),
+        )
         groups[key].append(pair)
     return [len(group) for group in groups.values()]
 
@@ -279,14 +286,23 @@ def test_mcs_methods_emit_single_candidate_groups():
     frag_analyzer = _analyzed("fragmentation")
     frag_sizes = _group_sizes(frag_analyzer)
     frag_multi = sum(1 for s in frag_sizes if s > 1)
-    assert (len(frag_analyzer.pairs(_options({}))), len(frag_sizes), frag_multi, max(frag_sizes)) == (1218, 1041, 97, 14)
+    assert (
+        len(frag_analyzer.get_pairs(_options({}))),
+        len(frag_sizes),
+        frag_multi,
+        max(frag_sizes),
+    ) == (1218, 1041, 97, 14)
     assert max(frag_sizes) > 1, "fragmentation should have multi-candidate groups"
 
-    for method, expected in [("wizepairz", (13, 13, 0, 1)), ("dmcss", (86, 86, 0, 1)), ("oemedchem", (32, 32, 0, 1))]:
+    for method, expected in [
+        ("wizepairz", (13, 13, 0, 1)),
+        ("dmcss", (86, 86, 0, 1)),
+        ("oemedchem", (32, 32, 0, 1)),
+    ]:
         analyzer = _analyzed(method)
         sizes = _group_sizes(analyzer)
         multi = sum(1 for s in sizes if s > 1)
-        assert (len(analyzer.pairs(_options({}))), len(sizes), multi, max(sizes)) == expected
+        assert (len(analyzer.get_pairs(_options({}))), len(sizes), multi, max(sizes)) == expected
         assert max(sizes) == 1, f"{method} should have only single-candidate groups"
 
 
@@ -350,9 +366,7 @@ def test_hydrogen_exemption_matches_the_reference(method):
 
     ceiling = max(_heavy_side_size(k) for k in hydrogen)
     gated = _pair_keys(analyzer, {"min_variable_heavies": ceiling + 1})
-    assert not (hydrogen & set(gated)), (
-        f"{method} exempted the heavy side of a hydrogen pair"
-    )
+    assert not (hydrogen & set(gated)), f"{method} exempted the heavy side of a hydrogen pair"
 
 
 @duckdb_matrix
@@ -364,7 +378,7 @@ def test_dmcss_never_cuts_more_than_three_bonds_and_its_pair_set_persists(tmp_pa
     unbounded set saves and reads back exactly.
     """
     analyzer = _analyzed("dmcss")
-    assert max(pair.GetCutCount() for pair in analyzer.raw.GetPairs()) <= 3
+    assert max(pair.get_cut_count() for pair in analyzer.get_pairs()) <= 3
     in_memory = _pair_keys(analyzer, {})
     persisted = _store_pair_keys(analyzer, {}, tmp_path / "dmcss-unbounded.duckdb")
     assert persisted == in_memory
@@ -439,7 +453,7 @@ def test_grouping_does_not_merge_duplicate_structures():
     Uses fragmentation rather than an MCS method because OEMedChem's analyzer
     deduplicates by SMILES before our grouping logic runs.
     """
-    analyzer = oemmpa.Analyzer(method="fragmentation")
+    analyzer = mmpa.Analyzer(method="fragmentation")
     with FIXTURE.open(encoding="utf-8") as handle:
         rows = [line.split() for line in handle]
     for smiles, molecule_id in rows:

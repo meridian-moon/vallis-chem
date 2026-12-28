@@ -234,7 +234,7 @@ def test_every_struct_vector_accessor_returns_an_owning_copy():
         (REPO_ROOT / "swig" / "mmpa.i").read_text(),
         re.MULTILINE,
     )
-    assert len(templates) == 21
+    assert len(templates) == 22
 
     views = []
     for vector, element in templates:

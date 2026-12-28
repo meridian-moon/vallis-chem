@@ -4043,6 +4043,74 @@ struct QueryCandidate {
     const QueryEnvironment* reference = nullptr;
 };
 
+/// oemmpa's _query_statistics and _index_statistics: the rows a selection
+/// keeps in the openeye-native view, whatever view it asked for, so both
+/// directions of a rule are seen, indexed by fragment key. The indexes view
+/// ``statistics``, which this owns; moving it keeps the rows in place.
+struct StatisticsIndex {
+    std::vector<RuleEnvironmentStatistics> statistics;
+    /// The kept rows, in statistics order.
+    std::vector<const RuleEnvironmentStatistics*> rows;
+    RowIndex by_from;
+    RowIndex by_to;
+    RowIndex by_transform;
+};
+
+StatisticsIndex index_statistics(const DuckDBStore& store, const RuleSelection& selection) {
+    StatisticsIndex index;
+    index.statistics = selection.property_name.has_value()
+                           ? store.GetRuleEnvironmentStatistics(*selection.property_name)
+                           : store.GetRuleEnvironmentStatistics();
+    RuleSelection native = selection;
+    native.rule_view = RuleView::OPENEYE_NATIVE;
+    index.rows = detail::filter_rule_environment_rows(index.statistics, native, std::nullopt);
+    for (const RuleEnvironmentStatistics* row : index.rows) {
+        const EnvironmentKey key = environment_key(*row);
+        index.by_from[{row->GetFromSmiles(), key}].push_back(row);
+        index.by_to[{row->GetToSmiles(), key}].push_back(row);
+        index.by_transform[{row->GetTransformSmiles(), key}].push_back(row);
+    }
+    return index;
+}
+
+/// The products of a variable transform, or none when oemmpa's wrapper would
+/// have raised ValueError: an unreadable source or an unsupported transform.
+/// A ring-perception failure still propagates, as it did there.
+std::optional<std::vector<TransformProduct>> try_apply_variable_transform(
+    const std::string& source, const std::string& transform) {
+    try {
+        return TransformApplicator::ApplyVariableTransform(source, transform);
+    } catch (const InvalidMoleculeError&) {
+        return std::nullopt;
+    } catch (const InvalidQueryError&) {
+        return std::nullopt;
+    }
+}
+
+/// oemmpa's _hydrogen_transform_matches_source_environment: whether a
+/// hydrogen-insertion row puts its ``to`` fragment into the row's environment
+/// on the source it was applied to.
+///
+/// \param products The row's transform applied to the source, as
+///     try_apply_variable_transform gives them.
+bool hydrogen_transform_matches_source_environment(
+    const RuleEnvironmentStatistics& row,
+    const std::optional<std::vector<TransformProduct>>& products) {
+    if (!products.has_value()) {
+        return false;
+    }
+    const EnvironmentKey row_key = environment_key(row);
+    return std::any_of(products->begin(), products->end(), [&](const TransformProduct& product) {
+        const std::vector<QueryEnvironment> environments =
+            compute_query_environments(product.GetSmiles(), row.GetRadius(), row.GetRadius());
+        return std::any_of(environments.begin(), environments.end(),
+                           [&](const QueryEnvironment& environment) {
+                               return environment.GetVariableSmiles() == row.GetToSmiles() &&
+                                      environment_key(environment) == row_key;
+                           });
+    });
+}
+
 } // namespace
 
 RuleEnvironmentPrediction DuckDBStore::PredictQueryPropertyDelta(
@@ -4062,23 +4130,10 @@ RuleEnvironmentPrediction DuckDBStore::PredictQueryPropertyDelta(
         references_by_key[environment_key(environment)].push_back(&environment);
     }
 
-    // oemmpa matched against the raw orientation view whatever the selection
-    // asked for, so the direction from reference to query is always present.
-    RuleSelection native = selection;
-    native.rule_view = RuleView::OPENEYE_NATIVE;
-    const std::vector<RuleEnvironmentStatistics> statistics =
-        selection.property_name.has_value() ? GetRuleEnvironmentStatistics(*selection.property_name)
-                                            : GetRuleEnvironmentStatistics();
-    RowIndex by_from;
-    RowIndex by_to;
-    RowIndex by_transform;
-    for (const RuleEnvironmentStatistics* row :
-         detail::filter_rule_environment_rows(statistics, native, std::nullopt)) {
-        const EnvironmentKey key = environment_key(*row);
-        by_from[{row->GetFromSmiles(), key}].push_back(row);
-        by_to[{row->GetToSmiles(), key}].push_back(row);
-        by_transform[{row->GetTransformSmiles(), key}].push_back(row);
-    }
+    const StatisticsIndex index = index_statistics(*this, selection);
+    const RowIndex& by_from = index.by_from;
+    const RowIndex& by_to = index.by_to;
+    const RowIndex& by_transform = index.by_transform;
 
     const std::string query_canonical = record_canonical_smiles(smiles, desalter);
     // Whether a transform makes the query from the reference depends on the
@@ -4089,18 +4144,11 @@ RuleEnvironmentPrediction DuckDBStore::PredictQueryPropertyDelta(
         if (!inserted) {
             return entry->second;
         }
-        std::vector<TransformProduct> products;
-        try {
-            products = TransformApplicator::ApplyVariableTransform(reference, transform);
-        } catch (const InvalidMoleculeError&) {
-            // oemmpa caught the ValueError its wrapper raised for these; a
-            // ring-perception failure still propagates, as it did there.
-            return false;
-        } catch (const InvalidQueryError&) {
-            return false;
-        }
+        const std::optional<std::vector<TransformProduct>> products =
+            try_apply_variable_transform(reference, transform);
         entry->second =
-            std::any_of(products.begin(), products.end(), [&](const TransformProduct& product) {
+            products.has_value() &&
+            std::any_of(products->begin(), products->end(), [&](const TransformProduct& product) {
                 return record_canonical_smiles(product.GetSmiles()) == query_canonical;
             });
         return entry->second;
@@ -4185,6 +4233,76 @@ RuleEnvironmentPrediction DuckDBStore::PredictQueryPropertyDelta(
                                            ? *selected->reference
                                            : implicit_hydrogen_environment(*selected->row);
     return prediction;
+}
+
+std::vector<QueryEnvironmentMatch> DuckDBStore::FindQueryEnvironments(
+    const std::string& smiles, const RuleSelection& selection,
+    const desalt::Desalter* desalter) const {
+    selection.Validate();
+    const std::vector<QueryEnvironment> query_environments =
+        compute_query_environments(smiles, static_cast<unsigned int>(selection.min_radius),
+                                   static_cast<unsigned int>(selection.max_radius), desalter);
+    const StatisticsIndex index = index_statistics(*this, selection);
+
+    // The best row of each (property, transform), keyed by views of the row's
+    // strings so the map sorts the result as oemmpa's sorted(best_matches) did.
+    // A null environment is the row's implicit hydrogen.
+    std::map<std::pair<std::string_view, std::string_view>,
+             std::pair<const RuleEnvironmentStatistics*, const QueryEnvironment*>>
+        best;
+    const auto consider = [&](const RuleEnvironmentStatistics& row,
+                              const QueryEnvironment* environment) {
+        const auto [entry, inserted] =
+            best.try_emplace({row.GetPropertyName(), row.GetTransformSmiles()}, &row, environment);
+        if (!inserted && detail::outranks(row, *entry->second.first, selection.score)) {
+            entry->second = {&row, environment};
+        }
+    };
+
+    for (const QueryEnvironment& environment : query_environments) {
+        const auto rows =
+            index.by_from.find({environment.GetVariableSmiles(), environment_key(environment)});
+        if (rows == index.by_from.end()) {
+            continue;
+        }
+        for (const RuleEnvironmentStatistics* row : rows->second) {
+            consider(*row, &environment);
+        }
+    }
+
+    // A query without a fragmentable cut, such as a bare ring, has no
+    // environments, so oemmpa fell back to the hydrogen-insertion rows whose
+    // transform reproduces one of their environments on the query.
+    if (query_environments.empty()) {
+        // Rows of one transform at several radii share its products.
+        std::unordered_map<std::string_view, std::optional<std::vector<TransformProduct>>>
+            products_by_transform;
+        for (const RuleEnvironmentStatistics* row : index.rows) {
+            if (row->GetFromSmiles() != HYDROGEN_VARIABLE_SMILES) {
+                continue;
+            }
+            auto products = products_by_transform.find(row->GetTransformSmiles());
+            if (products == products_by_transform.end()) {
+                products =
+                    products_by_transform
+                        .emplace(row->GetTransformSmiles(),
+                                 try_apply_variable_transform(smiles, row->GetTransformSmiles()))
+                        .first;
+            }
+            if (hydrogen_transform_matches_source_environment(*row, products->second)) {
+                consider(*row, nullptr);
+            }
+        }
+    }
+
+    std::vector<QueryEnvironmentMatch> matches;
+    matches.reserve(best.size());
+    for (const auto& [key, match] : best) {
+        const auto& [row, environment] = match;
+        matches.push_back(
+            {environment != nullptr ? *environment : implicit_hydrogen_environment(*row), *row});
+    }
+    return matches;
 }
 
 std::vector<Transform> DuckDBStore::GetTransforms() const { return GetTransforms(QueryOptions()); }

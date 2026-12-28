@@ -85,6 +85,10 @@ STRUCT_ARGUMENTS = (
     ("compute_transform_statistics__SWIG_2", 4, "ExperimentalUncertainty"),
     ("compute_transform_statistics__SWIG_2", 5, "KramerConfig"),
     ("compute_transform_statistics__SWIG_3", 4, "ExperimentalUncertainty"),
+    ("DuckDBStore_get_pairs__SWIG_1", 2, "QueryOptions"),
+    ("DuckDBStore_get_transforms__SWIG_1", 2, "QueryOptions"),
+    ("DuckDBStore_find_query_environments__SWIG_0", 3, "RuleSelection"),
+    ("DuckDBStore_predict_query_property_delta__SWIG_0", 4, "RuleSelection"),
 )
 
 
@@ -97,6 +101,7 @@ VECTOR_ARGUMENTS = (
     *((f"compute_transform_statistics__SWIG_{n}", 1, f"{MMPA}Transform") for n in range(4)),
     ("Analyzer_add_properties_from_csv_file__SWIG_0", 4, "std::string"),
     ("DuckDBStore_add_properties_from_csv_file__SWIG_0", 4, "std::string"),
+    ("DuckDBStore__transforms_for_rule_environments", 2, f"{MMPA}RuleEnvironmentStatistics"),
 )
 
 
@@ -135,8 +140,9 @@ def _releasing_wrappers(text):
 def test_every_releasing_wrapper_copies_its_python_owned_arguments(wrapper_text):
     # The sweep that keeps the rule as wrappers are added: every pointer
     # argument of a GIL-releasing wrapper either points at a copy taken
-    # before the release or is a type NOT_COPIED explains. The receiver
-    # (arg1 of a method wrapper, whose name starts with its class) is self.
+    # before the release, or at the local an optional converts into, or is a
+    # type NOT_COPIED explains. The receiver (arg1 of a method wrapper, whose
+    # name starts with its class) is self.
     releasing = dict(_releasing_wrappers(wrapper_text))
     assert len(releasing) > 50, "expected the GIL-released wrappers of swig/mmpa.i"
     unguarded = []
@@ -146,11 +152,9 @@ def test_every_releasing_wrapper_copies_its_python_owned_arguments(wrapper_text)
             pointee, argument = match.group(1), int(match.group(2))
             if argument == 1 and name[0].isupper():
                 continue
-            if pointee in NOT_COPIED or pointee.startswith("std::optional<"):
-                # std::optional has no Python conversion yet, so Python cannot
-                # pass one it built; the typemap that adds one must convert
-                # into a fresh local, which this sweep cannot see.
+            if pointee in NOT_COPIED:
                 continue
-            if f"arg{argument} = &copy{argument};" not in before:
+            local = "temp" if pointee.startswith("std::optional<") else "copy"
+            if f"arg{argument} = &{local}{argument};" not in before:
                 unguarded.append(f"{name}: arg{argument} ({pointee})")
     assert not unguarded, "read in place with the GIL released: " + ", ".join(unguarded)

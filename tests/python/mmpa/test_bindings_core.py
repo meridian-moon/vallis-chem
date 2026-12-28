@@ -116,11 +116,9 @@ def test_rule_environment_statistics_binding_is_exposed_to_python():
     analyzer.analyze()
 
     # oemmpa's store facade saved one orientation of each pair by default
-    # (index_mode="mmpdb"); the SWIG method takes the equivalent options.
-    one_orientation = _mmpa.QueryOptions()
-    one_orientation.set_symmetric(False)
+    # (index_mode="mmpdb"), as save_analyzer does.
     store = mmpa.DuckDBStore()
-    store.save_analyzer(analyzer, one_orientation)
+    store.save_analyzer(analyzer)
 
     rows = store.get_rule_environment_statistics("pIC50")
 

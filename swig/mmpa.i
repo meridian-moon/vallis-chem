@@ -26,9 +26,12 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <unordered_map>
 #include <vector>
 
 /* Python exception objects, created on the first %init. Module-level statics:
@@ -181,6 +184,21 @@ static PyObject* vallis_mmpa_transform_dict(const vallis::chem::mmpa::Transform&
     return row;
 }
 
+/* The prediction columns oemmpa added to a generated product's or a ranked
+   transform's row. Returns 0, or -1 with a Python error set. */
+static int vallis_mmpa_set_prediction_columns(PyObject* row,
+                                              const vallis::chem::mmpa::TransformStatistics& statistics,
+                                              const std::optional<double>& predicted_delta) {
+    if (vallis_mmpa_dict_set(row, "property", vallis_mmpa_str(statistics.property_name)) < 0 ||
+        vallis_mmpa_dict_set(row, "predicted_delta", vallis_mmpa_optional_float(predicted_delta)) < 0 ||
+        vallis_mmpa_dict_set(row, "count", PyLong_FromUnsignedLong(statistics.count)) < 0 ||
+        vallis_mmpa_dict_set(row, "std", vallis_mmpa_optional_float(statistics.std)) < 0 ||
+        vallis_mmpa_dict_set(row, "p_value", vallis_mmpa_optional_float(statistics.p_value)) < 0) {
+        return -1;
+    }
+    return 0;
+}
+
 /* The keys and values of oemmpa's GeneratedProductResult.to_dict(): the
    known-product keys only when a lookup was made, and the prediction keys only
    when statistics are attached. */
@@ -205,12 +223,7 @@ static PyObject* vallis_mmpa_product_dict(const vallis::chem::mmpa::GeneratedPro
     }
     const auto& statistics = product.GetStatistics();
     if (statistics &&
-        (vallis_mmpa_dict_set(row, "property", vallis_mmpa_str(statistics->property_name)) < 0 ||
-         vallis_mmpa_dict_set(row, "predicted_delta",
-                              vallis_mmpa_optional_float(product.PredictedDelta())) < 0 ||
-         vallis_mmpa_dict_set(row, "count", PyLong_FromUnsignedLong(statistics->count)) < 0 ||
-         vallis_mmpa_dict_set(row, "std", vallis_mmpa_optional_float(statistics->std)) < 0 ||
-         vallis_mmpa_dict_set(row, "p_value", vallis_mmpa_optional_float(statistics->p_value)) < 0)) {
+        vallis_mmpa_set_prediction_columns(row, *statistics, product.PredictedDelta()) < 0) {
         Py_DECREF(row);
         return NULL;
     }
@@ -428,17 +441,17 @@ static PyObject* vallis_mmpa_uncertainty_dict(
     return result;
 }
 
-/* A list of one dict per element, `row` building each. Py_DECREF of a list
-   whose tail slots are still NULL is safe, so a failure part way releases what
-   was built. */
-template <typename T, typename RowBuilder>
-static PyObject* vallis_mmpa_dict_list(const std::vector<T>& items, RowBuilder row) {
-    PyObject* list = PyList_New(static_cast<Py_ssize_t>(items.size()));
+/* A list of one dict per index or element, `row` building each. Py_DECREF of
+   a list whose tail slots are still NULL is safe, so a failure part way
+   releases what was built. */
+template <typename RowBuilder>
+static PyObject* vallis_mmpa_indexed_dicts(std::size_t count, RowBuilder row) {
+    PyObject* list = PyList_New(static_cast<Py_ssize_t>(count));
     if (list == NULL) {
         return NULL;
     }
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        PyObject* item = row(items[i]);
+    for (std::size_t i = 0; i < count; ++i) {
+        PyObject* item = row(i);
         if (item == NULL) {
             Py_DECREF(list);
             return NULL;
@@ -446,6 +459,11 @@ static PyObject* vallis_mmpa_dict_list(const std::vector<T>& items, RowBuilder r
         PyList_SET_ITEM(list, static_cast<Py_ssize_t>(i), item);
     }
     return list;
+}
+
+template <typename T, typename RowBuilder>
+static PyObject* vallis_mmpa_dict_list(const std::vector<T>& items, RowBuilder row) {
+    return vallis_mmpa_indexed_dicts(items.size(), [&](std::size_t i) { return row(items[i]); });
 }
 
 static PyObject* matched_pair_dicts(const std::vector<vallis::chem::mmpa::MatchedPair>& pairs) {
@@ -471,6 +489,199 @@ static PyObject* vallis_mmpa_statistics_dicts(const std::vector<Row>& rows,
         std::any_of(rows.begin(), rows.end(), [](const Row& row) { return row.kramer.has_value(); });
     return vallis_mmpa_dict_list(
         rows, [row_dict, kramer_columns](const Row& row) { return row_dict(row, kramer_columns); });
+}
+
+/* The keys and values of oemmpa's QueryEnvironmentResult.to_dict(). */
+static PyObject* vallis_mmpa_query_environment_dict(
+    const vallis::chem::mmpa::QueryEnvironment& environment) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "constant_smiles", vallis_mmpa_str(environment.GetConstantSmiles())) < 0 ||
+        vallis_mmpa_dict_set(row, "variable_smiles", vallis_mmpa_str(environment.GetVariableSmiles())) < 0 ||
+        vallis_mmpa_dict_set(row, "cut_count", PyLong_FromUnsignedLong(environment.GetCutCount())) < 0 ||
+        vallis_mmpa_dict_set(row, "radius", PyLong_FromUnsignedLong(environment.GetRadius())) < 0 ||
+        vallis_mmpa_dict_set(row, "smarts", vallis_mmpa_str(environment.GetSmarts())) < 0 ||
+        vallis_mmpa_dict_set(row, "pseudosmiles", vallis_mmpa_str(environment.GetPseudoSmiles())) < 0 ||
+        vallis_mmpa_dict_set(row, "parent_smarts", vallis_mmpa_str(environment.GetParentSmarts())) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* The keys and values of oemmpa's QueryEnvironmentMatch.to_dict(). */
+static PyObject* vallis_mmpa_query_environment_match_dict(
+    const vallis::chem::mmpa::QueryEnvironmentMatch& match) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "query_environment",
+                             vallis_mmpa_query_environment_dict(match.query_environment)) < 0 ||
+        vallis_mmpa_dict_set(row, "statistics",
+                             vallis_mmpa_rule_environment_dict(match.statistics, false)) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* The keys and values of oemmpa's RuleEnvironmentPredictionResult.to_dict():
+   the environments only when they are set. */
+static PyObject* vallis_mmpa_rule_environment_prediction_dict(
+    const vallis::chem::mmpa::RuleEnvironmentPrediction& prediction) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    const char* aggregation =
+        prediction.aggregation == vallis::chem::mmpa::Aggregation::MEDIAN ? "median" : "avg";
+    if (vallis_mmpa_dict_set(row, "rule_environment_id",
+                             PyLong_FromUnsignedLongLong(prediction.rule_environment_id)) < 0 ||
+        vallis_mmpa_dict_set(row, "transform", vallis_mmpa_str(prediction.transform)) < 0 ||
+        vallis_mmpa_dict_set(row, "property", vallis_mmpa_str(prediction.property_name)) < 0 ||
+        vallis_mmpa_dict_set(row, "aggregation", PyUnicode_FromString(aggregation)) < 0 ||
+        vallis_mmpa_dict_set(row, "predicted_delta", PyFloat_FromDouble(prediction.predicted_delta)) < 0 ||
+        vallis_mmpa_dict_set(row, "predicted_value", vallis_mmpa_optional_float(prediction.predicted_value)) < 0 ||
+        vallis_mmpa_dict_set(row, "count", PyLong_FromUnsignedLong(prediction.count)) < 0 ||
+        vallis_mmpa_dict_set(row, "radius", PyLong_FromUnsignedLong(prediction.radius)) < 0 ||
+        vallis_mmpa_dict_set(row, "smarts", vallis_mmpa_str(prediction.smarts)) < 0 ||
+        vallis_mmpa_dict_set(row, "pseudosmiles", vallis_mmpa_str(prediction.pseudosmiles)) < 0 ||
+        vallis_mmpa_dict_set(row, "std", vallis_mmpa_optional_float(prediction.std)) < 0 ||
+        vallis_mmpa_dict_set(row, "p_value", vallis_mmpa_optional_float(prediction.p_value)) < 0 ||
+        (prediction.query_environment &&
+         vallis_mmpa_dict_set(row, "query_environment",
+                              vallis_mmpa_query_environment_dict(*prediction.query_environment)) < 0) ||
+        (prediction.reference_environment &&
+         vallis_mmpa_dict_set(row, "reference_environment",
+                              vallis_mmpa_query_environment_dict(*prediction.reference_environment)) < 0)) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* The keys and values of oemmpa's DuckDBStore.summary(). */
+static PyObject* vallis_mmpa_summary_dict(const vallis::chem::mmpa::DatabaseSummary& summary) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "compounds", PyLong_FromUnsignedLongLong(summary.GetNumCompounds())) < 0 ||
+        vallis_mmpa_dict_set(row, "rules", PyLong_FromUnsignedLongLong(summary.GetNumRules())) < 0 ||
+        vallis_mmpa_dict_set(row, "pairs", PyLong_FromUnsignedLongLong(summary.GetNumPairs())) < 0 ||
+        vallis_mmpa_dict_set(row, "rule_environments",
+                             PyLong_FromUnsignedLongLong(summary.GetNumRuleEnvironments())) < 0 ||
+        vallis_mmpa_dict_set(row, "rule_environment_statistics",
+                             PyLong_FromUnsignedLongLong(summary.GetNumRuleEnvironmentStatistics())) < 0 ||
+        vallis_mmpa_dict_set(row, "series", PyLong_FromUnsignedLongLong(summary.GetNumSeries())) < 0 ||
+        vallis_mmpa_dict_set(row, "series_members",
+                             PyLong_FromUnsignedLongLong(summary.GetNumSeriesMembers())) < 0 ||
+        vallis_mmpa_dict_set(row, "series_variant_members",
+                             PyLong_FromUnsignedLongLong(summary.GetNumSeriesVariantMembers())) < 0 ||
+        vallis_mmpa_dict_set(row, "series_source", vallis_mmpa_str(summary.GetSeriesSource())) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* oemmpa's PairQuery.to_dicts(): each pair's dict, then ``<property>_delta``
+   for each property the query filtered on. */
+static PyObject* vallis_mmpa_pair_query_dicts(const vallis::chem::mmpa::PairQuery& query) {
+    const std::vector<std::string>& properties = query.GetDeltaProperties();
+    std::vector<std::string> keys;
+    keys.reserve(properties.size());
+    for (const std::string& property : properties) {
+        keys.push_back(property + "_delta");
+    }
+    return vallis_mmpa_indexed_dicts(query.Size(), [&](std::size_t index) -> PyObject* {
+        const vallis::chem::mmpa::MatchedPair& pair = query.Get(index);
+        PyObject* row = vallis_mmpa_pair_dict(pair);
+        for (std::size_t i = 0; row != NULL && i < properties.size(); ++i) {
+            if (vallis_mmpa_dict_set(row, keys[i].c_str(),
+                                     PyFloat_FromDouble(pair.GetPropertyDelta(properties[i]))) < 0) {
+                Py_CLEAR(row);
+            }
+        }
+        return row;
+    });
+}
+
+/* oemmpa's TransformQuery.to_dicts(): each transform's dict, with the
+   prediction columns of its statistics row when the query has one. */
+static PyObject* vallis_mmpa_transform_query_dicts(const vallis::chem::mmpa::TransformQuery& query) {
+    const vallis::chem::mmpa::Aggregation aggregation = query.GetAggregation();
+    return vallis_mmpa_indexed_dicts(query.Size(), [&](std::size_t index) -> PyObject* {
+        PyObject* row = vallis_mmpa_transform_dict(query.Get(index));
+        const vallis::chem::mmpa::TransformStatistics* statistics = query.FindStatistics(index);
+        if (row != NULL && statistics != NULL &&
+            vallis_mmpa_set_prediction_columns(row, *statistics,
+                                               statistics->PredictedDelta(aggregation)) < 0) {
+            Py_CLEAR(row);
+        }
+        return row;
+    });
+}
+
+/* A copy of the first row of a transform, or null: oemmpa's statistics
+   collections looked a transform up this way. */
+template <typename Row, typename TransformOf>
+static Row* vallis_mmpa_find_transform_row(const std::vector<Row>& rows, const std::string& transform,
+                                           TransformOf transform_of) {
+    const auto row = std::find_if(rows.begin(), rows.end(),
+                                  [&](const Row& item) { return transform_of(item) == transform; });
+    return row == rows.end() ? nullptr : new Row(*row);
+}
+
+/* oemmpa's RuleEnvironmentMatchCollection.to_transforms(): one transform per
+   transform SMILES, in the order the rows first name it, holding the
+   supporting pairs of its rows. The first row's pairs are taken whole, as
+   oemmpa's to_transform() took them; a later row adds only the pairs its
+   transform does not hold yet, compared by oemmpa's pair key. */
+static std::vector<vallis::chem::mmpa::Transform> vallis_mmpa_rule_environment_transforms(
+    const vallis::chem::mmpa::DuckDBStore& store,
+    const std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>& rows) {
+    using PairKey = std::tuple<unsigned int, unsigned int, std::string, std::string, std::string, std::string>;
+    std::vector<vallis::chem::mmpa::Transform> transforms;
+    std::vector<std::set<PairKey>> held;
+    std::unordered_map<std::string, std::size_t> index;
+    for (const vallis::chem::mmpa::RuleEnvironmentStatistics& row : rows) {
+        const auto [position, first] = index.try_emplace(row.GetTransformSmiles(), transforms.size());
+        if (first) {
+            transforms.emplace_back(row.GetTransformSmiles());
+            held.emplace_back();
+        }
+        vallis::chem::mmpa::Transform& transform = transforms[position->second];
+        std::set<PairKey>& keys = held[position->second];
+        for (vallis::chem::mmpa::MatchedPair& pair :
+             store.GetPairsForRuleEnvironment(row.GetRuleEnvironmentId())) {
+            const bool added = keys.emplace(pair.GetSourceMoleculeId(), pair.GetTargetMoleculeId(),
+                                            pair.GetConstantSmiles(), pair.GetSourceVariableSmiles(),
+                                            pair.GetTargetVariableSmiles(), pair.GetTransformSmiles())
+                                   .second;
+            if (first || added) {
+                transform.AddPair(std::move(pair));
+            }
+        }
+    }
+    return transforms;
+}
+
+/* A transform-statistics row with a rule-environment row's statistics, for
+   the products of generate_products_from_rule_environments: oemmpa read the
+   same fields off either row type. */
+static vallis::chem::mmpa::TransformStatistics vallis_mmpa_transform_statistics_of(
+    const vallis::chem::mmpa::RuleEnvironmentStatistics& row) {
+    vallis::chem::mmpa::TransformStatistics statistics;
+    static_cast<vallis::chem::mmpa::DeltaStatistics&>(statistics) =
+        vallis_mmpa_rule_environment_delta_statistics(row);
+    statistics.transform = row.GetTransformSmiles();
+    statistics.property_name = row.GetPropertyName();
+    statistics.kramer = row.kramer;
+    return statistics;
 }
 %}
 
@@ -624,6 +835,10 @@ EnvironmentFingerprintError = _mmpa_ext.EnvironmentFingerprintError
 InvalidQueryError = _mmpa_ext.InvalidQueryError
 AnalysisStateError = _mmpa_ext.AnalysisStateError
 StorageError = _mmpa_ext.StorageError
+
+# Marks a keyword the caller omitted where None means something else. Defined
+# here because class bodies below use it as a default.
+_UNSET = object()
 %}
 
 // ============================================================================
@@ -667,6 +882,7 @@ VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::CutBond)
 VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::Fragmentation)
 VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::EnvironmentFingerprint)
 VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::QueryEnvironment)
+VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::QueryEnvironmentMatch)
 VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::PairEnvironmentSmirks)
 VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::RuleEnvironmentStatistics)
 VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::TransformProduct)
@@ -696,6 +912,7 @@ VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesNetworkEdge)
 %template(FragmentationVector) std::vector<vallis::chem::mmpa::Fragmentation>;
 %template(EnvironmentFingerprintVector) std::vector<vallis::chem::mmpa::EnvironmentFingerprint>;
 %template(QueryEnvironmentList) std::vector<vallis::chem::mmpa::QueryEnvironment>;
+%template(QueryEnvironmentMatchList) std::vector<vallis::chem::mmpa::QueryEnvironmentMatch>;
 %template(PairEnvironmentSmirksVector) std::vector<vallis::chem::mmpa::PairEnvironmentSmirks>;
 %template(MatchedPairList) std::vector<vallis::chem::mmpa::MatchedPair>;
 %template(RuleEnvironmentStatisticsList) std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>;
@@ -753,6 +970,13 @@ VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::TransformStatistics)
 VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::RuleEnvironmentStatistics)
 VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::Series)
 VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::QueryEnvironment)
+VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::QueryEnvironmentMatch)
+// Opportunity::products reads as the GeneratedProductList the API map names,
+// a copy Python owns, rather than the tuple of SWIG's member typemap.
+%typemap(out) const std::vector<vallis::chem::mmpa::GeneratedProduct>& products {
+    $result = SWIG_NewPointerObj(new std::vector<vallis::chem::mmpa::GeneratedProduct>(*$1),
+                                 $1_descriptor, SWIG_POINTER_OWN);
+}
 
 // ============================================================================
 // Copy-in for the GIL-released wrappers
@@ -790,6 +1014,8 @@ VALLIS_MMPA_COPY_IN(vallis::chem::mmpa::GenerateOptions)
 VALLIS_MMPA_COPY_IN(vallis::chem::mmpa::OpportunityOptions)
 VALLIS_MMPA_COPY_IN(vallis::chem::mmpa::ExperimentalUncertainty)
 VALLIS_MMPA_COPY_IN(vallis::chem::mmpa::KramerConfig)
+VALLIS_MMPA_COPY_IN(vallis::chem::mmpa::QueryOptions)
+VALLIS_MMPA_COPY_IN(vallis::chem::mmpa::RuleSelection)
 
 // A vector can be large, so it is copied only for the parameters of GIL-released
 // wrappers: the typemap is named by parameter, applied just before the header
@@ -920,6 +1146,7 @@ VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::Objective)
 VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::TransformQuery)
 VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::TransformStatistics)
 VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::KramerResult)
+VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::QueryEnvironment)
 
 // A list of strings: None or a tuple, as a returned std::vector<std::string> is.
 %typemap(in) std::optional<std::vector<std::string>> (std::optional<std::vector<std::string>> temp) {
@@ -961,6 +1188,15 @@ VALLIS_MMPA_OPTIONAL_WRAPPED(vallis::chem::mmpa::KramerResult)
 }
 %typemap(out) const std::optional<std::vector<std::string>>& {
     $result = *$1 ? swig::from(**$1) : SWIG_Py_Void();
+}
+
+// TransformQuery::GetStatistics: a copy as a TransformStatisticsList, or None.
+%typemap(out) const std::optional<std::vector<vallis::chem::mmpa::TransformStatistics>>& {
+    $result = *$1 ? SWIG_NewPointerObj(
+                        new std::vector<vallis::chem::mmpa::TransformStatistics>(**$1),
+                        swig::type_info<std::vector<vallis::chem::mmpa::TransformStatistics>>(),
+                        SWIG_POINTER_OWN)
+                  : SWIG_Py_Void();
 }
 
 // ============================================================================
@@ -1187,6 +1423,16 @@ VALLIS_MMPA_INPUT(std::vector<vallis::chem::mmpa::Measurement>, vallis_mmpa_as_m
 %threadallow vallis::chem::mmpa::TransformQuery::Decreases;
 %threadallow vallis::chem::mmpa::TransformQuery::Unchanged;
 %threadallow vallis::chem::mmpa::TransformQuery::Top;
+// The store reads, the query-environment searches over them and the
+// supporting-pair read of generate_products_from_rule_environments.
+%threadallow vallis::chem::mmpa::DuckDBStore::GetPairs;
+%threadallow vallis::chem::mmpa::DuckDBStore::GetPairsForRuleEnvironment;
+%threadallow vallis::chem::mmpa::DuckDBStore::GetTransforms;
+%threadallow vallis::chem::mmpa::DuckDBStore::GetRuleEnvironmentStatistics;
+%threadallow vallis::chem::mmpa::DuckDBStore::PredictQueryPropertyDelta;
+%threadallow vallis::chem::mmpa::DuckDBStore::FindQueryEnvironments;
+%threadallow vallis::chem::mmpa::DuckDBStore::GetSummary;
+%threadallow vallis::chem::mmpa::DuckDBStore::TransformsForRuleEnvironments;
 
 // ============================================================================
 // Unwrapped API (every %ignore must precede the %include it applies to)
@@ -1234,7 +1480,8 @@ VALLIS_MMPA_INPUT(std::vector<vallis::chem::mmpa::Measurement>, vallis_mmpa_as_m
 %ignore vallis::chem::mmpa::Analyzer::GetExternalIds;
 %ignore vallis::chem::mmpa::Analyzer::GetProperties;
 %ignore vallis::chem::mmpa::TransformProduct::GetStatistics;
-%ignore vallis::chem::mmpa::TransformQuery::GetStatistics;
+// The lookup and the property the C++ to_dicts reads, which oemmpa's
+// TransformQuery kept private (_find_statistics, _property_name).
 %ignore vallis::chem::mmpa::TransformQuery::FindStatistics;
 %ignore vallis::chem::mmpa::TransformQuery::GetPropertyName;
 %ignore vallis::chem::mmpa::Fragmentation::GetVariableAttachmentLabels;
@@ -1298,6 +1545,8 @@ VALLIS_MMPA_COPY_IN_VECTOR(vallis::chem::mmpa::Transform, transforms)
 VALLIS_MMPA_COPY_IN_VECTOR(std::string, properties)
 VALLIS_MMPA_COPY_IN_VECTOR(std::string, property_columns)
 %include "vallis/chem/mmpa/analyzer.h"
+// For the DuckDBStore %extend below, cleared after it.
+VALLIS_MMPA_COPY_IN_VECTOR(vallis::chem::mmpa::RuleEnvironmentStatistics, rule_environments)
 // VALLIS_MMPA_STORE_EXPORT expands to a GCC visibility attribute, which SWIG's
 // parser rejects; to SWIG it is nothing. The compiler still sees the header's.
 #define __attribute__(x)
@@ -1528,8 +1777,138 @@ def from_measurements(rows, *, compound_key="compound_id", property_key="propert
 %}
 }
 
-%extend vallis::chem::mmpa::DuckDBStore {
+// ----------------------------------------------------------------------------
+// Rule environments, query environments and the store
+// ----------------------------------------------------------------------------
+%extend vallis::chem::mmpa::QueryEnvironment {
+    /// \brief The environment as a dict with the keys of oemmpa's
+    /// QueryEnvironmentResult.to_dict().
+    PyObject* ToDict() const { return vallis_mmpa_query_environment_dict(*$self); }
+}
+
+%extend vallis::chem::mmpa::QueryEnvironmentMatch {
+    /// \brief The match as a dict with the keys of oemmpa's
+    /// QueryEnvironmentMatch.to_dict(): ``query_environment`` and ``statistics``.
+    PyObject* ToDict() const { return vallis_mmpa_query_environment_match_dict(*$self); }
+}
+
+%extend vallis::chem::mmpa::RuleEnvironmentPrediction {
+    /// \brief The prediction as a dict with the keys of oemmpa's
+    /// RuleEnvironmentPredictionResult.to_dict(), ``aggregation`` as ``"avg"``
+    /// or ``"median"``; the environments only when they are set.
+    PyObject* ToDict() const { return vallis_mmpa_rule_environment_prediction_dict(*$self); }
+}
+
+%extend vallis::chem::mmpa::DatabaseSummary {
+    /// \brief The totals as a dict with the keys of oemmpa's DuckDBStore.summary().
+    PyObject* ToDict() const { return vallis_mmpa_summary_dict(*$self); }
+}
+
+%extend vallis::chem::mmpa::FragmentationSettings {
 %pythoncode %{
+def to_dict(self):
+    """The settings as a dict with the keys of oemmpa's DuckDBStore.fragment_options().
+
+    :returns: ``cut_smarts`` (a list, or ``None`` for the default cut rule),
+        the counts (``None`` for an unset bound), ``ring_perception`` as
+        ``"consulted"`` or ``"strict"`` and ``rotatable_smarts``.
+    """
+    return _json.loads(fragment_options_json(self))
+%}
+}
+
+%rename(_transforms_for_rule_environments) vallis::chem::mmpa::DuckDBStore::TransformsForRuleEnvironments;
+%extend vallis::chem::mmpa::DuckDBStore {
+    /// \brief The transforms of rule-environment rows, holding their supporting pairs.
+    ///
+    /// One transform per transform SMILES, in the order the rows first name
+    /// it, as oemmpa's RuleEnvironmentMatchCollection.to_transforms() built
+    /// them; generate_products_from_rule_environments applies them.
+    ///
+    /// \param rule_environments Rows of this store.
+    std::vector<vallis::chem::mmpa::Transform> TransformsForRuleEnvironments(
+        const std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>& rule_environments) const {
+        return vallis_mmpa_rule_environment_transforms(*$self, rule_environments);
+    }
+
+%pythoncode %{
+# These replace generated methods of the same names, giving them oemmpa's
+# keywords and return values.
+def __init__(self, path=":memory:", read_only=False):
+    """Open a store, creating its schema unless it is opened read-only.
+
+    :param path: Database file, or ``":memory:"`` (or ``None``) for an
+        in-memory database.
+    :param read_only: Open with DuckDB's read-only access mode, so several
+        processes can read the file at once; the store must already exist.
+    :raises StorageError: If the database cannot be opened.
+    """
+    path = ":memory:" if path is None else _os.fsdecode(path)
+    _mmpa_ext.DuckDBStore_swiginit(self, _mmpa_ext.new_DuckDBStore(path, bool(read_only)))
+
+def save_analyzer(self, analyzer, index_mode="mmpdb", query_options=None, *,
+                  max_variable_heavies=_UNSET, min_variable_heavies=None,
+                  max_variable_ratio=None, min_variable_ratio=None):
+    """Save an analyzed :class:`Analyzer` into this store.
+
+    :param analyzer: The analyzer.
+    :param index_mode: ``"mmpdb"`` stores one orientation of each pair, as
+        MMPDB's non-symmetric index does; ``"openeye-native"`` stores both.
+    :param query_options: A ``QueryOptions`` that selects the saved pairs
+        directly; ``index_mode`` is then ignored and the variable-fragment
+        bounds may not be given.
+    :param max_variable_heavies: Largest variable fragment, in heavy atoms;
+        omitted keeps the default of 10, ``None`` removes the limit.
+    :param min_variable_heavies: Smallest variable fragment, in heavy atoms.
+    :param max_variable_ratio: Largest variable-to-molecule heavy-atom ratio.
+    :param min_variable_ratio: Smallest variable-to-molecule heavy-atom ratio.
+    :returns: ``self``.
+    :raises ValueError: If a bound is out of range or inconsistent, is given
+        with ``query_options``, or ``index_mode`` is unsupported.
+    :raises StorageError: If the store refuses the save, as for a
+        series-producing analysis saved into a store that holds rows.
+
+    The save releases the GIL; use one store per thread.
+    """
+    has_variable_filter = max_variable_heavies is not _UNSET or any(
+        value is not None
+        for value in (min_variable_heavies, max_variable_ratio, min_variable_ratio))
+    if query_options is not None:
+        if has_variable_filter:
+            raise ValueError(
+                "variable-fragment filters cannot be combined with an explicit query_options")
+        _mmpa_ext.DuckDBStore_save_analyzer(self, analyzer, query_options)
+        return self
+    index_mode = str(index_mode)
+    if index_mode not in _INDEX_MODE_SYMMETRIC:
+        raise ValueError(f"unsupported index_mode: {index_mode}")
+    if not has_variable_filter and index_mode == "openeye-native":
+        _mmpa_ext.DuckDBStore_save_analyzer(self, analyzer)
+        return self
+    options = QueryOptions()
+    options.set_symmetric(_INDEX_MODE_SYMMETRIC[index_mode])
+    _apply_variable_fragment_filters(
+        options, max_variable_heavies=max_variable_heavies,
+        min_variable_heavies=min_variable_heavies, max_variable_ratio=max_variable_ratio,
+        min_variable_ratio=min_variable_ratio)
+    _mmpa_ext.DuckDBStore_save_analyzer(self, analyzer, options)
+    return self
+
+def get_fragment_options(self):
+    """The fragmentation settings saved with the stored analysis.
+
+    :returns: A ``FragmentationSettings``, whose ``to_dict()`` is oemmpa's
+        dict, or ``None`` when the store records none (an MCS analysis saved
+        without series, or no save yet).
+    """
+    record = _mmpa_ext.DuckDBStore_get_fragment_options(self)
+    if not record:
+        return None
+    settings = FragmentationSettings()
+    for name, value in _json.loads(record).items():
+        setattr(settings, name, _enum_value(name, value))
+    return settings
+
 def get_rule_environment_statistics(self, property_name=None, *, uncertainty=None,
                                     config=None, **settings):
     """The stored rule-environment statistics.
@@ -1560,7 +1939,10 @@ def get_rule_environment_statistics(self, property_name=None, *, uncertainty=Non
 // %template line, before the list and optional typemaps above existed, so
 // these return new objects by pointer, which Python owns.
 %newobject std::vector<vallis::chem::mmpa::TransformStatistics>::Get;
+%newobject std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>::Get;
 %newobject std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>::Filter;
+%newobject std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>::ToTransformStatistics;
+%rename(_to_transform_statistics) std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>::ToTransformStatistics;
 %extend std::vector<vallis::chem::mmpa::TransformStatistics> {
     /// \brief One dict per row, with the keys of TransformStatistics.to_dict().
     ///
@@ -1574,23 +1956,12 @@ def get_rule_environment_statistics(self, property_name=None, *, uncertainty=Non
     ///
     /// \param transform Transform SMIRKS, ``from>>to``.
     vallis::chem::mmpa::TransformStatistics* Get(const std::string& transform) const {
-        const auto row = std::find_if($self->begin(), $self->end(), [&transform](const auto& item) {
-            return item.transform == transform;
-        });
-        return row == $self->end() ? nullptr : new vallis::chem::mmpa::TransformStatistics(*row);
+        return vallis_mmpa_find_transform_row(
+            *$self, transform,
+            [](const vallis::chem::mmpa::TransformStatistics& row) -> const std::string& {
+                return row.transform;
+            });
     }
-
-%pythoncode %{
-def get(self, transform, default=None):
-    """The row of a transform, as oemmpa's collection looked it up.
-
-    :param transform: Transform SMIRKS, ``from>>to``.
-    :param default: Returned when no row has the transform.
-    :returns: A copy of the first matching :class:`TransformStatistics`, or ``default``.
-    """
-    row = _mmpa_ext.TransformStatisticsList_get(self, str(transform))
-    return default if row is None else row
-%}
 }
 %extend std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics> {
     /// \brief One dict per row, with the keys of RuleEnvironmentStatistics.to_dict().
@@ -1599,6 +1970,17 @@ def get(self, transform, default=None):
     /// None where it has none.
     PyObject* ToDicts() const {
         return vallis_mmpa_statistics_dicts(*$self, vallis_mmpa_rule_environment_dict);
+    }
+
+    /// \brief A copy of the first row of a transform, or None.
+    ///
+    /// \param transform Transform SMILES, ``from>>to``.
+    vallis::chem::mmpa::RuleEnvironmentStatistics* Get(const std::string& transform) const {
+        return vallis_mmpa_find_transform_row(
+            *$self, transform,
+            [](const vallis::chem::mmpa::RuleEnvironmentStatistics& row) -> const std::string& {
+                return row.GetTransformSmiles();
+            });
     }
 
     /// \brief The rows a selection keeps, Kramer statistics included.
@@ -1613,6 +1995,138 @@ def get(self, transform, default=None):
         return new std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>(
             vallis::chem::mmpa::filter_rule_environments(*$self, selection, transform));
     }
+
+    /// \brief The first row of each transform as a TransformStatistics row,
+    /// the one a lookup by transform finds; for generate_products.
+    std::vector<vallis::chem::mmpa::TransformStatistics>* ToTransformStatistics() const {
+        auto* statistics = new std::vector<vallis::chem::mmpa::TransformStatistics>();
+        std::set<std::string_view> transforms;
+        for (const vallis::chem::mmpa::RuleEnvironmentStatistics& row : *$self) {
+            if (transforms.insert(row.GetTransformSmiles()).second) {
+                statistics->push_back(vallis_mmpa_transform_statistics_of(row));
+            }
+        }
+        return statistics;
+    }
+
+%pythoncode %{
+def select_rule_view(self, rule_view="mmpdb-compatible"):
+    """The rows of a rule identity view.
+
+    :param rule_view: ``"mmpdb-compatible"`` keeps one direction of each
+        reversible rule and environment; ``"openeye-native"`` keeps every row.
+    :returns: A :class:`RuleEnvironmentStatisticsList`.
+    :raises ValueError: If ``rule_view`` is unsupported.
+    """
+    return _mmpa_ext.select_rule_view(self, _enum_value("rule_view", rule_view))
+%}
+}
+%extend std::vector<vallis::chem::mmpa::QueryEnvironment> {
+    /// \brief One dict per environment, with the keys of QueryEnvironment.to_dict().
+    PyObject* ToDicts() const {
+        return vallis_mmpa_dict_list(*$self, vallis_mmpa_query_environment_dict);
+    }
+}
+%extend std::vector<vallis::chem::mmpa::QueryEnvironmentMatch> {
+    /// \brief One dict per match, with the keys of QueryEnvironmentMatch.to_dict().
+    PyObject* ToDicts() const {
+        return vallis_mmpa_dict_list(*$self, vallis_mmpa_query_environment_match_dict);
+    }
+}
+%clear const std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>& rule_environments;
+
+// ----------------------------------------------------------------------------
+// Queries and opportunities
+// ----------------------------------------------------------------------------
+%extend vallis::chem::mmpa::PairQuery {
+    /// \brief One dict per selected pair, as oemmpa's PairQuery.to_dicts():
+    /// each pair's dict, then ``<property>_delta`` for each property the query
+    /// filtered on or named in with_delta.
+    PyObject* ToDicts() const { return vallis_mmpa_pair_query_dicts(*$self); }
+
+%pythoncode %{
+def where_variables_match(self, *, from_smarts=None, to_smarts=None):
+    """Pairs whose source and target variables match the given SMARTS.
+
+    :param from_smarts: SMARTS the source variable must match, or ``None``.
+    :param to_smarts: SMARTS the target variable must match, or ``None``.
+    :returns: A :class:`PairQuery`; an omitted side is not filtered.
+    :raises InvalidQueryError: If a SMARTS is invalid.
+    """
+    return _mmpa_ext.PairQuery_where_variables_match(self, from_smarts, to_smarts)
+%}
+}
+
+%extend vallis::chem::mmpa::TransformQuery {
+    /// \brief One dict per selected transform, as oemmpa's
+    /// TransformQuery.to_dicts(): each transform's dict, then ``property``,
+    /// ``predicted_delta``, ``count``, ``std`` and ``p_value`` when the query
+    /// has statistics for it.
+    PyObject* ToDicts() const { return vallis_mmpa_transform_query_dicts(*$self); }
+
+%pythoncode %{
+# These replace generated methods of the same names, giving them oemmpa's
+# argument order and conversions.
+def with_statistics(self, property_name, min_count=1, higher_is_better=None, aggregation=None):
+    """The same transforms with statistics of one property attached.
+
+    :param property_name: Property to aggregate.
+    :param min_count: Fewest deltas a transform needs to get a row.
+    :param higher_is_better: Direction to keep, or ``None`` for this query's.
+    :param aggregation: ``"avg"``, ``"mean"`` or ``"median"``, or ``None``
+        for this query's.
+    :returns: A :class:`TransformQuery`.
+    :raises ValueError: If ``min_count`` is below one or ``aggregation`` unsupported.
+    """
+    # A negative count gets the C++ check's message rather than an
+    # OverflowError from the unsigned argument.
+    return _mmpa_ext.TransformQuery_with_statistics(
+        self, str(property_name),
+        None if higher_is_better is None else bool(higher_is_better),
+        _enum_value("aggregation", aggregation), max(int(min_count), 0))
+
+def top(self, n):
+    """The first ``n`` transforms in the current order.
+
+    :param n: Count; a negative ``n`` drops that many from the end, as
+        oemmpa's list slice ``[:n]`` did.
+    :returns: A :class:`TransformQuery`.
+    """
+    n = int(n)
+    return _mmpa_ext.TransformQuery_top(self, n if n >= 0 else max(self.size() + n, 0))
+%}
+}
+
+%extend vallis::chem::mmpa::Opportunity {
+%pythoncode %{
+def to_dict(self):
+    """The opportunity as a dict with the keys of oemmpa's OpportunityResult.to_dict().
+
+    :returns: ``molecule_id``, ``source_smiles``, then the ``to_dicts()``
+        rows of ``pairs``, ``products`` and ``rules``.
+    """
+    return {
+        "molecule_id": self.molecule_id,
+        "source_smiles": self.source_smiles,
+        "pairs": self.pairs.to_dicts(),
+        "products": self.products.to_dicts(),
+        "rules": self.rules.to_dicts(),
+    }
+
+def summary(self):
+    """The opportunity's counts, as oemmpa's OpportunityResult.summary().
+
+    :returns: ``molecule_id``, ``source_smiles`` and the numbers of ``rules``,
+        ``pairs`` and ``products``.
+    """
+    return {
+        "molecule_id": self.molecule_id,
+        "source_smiles": self.source_smiles,
+        "rules": len(self.rules),
+        "pairs": len(self.pairs),
+        "products": len(self.products),
+    }
+%}
 }
 
 %rename(_copy_desalter) vallis::chem::mmpa::Analyzer::CopyDesalter;
@@ -1881,11 +2395,54 @@ def analyze(self, threads=None):
     else:
         _mmpa_ext.Analyzer_analyze(self, int(threads))
     return self
+
+def generate(self, source, options=None, **kwargs):
+    """Products of applying the analysed transforms to a molecule.
+
+    :param source: SMILES string or OpenEye molecule.
+    :param options: A ``GenerateOptions``, or ``None`` to build one from ``kwargs``.
+    :param kwargs: ``GenerateOptions`` fields by keyword (``objective``,
+        ``property_name``, ``higher_is_better``, ``aggregation``,
+        ``min_evidence``, ``skip_unsupported``, ``transforms``).
+    :returns: A :class:`GeneratedProductList`.
+    :raises TypeError: For an unknown keyword, or keywords with ``options``.
+    :raises ValueError: For an option the struct refuses.
+    :raises InvalidMoleculeError: If the source cannot be read.
+    """
+    return _mmpa_ext.Analyzer_generate(
+        self, _source_smiles(source), _options_from_keywords(GenerateOptions, options, kwargs))
+
+def find_opportunities(self, source, options=None, **kwargs):
+    """The improving transforms, products and observed pairs for one molecule.
+
+    :param source: An analysed molecule's ID, a SMILES string or an OpenEye molecule.
+    :param options: An ``OpportunityOptions``, or ``None`` to build one from ``kwargs``.
+    :param kwargs: ``OpportunityOptions`` fields by keyword (``objective``,
+        ``property_name``, ``higher_is_better``, ``aggregation``,
+        ``min_evidence``, ``skip_unsupported``, ``source_id``).
+    :returns: An :class:`Opportunity`.
+    :raises TypeError: For an unknown keyword, or keywords with ``options``.
+    :raises ValueError: For an option the struct refuses.
+    :raises InvalidMoleculeError: If a source that is not an ID cannot be read.
+    """
+    return _mmpa_ext.Analyzer_find_opportunities(
+        self, _source_smiles(source), _options_from_keywords(OpportunityOptions, options, kwargs))
+
+def save(self, path, **kwargs):
+    """Save the analysis into a DuckDB store at ``path``.
+
+    :param path: Database file, created when missing.
+    :param kwargs: Keywords of :meth:`DuckDBStore.save_analyzer`.
+    :returns: The open :class:`DuckDBStore`.
+    """
+    return DuckDBStore(path).save_analyzer(self, **kwargs)
 %}
 }
 
 %pythoncode %{
 import errno as _errno
+import json as _json
+import operator as _operator
 import os as _os
 from collections.abc import Mapping as _Mapping
 
@@ -2033,6 +2590,7 @@ def _keyword_constructor(cls):
         f":raises ValueError: For a value the struct refuses."
     )
     cls.__init__ = __init__
+    cls._field_names = fields
     return cls
 
 
@@ -2046,12 +2604,47 @@ for _struct in (
     Opportunity,
     OpportunityOptions,
     Prediction,
+    QueryEnvironmentMatch,
     ReplicateSettings,
+    RuleEnvironmentPrediction,
     RuleSelection,
     SmilesFileOptions,
     TransformStatistics,
 ):
     _keyword_constructor(_struct)
+
+
+def _options_from_keywords(cls, options, keywords, name="options"):
+    """``options``, or a ``cls`` built from ``keywords``.
+
+    oemmpa took options as keywords; the C++ calls take one struct. Either is
+    accepted, not both.
+
+    :raises TypeError: For an unknown keyword, or keywords with ``options``.
+    :raises ValueError: For a value the struct refuses.
+    """
+    if options is None:
+        return cls(**keywords)
+    if keywords:
+        raise TypeError(f"pass {name} or {', '.join(sorted(keywords))}, not both")
+    return options
+
+
+def _source_smiles(source):
+    """A molecule argument as SMILES: a str as given, an OpenEye molecule as its SMILES.
+
+    :param source: SMILES string, analysed molecule ID or OpenEye molecule.
+    :returns: The string the C++ call takes.
+    """
+    if isinstance(source, str):
+        return source
+    # Imported only for a non-str source, so that importing mmpa imports no
+    # openeye module.
+    from openeye import oechem
+
+    if isinstance(source, oechem.OEMolBase):
+        return oechem.OECreateSmiString(source)
+    return str(source)
 
 # ---------------------------------------------------------------------------
 # Analyzer helpers
@@ -2099,13 +2692,53 @@ def _list_repr(self):
 for _list in (
     GeneratedProductList,
     MatchedPairList,
+    PairQuery,
     QueryEnvironmentList,
+    QueryEnvironmentMatchList,
     RuleEnvironmentStatisticsList,
     SeriesList,
     TransformList,
+    TransformQuery,
     TransformStatisticsList,
 ):
     _list.__repr__ = _list_repr
+
+
+def _query_sequence(cls):
+    """Give a query the sequence behaviour of oemmpa's, whose rows were a list.
+
+    Rows are read one at a time through the query's ``size`` and ``get``, as
+    copies; a slice is a ``list``, as oemmpa's was.
+
+    :param cls: :class:`PairQuery` or :class:`TransformQuery`.
+    :returns: ``cls``.
+    """
+    def __len__(self):
+        return self.size()
+
+    def __getitem__(self, key):
+        size = self.size()
+        if isinstance(key, slice):
+            return [self.get(index) for index in range(*key.indices(size))]
+        index = _operator.index(key)
+        if index < 0:
+            index += size
+        # Checked here: the C++ Get raises std::out_of_range, which is a KeyError.
+        if not 0 <= index < size:
+            raise IndexError(f"{cls.__name__} index out of range")
+        return self.get(index)
+
+    def __iter__(self):
+        return (self.get(index) for index in range(self.size()))
+
+    cls.__len__ = __len__
+    cls.__getitem__ = __getitem__
+    cls.__iter__ = __iter__
+    return cls
+
+
+_query_sequence(PairQuery)
+_query_sequence(TransformQuery)
 
 
 def _to_dataframe_method(smiles_columns, smirks_columns):
@@ -2134,35 +2767,53 @@ MatchedPairList.to_dataframe = _to_dataframe_method(
 TransformList.to_dataframe = _to_dataframe_method((), ("transform",))
 GeneratedProductList.to_dataframe = _to_dataframe_method(("smiles",), ("transform",))
 TransformStatisticsList.to_dataframe = _to_dataframe_method((), ("transform",))
+RuleEnvironmentStatisticsList.to_dataframe = _to_dataframe_method(
+    ("from_smiles", "to_smiles"), ("transform",))
+PairQuery.to_dataframe = _to_dataframe_method(
+    ("constant", "source_variable", "target_variable"), ("transform",))
+TransformQuery.to_dataframe = _to_dataframe_method((), ("transform",))
 
 
 def _index_by_transform(cls):
-    """Let a statistics list be indexed by transform, as oemmpa's collections were.
+    """Let a statistics list be looked up by transform, as oemmpa's collections were.
 
-    A ``str`` key returns the list's ``get(key)`` and raises ``KeyError`` when
-    no row has that transform; an int or slice keeps the generated sequence
-    indexing. Shared by the statistics lists that have a ``get`` by transform.
+    ``get(transform, default=None)`` returns a copy of the first row of the
+    transform. A ``str`` key returns that row and raises ``KeyError`` when no
+    row has the transform; an int or slice keeps the generated sequence
+    indexing. Shared by the statistics lists, whose C++ ``Get`` finds the row.
 
     :param cls: The SWIG proxy list class.
-    :returns: ``cls``, with ``__getitem__`` replaced.
+    :returns: ``cls``, with ``get`` and ``__getitem__`` replaced.
     """
+    find = getattr(_mmpa_ext, cls.__name__ + "_get")
     generated = cls.__getitem__
-    missing = object()
+
+    def get(self, transform, default=None):
+        """The first row of a transform.
+
+        :param transform: Transform SMIRKS, ``from>>to``.
+        :param default: Returned when no row has the transform.
+        :returns: A copy of the row, or ``default``.
+        """
+        row = find(self, str(transform))
+        return default if row is None else row
 
     def __getitem__(self, key):
         if isinstance(key, str):
-            row = self.get(key, missing)
-            if row is missing:
+            row = find(self, key)
+            if row is None:
                 raise KeyError(key)
             return row
         return generated(self, key)
 
     __getitem__.__doc__ = generated.__doc__
+    cls.get = get
     cls.__getitem__ = __getitem__
     return cls
 
 
 _index_by_transform(TransformStatisticsList)
+_index_by_transform(RuleEnvironmentStatisticsList)
 
 # ---------------------------------------------------------------------------
 # Transform application
@@ -2235,17 +2886,10 @@ KRAMER_FIELDS = tuple(KramerResult().to_dict())
 def _kramer_config(config, settings):
     """The overlay settings: ``config``, or a :class:`KramerConfig` of ``settings``.
 
-    oemmpa took the settings as keywords; the C++ functions take one
-    :class:`KramerConfig`. Either is accepted, not both.
-
     :raises TypeError: For an unknown setting, or settings with ``config``.
     :raises ValueError: For an invalid setting.
     """
-    if config is None:
-        return KramerConfig(**settings)
-    if settings:
-        raise TypeError(f"pass config or {', '.join(sorted(settings))}, not both")
-    return config
+    return _options_from_keywords(KramerConfig, config, settings, "config")
 
 
 def _rows(rows, list_type):
@@ -2374,4 +3018,225 @@ def generate_products(source, transforms, min_evidence=1, skip_unsupported=True,
             _find_statistics(statistics, product.get_transform_smiles()), None, aggregation)
         for product in products
     ])
+
+
+# ---------------------------------------------------------------------------
+# Stores
+# ---------------------------------------------------------------------------
+# Whether each of oemmpa's index modes saves both orientations of a pair.
+_INDEX_MODE_SYMMETRIC = {"mmpdb": False, "openeye-native": True}
+
+
+def _apply_variable_fragment_filters(options, *, max_variable_heavies=_UNSET,
+                                     min_variable_heavies=None, max_variable_ratio=None,
+                                     min_variable_ratio=None):
+    """Set the variable-fragment bounds of a ``QueryOptions``, with oemmpa's checks.
+
+    The heavy-atom maximum keeps the default of 10 when omitted, and ``None``
+    removes the limit; the other bounds are not applied when ``None``.
+
+    :raises ValueError: If a bound is out of range or a minimum exceeds its maximum.
+    """
+    if max_variable_heavies is _UNSET:
+        effective_max = int(options.get_max_variable_heavies())
+    elif max_variable_heavies is None:
+        effective_max = -1
+    else:
+        effective_max = int(max_variable_heavies)
+        if effective_max < 0:
+            raise ValueError("max_variable_heavies must be non-negative")
+
+    if min_variable_heavies is not None and effective_max >= 0:
+        minimum = int(min_variable_heavies)
+        if minimum > effective_max:
+            if max_variable_heavies is _UNSET:
+                raise ValueError(
+                    f"min_variable_heavies={minimum} exceeds the default "
+                    f"max_variable_heavies of {effective_max}; pass "
+                    "max_variable_heavies=None for no limit or a value of at "
+                    f"least {minimum}")
+            raise ValueError(
+                "min_variable_heavies must be less than or equal to max_variable_heavies")
+    if (max_variable_ratio is not None and min_variable_ratio is not None
+            and float(min_variable_ratio) > float(max_variable_ratio)):
+        raise ValueError("min_variable_ratio must be less than or equal to max_variable_ratio")
+
+    if max_variable_heavies is not _UNSET:
+        options.set_max_variable_heavies(effective_max)
+    if min_variable_heavies is not None:
+        value = int(min_variable_heavies)
+        if value < 0:
+            raise ValueError("min_variable_heavies must be non-negative")
+        options.set_min_variable_heavies(value)
+    for name, value, setter in (
+        ("max_variable_ratio", max_variable_ratio, options.set_max_variable_ratio),
+        ("min_variable_ratio", min_variable_ratio, options.set_min_variable_ratio),
+    ):
+        if value is not None:
+            value = float(value)
+            if not 0.0 <= value <= 1.0:
+                raise ValueError(f"{name} must be between 0 and 1")
+            setter(value)
+
+
+def open_store(path, read_only=False):
+    """Open a persisted store.
+
+    :param path: Database file.
+    :param read_only: Open with DuckDB's read-only access mode, so several
+        processes can read the store at once; it must already exist.
+    :returns: A :class:`DuckDBStore`.
+    :raises StorageError: If the database cannot be opened.
+    """
+    return DuckDBStore(path, read_only=read_only)
+
+
+# ---------------------------------------------------------------------------
+# Rule environments
+# ---------------------------------------------------------------------------
+def _rule_selection(selection=None, **overrides):
+    """A :class:`RuleSelection`: ``selection`` with the non-None ``overrides`` set.
+
+    :param selection: A :class:`RuleSelection`, or ``None`` for the defaults.
+    :param overrides: :class:`RuleSelection` fields by keyword; ``None`` keeps
+        the selection's value, as oemmpa's filters did.
+    :raises TypeError: If ``selection`` is not a :class:`RuleSelection`, or for
+        an unknown keyword.
+    :raises ValueError: For a value the selection refuses.
+    """
+    overrides = {name: value for name, value in overrides.items() if value is not None}
+    if selection is None:
+        return RuleSelection(**overrides)
+    if not isinstance(selection, RuleSelection):
+        raise TypeError("selection must be a RuleSelection")
+    if not overrides:
+        return selection
+    values = {name: getattr(selection, name) for name in RuleSelection._field_names}
+    return RuleSelection(**{**values, **overrides})
+
+
+def find_transform_environments(store, transform=None, *, selection=None, **filters):
+    """The best stored rule environment of each property and transform.
+
+    :param store: A :class:`DuckDBStore`.
+    :param transform: Transform SMILES to select, or ``None`` for every transform.
+    :param selection: A :class:`RuleSelection`.
+    :param filters: :class:`RuleSelection` fields by keyword, over ``selection``.
+    :returns: A :class:`RuleEnvironmentStatisticsList`, sorted by property,
+        transform and rule-environment id.
+    :raises ValueError: For an invalid selection, SMARTS or ``where``.
+    """
+    options = _rule_selection(selection, **filters)
+    rows = store.get_rule_environment_statistics(options.property_name)
+    return select_rule_environments(rows, options, None if transform is None else str(transform))
+
+
+def find_query_environments(store, smiles, *, selection=None, desalter=None, **filters):
+    """The stored rule environments that apply to a query molecule.
+
+    :param store: A :class:`DuckDBStore`.
+    :param smiles: Query molecule SMILES.
+    :param selection: A :class:`RuleSelection`.
+    :param desalter: A :class:`vallis.chem.desalt.Desalter` applied to the
+        query first, so its environments match the desalted corpus.
+    :param filters: :class:`RuleSelection` fields by keyword, over ``selection``.
+    :returns: A :class:`QueryEnvironmentMatchList`, the best match of each
+        property and transform, sorted by property and transform.
+    :raises ValueError: For an invalid selection, SMARTS or ``where``.
+    """
+    return store.find_query_environments(
+        str(smiles), _rule_selection(selection, **filters), desalter)
+
+
+def predict_query_property_delta(store, smiles, reference, property_name, value=None, *,
+                                 selection=None, desalter=None, **filters):
+    """Predict a property delta from the rule environments that turn ``reference`` into ``smiles``.
+
+    :param store: A :class:`DuckDBStore`.
+    :param smiles: Query molecule SMILES.
+    :param reference: Reference molecule SMILES, expected to transform into ``smiles``.
+    :param property_name: Property to predict.
+    :param value: Starting property value, for ``predicted_value``.
+    :param selection: A :class:`RuleSelection`.
+    :param desalter: A :class:`vallis.chem.desalt.Desalter` applied to
+        ``smiles`` only; the reference is a library structure.
+    :param filters: :class:`RuleSelection` fields by keyword, over ``selection``.
+    :returns: A :class:`RuleEnvironmentPrediction` with both environments.
+    :raises KeyError: If no rule environment turns ``reference`` into ``smiles``.
+    :raises ValueError: For an invalid selection, SMARTS or ``where``.
+    """
+    options = _rule_selection(selection, property_name=property_name, **filters)
+    return store.predict_query_property_delta(
+        str(smiles), str(reference), options, None if value is None else float(value), desalter)
+
+
+def predict_property_delta(store, transform, property_name=None, *, value=None, selection=None,
+                           **filters):
+    """Predict a property delta from the best stored rule environment of a transform.
+
+    :param store: A :class:`DuckDBStore`.
+    :param transform: Transform SMILES, ``from>>to``.
+    :param property_name: Property to predict, over the selection's.
+    :param value: Starting property value, for ``predicted_value``.
+    :param selection: A :class:`RuleSelection`.
+    :param filters: :class:`RuleSelection` fields by keyword, over ``selection``.
+    :returns: A :class:`RuleEnvironmentPrediction`, without environments.
+    :raises ValueError: If no property is named, or for an invalid selection.
+    :raises KeyError: If no rule environment of the transform is selected.
+    """
+    options = _rule_selection(selection, property_name=property_name, **filters)
+    if options.property_name is None:
+        raise ValueError("property_name is required")
+    return predict_rule_environment_delta(
+        store.get_rule_environment_statistics(options.property_name), str(transform), options,
+        None if value is None else float(value))
+
+
+def generate_products_from_rule_environments(source, rule_environments, *, store=None,
+                                             transform=None, selection=None, min_evidence=None,
+                                             skip_unsupported=True, statistics=None,
+                                             desalter=None, **filters):
+    """Generate products from selected rule environments.
+
+    :param source: SMILES string or OpenEye molecule.
+    :param rule_environments: A :class:`DuckDBStore` to select from, or rows
+        :func:`find_transform_environments` selected.
+    :param store: The store the rows came from; required with rows, which
+        hold no store.
+    :param transform: Transform SMILES to select from a store.
+    :param selection: A :class:`RuleSelection`.
+    :param min_evidence: Least evidence a transform needs; ``None`` uses the
+        selection's ``min_pairs``.
+    :param skip_unsupported: As for :func:`generate_products`.
+    :param statistics: Statistics attached to the products, as for
+        :func:`generate_products`, or a :class:`RuleEnvironmentStatisticsList`;
+        ``None`` attaches the rows' own.
+    :param desalter: A :class:`vallis.chem.desalt.Desalter` applied to the
+        source first.
+    :param filters: :class:`RuleSelection` fields by keyword, over ``selection``.
+    :returns: A :class:`GeneratedProductList`.
+    :raises TypeError: If rows are given without ``store``.
+    :raises ValueError: For an invalid selection or ``min_evidence``.
+    :raises InvalidMoleculeError: If the source cannot be read.
+    """
+    options = _rule_selection(selection, **filters)
+    if isinstance(rule_environments, DuckDBStore):
+        store = rule_environments
+        rows = find_transform_environments(store, transform, selection=options)
+    elif store is None:
+        raise TypeError(
+            "rule-environment rows hold no store: pass the store they came from as store=")
+    elif isinstance(rule_environments, RuleEnvironmentStatisticsList):
+        rows = rule_environments
+    else:
+        rows = RuleEnvironmentStatisticsList(list(rule_environments))
+    if min_evidence is None:
+        min_evidence = options.min_pairs
+    if statistics is None:
+        statistics = rows
+    if isinstance(statistics, RuleEnvironmentStatisticsList):
+        statistics = statistics._to_transform_statistics()
+    return generate_products(
+        source, store._transforms_for_rule_environments(rows), min_evidence=min_evidence,
+        skip_unsupported=skip_unsupported, statistics=statistics, desalter=desalter)
 %}

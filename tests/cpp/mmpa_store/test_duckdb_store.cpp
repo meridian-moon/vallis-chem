@@ -14,6 +14,7 @@
 #include "vallis/chem/mmpa/rule_selection.h"
 #include "vallis/chem/mmpa/series.h"
 #include "vallis/chem/mmpa/statistics.h"
+#include "vallis/chem/mmpa/transform_application.h"
 #include "vallis/chem/mmpa/wize_pair_z_method.h"
 
 #include <duckdb.hpp>
@@ -5346,6 +5347,144 @@ TEST(DuckDBStore, PredictQueryPropertyDeltaSupportsHydrogenInsertion) {
     EXPECT_DOUBLE_EQ(prediction.predicted_delta, 16.0);
     ExpectEnvironment(prediction.query_environment, "[*:1]O", "[*:1]c1ccccn1", 1);
     ExpectEnvironment(prediction.reference_environment, "[*:1][H]", "", 1);
+}
+
+// find_query_environments. Expected values come from oemmpa 6.0.0 on the same
+// molecules (task22-scratch/fqe_reference.py).
+namespace {
+
+const QueryEnvironmentMatch* FindMatch(const std::vector<QueryEnvironmentMatch>& matches,
+                                       const std::string& transform) {
+    const auto match =
+        std::find_if(matches.begin(), matches.end(), [&](const QueryEnvironmentMatch& item) {
+            return item.statistics.GetTransformSmiles() == transform;
+        });
+    return match == matches.end() ? nullptr : &*match;
+}
+
+RuleSelection RadiusSelection(const std::string& property_name, int min_radius, int max_radius) {
+    RuleSelection selection;
+    selection.property_name = property_name;
+    selection.min_radius = min_radius;
+    selection.max_radius = max_radius;
+    return selection;
+}
+
+} // namespace
+
+// test_find_query_environments_matches_query_environment_rows
+TEST(DuckDBStore, FindQueryEnvironmentsMatchesQueryEnvironmentRows) {
+    DuckDBStore store;
+    SaveToluenePhenolStatistics(store);
+    RuleSelection selection = RadiusSelection("pIC50", 0, 1);
+    selection.score = RuleScore::SMALLEST_RADIUS; // oemmpa's " -min-radius"
+
+    const std::vector<QueryEnvironmentMatch> matches =
+        store.FindQueryEnvironments("Cc1ccccc1", selection);
+    ASSERT_EQ(matches.size(), 1U);
+    ExpectEnvironment(matches[0].query_environment, "[*:1]C", "[*:1]c1ccccc1", 0);
+    EXPECT_EQ(matches[0].query_environment.GetSmarts(), matches[0].statistics.GetSmarts());
+    EXPECT_EQ(matches[0].statistics.GetTransformSmiles(), "[*:1]C>>[*:1]O");
+    EXPECT_EQ(matches[0].statistics.GetRuleEnvironmentId(), 1U);
+    EXPECT_EQ(matches[0].statistics.GetRadius(), 0U);
+    EXPECT_DOUBLE_EQ(matches[0].statistics.GetAvg(), 1.5);
+
+    // The default selection keeps the largest radius; a stored rule matches
+    // only its from side, so phenol has none.
+    const std::vector<QueryEnvironmentMatch> largest = store.FindQueryEnvironments("Cc1ccccc1");
+    ASSERT_EQ(largest.size(), 1U);
+    EXPECT_EQ(largest[0].statistics.GetRuleEnvironmentId(), 6U);
+    ExpectEnvironment(largest[0].query_environment, "[*:1]C", "[*:1]c1ccccc1", 5);
+    EXPECT_TRUE(store.FindQueryEnvironments("Oc1ccccc1").empty());
+}
+
+// test_find_query_environments_matches_hydrogen_deletion_rows
+TEST(DuckDBStore, FindQueryEnvironmentsMatchesHydrogenDeletionRows) {
+    DuckDBStore store;
+    SavePyridinolHydrogenStatistics(store);
+
+    const std::vector<QueryEnvironmentMatch> matches =
+        store.FindQueryEnvironments("c1cccnc1O", RadiusSelection("MW", 1, 1));
+    ASSERT_EQ(matches.size(), 1U);
+    const QueryEnvironmentMatch* hydrogen = FindMatch(matches, "[*:1]O>>[*:1][H]");
+    ASSERT_NE(hydrogen, nullptr);
+    EXPECT_EQ(hydrogen->statistics.GetRuleEnvironmentId(), 2U);
+    EXPECT_EQ(hydrogen->statistics.GetRadius(), 1U);
+    EXPECT_EQ(hydrogen->statistics.GetCount(), 1U);
+    EXPECT_DOUBLE_EQ(hydrogen->statistics.GetAvg(), -16.0);
+    ExpectEnvironment(hydrogen->query_environment, "[*:1]O", "[*:1]c1ccccn1", 1);
+}
+
+// test_find_query_environments_matches_implicit_hydrogen_insertion_rows
+TEST(DuckDBStore, FindQueryEnvironmentsMatchesImplicitHydrogenInsertionRows) {
+    DuckDBStore store;
+    SavePyridinolHydrogenStatistics(store);
+
+    // Pyridine has no fragmentable cut, so the match is the implicit hydrogen.
+    const std::vector<QueryEnvironmentMatch> matches =
+        store.FindQueryEnvironments("c1ccncc1", RadiusSelection("MW", 1, 1));
+    ASSERT_EQ(matches.size(), 1U);
+    const QueryEnvironmentMatch* hydrogen = FindMatch(matches, "[*:1][H]>>[*:1]O");
+    ASSERT_NE(hydrogen, nullptr);
+    EXPECT_EQ(hydrogen->statistics.GetRuleEnvironmentId(), 8U);
+    EXPECT_EQ(hydrogen->statistics.GetRadius(), 1U);
+    EXPECT_EQ(hydrogen->statistics.GetCount(), 1U);
+    EXPECT_DOUBLE_EQ(hydrogen->statistics.GetAvg(), 16.0);
+    ExpectEnvironment(hydrogen->query_environment, "[*:1][H]", "", 1);
+    EXPECT_EQ(hydrogen->query_environment.GetSmarts(), hydrogen->statistics.GetSmarts());
+
+    // The default selection reads every radius and keeps the largest.
+    const std::vector<QueryEnvironmentMatch> largest = store.FindQueryEnvironments("c1ccncc1");
+    ASSERT_EQ(largest.size(), 1U);
+    EXPECT_EQ(largest[0].statistics.GetRuleEnvironmentId(), 12U);
+    ExpectEnvironment(largest[0].query_environment, "[*:1][H]", "", 5);
+}
+
+// test_find_query_environments_rejects_wrong_implicit_hydrogen_environment
+TEST(DuckDBStore, FindQueryEnvironmentsRejectsWrongImplicitHydrogenEnvironment) {
+    DuckDBStore store;
+    SavePyridinolHydrogenStatistics(store);
+
+    // Phenol, the product on benzene, has a different environment from
+    // pyridinol's at radius 2 and above; at radius 0 every environment is the
+    // bare attachment point, so the row matches there.
+    EXPECT_EQ(FindMatch(store.FindQueryEnvironments("c1ccccc1", RadiusSelection("MW", 2, 3)),
+                        "[*:1][H]>>[*:1]O"),
+              nullptr);
+    const std::vector<QueryEnvironmentMatch> radius_zero =
+        store.FindQueryEnvironments("c1ccccc1", RadiusSelection("MW", 0, 0));
+    ASSERT_EQ(radius_zero.size(), 1U);
+    EXPECT_EQ(radius_zero[0].statistics.GetRuleEnvironmentId(), 7U);
+    ExpectEnvironment(radius_zero[0].query_environment, "[*:1][H]", "", 0);
+}
+
+// test_discovered_hydrogen_transform_applies_to_query_source
+TEST(DuckDBStore, DiscoveredHydrogenTransformAppliesToQuerySource) {
+    DuckDBStore store;
+    SavePyridinolHydrogenStatistics(store);
+    const std::string source_smiles = "c1cccnc1O";
+
+    const std::vector<QueryEnvironmentMatch> matches =
+        store.FindQueryEnvironments(source_smiles, RadiusSelection("MW", 1, 1));
+    const QueryEnvironmentMatch* hydrogen = FindMatch(matches, "[*:1]O>>[*:1][H]");
+    ASSERT_NE(hydrogen, nullptr);
+
+    const std::vector<TransformProduct> products = TransformApplicator::ApplyVariableTransform(
+        source_smiles, hydrogen->statistics.GetTransformSmiles());
+    EXPECT_TRUE(std::any_of(products.begin(), products.end(), [](const TransformProduct& product) {
+        return product.GetSmiles() == "c1ccncc1";
+    }));
+}
+
+// A selection is checked before the store is read, as for PredictQueryPropertyDelta.
+TEST(DuckDBStore, FindQueryEnvironmentsRejectsAnInvalidSelection) {
+    DuckDBStore store;
+    SaveToluenePhenolStatistics(store);
+    RuleSelection selection;
+    selection.min_pairs = -1;
+    ExpectErrorMessage<std::invalid_argument>(
+        [&] { store.FindQueryEnvironments("Cc1ccccc1", selection); },
+        "min_pairs must be greater than or equal to zero");
 }
 
 } // namespace vallis::chem::mmpa::test

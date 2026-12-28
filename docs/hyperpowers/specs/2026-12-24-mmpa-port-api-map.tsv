@@ -713,9 +713,9 @@ Python	oemmpa	oemmpa.compute_transform_statistics	vallis.chem.mmpa.compute_trans
 Python	oemmpa	oemmpa.duckdb_available		removed	the store is always built
 Python	oemmpa	oemmpa.duckdb_library_version	vallis.chem.mmpa.duckdb_library_version	renamed	
 Python	oemmpa	oemmpa.DuckDBStore	vallis.chem.mmpa.DuckDBStore	replaced	the SWIG class (store library); .raw gone; see the method rows
-Python	oemmpa	oemmpa.DuckDBStore.execute	vallis.chem.mmpa.DuckDBStore.execute	renamed	
+Python	oemmpa	oemmpa.DuckDBStore.execute	vallis.chem.mmpa.DuckDBStore.execute	renamed	a store error, such as a write to a read-only store, raises StorageError (an MMPAError), where oemmpa raised RuntimeError
 Python	oemmpa	oemmpa.DuckDBStore.find_similar_series	vallis.chem.mmpa.DuckDBStore.find_similar_series	replaced	takes a SeriesSimilarityRequest; mmpa.find_similar_series keeps the keywords
-Python	oemmpa	oemmpa.DuckDBStore.fragment_options	vallis.chem.mmpa.DuckDBStore.get_fragment_options	replaced	returns a SWIG struct with to_dict(); was a dict parsed from JSON
+Python	oemmpa	oemmpa.DuckDBStore.fragment_options	vallis.chem.mmpa.DuckDBStore.get_fragment_options	replaced	returns a SWIG FragmentationSettings with to_dict(); was a dict parsed from JSON; None when the store records none, where oemmpa returned {}
 Python	oemmpa	oemmpa.DuckDBStore.get_molecule_property	vallis.chem.mmpa.DuckDBStore.get_molecule_property	renamed	
 Python	oemmpa	oemmpa.DuckDBStore.has_table	vallis.chem.mmpa.DuckDBStore.has_table	renamed	
 Python	oemmpa	oemmpa.DuckDBStore.initialize_schema	vallis.chem.mmpa.DuckDBStore.initialize_schema	renamed	
@@ -729,7 +729,7 @@ Python	oemmpa	oemmpa.DuckDBStore.refresh_rule_environment_statistics	vallis.chem
 Python	oemmpa	oemmpa.DuckDBStore.row_count	vallis.chem.mmpa.DuckDBStore.get_row_count	renamed	
 Python	oemmpa	oemmpa.DuckDBStore.rule_environment_statistics	vallis.chem.mmpa.DuckDBStore.get_rule_environment_statistics	replaced	returns RuleEnvironmentStatisticsList; Kramer keywords kept, model= gone
 Python	oemmpa	oemmpa.DuckDBStore.rule_environment_statistics_count	vallis.chem.mmpa.DuckDBStore.get_rule_environment_statistics_count	renamed	
-Python	oemmpa	oemmpa.DuckDBStore.save_analyzer	vallis.chem.mmpa.DuckDBStore.save_analyzer	replaced	C++ DuckDBStore::SaveAnalyzer; takes the SWIG Analyzer
+Python	oemmpa	oemmpa.DuckDBStore.save_analyzer	vallis.chem.mmpa.DuckDBStore.save_analyzer	replaced	C++ DuckDBStore::SaveAnalyzer; takes the SWIG Analyzer; %pythoncode keeps oemmpa's index_mode, query_options and variable-fragment keywords and returns self; a refused save (series into a store that holds rows, or a different series source) raises StorageError, where oemmpa raised RuntimeError
 Python	oemmpa	oemmpa.DuckDBStore.series	vallis.chem.mmpa.DuckDBStore.get_series	replaced	takes a SeriesSelection; returns SeriesList
 Python	oemmpa	oemmpa.DuckDBStore.series_count	vallis.chem.mmpa.DuckDBStore.get_series_count	renamed	
 Python	oemmpa	oemmpa.DuckDBStore.series_count_refresh_seconds	vallis.chem.mmpa.DuckDBStore.get_last_series_count_refresh_seconds	renamed	
@@ -751,11 +751,11 @@ Python	oemmpa	oemmpa.ExperimentalUncertainty.scale	vallis.chem.mmpa.Experimental
 Python	oemmpa	oemmpa.ExperimentalUncertainty.sigma	vallis.chem.mmpa.ExperimentalUncertainty.sigma	replaced	C++
 Python	oemmpa	oemmpa.ExperimentalUncertainty.to_dict	vallis.chem.mmpa.ExperimentalUncertainty.to_dict	renamed	
 Python	oemmpa	oemmpa.ExperimentalUncertainty.with_sigma	vallis.chem.mmpa.ExperimentalUncertainty.with_sigma	replaced	C++
-Python	oemmpa	oemmpa.find_query_environments	vallis.chem.mmpa.find_query_environments	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.find_query_environments	vallis.chem.mmpa.find_query_environments	replaced	C++ DuckDBStore::FindQueryEnvironments in the store library, on PredictQueryPropertyDelta's query-environment path; the module function forwards oemmpa's keywords and returns QueryEnvironmentMatchList
 Python	oemmpa	oemmpa.find_similar_series	vallis.chem.mmpa.find_similar_series	renamed	returns SeriesSimilarityResult
-Python	oemmpa	oemmpa.find_transform_environments	vallis.chem.mmpa.find_transform_environments	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.find_transform_environments	vallis.chem.mmpa.find_transform_environments	replaced	C++ select_rule_environments over the store's rows; returns RuleEnvironmentStatisticsList
 Python	oemmpa	oemmpa.generate_products	vallis.chem.mmpa.generate_products	renamed	returns GeneratedProductList; an invalid source raises InvalidMoleculeError, not ValueError
-Python	oemmpa	oemmpa.generate_products_from_rule_environments	vallis.chem.mmpa.generate_products_from_rule_environments	renamed	returns GeneratedProductList
+Python	oemmpa	oemmpa.generate_products_from_rule_environments	vallis.chem.mmpa.generate_products_from_rule_environments	renamed	returns GeneratedProductList; rows hold no store, so a list of rows needs store= (TypeError without it); the transforms are built in C++ by the binding's DuckDBStore %extend TransformsForRuleEnvironments
 Python	oemmpa	oemmpa.GeneratedProductCollection	vallis.chem.mmpa.GeneratedProductList	replaced	SWIG vector of GeneratedProduct
 Python	oemmpa	oemmpa.GeneratedProductCollection.to_dataframe	vallis.chem.mmpa.GeneratedProductList.to_dataframe	renamed	through __arrow_c_stream__
 Python	oemmpa	oemmpa.GeneratedProductCollection.to_dicts	vallis.chem.mmpa.GeneratedProductList.to_dicts	renamed	
@@ -825,7 +825,7 @@ Python	oemmpa	oemmpa.PairCollection	vallis.chem.mmpa.MatchedPairList	replaced	SW
 Python	oemmpa	oemmpa.PairCollection.attach_raw		removed	the list is the SWIG vector
 Python	oemmpa	oemmpa.PairCollection.to_dataframe	vallis.chem.mmpa.MatchedPairList.to_dataframe	renamed	through __arrow_c_stream__
 Python	oemmpa	oemmpa.PairCollection.to_dicts	vallis.chem.mmpa.MatchedPairList.to_dicts	renamed	
-Python	oemmpa	oemmpa.PairQuery	vallis.chem.mmpa.PairQuery	replaced	C++ class; chaining copies indices, not pairs
+Python	oemmpa	oemmpa.PairQuery	vallis.chem.mmpa.PairQuery	replaced	C++ class; chaining copies indices, not pairs; a sequence over size() and get(), a slice a list
 Python	oemmpa	oemmpa.PairQuery.decreases	vallis.chem.mmpa.PairQuery.decreases	replaced	C++
 Python	oemmpa	oemmpa.PairQuery.improves	vallis.chem.mmpa.PairQuery.improves	replaced	C++
 Python	oemmpa	oemmpa.PairQuery.to_dataframe	vallis.chem.mmpa.PairQuery.to_dataframe	renamed	through __arrow_c_stream__
@@ -847,8 +847,8 @@ Python	oemmpa	oemmpa.PairResult.target_id	vallis.chem.mmpa.MatchedPair.get_targe
 Python	oemmpa	oemmpa.PairResult.target_variable	vallis.chem.mmpa.MatchedPair.get_target_variable_smiles	renamed	method, not property
 Python	oemmpa	oemmpa.PairResult.to_dict	vallis.chem.mmpa.MatchedPair.to_dict	renamed	%extend
 Python	oemmpa	oemmpa.PairResult.transform	vallis.chem.mmpa.MatchedPair.get_transform_smiles	renamed	method, not property
-Python	oemmpa	oemmpa.predict_property_delta	vallis.chem.mmpa.predict_property_delta	replaced	C++ in mmpa
-Python	oemmpa	oemmpa.predict_query_property_delta	vallis.chem.mmpa.predict_query_property_delta	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.predict_property_delta	vallis.chem.mmpa.predict_property_delta	replaced	C++ predict_rule_environment_delta over DuckDBStore.get_rule_environment_statistics; ValueError without a property, as in oemmpa
+Python	oemmpa	oemmpa.predict_query_property_delta	vallis.chem.mmpa.predict_query_property_delta	replaced	C++ DuckDBStore::PredictQueryPropertyDelta in the store library; the module function forwards oemmpa's keywords
 Python	oemmpa	oemmpa.predict_rule_environment_delta	vallis.chem.mmpa.predict_rule_environment_delta	replaced	C++ in mmpa
 Python	oemmpa	oemmpa.predict_transform_delta	vallis.chem.mmpa.predict_transform_delta	replaced	C++ in mmpa; checks aggregation before the transform, so with both invalid it raises ValueError where oemmpa raised KeyError
 Python	oemmpa	oemmpa.PredictionResult	vallis.chem.mmpa.Prediction	replaced	C++ struct mmpa::Prediction
@@ -863,7 +863,7 @@ Python	oemmpa	oemmpa.PredictionResult.to_dict	vallis.chem.mmpa.Prediction.to_dic
 Python	oemmpa	oemmpa.PredictionResult.transform	vallis.chem.mmpa.Prediction.transform	renamed	
 Python	oemmpa	oemmpa.QueryEnvironmentCollection	vallis.chem.mmpa.QueryEnvironmentList	replaced	SWIG vector of QueryEnvironment
 Python	oemmpa	oemmpa.QueryEnvironmentCollection.to_dicts	vallis.chem.mmpa.QueryEnvironmentList.to_dicts	renamed	
-Python	oemmpa	oemmpa.QueryEnvironmentMatch	vallis.chem.mmpa.QueryEnvironmentMatch	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.QueryEnvironmentMatch	vallis.chem.mmpa.QueryEnvironmentMatch	replaced	C++ struct mmpa::QueryEnvironmentMatch, returned by DuckDBStore::FindQueryEnvironments; keyword constructor
 Python	oemmpa	oemmpa.QueryEnvironmentMatch.query_environment	vallis.chem.mmpa.QueryEnvironmentMatch.query_environment	renamed	
 Python	oemmpa	oemmpa.QueryEnvironmentMatch.statistics	vallis.chem.mmpa.QueryEnvironmentMatch.statistics	renamed	
 Python	oemmpa	oemmpa.QueryEnvironmentMatch.to_dict	vallis.chem.mmpa.QueryEnvironmentMatch.to_dict	renamed	
@@ -898,7 +898,7 @@ Python	oemmpa	oemmpa.RuleEnvironmentMatchCollection	vallis.chem.mmpa.RuleEnviron
 Python	oemmpa	oemmpa.RuleEnvironmentMatchCollection.statistics		removed	the list already holds the statistics rows
 Python	oemmpa	oemmpa.RuleEnvironmentMatchCollection.to_dicts	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dicts	replaced	the statistics rows' fields
 Python	oemmpa	oemmpa.RuleEnvironmentMatchCollection.to_transforms		removed	generate_products_from_rule_environments builds transforms in C++
-Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult	vallis.chem.mmpa.RuleEnvironmentPrediction	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult	vallis.chem.mmpa.RuleEnvironmentPrediction	replaced	C++ in mmpa; keyword constructor
 Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.aggregation	vallis.chem.mmpa.RuleEnvironmentPrediction.aggregation	replaced	C++ enum; the constructor accepts oemmpa's strings
 Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.count	vallis.chem.mmpa.RuleEnvironmentPrediction.count	renamed	
 Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.from_statistics		removed	built in C++
@@ -916,7 +916,7 @@ Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.std	vallis.chem.mmpa.RuleEn
 Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.to_dict	vallis.chem.mmpa.RuleEnvironmentPrediction.to_dict	renamed	
 Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.transform	vallis.chem.mmpa.RuleEnvironmentPrediction.transform	renamed	
 Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection	vallis.chem.mmpa.RuleEnvironmentStatisticsList	replaced	SWIG vector; filter and select_rule_view in C++
-Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.filter	vallis.chem.mmpa.RuleEnvironmentStatisticsList.filter	replaced	C++; takes a RuleSelection
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.filter	vallis.chem.mmpa.RuleEnvironmentStatisticsList.filter	replaced	C++ filter_rule_environments; takes a RuleSelection
 Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.get	vallis.chem.mmpa.RuleEnvironmentStatisticsList.get	renamed	%extend; looks up by transform SMILES
 Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.select_rule_view	vallis.chem.mmpa.RuleEnvironmentStatisticsList.select_rule_view	replaced	C++
 Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.to_dataframe	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dataframe	renamed	through __arrow_c_stream__
@@ -953,8 +953,8 @@ Python	oemmpa	oemmpa.RuleSelectionOptions.max_radius	vallis.chem.mmpa.RuleSelect
 Python	oemmpa	oemmpa.RuleSelectionOptions.min_pairs	vallis.chem.mmpa.RuleSelection.min_pairs	renamed	
 Python	oemmpa	oemmpa.RuleSelectionOptions.min_radius	vallis.chem.mmpa.RuleSelection.min_radius	renamed	
 Python	oemmpa	oemmpa.RuleSelectionOptions.property_name	vallis.chem.mmpa.RuleSelection.property_name	renamed	
-Python	oemmpa	oemmpa.RuleSelectionOptions.rule_view	vallis.chem.mmpa.RuleSelection.rule_view	replaced	C++ enum; the constructor accepts oemmpa's strings
-Python	oemmpa	oemmpa.RuleSelectionOptions.score	vallis.chem.mmpa.RuleSelection.score	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.RuleSelectionOptions.rule_view	vallis.chem.mmpa.RuleSelection.rule_view	replaced	C++ enum RuleView; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.RuleSelectionOptions.score	vallis.chem.mmpa.RuleSelection.score	replaced	C++ enum RuleScore; the constructor accepts oemmpa's strings
 Python	oemmpa	oemmpa.RuleSelectionOptions.substructure	vallis.chem.mmpa.RuleSelection.variable_smarts	replaced	field renamed variable_smarts in the merged struct
 Python	oemmpa	oemmpa.RuleSelectionOptions.substructure_smarts		removed	alias dropped; use variable_smarts
 Python	oemmpa	oemmpa.RuleSelectionOptions.where	vallis.chem.mmpa.RuleSelection.where	renamed	
@@ -1017,7 +1017,7 @@ Python	oemmpa	oemmpa.TransformCollection.to_dataframe	vallis.chem.mmpa.Transform
 Python	oemmpa	oemmpa.TransformCollection.to_dicts	vallis.chem.mmpa.TransformList.to_dicts	renamed	
 Python	oemmpa	oemmpa.TransformEffectModel		removed	only AnalyticKramerModel implemented it; the C++ overlay takes no Python model
 Python	oemmpa	oemmpa.TransformEffectModel.annotate		removed	the model= hook is gone
-Python	oemmpa	oemmpa.TransformQuery	vallis.chem.mmpa.TransformQuery	replaced	C++ class
+Python	oemmpa	oemmpa.TransformQuery	vallis.chem.mmpa.TransformQuery	replaced	C++ class; a sequence over size() and get(), a slice a list; GetHigherIsBetter and GetAggregation read its direction and aggregation, and FindStatistics and GetPropertyName stay C++-only (%ignore), as oemmpa kept them private
 Python	oemmpa	oemmpa.TransformQuery.decreases	vallis.chem.mmpa.TransformQuery.decreases	replaced	C++
 Python	oemmpa	oemmpa.TransformQuery.improves	vallis.chem.mmpa.TransformQuery.improves	replaced	C++
 Python	oemmpa	oemmpa.TransformQuery.statistics	vallis.chem.mmpa.TransformQuery.get_statistics	replaced	C++; method, not property

@@ -91,12 +91,12 @@ from pathlib import Path
 from typing import Any
 
 GOLDEN_DIR = Path(__file__).resolve().parent
-REPO_ROOT = GOLDEN_DIR.parents[2]
+REPO_ROOT = GOLDEN_DIR.parents[3]
 
-# The compiled ``oemmpa`` package and the shared dump helpers live outside this
+# The compiled ``vallis.chem`` package and the shared dump helpers live outside this
 # directory, and this script is not collected by pytest, so neither
 # ``tests/python/conftest.py`` nor the project root is on ``sys.path`` yet.
-for _entry in (REPO_ROOT / "python", REPO_ROOT / "tests" / "python"):
+for _entry in (REPO_ROOT / "python", REPO_ROOT / "tests" / "python" / "mmpa"):
     if str(_entry) not in sys.path:
         sys.path.insert(0, str(_entry))
 
@@ -105,7 +105,7 @@ for _entry in (REPO_ROOT / "python", REPO_ROOT / "tests" / "python"):
 # from the dump helper rather than being restated here so the manifest always
 # covers exactly the tables the golden dump writes.
 oechem = importlib.import_module("openeye.oechem")
-_oemmpa = importlib.import_module("oemmpa._oemmpa")
+_mmpa = importlib.import_module("vallis.chem._mmpa")
 TABLES: list[str] = importlib.import_module("_duckdb_dump").TABLES
 
 Row = tuple[str, ...]
@@ -124,14 +124,25 @@ SPEC: dict[str, list[str]] = {
     "environment_fingerprint": [ENV, ENV, ENV],
     "rule_environment": [SMILES, SMILES, ENV, ENV, ENV, PLAIN, MEASURE, ENV],
     "pair": [
-        SMILES, PLAIN, PLAIN, SMILES, SMILES, PLAIN, ENV, ENV, ENV, MEASURE,
-        PLAIN, PLAIN, PLAIN, PLAIN, PLAIN,
+        SMILES,
+        PLAIN,
+        PLAIN,
+        SMILES,
+        SMILES,
+        PLAIN,
+        ENV,
+        ENV,
+        ENV,
+        MEASURE,
+        PLAIN,
+        PLAIN,
+        PLAIN,
+        PLAIN,
+        PLAIN,
     ],
     "property_name": [PLAIN],
     "compound_property": [PLAIN, PLAIN, PLAIN],
-    "rule_environment_statistics": (
-        [SMILES, SMILES, ENV, PLAIN, PLAIN] + [MEASURE] * 12 + [ENV]
-    ),
+    "rule_environment_statistics": ([SMILES, SMILES, ENV, PLAIN, PLAIN] + [MEASURE] * 12 + [ENV]),
     "series": [SMILES, PLAIN, PLAIN, MEASURE],
     "series_member": [SMILES, PLAIN, SMILES, PLAIN, PLAIN, PLAIN],
 }
@@ -158,7 +169,7 @@ BOND_RE = re.compile(r"(\d+)([-=#:~])(\d+)")
 MAP_RE = re.compile(r":\d+\]")
 ENV_RE = re.compile(r"A\{(.*)\};B\{(.*)\}", re.DOTALL)
 
-NONE_LABEL = int(_oemmpa.Fragmentation.EnumerationLabel__None)
+NONE_LABEL = int(_mmpa.Fragmentation.EnumerationLabel_NONE)
 HYDROGEN_VARIABLE = "[*:1][H]"
 
 RATIONALE = {
@@ -205,9 +216,7 @@ EMPTY_G = (
     "matched to a counterpart or merged into a row that survives."
 )
 
-NO_CHANGE = (
-    "File is byte-identical before and after; the regeneration does not touch it."
-)
+NO_CHANGE = "File is byte-identical before and after; the regeneration does not touch it."
 
 STAMP = (
     "kOemmpaSchemaVersion 4 -> 5. Counted 0 because the golden dump projects "
@@ -322,9 +331,7 @@ def split_environment(text: str) -> tuple[dict[int, str], list[tuple[int, str, i
             bond_match = BOND_RE.fullmatch(chunk)
             if not bond_match:
                 return None
-            bonds.append(
-                (int(bond_match.group(1)), bond_match.group(2), int(bond_match.group(3)))
-            )
+            bonds.append((int(bond_match.group(1)), bond_match.group(2), int(bond_match.group(3))))
     return atoms, bonds
 
 
@@ -365,28 +372,21 @@ def environment_canon(text: str, labels: bool) -> str:
     for _ in range(3):
         colour = {
             i: blake2b(
-                repr(
-                    (colour[i], sorted((o, colour[j]) for o, j in adjacency[i]))
-                ).encode(),
+                repr((colour[i], sorted((o, colour[j]) for o, j in adjacency[i]))).encode(),
                 digest_size=8,
             ).hexdigest()
             for i in atoms
         }
     node_part = ",".join(sorted(colour.values()))
     edge_part = ",".join(
-        sorted(
-            f"{min(colour[u], colour[v])}{o}{max(colour[u], colour[v])}"
-            for u, o, v in bonds
-        )
+        sorted(f"{min(colour[u], colour[v])}{o}{max(colour[u], colour[v])}" for u, o, v in bonds)
     )
     out = f"N[{node_part}]E[{edge_part}]"
     _env_cache[key] = out
     return out
 
 
-def norm_cell(
-    value: str, kind: str, *, stereo: bool, labels: bool, measures: bool
-) -> str | None:
+def norm_cell(value: str, kind: str, *, stereo: bool, labels: bool, measures: bool) -> str | None:
     """Normalize one cell for a matching key.
 
     :param value: The raw cell text.
@@ -467,7 +467,7 @@ def key_of(
         row = ORIENT[table](row)
     return tuple(
         norm_cell(cell, kind, stereo=stereo, labels=labels, measures=measures)
-        for cell, kind in zip(row, SPEC[table])
+        for cell, kind in zip(row, SPEC[table], strict=False)
     )
 
 
@@ -482,7 +482,7 @@ def cells_of(row: Row, table: str, kind: str, orient: bool = False) -> list[str]
     """
     if orient and table in ORIENT:
         row = ORIENT[table](row)
-    return [cell for cell, k in zip(row, SPEC[table]) if k == kind]
+    return [cell for cell, k in zip(row, SPEC[table], strict=False) if k == kind]
 
 
 def stereo_count(row: Row, table: str, orient: bool) -> int:
@@ -493,9 +493,7 @@ def stereo_count(row: Row, table: str, orient: bool) -> int:
     :param orient: Canonicalise source/target orientation first when true.
     :returns: The number of stereo-bearing SMILES cells.
     """
-    return sum(
-        bool(STEREO_CHARS.search(cell)) for cell in cells_of(row, table, SMILES, orient)
-    )
+    return sum(bool(STEREO_CHARS.search(cell)) for cell in cells_of(row, table, SMILES, orient))
 
 
 # ---------------------------------------------------------------------------
@@ -558,7 +556,7 @@ def bucket_for_match(removed: Row, added: Row, table: str, orient: bool) -> str:
         return "b"
     if any(
         canon(x, True, False) != canon(y, True, False)
-        for x, y in zip(removed_cells, added_cells)
+        for x, y in zip(removed_cells, added_cells, strict=False)
     ):
         # Same number of stereo-bearing cells but a different configuration.
         # Treat it as a stereo change so it cannot hide behind a label move.
@@ -604,15 +602,11 @@ def stage_match(
 
         pairs, removed, added = match_on(keyfn, removed, added)
         for old_row, new_row in pairs:
-            matched.append(
-                (old_row, new_row, bucket_for_match(old_row, new_row, table, orient))
-            )
+            matched.append((old_row, new_row, bucket_for_match(old_row, new_row, table, orient)))
     return matched, removed, added
 
 
-def survivor_bucket(
-    row: Row, table: str, opposite_rows: list[Row], *, added: bool
-) -> str | None:
+def survivor_bucket(row: Row, table: str, opposite_rows: list[Row], *, added: bool) -> str | None:
     """Resolve a leftover against the whole opposite file, not just its leftovers.
 
     A row can vanish because canonicalisation merged it into a row that was
@@ -630,10 +624,7 @@ def survivor_bucket(
     twins = [
         other
         for other in opposite_rows
-        if key_of(
-            other, table, stereo=False, labels=False, measures=False, orient=True
-        )
-        == lax
+        if key_of(other, table, stereo=False, labels=False, measures=False, orient=True) == lax
     ]
     if not twins:
         return None
@@ -675,18 +666,18 @@ def build_record_truth(compound_rows: list[Row]) -> dict[tuple[str, str, str], s
     :returns: ``(public id, constant SMILES, variable SMILES)`` mapped to the
         set of enumeration labels seen for it.
     """
-    fragmenter = _oemmpa.Fragmenter()
-    fragmenter.SetStrategy(_oemmpa.SmartsFragmentationStrategy.RDKitCompatible())
+    fragmenter = _mmpa.Fragmenter()
+    fragmenter.set_strategy(_mmpa.SmartsFragmentationStrategy.rdkit_compatible())
     records: dict[tuple[str, str, str], set[int]] = defaultdict(set)
     for internal_id, public_id, clean_smiles, _heavies in compound_rows:
         mol = oechem.OEGraphMol()
         oechem.OESmilesToMol(mol, clean_smiles)
-        for record in fragmenter.Fragment(int(internal_id), mol):
-            label = int(record.GetEnumerationLabel())
-            records[
-                (public_id, record.GetConstantSmiles(), record.GetVariableSmiles())
-            ].add(label)
-            with_hydrogen = record.GetConstantWithHydrogenSmiles()
+        for record in fragmenter.fragment(int(internal_id), mol):
+            label = int(record.get_enumeration_label())
+            records[(public_id, record.get_constant_smiles(), record.get_variable_smiles())].add(
+                label
+            )
+            with_hydrogen = record.get_constant_with_hydrogen_smiles()
             if with_hydrogen:
                 # The hydrogen-substituent pair uses the constant-with-hydrogen
                 # as its constant and the synthetic [*:1][H] as its variable.
@@ -702,7 +693,7 @@ def unordered_identity(row: Row) -> tuple[object, ...]:
     """
     left = (row[1], skeleton(row[3]))
     right = (row[2], skeleton(row[4]))
-    return (skeleton(row[0]),) + tuple(sorted([left, right]))
+    return (skeleton(row[0]), *tuple(sorted([left, right])))
 
 
 def classify_pair_leftovers(
@@ -746,9 +737,7 @@ def classify_pair_leftovers(
             # and the transform was a suppressed self-transform. Anything else
             # was grouped for the first time by the canonical multi-cut
             # attachment labels.
-            out_added.append(
-                (row, "a" if skeleton(row[3]) == skeleton(row[4]) else "f")
-            )
+            out_added.append((row, "a" if skeleton(row[3]) == skeleton(row[4]) else "f"))
         else:
             out_added.append((row, "a"))
 
@@ -784,9 +773,7 @@ def classify_pair_leftovers(
         else:
             both_enumerated = all(
                 NONE_LABEL not in records[key] for key in source if key[1] in shared
-            ) and all(
-                NONE_LABEL not in records[key] for key in target if key[1] in shared
-            )
+            ) and all(NONE_LABEL not in records[key] for key in target if key[1] in shared)
             out_removed.append((row, "c" if both_enumerated else "d"))
     return out_removed, out_added
 
@@ -918,9 +905,7 @@ def multiset_difference(before: list[Row], after: list[Row]) -> tuple[list[Row],
 TableReport = tuple[Counter, dict[str, Row]]
 
 
-def classify_schema_addition(
-    table: str, before: list[Row], after: list[Row]
-) -> TableReport:
+def classify_schema_addition(table: str, before: list[Row], after: list[Row]) -> TableReport:
     """Book every row of a table that did not exist before as ``n``.
 
     :param table: Table name, for the error message.
@@ -1038,9 +1023,7 @@ def series_member_order_key(row: Row) -> tuple[object, ...]:
             return (0, int(cell))
         return (1, 0) if cell == "" else (2, cell)
 
-    return tuple(
-        integer(cell) if index in (1, 3) else cell for index, cell in enumerate(row)
-    )
+    return tuple(integer(cell) if index in (1, 3) else cell for index, cell in enumerate(row))
 
 
 def classify_label_column(
@@ -1098,7 +1081,7 @@ def classify_label_column(
     if lost:
         counts["d"] += len(lost)
     examples: dict[str, Row] = {}
-    for row, bucket in zip(after, buckets):
+    for row, bucket in zip(after, buckets, strict=False):
         examples.setdefault(bucket, row)
     if lost:
         examples.setdefault("d", lost[0])
@@ -1159,14 +1142,11 @@ def classify_pairs(
     """
     removed, added = multiset_difference(before, after)
     matched, removed, added = stage_match("pair", removed, added)
-    left_removed, left_added = classify_pair_leftovers(
-        removed, added, before, after, records
-    )
+    left_removed, left_added = classify_pair_leftovers(removed, added, before, after, records)
     illegal = [(row, bucket) for row, bucket in left_removed if bucket == "a"]
     if illegal:
         raise SystemExit(
-            "removed pair rows booked as bucket a, which presupposes a "
-            f"counterpart: {illegal[:3]}"
+            f"removed pair rows booked as bucket a, which presupposes a counterpart: {illegal[:3]}"
         )
 
     bucket_before: dict[Row, set[str]] = defaultdict(set)
@@ -1196,13 +1176,9 @@ def classify_pairs(
         if bucket != "m":
             continue
         found: set[str] = set()
-        for reference in environment_after.get(
-            tuple(new_row[i] for i in ENVIRONMENT_COLUMNS), []
-        ):
+        for reference in environment_after.get(tuple(new_row[i] for i in ENVIRONMENT_COLUMNS), []):
             found |= {b for b in bucket_after.get(reference, set()) if b != "m"}
-        for reference in environment_before.get(
-            tuple(old_row[i] for i in ENVIRONMENT_COLUMNS), []
-        ):
+        for reference in environment_before.get(tuple(old_row[i] for i in ENVIRONMENT_COLUMNS), []):
             found |= {b for b in bucket_before.get(reference, set()) if b != "m"}
         inherited = inherit(found) or "d"
         counts["m"] -= 1
@@ -1299,9 +1275,7 @@ def classify_derived(
         bucket = (
             own_reason
             if own_reason == "c"
-            else (
-                survivor_bucket(row, table, before, added=True) or own_reason or "d"
-            )
+            else (survivor_bucket(row, table, before, added=True) or own_reason or "d")
         )
         counts[bucket] += 1
         examples.setdefault(bucket, row)
@@ -1356,8 +1330,7 @@ def _write_bucket_manifest(
             else:
                 text = rationale[bucket]
             lines.append(
-                f"{table}.tsv\t{bucket}\t{count}\t"
-                f"{render_example(examples.get(bucket))}\t{text}"
+                f"{table}.tsv\t{bucket}\t{count}\t{render_example(examples.get(bucket))}\t{text}"
             )
         if table == "dataset" and dataset_note is not None:
             lines.append(f"dataset.tsv\ts\t0\t\t{dataset_note}")
@@ -1387,8 +1360,7 @@ def _check_spec() -> None:
     """
     if set(SPEC) != set(TABLES):
         raise SystemExit(
-            "column spec and _duckdb_dump.TABLES disagree: "
-            f"{sorted(set(SPEC) ^ set(TABLES))}"
+            f"column spec and _duckdb_dump.TABLES disagree: {sorted(set(SPEC) ^ set(TABLES))}"
         )
 
 
@@ -1404,9 +1376,7 @@ def classify(old_dir: Path, new_dir: Path) -> dict[str, TableReport]:
     before_pairs = read_table(old_dir, "pair", side=OLD)
     after_pairs = read_table(new_dir, "pair", side=NEW)
     records = build_record_truth(read_table(old_dir, "compound", side=OLD))
-    pair_report, bucket_before, bucket_after = classify_pairs(
-        before_pairs, after_pairs, records
-    )
+    pair_report, bucket_before, bucket_after = classify_pairs(before_pairs, after_pairs, records)
     report: dict[str, TableReport] = {"pair": pair_report}
     for table in TABLES:
         if table == "pair":
