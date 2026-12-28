@@ -683,6 +683,221 @@ static vallis::chem::mmpa::TransformStatistics vallis_mmpa_transform_statistics_
     statistics.kramer = row.kramer;
     return statistics;
 }
+
+/* One of oemmpa's series rows (its SERIES_ROW_COLUMNS): compound `i` of a
+   member. A member whose external ids or labels are shorter than its molecule
+   ids is malformed; the guards keep the read in bounds and give oemmpa's ""
+   and "none". */
+static PyObject* vallis_mmpa_series_row(const vallis::chem::mmpa::Series& entry,
+                                        const vallis::chem::mmpa::SeriesMember& member, std::size_t i) {
+    using vallis::chem::mmpa::Fragmentation;
+    const std::vector<std::string>& external_ids = member.GetExternalIds();
+    const std::vector<Fragmentation::EnumerationLabel>& labels = member.GetEnumerationLabels();
+    // An lvalue like external_ids[i], so the ternary below copies neither arm.
+    const std::string missing_external_id;
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "series_id", PyLong_FromUnsignedLongLong(entry.GetSeriesId())) < 0 ||
+        vallis_mmpa_dict_set(row, "constant", vallis_mmpa_str(entry.GetConstantSmiles())) < 0 ||
+        vallis_mmpa_dict_set(row, "cut_count", PyLong_FromUnsignedLong(entry.GetCutCount())) < 0 ||
+        vallis_mmpa_dict_set(row, "constant_num_heavies",
+                             PyLong_FromUnsignedLong(entry.GetConstantHeavyAtomCount())) < 0 ||
+        vallis_mmpa_dict_set(row, "num_members", PyLong_FromSize_t(entry.Size())) < 0 ||
+        vallis_mmpa_dict_set(row, "rgroup", vallis_mmpa_str(member.GetVariableSmiles())) < 0 ||
+        vallis_mmpa_dict_set(row, "rgroup_num_heavies",
+                             PyLong_FromUnsignedLong(member.GetHeavyAtomCount())) < 0 ||
+        vallis_mmpa_dict_set(row, "molecule_id", PyLong_FromUnsignedLong(member.GetMoleculeIds()[i])) < 0 ||
+        vallis_mmpa_dict_set(row, "compound_id",
+                             vallis_mmpa_str(i < external_ids.size() ? external_ids[i] : missing_external_id)) < 0 ||
+        vallis_mmpa_dict_set(row, "enumeration_label",
+                             PyUnicode_FromString(vallis::chem::mmpa::detail::enumeration_label_name(
+                                 i < labels.size() ? labels[i] : Fragmentation::EnumerationLabel::NONE))) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* oemmpa's series_row_dicts: one row per (member, compound), the rows
+   counted first so the list is allocated once. Py_DECREF of a list whose tail
+   slots are still NULL is safe, so a failure part way releases what was built. */
+static PyObject* vallis_mmpa_series_dicts(const std::vector<vallis::chem::mmpa::Series>& series) {
+    std::size_t total = 0;
+    for (const vallis::chem::mmpa::Series& entry : series) {
+        for (const vallis::chem::mmpa::SeriesMember& member : entry.GetMembers()) {
+            total += member.GetMoleculeIds().size();
+        }
+    }
+    PyObject* list = PyList_New(static_cast<Py_ssize_t>(total));
+    if (list == NULL) {
+        return NULL;
+    }
+    Py_ssize_t index = 0;
+    for (const vallis::chem::mmpa::Series& entry : series) {
+        for (const vallis::chem::mmpa::SeriesMember& member : entry.GetMembers()) {
+            for (std::size_t i = 0; i < member.GetMoleculeIds().size(); ++i) {
+                PyObject* row = vallis_mmpa_series_row(entry, member, i);
+                if (row == NULL) {
+                    Py_DECREF(list);
+                    return NULL;
+                }
+                PyList_SET_ITEM(list, index++, row);
+            }
+        }
+    }
+    return list;
+}
+
+/* A Spearman value as oemmpa's rows gave it: None where it is undefined. */
+static PyObject* vallis_mmpa_spearman(bool has_spearman, double spearman) {
+    return has_spearman ? PyFloat_FromDouble(spearman) : SWIG_Py_Void();
+}
+
+/* The keys and values of oemmpa's SubstituentRankingCollection rows. */
+static PyObject* vallis_mmpa_ranking_dict(const vallis::chem::mmpa::SubstituentRanking& ranking) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "rgroup", vallis_mmpa_str(ranking.variable_smiles)) < 0 ||
+        vallis_mmpa_dict_set(row, "rgroup_num_heavies", PyLong_FromUnsignedLong(ranking.heavy_atom_count)) < 0 ||
+        vallis_mmpa_dict_set(row, "wins", PyLong_FromUnsignedLong(ranking.wins)) < 0 ||
+        vallis_mmpa_dict_set(row, "support", PyLong_FromUnsignedLong(ranking.support)) < 0 ||
+        vallis_mmpa_dict_set(row, "fraction", PyFloat_FromDouble(ranking.fraction)) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* The keys and values of oemmpa's RankingEvidenceCollection rows. */
+static PyObject* vallis_mmpa_ranking_evidence_dict(
+    const vallis::chem::mmpa::SubstituentRankingEvidence& evidence) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "series_id", PyLong_FromUnsignedLongLong(evidence.series_id)) < 0 ||
+        vallis_mmpa_dict_set(row, "constant", vallis_mmpa_str(evidence.constant_smiles)) < 0 ||
+        vallis_mmpa_dict_set(row, "role", vallis_mmpa_str(evidence.role)) < 0 ||
+        vallis_mmpa_dict_set(row, "rgroup", vallis_mmpa_str(evidence.variable_smiles)) < 0 ||
+        vallis_mmpa_dict_set(row, "value", PyFloat_FromDouble(evidence.value)) < 0 ||
+        vallis_mmpa_dict_set(row, "position", PyLong_FromUnsignedLong(evidence.position)) < 0 ||
+        vallis_mmpa_dict_set(row, "win", PyBool_FromLong(evidence.win)) < 0 ||
+        vallis_mmpa_dict_set(row, "environment_fingerprint_id",
+                             PyLong_FromUnsignedLongLong(evidence.environment_fingerprint_id)) < 0 ||
+        vallis_mmpa_dict_set(row, "environment", vallis_mmpa_str(evidence.environment_smarts)) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* The keys and values of oemmpa's SeriesSimilarityCollection rows. */
+static PyObject* vallis_mmpa_similarity_dict(const vallis::chem::mmpa::SeriesSimilarity& match) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "series_id", PyLong_FromUnsignedLongLong(match.series_id)) < 0 ||
+        vallis_mmpa_dict_set(row, "constant", vallis_mmpa_str(match.constant_smiles)) < 0 ||
+        vallis_mmpa_dict_set(row, "cut_count", PyLong_FromUnsignedLong(match.cut_count)) < 0 ||
+        vallis_mmpa_dict_set(row, "overlap", PyLong_FromUnsignedLong(match.overlap)) < 0 ||
+        vallis_mmpa_dict_set(row, "spearman", vallis_mmpa_spearman(match.has_spearman, match.spearman)) < 0 ||
+        vallis_mmpa_dict_set(row, "centred_rmsd", PyFloat_FromDouble(match.centred_rmsd)) < 0 ||
+        vallis_mmpa_dict_set(row, "environment_fingerprint_id",
+                             PyLong_FromUnsignedLongLong(match.environment_fingerprint_id)) < 0 ||
+        vallis_mmpa_dict_set(row, "environment", vallis_mmpa_str(match.environment_smarts)) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* The keys and values of oemmpa's SimilarityEvidenceCollection rows. */
+static PyObject* vallis_mmpa_similarity_evidence_dict(
+    const vallis::chem::mmpa::SeriesSimilarityEvidence& evidence) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "series_id", PyLong_FromUnsignedLongLong(evidence.series_id)) < 0 ||
+        vallis_mmpa_dict_set(row, "rgroup", vallis_mmpa_str(evidence.variable_smiles)) < 0 ||
+        vallis_mmpa_dict_set(row, "query_value", PyFloat_FromDouble(evidence.query_value)) < 0 ||
+        vallis_mmpa_dict_set(row, "candidate_value", PyFloat_FromDouble(evidence.candidate_value)) < 0 ||
+        vallis_mmpa_dict_set(row, "environment_fingerprint_id",
+                             PyLong_FromUnsignedLongLong(evidence.environment_fingerprint_id)) < 0 ||
+        vallis_mmpa_dict_set(row, "environment", vallis_mmpa_str(evidence.environment_smarts)) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* The keys and values of oemmpa's SeriesNetworkNodeCollection rows. */
+static PyObject* vallis_mmpa_network_node_dict(const vallis::chem::mmpa::SeriesNetworkNode& node) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "cut_count", PyLong_FromUnsignedLong(node.cut_count)) < 0 ||
+        vallis_mmpa_dict_set(row, "id", PyLong_FromUnsignedLongLong(node.id)) < 0 ||
+        vallis_mmpa_dict_set(row, "label", vallis_mmpa_str(node.label)) < 0 ||
+        vallis_mmpa_dict_set(row, "size", PyLong_FromUnsignedLong(node.size)) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* The keys and values of oemmpa's SeriesNetworkCollection (edge) rows. */
+static PyObject* vallis_mmpa_network_edge_dict(const vallis::chem::mmpa::SeriesNetworkEdge& edge) {
+    PyObject* row = PyDict_New();
+    if (row == NULL) {
+        return NULL;
+    }
+    if (vallis_mmpa_dict_set(row, "cut_count", PyLong_FromUnsignedLong(edge.cut_count)) < 0 ||
+        vallis_mmpa_dict_set(row, "source_id", PyLong_FromUnsignedLongLong(edge.source_id)) < 0 ||
+        vallis_mmpa_dict_set(row, "target_id", PyLong_FromUnsignedLongLong(edge.target_id)) < 0 ||
+        vallis_mmpa_dict_set(row, "overlap", PyLong_FromUnsignedLong(edge.overlap)) < 0 ||
+        vallis_mmpa_dict_set(row, "spearman", vallis_mmpa_spearman(edge.has_spearman, edge.spearman)) < 0 ||
+        vallis_mmpa_dict_set(row, "centred_rmsd", PyFloat_FromDouble(edge.centred_rmsd)) < 0) {
+        Py_DECREF(row);
+        return NULL;
+    }
+    return row;
+}
+
+/* oemmpa's SubstituentRankingCollection.filter(): the candidates within every
+   given bound, the metadata and evidence kept. The bounds are doubles so that
+   oemmpa's int() and float() coercions compare as it compared them. */
+static vallis::chem::mmpa::SubstituentRankingResult vallis_mmpa_filter_ranking(
+    const vallis::chem::mmpa::SubstituentRankingResult& result, const std::optional<double>& min_support,
+    const std::optional<double>& min_fraction, const std::optional<double>& max_rgroup_heavies) {
+    vallis::chem::mmpa::SubstituentRankingResult filtered = result;
+    std::erase_if(filtered.candidates, [&](const vallis::chem::mmpa::SubstituentRanking& candidate) {
+        return (min_support && candidate.support < *min_support) ||
+               (min_fraction && candidate.fraction < *min_fraction) ||
+               (max_rgroup_heavies && candidate.heavy_atom_count > *max_rgroup_heavies);
+    });
+    return filtered;
+}
+
+/* oemmpa's SeriesSimilarityCollection.filter(): an undefined Spearman never
+   passes min_spearman. */
+static vallis::chem::mmpa::SeriesSimilarityResult vallis_mmpa_filter_similarity(
+    const vallis::chem::mmpa::SeriesSimilarityResult& result, const std::optional<double>& min_overlap,
+    const std::optional<double>& min_spearman, const std::optional<double>& max_centred_rmsd) {
+    vallis::chem::mmpa::SeriesSimilarityResult filtered = result;
+    std::erase_if(filtered.matches, [&](const vallis::chem::mmpa::SeriesSimilarity& match) {
+        return (min_overlap && match.overlap < *min_overlap) ||
+               (min_spearman && !(match.has_spearman && match.spearman >= *min_spearman)) ||
+               (max_centred_rmsd && !(match.centred_rmsd <= *max_centred_rmsd));
+    });
+    return filtered;
+}
 %}
 
 %init %{
@@ -951,6 +1166,38 @@ VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesNetworkEdge)
     /// \brief One dict per product, with the keys of GeneratedProduct.to_dict().
     PyObject* ToDicts() const { return generated_product_dicts(*$self); }
 }
+%extend std::vector<vallis::chem::mmpa::Series> {
+    /// \brief One dict per (member, compound), with oemmpa's series row keys.
+    PyObject* ToDicts() const { return vallis_mmpa_series_dicts(*$self); }
+}
+%extend std::vector<vallis::chem::mmpa::SubstituentRanking> {
+    /// \brief One dict per candidate, with the keys of SubstituentRanking.to_dict().
+    PyObject* ToDicts() const { return vallis_mmpa_dict_list(*$self, vallis_mmpa_ranking_dict); }
+}
+%extend std::vector<vallis::chem::mmpa::SubstituentRankingEvidence> {
+    /// \brief One dict per row, with the keys of SubstituentRankingEvidence.to_dict().
+    PyObject* ToDicts() const {
+        return vallis_mmpa_dict_list(*$self, vallis_mmpa_ranking_evidence_dict);
+    }
+}
+%extend std::vector<vallis::chem::mmpa::SeriesSimilarity> {
+    /// \brief One dict per match, with the keys of SeriesSimilarity.to_dict().
+    PyObject* ToDicts() const { return vallis_mmpa_dict_list(*$self, vallis_mmpa_similarity_dict); }
+}
+%extend std::vector<vallis::chem::mmpa::SeriesSimilarityEvidence> {
+    /// \brief One dict per row, with the keys of SeriesSimilarityEvidence.to_dict().
+    PyObject* ToDicts() const {
+        return vallis_mmpa_dict_list(*$self, vallis_mmpa_similarity_evidence_dict);
+    }
+}
+%extend std::vector<vallis::chem::mmpa::SeriesNetworkNode> {
+    /// \brief One dict per node, with the keys of SeriesNetworkNode.to_dict().
+    PyObject* ToDicts() const { return vallis_mmpa_dict_list(*$self, vallis_mmpa_network_node_dict); }
+}
+%extend std::vector<vallis::chem::mmpa::SeriesNetworkEdge> {
+    /// \brief One dict per edge, with the keys of SeriesNetworkEdge.to_dict().
+    PyObject* ToDicts() const { return vallis_mmpa_dict_list(*$self, vallis_mmpa_network_edge_dict); }
+}
 
 // A function returning one of the *List element types by value hands Python the
 // *List proxy, owning the moved vector, instead of SWIG's default tuple: the API
@@ -971,12 +1218,21 @@ VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::RuleEnvironmentStatistics)
 VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::Series)
 VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::QueryEnvironment)
 VALLIS_MMPA_RETURN_LIST(vallis::chem::mmpa::QueryEnvironmentMatch)
-// Opportunity::products reads as the GeneratedProductList the API map names,
-// a copy Python owns, rather than the tuple of SWIG's member typemap.
-%typemap(out) const std::vector<vallis::chem::mmpa::GeneratedProduct>& products {
-    $result = SWIG_NewPointerObj(new std::vector<vallis::chem::mmpa::GeneratedProduct>(*$1),
-                                 $1_descriptor, SWIG_POINTER_OWN);
+// A result member that the API map names as a list class reads as that class,
+// a copy Python owns, rather than the tuple of SWIG's member typemap: the copy
+// keeps to_dicts() and to_dataframe(), and outlives a temporary result.
+%define VALLIS_MMPA_MEMBER_LIST(TYPE, NAME)
+%typemap(out) const std::vector<TYPE>& NAME {
+    $result = SWIG_NewPointerObj(new std::vector<TYPE>(*$1), $1_descriptor, SWIG_POINTER_OWN);
 }
+%enddef
+VALLIS_MMPA_MEMBER_LIST(vallis::chem::mmpa::GeneratedProduct, products)
+VALLIS_MMPA_MEMBER_LIST(vallis::chem::mmpa::SubstituentRanking, candidates)
+VALLIS_MMPA_MEMBER_LIST(vallis::chem::mmpa::SubstituentRankingEvidence, evidence)
+VALLIS_MMPA_MEMBER_LIST(vallis::chem::mmpa::SeriesSimilarity, matches)
+VALLIS_MMPA_MEMBER_LIST(vallis::chem::mmpa::SeriesSimilarityEvidence, evidence)
+VALLIS_MMPA_MEMBER_LIST(vallis::chem::mmpa::SeriesNetworkNode, nodes)
+VALLIS_MMPA_MEMBER_LIST(vallis::chem::mmpa::SeriesNetworkEdge, edges)
 
 // ============================================================================
 // Copy-in for the GIL-released wrappers
@@ -1799,6 +2055,137 @@ def from_measurements(rows, *, compound_key="compound_id", property_key="propert
     PyObject* ToDict() const { return vallis_mmpa_rule_environment_prediction_dict(*$self); }
 }
 
+%extend vallis::chem::mmpa::SeriesMember {
+    /// \brief The compounds' enumeration labels as the store spells them:
+    /// "none", "constant-up" or "variable-up", parallel to GetMoleculeIds().
+    ///
+    /// The raw label vector stays out of Python, as in oemmpa's binding.
+    std::vector<std::string> GetEnumerationLabelNames() const {
+        std::vector<std::string> names;
+        names.reserve($self->GetEnumerationLabels().size());
+        for (const auto label : $self->GetEnumerationLabels()) {
+            names.emplace_back(vallis::chem::mmpa::detail::enumeration_label_name(label));
+        }
+        return names;
+    }
+}
+
+%extend vallis::chem::mmpa::SubstituentRanking {
+    /// \brief The fields as a dict with the keys of oemmpa's ranking rows.
+    PyObject* ToDict() const { return vallis_mmpa_ranking_dict(*$self); }
+}
+%extend vallis::chem::mmpa::SubstituentRankingEvidence {
+    /// \brief The fields as a dict with the keys of oemmpa's ranking evidence rows.
+    PyObject* ToDict() const { return vallis_mmpa_ranking_evidence_dict(*$self); }
+}
+%extend vallis::chem::mmpa::SeriesSimilarity {
+    /// \brief The fields as a dict with the keys of oemmpa's similarity rows.
+    PyObject* ToDict() const { return vallis_mmpa_similarity_dict(*$self); }
+}
+%extend vallis::chem::mmpa::SeriesSimilarityEvidence {
+    /// \brief The fields as a dict with the keys of oemmpa's similarity evidence rows.
+    PyObject* ToDict() const { return vallis_mmpa_similarity_evidence_dict(*$self); }
+}
+%extend vallis::chem::mmpa::SeriesNetworkNode {
+    /// \brief The fields as a dict with the keys of oemmpa's network node rows.
+    PyObject* ToDict() const { return vallis_mmpa_network_node_dict(*$self); }
+}
+%extend vallis::chem::mmpa::SeriesNetworkEdge {
+    /// \brief The fields as a dict with the keys of oemmpa's network edge rows.
+    PyObject* ToDict() const { return vallis_mmpa_network_edge_dict(*$self); }
+}
+
+// The results are the rows of oemmpa's collections: to_dicts() reads the
+// candidates, matches or edges in one crossing, and the bounds of filter() and
+// top() take oemmpa's keywords in the %pythoncode below.
+%rename(_filter) vallis::chem::mmpa::SubstituentRankingResult::Filter;
+%extend vallis::chem::mmpa::SubstituentRankingResult {
+    /// \brief One dict per candidate, as oemmpa's SubstituentRankingCollection.to_dicts().
+    PyObject* ToDicts() const { return vallis_mmpa_dict_list($self->candidates, vallis_mmpa_ranking_dict); }
+
+    /// \brief A copy holding the candidates within every given bound.
+    vallis::chem::mmpa::SubstituentRankingResult Filter(std::optional<double> min_support,
+                                                        std::optional<double> min_fraction,
+                                                        std::optional<double> max_rgroup_heavies) const {
+        return vallis_mmpa_filter_ranking(*$self, min_support, min_fraction, max_rgroup_heavies);
+    }
+
+%pythoncode %{
+def filter(self, *, min_support=None, min_fraction=None, max_rgroup_heavies=None):
+    """Return the candidates meeting every given bound; the metadata and evidence are kept.
+
+    :param min_support: Minimum matched series (pooled profiles, when pooled)
+        the candidate appears in.
+    :param min_fraction: Minimum win fraction.
+    :param max_rgroup_heavies: Maximum heavy atoms of the candidate R-group.
+    :returns: A new :class:`SubstituentRankingResult`.
+    """
+    return self._filter(
+        None if min_support is None else int(min_support),
+        None if min_fraction is None else float(min_fraction),
+        None if max_rgroup_heavies is None else int(max_rgroup_heavies),
+    )
+%}
+}
+
+%rename(_filter) vallis::chem::mmpa::SeriesSimilarityResult::Filter;
+%rename(_top) vallis::chem::mmpa::SeriesSimilarityResult::Top;
+%extend vallis::chem::mmpa::SeriesSimilarityResult {
+    /// \brief One dict per match, as oemmpa's SeriesSimilarityCollection.to_dicts().
+    PyObject* ToDicts() const { return vallis_mmpa_dict_list($self->matches, vallis_mmpa_similarity_dict); }
+
+    /// \brief A copy holding the matches within every given bound.
+    vallis::chem::mmpa::SeriesSimilarityResult Filter(std::optional<double> min_overlap,
+                                                      std::optional<double> min_spearman,
+                                                      std::optional<double> max_centred_rmsd) const {
+        return vallis_mmpa_filter_similarity(*$self, min_overlap, min_spearman, max_centred_rmsd);
+    }
+
+    /// \brief A copy holding the first `count` matches.
+    vallis::chem::mmpa::SeriesSimilarityResult Top(unsigned long long count) const {
+        vallis::chem::mmpa::SeriesSimilarityResult kept = *$self;
+        if (count < kept.matches.size()) {
+            kept.matches.resize(static_cast<std::size_t>(count));
+        }
+        return kept;
+    }
+
+%pythoncode %{
+def filter(self, *, min_overlap=None, min_spearman=None, max_centred_rmsd=None):
+    """Return the matches meeting every given bound; the metadata and evidence are kept.
+
+    An undefined Spearman never passes ``min_spearman``.
+
+    :param min_overlap: Minimum shared valued R-groups.
+    :param min_spearman: Minimum Spearman rank correlation.
+    :param max_centred_rmsd: Maximum centred RMSD.
+    :returns: A new :class:`SeriesSimilarityResult`.
+    """
+    return self._filter(
+        None if min_overlap is None else int(min_overlap),
+        None if min_spearman is None else float(min_spearman),
+        None if max_centred_rmsd is None else float(max_centred_rmsd),
+    )
+
+def top(self, n):
+    """Return the first ``n`` matches in the stored order.
+
+    ``n == 0`` returns no match, unlike the ``top=0`` argument of
+    :func:`find_similar_series`, which keeps every match.
+
+    :param n: Number of matches to keep.
+    :returns: A new :class:`SeriesSimilarityResult`.
+    :raises ValueError: If ``n`` is not a non-negative integer.
+    """
+    return self._top(_integer("n", n, 0))
+%}
+}
+
+%extend vallis::chem::mmpa::SeriesNetworkResult {
+    /// \brief One dict per edge, as oemmpa's SeriesNetworkCollection.to_dicts().
+    PyObject* ToDicts() const { return vallis_mmpa_dict_list($self->edges, vallis_mmpa_network_edge_dict); }
+}
+
 %extend vallis::chem::mmpa::DatabaseSummary {
     /// \brief The totals as a dict with the keys of oemmpa's DuckDBStore.summary().
     PyObject* ToDict() const { return vallis_mmpa_summary_dict(*$self); }
@@ -1893,6 +2280,20 @@ def save_analyzer(self, analyzer, index_mode="mmpdb", query_options=None, *,
         min_variable_ratio=min_variable_ratio)
     _mmpa_ext.DuckDBStore_save_analyzer(self, analyzer, options)
     return self
+
+def get_series(self, selection=None):
+    """Rebuild the stored matched molecular series a selection keeps.
+
+    Ordered by constant SMILES then cut count; members by R-group SMILES.
+
+    :param selection: A :class:`SeriesSelection`, or ``None`` for its defaults.
+    :returns: A :class:`SeriesList`; each series reads its stored id.
+    :raises TypeError: If ``selection`` is not a :class:`SeriesSelection`.
+    :raises StorageError: For a database failure.
+
+    The read releases the GIL and works from a copy of ``selection``.
+    """
+    return _read_series(_mmpa_ext.DuckDBStore_get_series, self, selection)
 
 def get_fragment_options(self):
     """The fragmentation settings saved with the stored analysis.
@@ -2380,6 +2781,28 @@ def set_series_enumeration(self, enabled):
     _mmpa_ext.Analyzer_set_series_enumeration(self, enabled)
     return self
 
+def get_series(self, selection=None):
+    """Return the analysed matched molecular series a selection keeps.
+
+    One series per constant with at least two R-groups over at least two
+    distinct observed compounds; empty for an analysis that does not
+    enumerate series (see :meth:`produces_series`). In-memory series read
+    ``0`` as their id.
+
+    :param selection: A :class:`SeriesSelection`, applied as
+        :meth:`DuckDBStore.get_series` applies it, so an analysis and the store
+        it is saved to keep the same series; its ``include_up_enumerated`` adds
+        the guessed stereo-variant rows. ``None`` reads every observed series.
+    :returns: A :class:`SeriesList`.
+    :raises TypeError: If ``selection`` is not a :class:`SeriesSelection`;
+        oemmpa's ``include_up_enumerated`` flag is now its field.
+    :raises AnalysisStateError: If :meth:`analyze` has not run since the last
+        mutation.
+
+    The read releases the GIL.
+    """
+    return _read_series(_mmpa_ext.Analyzer_get_series, self, selection)
+
 def analyze(self, threads=None):
     """Run the analysis and return this analyzer.
 
@@ -2542,15 +2965,17 @@ def _enum_value(field, value):
         raise ValueError(message.format(value=value)) from None
 
 
-def _keyword_constructor(cls):
+def _keyword_constructor(cls, convert=_enum_value):
     """Give a wrapped struct oemmpa's keyword constructor.
 
     The constructor takes the fields positionally, in declaration order, or by
-    keyword; converts oemmpa's strings for enumerator fields; and calls
-    ``validate()`` when the struct has one. Shared by every option and result
-    struct that replaces an oemmpa dataclass.
+    keyword; converts each value with ``convert`` (by default oemmpa's strings
+    for enumerator fields); and calls ``validate()`` when the struct has one.
+    Shared by every option and result struct that replaces an oemmpa dataclass.
 
     :param cls: The SWIG proxy class.
+    :param convert: ``convert(field, value)`` returns the value to set, or
+        raises ``ValueError`` with oemmpa's message.
     :returns: ``cls``, with ``__init__`` replaced.
     """
     name = cls.__name__
@@ -2579,7 +3004,7 @@ def _keyword_constructor(cls):
             values[key] = value
         swiginit(self, new())
         for key, value in values.items():
-            setattr(self, key, _enum_value(key, value))
+            setattr(self, key, convert(key, value))
         if validate is not None:
             validate(self)
 
@@ -2612,6 +3037,109 @@ for _struct in (
     TransformStatistics,
 ):
     _keyword_constructor(_struct)
+
+# ---------------------------------------------------------------------------
+# Series
+# ---------------------------------------------------------------------------
+# The widest values the unsigned request and selection fields hold; a wider one
+# would reach the SWIG setter and raise OverflowError instead of ValueError.
+_UINT32_MAX = 2**32 - 1
+_UINT64_MAX = 2**64 - 1
+
+
+def _integer(name, value, minimum, maximum=None, too_small=None):
+    """Return ``value`` as an ``int`` in ``[minimum, maximum]``, with oemmpa's messages.
+
+    :param name: Argument name for the message.
+    :param maximum: Largest value, or ``None`` for no bound.
+    :param too_small: Message for a value below ``minimum``, in place of
+        ``"{name} must be at least {minimum}"``.
+    :returns: The integer.
+    :raises ValueError: For a bool, a non-integer or a value out of range.
+    """
+    # bool is an int subclass, so it would otherwise pass as 0 or 1.
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be an integer, not bool")
+    try:
+        normalized = _operator.index(value)
+    except TypeError:
+        raise ValueError(f"{name} must be an integer") from None
+    if normalized < minimum:
+        raise ValueError(too_small or f"{name} must be at least {minimum}")
+    if maximum is not None and normalized > maximum:
+        raise ValueError(f"{name} must be at most {maximum}")
+    return normalized
+
+
+def _series_selection_value(field, value):
+    """Check one :class:`SeriesSelection` field as oemmpa's SeriesSelectionOptions did.
+
+    :returns: The value to set; ``None`` for ``constant`` is ``""``, any constant.
+    :raises ValueError: For a bound that is not a non-negative 32-bit integer,
+        or an ``include_up_enumerated`` that is not a bool.
+    """
+    if field == "include_up_enumerated":
+        if not isinstance(value, bool):
+            raise ValueError("include_up_enumerated must be a bool")  # noqa: TRY004 - oemmpa's contract
+        return value
+    if field == "constant":
+        return "" if value is None else str(value)
+    if field == "min_series_length":
+        too_small = "min_series_length must be zero (equivalent to one) or positive"
+    else:
+        too_small = f"{field} must be zero (unbounded) or positive"
+    return _integer(field, value, 0, _UINT32_MAX, too_small)
+
+
+_keyword_constructor(SeriesSelection, _series_selection_value)
+
+
+def _checked_selection(selection):
+    """Return ``selection``, a :class:`SeriesSelection` or ``None``.
+
+    :raises TypeError: For anything else, such as oemmpa's
+        ``include_up_enumerated`` flag, which is now the selection's field.
+    """
+    if selection is not None and not isinstance(selection, SeriesSelection):
+        raise TypeError("selection must be a SeriesSelection")
+    return selection
+
+
+def _read_series(read, owner, selection):
+    """Call a GetSeries wrapper with ``selection``, or without one for ``None``."""
+    if _checked_selection(selection) is None:
+        return read(owner)
+    return read(owner, selection)
+
+
+def _pin_selection(cls):
+    """Make a request's ``selection`` view keep the request alive (oemmpa.i:570-624).
+
+    The view stays live, so ``request.selection.cut_count = 2`` still reaches
+    the request, but SWIG's getter hands out a bare pointer into the request
+    without retaining it: a view read off a temporary request outlives the
+    record it points into and then reads and writes whatever the allocator
+    gives the next request. The generated getter and setter are kept; only the
+    request is pinned to the view, which is the one thing that can reach it.
+
+    :param cls: A request class with a ``selection`` member.
+    :returns: ``cls``.
+    """
+    get = getattr(_mmpa_ext, cls.__name__ + "_selection_get")
+
+    def selection(self):
+        view = get(self)
+        view._owner = self
+        return view
+
+    cls.selection = property(
+        selection, getattr(_mmpa_ext, cls.__name__ + "_selection_set"),
+        doc="Series bounds, a live view into this request that keeps it alive.")
+    return cls
+
+
+for _request in (SubstituentRankingRequest, SeriesSimilarityRequest, SeriesNetworkRequest):
+    _pin_selection(_request)
 
 
 def _options_from_keywords(cls, options, keywords, name="options"):
@@ -2697,6 +3225,12 @@ for _list in (
     QueryEnvironmentMatchList,
     RuleEnvironmentStatisticsList,
     SeriesList,
+    SeriesNetworkEdgeVector,
+    SeriesNetworkNodeVector,
+    SeriesSimilarityEvidenceVector,
+    SeriesSimilarityVector,
+    SubstituentRankingEvidenceVector,
+    SubstituentRankingVector,
     TransformList,
     TransformQuery,
     TransformStatisticsList,
@@ -2741,7 +3275,7 @@ _query_sequence(PairQuery)
 _query_sequence(TransformQuery)
 
 
-def _to_dataframe_method(smiles_columns, smirks_columns):
+def _to_dataframe_method(smiles_columns, smirks_columns, columns=None):
     def to_dataframe(self, library="pandas", molecules=False):
         """Return the rows of ``to_dicts()`` as a pandas or polars dataframe.
 
@@ -2757,7 +3291,7 @@ def _to_dataframe_method(smiles_columns, smirks_columns):
 
         return dataframe_from_dicts(
             self.to_dicts(), library=library, molecules=molecules,
-            smiles_columns=smiles_columns, smirks_columns=smirks_columns)
+            smiles_columns=smiles_columns, smirks_columns=smirks_columns, columns=columns)
 
     return to_dataframe
 
@@ -2772,6 +3306,31 @@ RuleEnvironmentStatisticsList.to_dataframe = _to_dataframe_method(
 PairQuery.to_dataframe = _to_dataframe_method(
     ("constant", "source_variable", "target_variable"), ("transform",))
 TransformQuery.to_dataframe = _to_dataframe_method((), ("transform",))
+
+# oemmpa's series column tuples, read from the C++ row builders, so an empty
+# frame still has its columns.
+SERIES_ROW_COLUMNS = tuple(
+    SeriesList([Series(0, "", 0, 0, [SeriesMember("", 0, [0], [""])])]).to_dicts()[0])
+RANKING_ROW_COLUMNS = tuple(SubstituentRanking().to_dict())
+RANKING_EVIDENCE_COLUMNS = tuple(SubstituentRankingEvidence().to_dict())
+SIMILARITY_ROW_COLUMNS = tuple(SeriesSimilarity().to_dict())
+SIMILARITY_EVIDENCE_COLUMNS = tuple(SeriesSimilarityEvidence().to_dict())
+NETWORK_NODE_COLUMNS = tuple(SeriesNetworkNode().to_dict())
+NETWORK_EDGE_COLUMNS = tuple(SeriesNetworkEdge().to_dict())
+
+SeriesList.to_dataframe = _to_dataframe_method(("constant", "rgroup"), (), SERIES_ROW_COLUMNS)
+SubstituentRankingVector.to_dataframe = _to_dataframe_method(("rgroup",), (), RANKING_ROW_COLUMNS)
+SubstituentRankingResult.to_dataframe = SubstituentRankingVector.to_dataframe
+SubstituentRankingEvidenceVector.to_dataframe = _to_dataframe_method(
+    ("constant", "rgroup"), (), RANKING_EVIDENCE_COLUMNS)
+SeriesSimilarityVector.to_dataframe = _to_dataframe_method(
+    ("constant",), (), SIMILARITY_ROW_COLUMNS)
+SeriesSimilarityResult.to_dataframe = SeriesSimilarityVector.to_dataframe
+SeriesSimilarityEvidenceVector.to_dataframe = _to_dataframe_method(
+    ("rgroup",), (), SIMILARITY_EVIDENCE_COLUMNS)
+SeriesNetworkNodeVector.to_dataframe = _to_dataframe_method((), (), NETWORK_NODE_COLUMNS)
+SeriesNetworkEdgeVector.to_dataframe = _to_dataframe_method((), (), NETWORK_EDGE_COLUMNS)
+SeriesNetworkResult.to_dataframe = SeriesNetworkEdgeVector.to_dataframe
 
 
 def _index_by_transform(cls):

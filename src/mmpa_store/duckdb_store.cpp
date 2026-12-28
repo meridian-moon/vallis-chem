@@ -253,6 +253,15 @@ void validate_environment_radius(int radius) {
     }
 }
 
+// A query's profiles are the series (or pooled environments) that hold its
+// R-groups, never one named constant, so a constant bound would either be
+// ignored or change what "every series" means for the census; refuse it.
+void validate_query_selection(const SeriesSelection& selection) {
+    if (!selection.constant.empty()) {
+        throw invalid_series_query("selection.constant applies to GetSeries only");
+    }
+}
+
 // Spec 11.1's bounds; the property is checked by require_property_name_id.
 void validate_network_request(const SeriesNetworkRequest& request) {
     // As in FindSimilarSeries: the binding hands the measure over as a plain
@@ -271,6 +280,7 @@ void validate_network_request(const SeriesNetworkRequest& request) {
         throw invalid_series_query("threshold must be finite");
     }
     validate_environment_radius(request.environment_radius);
+    validate_query_selection(request.selection);
     if (request.threads < 1) {
         throw invalid_series_query("threads must be at least 1");
     }
@@ -3501,9 +3511,12 @@ std::vector<MatchedPair> DuckDBStore::GetPairs(const QueryOptions& options) cons
     return apply_pair_scoring(pairs, options.GetScoringOptions());
 }
 
+// By value on purpose: the GIL-releasing Python wrapper works from a snapshot
+// (duckdb_store.h).
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
 std::vector<Series> DuckDBStore::GetSeries(SeriesSelection selection) const {
-    // The member bound, the constant floor, the cut count and the label filter
-    // are applied in SQL; the length test after grouping, so it sees the
+    // The member bound, the constant floor, the cut count, the constant and the
+    // label filter are applied in SQL; the length test after grouping, so it sees the
     // trimmed member list (with include_up_enumerated, a member only guesses
     // realize counts like any other R-group read).
     const std::string sql =
@@ -3519,6 +3532,7 @@ std::vector<Series> DuckDBStore::GetSeries(SeriesSelection selection) const {
         "and (? = 0 or s.constant_num_heavies >= ?) "
         "and (? = 0 or coalesce(rs.num_heavies, 0) <= ?) "
         "and (? or sm.enumeration_label = 'none') "
+        "and (? = '' or c.smiles = ?) "
         "order by c.smiles, s.cut_count, rs.smiles, sm.compound_id";
     duckdb::vector<duckdb::Value> values = {
         duckdb::Value::UINTEGER(selection.cut_count),
@@ -3528,6 +3542,8 @@ std::vector<Series> DuckDBStore::GetSeries(SeriesSelection selection) const {
         duckdb::Value::UINTEGER(selection.max_variable_heavy_atoms),
         duckdb::Value::UINTEGER(selection.max_variable_heavy_atoms),
         duckdb::Value::BOOLEAN(selection.include_up_enumerated),
+        duckdb::Value(selection.constant),
+        duckdb::Value(selection.constant),
     };
     std::unique_ptr<duckdb::QueryResult> result =
         execute_prepared(connection_, sql, std::move(values));
@@ -3600,6 +3616,7 @@ SubstituentRankingResult DuckDBStore::RankNextSubstituents(
         throw invalid_series_query("min_query_length must be at least 2");
     }
     validate_environment_radius(request.environment_radius);
+    validate_query_selection(request.selection);
     const std::uint64_t property_id = require_property_name_id(connection_, request.property_name);
     const bool has_id = request.query_series_id != 0;
     const bool has_explicit =
@@ -3714,6 +3731,7 @@ SeriesSimilarityResult DuckDBStore::FindSimilarSeries(SeriesSimilarityRequest re
         throw invalid_series_query("min_overlap must be at least 2");
     }
     validate_environment_radius(request.environment_radius);
+    validate_query_selection(request.selection);
     const std::uint64_t property_id = require_property_name_id(connection_, request.property_name);
     const bool has_id = request.query_series_id != 0;
     const bool has_explicit =

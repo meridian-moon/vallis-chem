@@ -351,6 +351,16 @@ public:
     /// \throws AnalysisStateError If Analyze() has not succeeded since the last mutation.
     std::vector<Series> GetSeries(bool include_up_enumerated) const;
 
+    /// \brief Return the matched molecular series a selection keeps.
+    ///
+    /// The view is selection.include_up_enumerated's; the bounds apply as
+    /// DuckDBStore::GetSeries applies them, so an analysis and the store it was
+    /// saved to select the same series (ids aside). The selection is taken by
+    /// value, as the store's is, because the Python binding releases the GIL
+    /// for this read and the copy is the snapshot it works from.
+    /// \throws AnalysisStateError If Analyze() has not succeeded since the last mutation.
+    std::vector<Series> GetSeries(SeriesSelection selection) const;
+
     /// \brief Whether this analysis enumerates series: GetSeriesEnumeration().
     bool ProducesSeries() const;
 

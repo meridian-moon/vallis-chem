@@ -571,4 +571,66 @@ TEST(SeriesMemberLabels, StoreSpellingsRoundTripAndRejectAnythingElse) {
     EXPECT_THROW(detail::parse_enumeration_label("guessed"), InvalidQueryError);
 }
 
+TEST(SeriesSelection, ConstantFilter) {
+    Analyzer analyzer;
+    analyzer.AddMolecule("c1ccccc1", "benzene");
+    analyzer.AddMolecule("Oc1ccccc1", "phenol");
+    analyzer.AddMolecule("Cc1ccccc1", "toluene");
+    analyzer.AddMolecule("CCO", "ethanol"); // A second constant for the filter to drop.
+    analyzer.AddMolecule("CCN", "ethylamine");
+    analyzer.Analyze();
+    ASSERT_GT(analyzer.GetSeries().size(), 1U) << "the filter must have something to drop";
+
+    SeriesSelection selection;
+    selection.constant = "[*:1]c1ccccc1";
+    const std::vector<Series> phenyl = analyzer.GetSeries(selection);
+    ASSERT_EQ(phenyl.size(), 1U);
+    EXPECT_EQ(phenyl[0].GetConstantSmiles(), "[*:1]c1ccccc1");
+    std::vector<std::string> external_ids;
+    for (const SeriesMember& member : phenyl[0].GetMembers()) {
+        external_ids.insert(external_ids.end(), member.GetExternalIds().begin(),
+                            member.GetExternalIds().end());
+    }
+    EXPECT_EQ(external_ids, (std::vector<std::string>{"toluene", "phenol", "benzene"}));
+
+    selection.constant = "[*:1]c1ccccn1"; // Matched as spelled, never as a substructure.
+    EXPECT_TRUE(analyzer.GetSeries(selection).empty());
+    // The empty constant, like every other default, keeps everything.
+    EXPECT_EQ(analyzer.GetSeries(SeriesSelection()), analyzer.GetSeries());
+}
+
+TEST(SeriesSelection, BoundsApplyInTheStoreOrder) {
+    MemoryIndex index = MakePhenylIndex();
+    index.AddMolecule(MakeMolecule(4, "CCc1ccccc1", "ethylbenzene"));
+    index.AddFragmentation(MakeFragmentation(4, "[*:1]c1ccccc1", "[*:1]CC"));
+    const std::vector<Series> all = index.GetSeries();
+    ASSERT_EQ(all.size(), 1U);
+    ASSERT_EQ(all[0].Size(), 4U);
+
+    SeriesSelection selection;
+    selection.max_variable_heavy_atoms = 1; // Drops the ethyl member ...
+    std::vector<Series> bounded = detail::select_series(all, selection);
+    ASSERT_EQ(bounded.size(), 1U);
+    EXPECT_EQ(bounded[0].Size(), 3U);
+    selection.min_series_length = 4; // ... before the length test counts the rest.
+    EXPECT_TRUE(detail::select_series(all, selection).empty());
+
+    selection = SeriesSelection();
+    selection.min_constant_heavy_atoms = 6;
+    EXPECT_EQ(detail::select_series(all, selection), all);
+    selection.min_constant_heavy_atoms = 7;
+    EXPECT_TRUE(detail::select_series(all, selection).empty());
+
+    selection = SeriesSelection();
+    selection.cut_count = 2;
+    EXPECT_TRUE(detail::select_series(all, selection).empty());
+    selection.cut_count = 1;
+    EXPECT_EQ(detail::select_series(all, selection), all);
+
+    // 0 and 1 are the same length test, and neither admits an emptied series.
+    selection = SeriesSelection();
+    selection.min_series_length = 0;
+    EXPECT_EQ(detail::select_series(all, selection), all);
+}
+
 } // namespace vallis::chem::mmpa::test

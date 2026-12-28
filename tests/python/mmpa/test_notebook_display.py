@@ -264,3 +264,55 @@ def test_statistics_and_rule_environment_collections_have_repr_html(tmp_path):
     assert "RuleEnvironmentStatisticsCollection" in rows._repr_html_()
     assert "RuleEnvironmentMatchCollection" in repr(matches)
     assert "RuleEnvironmentMatchCollection" in matches._repr_html_()
+
+
+# Moved here from test_series.py by Task 24: they test the series preview, which
+# is _repr_html_ (Task 25), so they wait in this unported file with the others.
+def test_series_query_preview_bounds_materialization():
+    from oemmpa import Analyzer
+
+    # Create a large enough dataset that preview would show only a subset.
+    analyzer = Analyzer()
+    for i in range(10):
+        analyzer.add_molecule(f"{'C' * (i + 1)}c1ccccc1", id=f"mol_{i}")
+    analyzer.analyze()
+
+    query = analyzer.series()
+    all_rows = query.to_dicts()
+    # The phenyl core with 10 different alkyl chains = 10 member rows.
+    assert len(all_rows) >= 10
+
+    # Trigger the HTML preview.
+    html = query._repr_html_()
+    assert isinstance(html, str)
+
+    # The preview limit is 5 rows. Verify not all 10 compound IDs appear.
+    # The preview shows at most 5 rows (with "has more" indicator).
+    mol_ids_in_html = sum(1 for i in range(10) if f"mol_{i}" in html)
+    assert mol_ids_in_html <= 6  # Limit (5) + 1 for "has more" detection.
+    assert mol_ids_in_html < 10  # Not all rows materialized in preview.
+
+
+def test_series_preview_converts_only_the_series_it_shows(monkeypatch):
+    from oemmpa import Analyzer, _oemmpa
+
+    analyzer = Analyzer()
+    for i in range(12):
+        for group in ("C", "O", "N"):
+            analyzer.add_molecule(f"{group}c1ccc({'C' * (i + 1)})cc1", id=f"m{i}-{group}")
+    analyzer.analyze()
+    query = analyzer.series()
+    assert len(query) >= 12
+    converted = []
+    original = _oemmpa.series_row_dicts
+
+    def counting(series):
+        converted.append(len(series))
+        return original(series)
+
+    monkeypatch.setattr(_oemmpa, "series_row_dicts", counting)
+    html = query._repr_html_()
+    assert "SeriesQuery" in html
+    # The preview shows a bounded number of rows, so it must not convert every series.
+    assert sum(converted) < len(query)
+    assert all(count == 1 for count in converted)

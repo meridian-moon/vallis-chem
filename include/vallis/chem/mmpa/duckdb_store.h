@@ -357,7 +357,7 @@ public:
     /// Ordered by constant SMILES then cut count; members by R-group SMILES;
     /// a member's compounds by compound id, with the public ids parallel to
     /// them. Bounds apply in the order Series.h documents: member filter,
-    /// length test, constant floor, cut count. A series with no surviving
+    /// length test, constant floor, cut count and constant. A series with no surviving
     /// members is never returned, even when min_series_length is 0. With
     /// selection.include_up_enumerated the guessed rows are read too and carry
     /// their labels; without it the read returns exactly the observed rows.
@@ -381,7 +381,9 @@ public:
     /// Python wrapper works from a snapshot, as GetSeries does.
     ///
     /// \throws std::invalid_argument With SERIES_QUERY_INVALID_PREFIX for every
-    ///         request-validation failure of spec 7.1.
+    ///         request-validation failure of spec 7.1, and for a non-empty
+    ///         selection.constant, which only GetSeries honours (as for
+    ///         FindSimilarSeries and BuildSeriesNetwork).
     /// \throws StorageError For a database failure.
     SubstituentRankingResult RankNextSubstituents(SubstituentRankingRequest request) const;
 

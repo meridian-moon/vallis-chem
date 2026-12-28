@@ -104,11 +104,12 @@ private:
 
 /// \brief Query-time bounds on stored series; 0 means unbounded.
 ///
-/// Applied by ``DuckDBStore::GetSeries`` in this order: the member filter
-/// (``max_variable_heavy_atoms`` removes members over the bound), then the
-/// length test on the remaining members, then the constant floor, then the
-/// cut count. Declared here rather than with the query records because the
-/// stored-series read needs it before any query exists.
+/// Applied by ``DuckDBStore::GetSeries`` and ``Analyzer::GetSeries`` in this
+/// order: the member filter (``max_variable_heavy_atoms`` removes members over
+/// the bound), then the length test on the remaining members, then the
+/// constant floor, then the cut count and the constant. Declared here rather
+/// than with the query records because the stored-series read needs it before
+/// any query exists.
 ///
 /// A series with no surviving members (because the member filter removed them
 /// all) is never returned, even when ``min_series_length`` is 0. For the
@@ -127,9 +128,21 @@ struct SeriesSelection {
     /// BuildSeriesNetwork), so one selection means the same rows on every
     /// surface (seams spec 5.4).
     bool include_up_enumerated = false;
+    /// Keep only the series under this exact constant SMILES; empty keeps every
+    /// constant. Compared as spelled, so pass the constant as a series reports
+    /// it. The series reads honour it; the series queries reject a non-empty
+    /// value, because a query's profiles are not selected by constant.
+    std::string constant;
 };
 
 namespace detail {
+
+/// \brief Apply a selection to in-memory series, as ``DuckDBStore::GetSeries``
+/// applies it to stored ones.
+///
+/// The ``include_up_enumerated`` choice is the caller's: it picks the view the
+/// series come from.
+std::vector<Series> select_series(std::vector<Series> series, const SeriesSelection& selection);
 
 /// \brief The store's spelling of an enumeration label.
 ///

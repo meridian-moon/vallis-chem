@@ -28,7 +28,7 @@ C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ConfigureFragmentation	mmpa::Analyzer::C
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetMethodName	mmpa::Analyzer::GetMethodName	renamed	
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetPairs	mmpa::Analyzer::GetPairs	renamed	
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetRingPerceptionPolicy	mmpa::Analyzer::GetRingPerceptionPolicy	renamed	
-C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetSeries	mmpa::Analyzer::GetSeries	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetSeries	mmpa::Analyzer::GetSeries	renamed	an added GetSeries(SeriesSelection) overload applies the selection in memory, in the order DuckDBStore::GetSeries applies it
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetSeriesEnumeration	mmpa::Analyzer::GetSeriesEnumeration	renamed	
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetStrippedNames	mmpa::Analyzer::GetStrippedNames	renamed	takes the external ID, not the internal ID
 C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetTransforms	mmpa::Analyzer::GetTransforms	renamed	
@@ -488,7 +488,7 @@ C++	oemmpa/Series.h	OEMMPA::SeriesMember::HasBaselineCompound	mmpa::SeriesMember
 C++	oemmpa/Series.h	OEMMPA::SeriesMember::operator!=	mmpa::SeriesMember::operator!=	renamed	
 C++	oemmpa/Series.h	OEMMPA::SeriesMember::operator==	mmpa::SeriesMember::operator==	renamed	
 C++	oemmpa/Series.h	OEMMPA::SeriesMember::SeriesMember	mmpa::SeriesMember::SeriesMember	renamed	
-C++	oemmpa/Series.h	OEMMPA::SeriesSelection	mmpa::SeriesSelection	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesSelection	mmpa::SeriesSelection	renamed	gains a constant member (empty means any constant) that GetSeries honours; RankNextSubstituents, FindSimilarSeries and BuildSeriesNetwork reject a non-empty constant
 C++	oemmpa/Series.h	OEMMPA::SeriesSelection::cut_count	mmpa::SeriesSelection::cut_count	renamed	
 C++	oemmpa/Series.h	OEMMPA::SeriesSelection::include_up_enumerated	mmpa::SeriesSelection::include_up_enumerated	renamed	
 C++	oemmpa/Series.h	OEMMPA::SeriesSelection::max_variable_heavy_atoms	mmpa::SeriesSelection::max_variable_heavy_atoms	renamed	
@@ -673,7 +673,7 @@ Python	oemmpa	oemmpa.AnalysisResult.opportunities	vallis.chem.mmpa.Analyzer.find
 Python	oemmpa	oemmpa.AnalysisResult.pairs	vallis.chem.mmpa.Analyzer.query_pairs	replaced	method returning PairQuery
 Python	oemmpa	oemmpa.AnalysisResult.property_names	vallis.chem.mmpa.Analyzer.get_property_names	replaced	method, not attribute; sorted, and lists only properties that have values, where oemmpa gave the requested columns in caller order
 Python	oemmpa	oemmpa.AnalysisResult.save	vallis.chem.mmpa.Analyzer.save	renamed	%pythoncode: opens a DuckDBStore and calls save_analyzer
-Python	oemmpa	oemmpa.AnalysisResult.series	vallis.chem.mmpa.Analyzer.get_series	replaced	takes a SeriesSelection; returns SeriesList
+Python	oemmpa	oemmpa.AnalysisResult.series	vallis.chem.mmpa.Analyzer.get_series	replaced	takes a SeriesSelection; returns SeriesList; a selection that is not a SeriesSelection raises TypeError
 Python	oemmpa	oemmpa.AnalysisResult.summary	vallis.chem.mmpa.Analyzer.get_summary	replaced	returns AnalysisSummary with to_dict()
 Python	oemmpa	oemmpa.AnalysisResult.transforms	vallis.chem.mmpa.Analyzer.query_transforms	replaced	method returning TransformQuery; takes objective=
 Python	oemmpa	oemmpa.AnalyticKramerModel		removed	the model= hook had one implementation; annotate_kramer_statistics computes it in C++
@@ -696,7 +696,7 @@ Python	oemmpa	oemmpa.Analyzer.method	vallis.chem.mmpa.Analyzer.get_method_name	r
 Python	oemmpa	oemmpa.Analyzer.pairs	vallis.chem.mmpa.Analyzer.get_pairs	replaced	returns MatchedPairList
 Python	oemmpa	oemmpa.Analyzer.produces_series	vallis.chem.mmpa.Analyzer.produces_series	renamed	method, not property
 Python	oemmpa	oemmpa.Analyzer.raw		removed	the Analyzer is the SWIG class
-Python	oemmpa	oemmpa.Analyzer.series	vallis.chem.mmpa.Analyzer.get_series	replaced	returns SeriesList
+Python	oemmpa	oemmpa.Analyzer.series	vallis.chem.mmpa.Analyzer.get_series	replaced	takes a SeriesSelection (include_up_enumerated is its field) and returns SeriesList; a selection that is not a SeriesSelection raises TypeError
 Python	oemmpa	oemmpa.Analyzer.set_fragmentation_max_up_enumerations	vallis.chem.mmpa.Analyzer.configure_fragmentation	replaced	pass max_up_enumerations=
 Python	oemmpa	oemmpa.Analyzer.set_ring_perception_policy	vallis.chem.mmpa.Analyzer.set_ring_perception_policy	renamed	
 Python	oemmpa	oemmpa.Analyzer.set_series_enumeration	vallis.chem.mmpa.Analyzer.set_series_enumeration	renamed	
@@ -730,7 +730,7 @@ Python	oemmpa	oemmpa.DuckDBStore.row_count	vallis.chem.mmpa.DuckDBStore.get_row_
 Python	oemmpa	oemmpa.DuckDBStore.rule_environment_statistics	vallis.chem.mmpa.DuckDBStore.get_rule_environment_statistics	replaced	returns RuleEnvironmentStatisticsList; Kramer keywords kept, model= gone
 Python	oemmpa	oemmpa.DuckDBStore.rule_environment_statistics_count	vallis.chem.mmpa.DuckDBStore.get_rule_environment_statistics_count	renamed	
 Python	oemmpa	oemmpa.DuckDBStore.save_analyzer	vallis.chem.mmpa.DuckDBStore.save_analyzer	replaced	C++ DuckDBStore::SaveAnalyzer; takes the SWIG Analyzer; %pythoncode keeps oemmpa's index_mode, query_options and variable-fragment keywords and returns self; a refused save (series into a store that holds rows, or a different series source) raises StorageError, where oemmpa raised RuntimeError
-Python	oemmpa	oemmpa.DuckDBStore.series	vallis.chem.mmpa.DuckDBStore.get_series	replaced	takes a SeriesSelection; returns SeriesList
+Python	oemmpa	oemmpa.DuckDBStore.series	vallis.chem.mmpa.DuckDBStore.get_series	replaced	takes a SeriesSelection; returns SeriesList; a selection that is not a SeriesSelection raises TypeError
 Python	oemmpa	oemmpa.DuckDBStore.series_count	vallis.chem.mmpa.DuckDBStore.get_series_count	renamed	
 Python	oemmpa	oemmpa.DuckDBStore.series_count_refresh_seconds	vallis.chem.mmpa.DuckDBStore.get_last_series_count_refresh_seconds	renamed	
 Python	oemmpa	oemmpa.DuckDBStore.series_network	vallis.chem.mmpa.DuckDBStore.build_series_network	replaced	takes a SeriesNetworkRequest; mmpa.series_network keeps the keywords
@@ -972,39 +972,39 @@ Python	oemmpa	oemmpa.Selection.to_rule_selection_options		removed	Selection and 
 Python	oemmpa	oemmpa.Selection.variable_smarts	vallis.chem.mmpa.RuleSelection.variable_smarts	renamed	
 Python	oemmpa	oemmpa.Selection.where	vallis.chem.mmpa.RuleSelection.where	renamed	
 Python	oemmpa	oemmpa.series_network	vallis.chem.mmpa.series_network	renamed	returns SeriesNetworkResult
-Python	oemmpa	oemmpa.SeriesNetworkCollection	vallis.chem.mmpa.SeriesNetworkResult	replaced	SWIG struct with edges and nodes; measure, top and threshold stay on the request
+Python	oemmpa	oemmpa.SeriesNetworkCollection	vallis.chem.mmpa.SeriesNetworkResult	replaced	SWIG struct with edges and nodes; measure, top and threshold stay on the request; no len, iteration or indexing of its own: those are on edges
 Python	oemmpa	oemmpa.SeriesNetworkCollection.environment_radius	vallis.chem.mmpa.SeriesNetworkResult.environment_radius	replaced	-1, not None, for stored series
 Python	oemmpa	oemmpa.SeriesNetworkCollection.from_raw		removed	the result is the SWIG struct
 Python	oemmpa	oemmpa.SeriesNetworkCollection.measure	vallis.chem.mmpa.SeriesNetworkRequest.measure	replaced	read from the request
-Python	oemmpa	oemmpa.SeriesNetworkCollection.nodes	vallis.chem.mmpa.SeriesNetworkResult.nodes	renamed	
+Python	oemmpa	oemmpa.SeriesNetworkCollection.nodes	vallis.chem.mmpa.SeriesNetworkResult.nodes	renamed	a SeriesNetworkNodeVector
 Python	oemmpa	oemmpa.SeriesNetworkCollection.threshold	vallis.chem.mmpa.SeriesNetworkRequest.threshold	replaced	read from the request; has_threshold says whether set
 Python	oemmpa	oemmpa.SeriesNetworkCollection.to_dataframe	vallis.chem.mmpa.SeriesNetworkResult.to_dataframe	renamed	through __arrow_c_stream__
 Python	oemmpa	oemmpa.SeriesNetworkCollection.to_dicts	vallis.chem.mmpa.SeriesNetworkResult.to_dicts	renamed	
 Python	oemmpa	oemmpa.SeriesNetworkCollection.top	vallis.chem.mmpa.SeriesNetworkRequest.top	replaced	read from the request
 Python	oemmpa	oemmpa.SeriesQuery	vallis.chem.mmpa.SeriesList	replaced	SWIG vector of Series; filter() becomes SeriesSelection fields
-Python	oemmpa	oemmpa.SeriesQuery.filter	vallis.chem.mmpa.SeriesSelection	replaced	pass constant, cut_count and min_series_length to get_series
+Python	oemmpa	oemmpa.SeriesQuery.filter	vallis.chem.mmpa.SeriesSelection	replaced	pass constant, cut_count and min_series_length to get_series; the selection is applied before the series are read, and cut_count=0 means any cut count, where oemmpa's filter(cut_count=0) kept none
 Python	oemmpa	oemmpa.SeriesQuery.to_dataframe	vallis.chem.mmpa.SeriesList.to_dataframe	renamed	through __arrow_c_stream__
 Python	oemmpa	oemmpa.SeriesQuery.to_dicts	vallis.chem.mmpa.SeriesList.to_dicts	renamed	
-Python	oemmpa	oemmpa.SeriesSelectionOptions	vallis.chem.mmpa.SeriesSelection	replaced	the SWIG struct its to_raw() built, constructed by keyword
+Python	oemmpa	oemmpa.SeriesSelectionOptions	vallis.chem.mmpa.SeriesSelection	replaced	the SWIG struct its to_raw() built, constructed by keyword with oemmpa's validation; adds constant (None or empty means any), which the three series queries reject with ValueError
 Python	oemmpa	oemmpa.SeriesSelectionOptions.cut_count	vallis.chem.mmpa.SeriesSelection.cut_count	renamed	
 Python	oemmpa	oemmpa.SeriesSelectionOptions.include_up_enumerated	vallis.chem.mmpa.SeriesSelection.include_up_enumerated	renamed	
 Python	oemmpa	oemmpa.SeriesSelectionOptions.max_variable_heavy_atoms	vallis.chem.mmpa.SeriesSelection.max_variable_heavy_atoms	renamed	
 Python	oemmpa	oemmpa.SeriesSelectionOptions.min_constant_heavy_atoms	vallis.chem.mmpa.SeriesSelection.min_constant_heavy_atoms	renamed	
 Python	oemmpa	oemmpa.SeriesSelectionOptions.min_series_length	vallis.chem.mmpa.SeriesSelection.min_series_length	renamed	
 Python	oemmpa	oemmpa.SeriesSelectionOptions.to_raw		removed	it is the SWIG struct
-Python	oemmpa	oemmpa.SeriesSimilarityCollection	vallis.chem.mmpa.SeriesSimilarityResult	replaced	SWIG struct with matches, query_size and evidence
+Python	oemmpa	oemmpa.SeriesSimilarityCollection	vallis.chem.mmpa.SeriesSimilarityResult	replaced	SWIG struct with matches, query_size and evidence; no len, iteration or indexing of its own: those are on matches
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.environment_radius	vallis.chem.mmpa.SeriesSimilarityResult.environment_radius	replaced	-1, not None, for stored series
-Python	oemmpa	oemmpa.SeriesSimilarityCollection.evidence	vallis.chem.mmpa.SeriesSimilarityResult.evidence	renamed	a SeriesSimilarityEvidence vector
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.evidence	vallis.chem.mmpa.SeriesSimilarityResult.evidence	renamed	a SeriesSimilarityEvidenceVector, not oemmpa's SimilarityEvidenceCollection: no filter(series_id); filter its rows with a comprehension
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.filter	vallis.chem.mmpa.SeriesSimilarityResult.filter	renamed	%extend
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.from_raw		removed	the result is the SWIG struct
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.query_size	vallis.chem.mmpa.SeriesSimilarityResult.query_size	renamed	
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.to_dataframe	vallis.chem.mmpa.SeriesSimilarityResult.to_dataframe	renamed	through __arrow_c_stream__
 Python	oemmpa	oemmpa.SeriesSimilarityCollection.to_dicts	vallis.chem.mmpa.SeriesSimilarityResult.to_dicts	renamed	
-Python	oemmpa	oemmpa.SeriesSimilarityCollection.top	vallis.chem.mmpa.SeriesSimilarityResult.top	renamed	%extend
-Python	oemmpa	oemmpa.SubstituentRankingCollection	vallis.chem.mmpa.SubstituentRankingResult	replaced	SWIG struct with candidates, query_used, dropped and evidence
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.top	vallis.chem.mmpa.SeriesSimilarityResult.top	renamed	%extend; the returned result carries a copy of the evidence rather than sharing it
+Python	oemmpa	oemmpa.SubstituentRankingCollection	vallis.chem.mmpa.SubstituentRankingResult	replaced	SWIG struct with candidates, query_used, dropped and evidence; no len, iteration or indexing of its own: those are on candidates
 Python	oemmpa	oemmpa.SubstituentRankingCollection.dropped	vallis.chem.mmpa.SubstituentRankingResult.dropped	renamed	
 Python	oemmpa	oemmpa.SubstituentRankingCollection.environment_radius	vallis.chem.mmpa.SubstituentRankingResult.environment_radius	replaced	-1, not None, for stored series
-Python	oemmpa	oemmpa.SubstituentRankingCollection.evidence	vallis.chem.mmpa.SubstituentRankingResult.evidence	renamed	a SubstituentRankingEvidence vector
+Python	oemmpa	oemmpa.SubstituentRankingCollection.evidence	vallis.chem.mmpa.SubstituentRankingResult.evidence	renamed	a SubstituentRankingEvidenceVector, not oemmpa's RankingEvidenceCollection: no filter(series_id, role); filter its rows with a comprehension
 Python	oemmpa	oemmpa.SubstituentRankingCollection.filter	vallis.chem.mmpa.SubstituentRankingResult.filter	renamed	%extend
 Python	oemmpa	oemmpa.SubstituentRankingCollection.from_raw		removed	the result is the SWIG struct
 Python	oemmpa	oemmpa.SubstituentRankingCollection.matched_series	vallis.chem.mmpa.SubstituentRankingResult.matched_series	renamed	

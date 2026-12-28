@@ -26,10 +26,6 @@ tests/python/mmpa/test_parity_upstream_audit.py
 tests/python/mmpa/test_rdkit_comparison.py
 tests/python/mmpa/test_report_html.py
 tests/python/mmpa/test_ring_perception_policy.py
-tests/python/mmpa/test_series.py
-tests/python/mmpa/test_series_bindings.py
-tests/python/mmpa/test_series_oracle.py
-tests/python/mmpa/test_series_queries.py
 tests/python/mmpa/test_series_queries_benchmark.py
 tests/python/mmpa/test_stage_benchmark.py
 tests/python/mmpa/test_stereo_parity.py

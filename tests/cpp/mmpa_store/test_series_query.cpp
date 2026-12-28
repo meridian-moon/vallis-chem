@@ -2258,6 +2258,37 @@ TEST(SeriesNetworkStore, RequestContractRejectsEveryBound) {
     std::filesystem::remove(fixture.path);
 }
 
+// SeriesSelection::constant narrows GetSeries only: a query matches its R-groups
+// against every profile, so each query refuses the bound rather than ignore it.
+TEST(SeriesQuerySelection, EveryQueryRejectsAConstant) {
+    const SimilarityStore fixture = MakeSimilarityStore();
+    DuckDBStore store(fixture.path.string());
+    const std::string expected =
+        std::string(SERIES_QUERY_INVALID_PREFIX) + "selection.constant applies to GetSeries only";
+
+    SubstituentRankingRequest ranking = HigherQuery();
+    EXPECT_NO_THROW(store.RankNextSubstituents(ranking));
+    ranking.selection.constant = "[*:1]c1ccc(C)cc1";
+    EXPECT_EQ(RejectionMessage(store, ranking), expected);
+
+    SeriesSimilarityRequest similarity = SimilarityQuery();
+    EXPECT_NO_THROW(store.FindSimilarSeries(similarity));
+    similarity.selection.constant = "[*:1]c1ccc(C)cc1";
+    try {
+        store.FindSimilarSeries(similarity);
+        ADD_FAILURE() << "expected the request to be rejected";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_EQ(error.what(), expected);
+    }
+
+    SeriesNetworkRequest network;
+    network.property_name = "act";
+    EXPECT_NO_THROW(store.BuildSeriesNetwork(network));
+    network.selection.constant = "[*:1]c1ccc(C)cc1";
+    EXPECT_EQ(NetworkRejection(store, network), expected);
+    std::filesystem::remove(fixture.path);
+}
+
 TEST(SeriesNetworkStore, SeriesModeEdgesAreTheUnionOfSimilaritySelections) {
     const PooledStore fixture = MakePooledStore();
     DuckDBStore store(fixture.path.string());

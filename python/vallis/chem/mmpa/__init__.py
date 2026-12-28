@@ -88,6 +88,11 @@ from vallis.chem.mmpa._rgroup import (
     rgroup_smiles_to_smarts,
     rgroups_to_recursive_smarts,
 )
+from vallis.chem.mmpa._series import (
+    find_similar_series,
+    rank_next_substituents,
+    series_network,
+)
 
 # oemmpa's alias. It shadows the builtin within this module only.
 open = open_store

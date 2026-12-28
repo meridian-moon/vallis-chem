@@ -557,6 +557,13 @@ std::vector<Series> Analyzer::GetSeries(bool include_up_enumerated) const {
     return method_->GetSeries(include_up_enumerated);
 }
 
+// By value on purpose: the GIL-releasing Python wrapper works from a snapshot
+// (analyzer.h).
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
+std::vector<Series> Analyzer::GetSeries(SeriesSelection selection) const {
+    return detail::select_series(GetSeries(selection.include_up_enumerated), selection);
+}
+
 bool Analyzer::ProducesSeries() const { return GetSeriesEnumeration(); }
 
 void Analyzer::SetSeriesEnumeration(bool enabled) {

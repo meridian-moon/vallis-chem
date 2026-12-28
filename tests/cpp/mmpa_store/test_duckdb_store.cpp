@@ -4350,6 +4350,67 @@ TEST(DuckDBStoreSeriesRead, SeriesWithNoSurvivingMembersAreOmittedEvenWhenMinLen
         << "Hydroxyl series with 0 survivors is absent at min_series_length=2";
 }
 
+TEST(DuckDBStoreSeriesRead, ConstantSelectsOneSeriesAsSpelled) {
+    Analyzer analyzer = MakePhenylAnalyzer();
+    analyzer.AddMolecule("CCO", "ethanol"); // A second constant for the filter to drop.
+    analyzer.AddMolecule("CCN", "ethylamine");
+    analyzer.Analyze();
+    DuckDBStore store;
+    store.SaveAnalyzer(analyzer);
+    ASSERT_GT(store.GetSeries().size(), 1U) << "the filter must have something to drop";
+
+    SeriesSelection selection;
+    selection.constant = "[*:1]c1ccccc1";
+    const std::vector<Series> phenyl = store.GetSeries(selection);
+    ASSERT_EQ(phenyl.size(), 1U);
+    EXPECT_EQ(phenyl[0].GetConstantSmiles(), "[*:1]c1ccccc1");
+    EXPECT_EQ(phenyl[0].Size(), 3U);
+
+    selection.constant = "c1ccccc1[*:1]"; // Not the stored spelling.
+    EXPECT_TRUE(store.GetSeries(selection).empty());
+}
+
+// The analyzer applies a selection in memory and the store in SQL; both must
+// keep the same series, so a selection means one thing before and after a save.
+TEST(DuckDBStoreSeriesRead, AnalyzerAndStoreSelectTheSameSeries) {
+    const auto strip_ids = [](const std::vector<Series>& series) {
+        std::vector<Series> stripped;
+        stripped.reserve(series.size());
+        for (const Series& entry : series) {
+            stripped.emplace_back(0, entry.GetConstantSmiles(), entry.GetCutCount(),
+                                  entry.GetConstantHeavyAtomCount(), entry.GetMembers());
+        }
+        return stripped;
+    };
+    const auto check = [&](const Analyzer& analyzer) {
+        DuckDBStore store;
+        store.SaveAnalyzer(analyzer);
+        const std::vector<Series> every = analyzer.GetSeries();
+        ASSERT_FALSE(every.empty());
+
+        std::vector<SeriesSelection> selections(7);
+        selections[1].min_series_length = 0;
+        selections[2].min_series_length = 3;
+        selections[3].max_variable_heavy_atoms = 1;
+        selections[4].min_constant_heavy_atoms = 6;
+        selections[5].cut_count = 1;
+        selections[6].constant = every.back().GetConstantSmiles();
+        for (bool include_up_enumerated : {false, true}) {
+            for (SeriesSelection selection : selections) {
+                selection.include_up_enumerated = include_up_enumerated;
+                EXPECT_EQ(strip_ids(store.GetSeries(selection)), analyzer.GetSeries(selection))
+                    << "min_series_length=" << selection.min_series_length
+                    << " max_variable_heavy_atoms=" << selection.max_variable_heavy_atoms
+                    << " min_constant_heavy_atoms=" << selection.min_constant_heavy_atoms
+                    << " cut_count=" << selection.cut_count << " constant=" << selection.constant
+                    << " include_up_enumerated=" << include_up_enumerated;
+            }
+        }
+    };
+    check(MakePhenylAnalyzer());
+    check(MakeCreatedStereocentreAnalyzer());
+}
+
 TEST(DuckDBStoreSeriesRead, RoundTripPreservesMultiCutAndDuplicateStructureSeries) {
     // Build an analyzer with duplicate-structure compound ("phenol-dup")
     // and multi-cut molecules (diphenylmethane, diphenylethane, diphenyl ether).

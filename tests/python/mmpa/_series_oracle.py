@@ -1,10 +1,10 @@
 """Brute-force oracle for the series queries.
 
 Everything is recomputed with plain Python from the store's own reads: the
-series with their members and compounds (``store.series``), one property value
+series with their members and compounds (``store.get_series``), one property value
 per compound (``store.get_molecule_property``) and, for pooling, each
 constant's environment fingerprint from the function the save itself uses
-(``ComputeConstantEnvironmentFingerprints``), keyed to the stored ids read with
+(``compute_constant_environment_fingerprints``), keyed to the stored ids read with
 the ``duckdb`` package. Nothing here shares SQL with the store's query methods.
 Checks whose answer turns on exact ties (the network's top-k, pooled
 similarity) pass :data:`BINDING_MEASURES`, the store's own arithmetic through
@@ -20,7 +20,7 @@ import math
 from itertools import pairwise
 from statistics import median
 
-from oemmpa import SeriesSelectionOptions, _oemmpa
+from vallis.chem import _mmpa, mmpa
 
 
 def average_ranks(values):
@@ -56,13 +56,13 @@ def centred_rmsd(x, y):
 
 def binding_spearman(x, y):
     """Spearman through the binding (the store's arithmetic); ``None`` when undefined."""
-    result = _oemmpa.spearman_correlation(list(x), list(y))
+    result = _mmpa.spearman_correlation(list(x), list(y))
     return float(result.rho) if result.defined else None
 
 
 def binding_centred_rmsd(x, y):
     """Centred RMSD through the binding (the store's arithmetic)."""
-    return float(_oemmpa.centred_rmsd(list(x), list(y)))
+    return float(_mmpa.centred_rmsd(list(x), list(y)))
 
 
 PYTHON_MEASURES = (spearman, centred_rmsd)
@@ -72,8 +72,8 @@ BINDING_MEASURES = (binding_spearman, binding_centred_rmsd)
 def fingerprint_ids(database_path):
     """Map every stored environment fingerprint to its id.
 
-    Read with the ``duckdb`` package (a test-time dependency), so no OEMMPA
-    handle may hold the file while it runs.
+    Read with the ``duckdb`` package (a test-time dependency), so no
+    :class:`vallis.chem.mmpa.DuckDBStore` may hold the file while it runs.
 
     :param database_path: Store file.
     :returns: ``{(smarts, pseudosmiles, parent_smarts): id}``.
@@ -83,31 +83,53 @@ def fingerprint_ids(database_path):
     connection = duckdb.connect(str(database_path), read_only=True)
     try:
         rows = connection.execute(
-            "select smarts, pseudosmiles, parent_smarts, id from environment_fingerprint").fetchall()
+            "select smarts, pseudosmiles, parent_smarts, id from environment_fingerprint"
+        ).fetchall()
     finally:
         connection.close()
-    return {(smarts, pseudo, parent): int(identifier) for smarts, pseudo, parent, identifier in rows}
+    return {
+        (smarts, pseudo, parent): int(identifier) for smarts, pseudo, parent, identifier in rows
+    }
 
 
 def environment_key(constant, radius):
-    """Return the ``(smarts, pseudosmiles, parent_smarts)`` of a constant's fingerprint at ``radius``."""
-    fingerprint = _oemmpa.ComputeConstantEnvironmentFingerprints(constant, radius, radius)[0]
-    return (str(fingerprint.GetSmarts()), str(fingerprint.GetPseudoSmiles()), str(fingerprint.GetParentSmarts()))
+    """Return the ``(smarts, pseudosmiles, parent_smarts)`` of a constant's fingerprint.
+
+    :param constant: Constant SMILES.
+    :param radius: Fingerprint radius.
+    """
+    fingerprint = _mmpa.compute_constant_environment_fingerprints(constant, radius, radius)[0]
+    return (
+        fingerprint.get_smarts(),
+        fingerprint.get_pseudo_smiles(),
+        fingerprint.get_parent_smarts(),
+    )
 
 
 def _ordered(rows, measure):
     """Sort similarity rows in the store's order: the measure, then overlap, then profile id."""
     if measure == "spearman":
-        rows.sort(key=lambda row: (row["spearman"] is None, -(row["spearman"] or 0.0), -row["overlap"],
-                                   row["profile_id"]))
+        rows.sort(
+            key=lambda row: (
+                row["spearman"] is None,
+                -(row["spearman"] or 0.0),
+                -row["overlap"],
+                row["profile_id"],
+            )
+        )
     else:
         # The store orders an overflowed (NaN) centred RMSD last, then breaks ties by
         # overlap and profile id like any other row. NaN never compares equal, so it
         # is replaced by 0.0 in the second key element: the flag in the first element
         # already separates the NaN rows, and the tie-breaks must still reach them.
-        rows.sort(key=lambda row: (math.isnan(row["centred_rmsd"]),
-                                   0.0 if math.isnan(row["centred_rmsd"]) else row["centred_rmsd"],
-                                   -row["overlap"], row["profile_id"]))
+        rows.sort(
+            key=lambda row: (
+                math.isnan(row["centred_rmsd"]),
+                0.0 if math.isnan(row["centred_rmsd"]) else row["centred_rmsd"],
+                -row["overlap"],
+                row["profile_id"],
+            )
+        )
     return rows
 
 
@@ -119,10 +141,10 @@ class SeriesOracle:
     """
 
     def __init__(self, series, values, *, environment_radius=None, fingerprint_ids=None):
-        self.series = series          # series_id -> {constant, cut_count, constant_heavies, members}
-        self.values = values          # molecule id -> finite value
+        self.series = series  # series_id -> {constant, cut_count, constant_heavies, members}
+        self.values = values  # molecule id -> finite value
         self.environment_radius = environment_radius
-        self._pooled_identity = {}    # series_id -> (fingerprint id, SMARTS) at the radius
+        self._pooled_identity = {}  # series_id -> (fingerprint id, SMARTS) at the radius
         if environment_radius is not None:
             for series_id, row in series.items():
                 key = environment_key(row["constant"], environment_radius)
@@ -140,11 +162,18 @@ class SeriesOracle:
         self._census = None
 
     @classmethod
-    def from_store(cls, store, property_name, *, include_up_enumerated=False, environment_radius=None,
-                   fingerprint_ids=None):
+    def from_store(
+        cls,
+        store,
+        property_name,
+        *,
+        include_up_enumerated=False,
+        environment_radius=None,
+        fingerprint_ids=None,
+    ):
         """Read the series (the guessed rows too when asked) and every member compound's value.
 
-        :param store: Open :class:`oemmpa.DuckDBStore`.
+        :param store: Open :class:`vallis.chem.mmpa.DuckDBStore`.
         :param property_name: Property the queries use.
         :param include_up_enumerated: Read the guessed rows, as the queries do with the flag.
         :param environment_radius: Pool by fingerprint at this radius, or ``None`` for series mode.
@@ -154,36 +183,47 @@ class SeriesOracle:
         """
         if environment_radius is not None and fingerprint_ids is None:
             raise ValueError("a pooled oracle needs the stored fingerprint ids")
-        selection = SeriesSelectionOptions(min_series_length=0, include_up_enumerated=include_up_enumerated)
+        selection = mmpa.SeriesSelection(
+            min_series_length=0, include_up_enumerated=include_up_enumerated
+        )
         series = {}
         values = {}
-        for entry in store.series(selection):
+        for entry in store.get_series(selection):
             members = {}
-            for member in entry.GetMembers():
+            for member in entry.get_members():
                 ids = []
-                for molecule_id in member.GetMoleculeIds():
+                for molecule_id in member.get_molecule_ids():
                     identifier = int(molecule_id)
                     if identifier not in values:
                         try:
-                            values[identifier] = store.get_molecule_property(identifier, property_name)
-                        except RuntimeError:
+                            values[identifier] = store.get_molecule_property(
+                                identifier, property_name
+                            )
+                        except mmpa.StorageError:
                             values[identifier] = math.nan
                     ids.append(identifier)
-                members[str(member.GetVariableSmiles())] = (int(member.GetHeavyAtomCount()), frozenset(ids))
-            series[int(entry.GetSeriesId())] = {
-                "constant": str(entry.GetConstantSmiles()),
-                "cut_count": int(entry.GetCutCount()),
-                "constant_heavies": int(entry.GetConstantHeavyAtomCount()),
+                members[member.get_variable_smiles()] = (
+                    member.get_heavy_atom_count(),
+                    frozenset(ids),
+                )
+            series[entry.get_series_id()] = {
+                "constant": entry.get_constant_smiles(),
+                "cut_count": entry.get_cut_count(),
+                "constant_heavies": entry.get_constant_heavy_atom_count(),
                 "members": members,
             }
         finite = {identifier: value for identifier, value in values.items() if math.isfinite(value)}
-        return cls(series, finite, environment_radius=environment_radius, fingerprint_ids=fingerprint_ids)
+        return cls(
+            series, finite, environment_radius=environment_radius, fingerprint_ids=fingerprint_ids
+        )
 
     def _medians(self, members):
         """Return each valued R-group's median over its distinct compounds with a finite value."""
         medians = {}
         for rgroup, (_, ids) in members.items():
-            observed = [self.values[identifier] for identifier in sorted(ids) if identifier in self.values]
+            observed = [
+                self.values[identifier] for identifier in sorted(ids) if identifier in self.values
+            ]
             if observed:
                 medians[rgroup] = median(observed)
         return medians
@@ -198,7 +238,7 @@ class SeriesOracle:
         compounds of all those series) and ``heavies``. ``census`` drops the
         constant floor, as the shortening's posting count does.
         """
-        selection = selection or SeriesSelectionOptions()
+        selection = selection or mmpa.SeriesSelection()
         floor = 0 if census else selection.min_constant_heavy_atoms
         merged = {}
         for series_id in sorted(self.series):
@@ -209,7 +249,9 @@ class SeriesOracle:
                 profile_id, label = series_id, row["constant"]
             else:
                 profile_id, label = self._pooled_identity[series_id]
-            profile = merged.setdefault((row["cut_count"], profile_id), {"label": label, "series": [], "members": {}})
+            profile = merged.setdefault(
+                (row["cut_count"], profile_id), {"label": label, "series": [], "members": {}}
+            )
             profile["series"].append(series_id)
             for rgroup, (heavies, ids) in row["members"].items():
                 known = profile["members"].get(rgroup, (heavies, frozenset()))
@@ -232,15 +274,22 @@ class SeriesOracle:
 
     @staticmethod
     def _surviving(entry, selection, exempt=()):
-        """Valued R-groups left after the member filter (spec 7.5 applies it before the length test)."""
+        """Valued R-groups left after the member filter.
+
+        Spec 7.5 applies the filter before the length test.
+        """
         bound = selection.max_variable_heavy_atoms
         return {
-            rgroup: value for rgroup, value in entry["values"].items()
+            rgroup: value
+            for rgroup, value in entry["values"].items()
             if not bound or entry["heavies"][rgroup] <= bound or rgroup in exempt
         }
 
     def _eligible(self, cut_count, selection, exempt=()):
-        """Yield ``(profile_id, profile, surviving_values)`` for the profiles that pass every bound but the match."""
+        """Yield ``(profile_id, profile, surviving_values)`` of every profile in bounds.
+
+        Every bound but the match itself is applied.
+        """
         for (profile_cut, profile_id), profile in sorted(self.profiles(selection).items()):
             if profile_cut != cut_count:
                 continue
@@ -249,14 +298,25 @@ class SeriesOracle:
                 continue
             yield profile_id, profile, surviving
 
-    def rank(self, query, direction, *, support_ladder=(20, 10, 5), shorten=True, min_query_length=3,
-             selection=None, cut_count=1):
-        """Rank like spec 7.3. ``query`` is a list of ``(rgroup, value)``; ``direction`` is 'higher' or 'lower'.
+    def rank(
+        self,
+        query,
+        direction,
+        *,
+        support_ladder=(20, 10, 5),
+        shorten=True,
+        min_query_length=3,
+        selection=None,
+        cut_count=1,
+    ):
+        """Rank like spec 7.3.
+
+        ``query`` is a list of ``(rgroup, value)``; ``direction`` is 'higher' or 'lower'.
 
         ``matched_profile_ids`` lists the profiles that matched: the environment
         fingerprint ids when pooled, the series ids otherwise.
         """
-        selection = selection or SeriesSelectionOptions()
+        selection = selection or mmpa.SeriesSelection()
         better = (lambda a, b: a > b) if direction == "higher" else (lambda a, b: a < b)
         members = sorted(query, key=lambda item: item[1], reverse=(direction == "higher"))
         # Spec 7.3 excludes the ORIGINAL query from the candidates, for id-based
@@ -268,7 +328,9 @@ class SeriesOracle:
         while True:
             names = [name for name, _ in members]
             matched = []
-            for profile_id, profile, surviving in self._eligible(cut_count, selection, exempt=names):
+            for profile_id, profile, surviving in self._eligible(
+                cut_count, selection, exempt=names
+            ):
                 if not all(name in surviving for name in names):
                     continue
                 sequence = [surviving[name] for name in names]
@@ -277,7 +339,10 @@ class SeriesOracle:
             tally = {}
             for _, _, surviving in matched:
                 best = surviving[names[0]]
-                for rgroup, value in surviving.items():   # Already bounded; original query members excluded below.
+                for (
+                    rgroup,
+                    value,
+                ) in surviving.items():  # Already bounded; original query members excluded below.
                     if rgroup in original:
                         continue
                     support, wins = tally.get(rgroup, (0, 0))
@@ -296,16 +361,28 @@ class SeriesOracle:
                     heavies.update(profile["heavies"])
                 candidates = sorted(
                     (
-                        {"rgroup": rgroup, "rgroup_num_heavies": heavies[rgroup], "wins": w,
-                         "support": s, "fraction": w / s}
+                        {
+                            "rgroup": rgroup,
+                            "rgroup_num_heavies": heavies[rgroup],
+                            "wins": w,
+                            "support": s,
+                            "fraction": w / s,
+                        }
                         for rgroup, s, w in reported
                     ),
-                    key=lambda row: (-row["fraction"], -row["support"], row["rgroup_num_heavies"], row["rgroup"]),
+                    key=lambda row: (
+                        -row["fraction"],
+                        -row["support"],
+                        row["rgroup_num_heavies"],
+                        row["rgroup"],
+                    ),
                 )
                 return {
                     "query_used": tuple(names),
                     "dropped": tuple(dropped),
-                    "support_level": level if reported else (0 if not matched else support_ladder[-1]),
+                    "support_level": level
+                    if reported
+                    else (0 if not matched else support_ladder[-1]),
                     "matched_series": len(matched),
                     "matched_profile_ids": sorted(profile_id for profile_id, _, _ in matched),
                     "candidates": candidates,
@@ -315,15 +392,30 @@ class SeriesOracle:
             dropped.append(names[victim])
             del members[victim]
 
-    def similar(self, query, *, min_overlap=3, measure="spearman", top=0, selection=None,
-                cut_count=1, exclude_profile_id=0, measures=PYTHON_MEASURES):
-        """Compare like spec 7.4; rows carry the store's columns plus ``profile_id`` and ``shared``."""
-        selection = selection or SeriesSelectionOptions()
+    def similar(
+        self,
+        query,
+        *,
+        min_overlap=3,
+        measure="spearman",
+        top=0,
+        selection=None,
+        cut_count=1,
+        exclude_profile_id=0,
+        measures=PYTHON_MEASURES,
+    ):
+        """Compare like spec 7.4.
+
+        Rows carry the store's columns plus ``profile_id`` and ``shared``.
+        """
+        selection = selection or mmpa.SeriesSelection()
         rank_measure, rmsd_measure = measures
         pooled = self.environment_radius is not None
         query_values = dict(query)
         rows = []
-        for profile_id, profile, surviving in self._eligible(cut_count, selection):   # No exemption in similarity.
+        for profile_id, profile, surviving in self._eligible(
+            cut_count, selection
+        ):  # No exemption in similarity.
             if profile_id == exclude_profile_id:
                 continue
             shared = sorted(rgroup for rgroup in surviving if rgroup in query_values)
@@ -331,32 +423,44 @@ class SeriesOracle:
                 continue
             x = [query_values[rgroup] for rgroup in shared]
             y = [surviving[rgroup] for rgroup in shared]
-            rows.append({
-                "profile_id": profile_id,
-                "series_id": 0 if pooled else profile_id,
-                "constant": "" if pooled else profile["label"],
-                "environment_fingerprint_id": profile_id if pooled else 0,
-                "environment": profile["label"] if pooled else "",
-                "cut_count": cut_count,
-                "overlap": len(shared),
-                "spearman": rank_measure(x, y),
-                "centred_rmsd": rmsd_measure(x, y),
-                # The evidence of spec 7.4 for this match, already in its own
-                # order (SMILES within the profile), so a differential can compare
-                # the store's evidence rows without recomputing the shared set.
-                "shared": list(zip(shared, x, y, strict=True)),
-            })
+            rows.append(
+                {
+                    "profile_id": profile_id,
+                    "series_id": 0 if pooled else profile_id,
+                    "constant": "" if pooled else profile["label"],
+                    "environment_fingerprint_id": profile_id if pooled else 0,
+                    "environment": profile["label"] if pooled else "",
+                    "cut_count": cut_count,
+                    "overlap": len(shared),
+                    "spearman": rank_measure(x, y),
+                    "centred_rmsd": rmsd_measure(x, y),
+                    # The evidence of spec 7.4 for this match, already in its own
+                    # order (SMILES within the profile), so a differential can compare
+                    # the store's evidence rows without recomputing the shared set.
+                    "shared": list(zip(shared, x, y, strict=True)),
+                }
+            )
         _ordered(rows, measure)
         return rows[:top] if top else rows
 
-    def network(self, selection=None, *, measure="spearman", min_overlap=3, top=10, threshold=None,
-                measures=BINDING_MEASURES):
-        """Spec 11.2 by brute force: each profile's thresholded top ``top``, unioned into undirected edges.
+    def network(
+        self,
+        selection=None,
+        *,
+        measure="spearman",
+        min_overlap=3,
+        top=10,
+        threshold=None,
+        measures=BINDING_MEASURES,
+    ):
+        """Spec 11.2 by brute force.
+
+        Each profile's thresholded top ``top``, unioned into undirected edges.
 
         :returns: ``(edges, nodes)`` shaped like the store's network rows: edges
             by (cut_count, source_id, target_id), nodes by (cut_count, id).
         """
-        selection = selection or SeriesSelectionOptions()
+        selection = selection or mmpa.SeriesSelection()
         rank_measure, rmsd_measure = measures
         floor = max(2, selection.min_series_length)
         eligible = {}
@@ -377,22 +481,41 @@ class SeriesOracle:
                     continue
                 x = [source_values[rgroup] for rgroup in shared]
                 y = [target_values[rgroup] for rgroup in shared]
-                row = {"profile_id": target, "overlap": len(shared), "spearman": rank_measure(x, y),
-                       "centred_rmsd": rmsd_measure(x, y)}
+                row = {
+                    "profile_id": target,
+                    "overlap": len(shared),
+                    "spearman": rank_measure(x, y),
+                    "centred_rmsd": rmsd_measure(x, y),
+                }
                 if threshold is not None:
-                    passes = ((row["spearman"] is not None and row["spearman"] >= threshold)
-                              if measure == "spearman" else row["centred_rmsd"] <= threshold)
+                    passes = (
+                        (row["spearman"] is not None and row["spearman"] >= threshold)
+                        if measure == "spearman"
+                        else row["centred_rmsd"] <= threshold
+                    )
                     if not passes:
                         continue
                 rows.append(row)
             for row in _ordered(rows, measure)[:top]:
                 low, high = sorted((source, row["profile_id"]))
-                edges.setdefault((cut_count, low, high), {
-                    "cut_count": cut_count, "source_id": low, "target_id": high, "overlap": row["overlap"],
-                    "spearman": row["spearman"], "centred_rmsd": row["centred_rmsd"],
-                })
+                edges.setdefault(
+                    (cut_count, low, high),
+                    {
+                        "cut_count": cut_count,
+                        "source_id": low,
+                        "target_id": high,
+                        "overlap": row["overlap"],
+                        "spearman": row["spearman"],
+                        "centred_rmsd": row["centred_rmsd"],
+                    },
+                )
         nodes = [
-            {"cut_count": cut_count, "id": profile_id, "label": profile["label"], "size": len(surviving)}
+            {
+                "cut_count": cut_count,
+                "id": profile_id,
+                "label": profile["label"],
+                "size": len(surviving),
+            }
             for (cut_count, profile_id), (profile, surviving) in eligible.items()
         ]
         return [edges[key] for key in sorted(edges)], nodes

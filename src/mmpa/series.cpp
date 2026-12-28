@@ -81,6 +81,36 @@ bool Series::operator!=(const Series& other) const { return !(*this == other); }
 
 namespace detail {
 
+std::vector<Series> select_series(std::vector<Series> series, const SeriesSelection& selection) {
+    std::vector<Series> selected;
+    for (Series& entry : series) {
+        if ((selection.cut_count != 0 && entry.GetCutCount() != selection.cut_count) ||
+            (!selection.constant.empty() && entry.GetConstantSmiles() != selection.constant) ||
+            entry.GetConstantHeavyAtomCount() < selection.min_constant_heavy_atoms) {
+            continue;
+        }
+        if (selection.max_variable_heavy_atoms == 0) {
+            // No member bound: the series is kept whole, so move it rather than rebuild it.
+            if (!entry.GetMembers().empty() && entry.Size() >= selection.min_series_length) {
+                selected.push_back(std::move(entry));
+            }
+            continue;
+        }
+        std::vector<SeriesMember> members;
+        for (const SeriesMember& member : entry.GetMembers()) {
+            if (member.GetHeavyAtomCount() <= selection.max_variable_heavy_atoms) {
+                members.push_back(member);
+            }
+        }
+        if (!members.empty() && members.size() >= selection.min_series_length) {
+            selected.emplace_back(entry.GetSeriesId(), entry.GetConstantSmiles(),
+                                  entry.GetCutCount(), entry.GetConstantHeavyAtomCount(),
+                                  std::move(members));
+        }
+    }
+    return selected;
+}
+
 const char* enumeration_label_name(Fragmentation::EnumerationLabel label) {
     switch (label) {
         case Fragmentation::EnumerationLabel::CONSTANT_UP:

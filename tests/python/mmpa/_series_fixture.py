@@ -3,7 +3,7 @@
 Cutting a methyl off isopentane creates a stereocentre the input never
 specified, so the fragmenter up-enumerates it and the set yields both kinds of
 guessed rows (``constant-up`` and ``variable-up``) beside the observed ones.
-tests/cpp/series_fixture_support.h holds the same four molecules for the C++
+tests/cpp/mmpa/series_fixture_support.h holds the same four molecules for the C++
 tests; keep the two in step. The module also holds the row helper the facade
 and CLI tests share.
 """
@@ -35,7 +35,7 @@ def without_column(rows, column):
 # pool into one valued H 1.0, F 2.0, Cl 3.0, [*:1]c1ccc(cc1)Cl 0.5,
 # [*:1]c1ccc(cc1)F 1.0 and [*:1]c1ccccc1 5.0. Toluene reaches the aryl hydrogen
 # cell through two series, so a median that counted it twice would read 3.0.
-# tests/cpp/test_series_query.cpp (MakePooledStore) holds the same compounds.
+# tests/cpp/mmpa_store/test_series_query.cpp (MakePooledStore) holds the same compounds.
 POOLED_COMPOUNDS: tuple[tuple[str, str, float], ...] = (
     ("c1ccccc1C", "A-H", 3.0),
     ("Fc1ccc(C)cc1", "A-F", 2.0),
