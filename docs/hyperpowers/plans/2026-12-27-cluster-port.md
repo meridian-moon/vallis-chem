@@ -76,6 +76,18 @@ mypy --python-executable .venv/bin/python | grep ': error:' | sed -E 's/:[0-9]+:
 diff /private/tmp/cluster-port/mypy-baseline.txt /private/tmp/cluster-port/mypy-now.txt
 ```
 
+**Failures that the unchanged import causes until its files are ported** (added 2026-12-27, after Task 4). No other failure is accepted, and each must be gone at the stage check named here:
+
+| Failure | Cause | Gone at |
+|---|---|---|
+| `tests/python/test_sdk.py::test_every_detail_header_is_reachable_or_withheld` | `distance/detail/pool_mode.h` | Task 10 |
+| `tests/python/test_api_map.py::test_cpp_destinations_exist`, `::test_cpp_replacement_destinations_exist` | copied headers include `oecluster/...`: `distance/` until Task 10, then `cluster/` | Task 14 |
+| `ruff check` and new `mypy` lines in `python/vallis/chem/distance`, `tests/python/distance` and `benchmarks/distance` | unported Python | Task 18 |
+| the same in `python/vallis/chem/cluster`, `tests/python/cluster` and `benchmarks/cluster` | unported Python | Task 24; the commands' files at Task 26 |
+| `tests/python/test_packaging.py::test_setuptools_packages_list_every_subpackage` | `vallis.chem.cluster.cli` is not listed | Task 19, which lists `vallis.chem.cluster` and `vallis.chem.cluster.cli` in `python/pyproject.toml` |
+
+`test_sdk.py::test_sdk_headers_mirror_include` fails only until the next build stages the headers. No wheel is built for use before Task 27.
+
 ## Review Focus
 
 - Molecules with empty or repeated titles, from Python or through the commands: an untitled one is labelled `mol_<index>` by the commands, repeated titles keep a row each, and nothing is dropped or merged. Tested in Tasks 25 and 26.
@@ -729,7 +741,7 @@ def test_probe_is_accepted_in_every_import_order(order):
 **Depends on:** Task 18
 
 **Files:**
-- Modify: `swig/cluster.i`, `python/vallis/chem/cluster/__init__.py`, `tests/python/conftest.py`
+- Modify: `swig/cluster.i`, `python/vallis/chem/cluster/__init__.py`, `tests/python/conftest.py`, `python/pyproject.toml`
 - Create: `python/vallis/chem/cluster/_algorithms.py`, `_input.py`
 - Test: `tests/python/cluster/`: the ported tests of `butina`, `dbscan`, `sphere_exclusion`, `knn_graph`, `jarvis_patrick`, `leiden`, their streaming forms, `test_clustering_result.py`, new `test_result_class.py`. A ported test file that also covers Task 20's algorithms moves to Task 20 whole.
 
@@ -739,6 +751,8 @@ def test_probe_is_accepted_in_every_import_order(order):
 - Result classes: `Result(labels, clusters)` can be built by hand, with the export's coercion and errors. `labels` is one writable numpy `intp` array per object: the same array on each access, and every function that takes a `Result` reads that array, so an edited label counts, as today. `clusters` is a tuple of tuples. Properties cannot be rebound. `excluded` is `[]` unless the Python function set it.
 - Pickling: each class whose instances pickle in 5.30.0 defines `__reduce__`, rebuilding it from its constructor's arguments. `Matrix` and `KNNGraph` do not pickle, as today.
 - `_input.py` holds the export's `_metric_input`, `_streaming_target` and `_diversity_source`, under those names without the underscore and with their parameters, and the steps they repeat are written once.
+
+- Test files of the same name exist in `tests/python/distance` and `tests/python/cluster`, and pytest refuses to collect two modules of one name from folders without `__init__.py`. When this task removes `"cluster"` from `collect_ignore`, a cluster file whose name `distance` also uses is renamed `test_cluster_<rest>.py`, with its new IDs in the disposition.
 
 - [ ] **Step 1: Port the tests**, and write `test_result_class.py`:
 
