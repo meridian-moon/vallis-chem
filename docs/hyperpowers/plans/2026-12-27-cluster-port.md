@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - C++20, CMake >= 3.26, SWIG >= 4.4.1, Python >= 3.11; OpenEye is linked as shared libraries from the `openeye-toolkits` wheel.
-- Tasks 1 to 28 work in `/Users/johnss51/Development/cpp/vallis-chem/.worktrees/cluster-port` (branch `cluster-port`), "the worktree". Paths are relative to it. Tasks 17 and 29 to 31 also work in `/Users/johnss51/Development/cpp/vallis-bio/.worktrees/cluster-port` (branch `cluster-port`), "the bio worktree". Task 32 works in `/Users/johnss51/Development/cpp/oecluster`.
+- Tasks 1 to 28 and 33 work in `/Users/johnss51/Development/cpp/vallis-chem/.worktrees/cluster-port` (branch `cluster-port`), "the worktree". Paths are relative to it. Tasks 17, 29 to 31 and 33 also work in `/Users/johnss51/Development/cpp/vallis-bio/.worktrees/cluster-port` (branch `cluster-port`), "the bio worktree". Task 32 works, and Task 33 may work, in `/Users/johnss51/Development/cpp/oecluster`.
 - Never touch the main checkouts of vallis-chem or vallis-bio, or any other worktree (`mmpa-port` and `protein-toolkit` belong to other sessions).
 - Read oecluster at commit `186b2e2` from the export Task 1 makes, never from its working tree. oefp is read at tag `v0.3.0`.
 - Install Python packages only into a worktree's own `.venv` or a temporary one, never a global environment. SciPy and scikit-learn are test dependencies. No new runtime dependency.
@@ -400,13 +400,20 @@ public:
     CrossMatrix(std::shared_ptr<std::vector<double>> values, std::size_t rows, std::size_t columns,
                 std::string comparison_name, std::vector<std::string> labels_a = {},
                 std::vector<std::string> labels_b = {}, std::string params_json = "{}", MatrixFacts facts = {});
+    const std::shared_ptr<std::vector<double>>& SharedValues() const;   // row-major; a numpy view holds this pointer
+    const double* Data() const;  double* Data();
+    std::size_t NumRows() const;  std::size_t NumColumns() const;
+    double Get(std::size_t row, std::size_t column) const;              // std::out_of_range names the bad index
+    const std::string& ComparisonName() const;
+    const std::vector<std::string>& LabelsA() const;  const std::vector<std::string>& LabelsB() const;
+    const std::string& ParamsJson() const;  const MatrixFacts& Facts() const;  void SetFacts(const MatrixFacts&);
 };
 ```
 
 - `pool_is_thread_safe` keeps its rule: only `ThreadLocal` and `Mutexed` count.
 - `distance` joins `VALLIS_CHEM_MODULES`, with `src/detail` on its include path as for `similarity`.
 
-- [ ] **Step 1: Rename the tests** by the map and the disposition, and write `test_matrix.cpp`: `StorageOutlivesTheMatrix`, `CrossMatrixRefusesAWrongSize`, `CrossMatrixRefusesAWrongLabelCount`, `FactsRoundTrip`.
+- [ ] **Step 1: Rename the tests** by the map and the disposition, and write `test_matrix.cpp`: `StorageOutlivesTheMatrix`, `CrossMatrixRefusesAWrongSize`, `CrossMatrixRefusesAWrongLabelCount`, `CrossMatrixReadsRowMajor` (2 x 3 values 0 to 5: `Get(1, 0) == 3`, `NumRows() == 2`, `NumColumns() == 3`), `CrossMatrixGetRefusesAnIndexOutOfRange`, `CrossMatrixSharedValuesOutliveIt`, `FactsRoundTrip` (both classes).
 - [ ] **Step 2: Build.** Expected: compile errors on the new names.
 - [ ] **Step 3: Rename and wire.** Namespaces, include paths, guards `VALLIS_DISTANCE_*`, `ThreadPool` uses to Task 5's functions, clang-format.
 - [ ] **Step 4: Run** CPPTEST for the target's tests, and the `local-tsan` preset for `PDist|CDist|Storage|WorkerGate`. Expected: PASS, no report.
@@ -607,7 +614,7 @@ def test_callback_error_reaches_the_caller(error): ...   # and threading.active_
 
 ### Task 16: `pdist`, `cdist` and files
 
-**Risk tier:** standard — the module's Python API and its file format
+**Risk tier:** high — writes the matrix files users keep
 
 **Depends on:** Task 15
 
@@ -854,7 +861,7 @@ def test_matrix_from_distance_and_comparison_give_the_same_labels(mols): ...  # 
 
 ### Task 25: `mol_distance`
 
-**Risk tier:** standard — new command, and the options `mol_cluster` shares
+**Risk tier:** high — writes files and replaces existing ones
 
 **Depends on:** Task 24
 
@@ -884,7 +891,7 @@ def make_cli(prog_name: str, version: str, names: Sequence[str], read: Callable,
 - Exit codes: 0; 2 for a usage or input problem; 1 for a failure while computing. Diagnostics go to standard error; `--quiet` hides the progress bar and the summary.
 - `rocs`, `rmsd` and `mcs` read every conformer of a multi-conformer file; `rmsd` and `rocs` refuse a molecule without 3D coordinates, naming it.
 
-- [ ] **Step 1: Write the tests** with click's runner. Port the three `oepdist_fp_*.cmake` tests and the `oepdist` parts of `test_cli.py`, and add: `.npz`, `.npy`, `.bin` and `.csv` hold the values of `distance.pdist`; the sidecar equals one written by oepdist for the same input (recorded from the baseline build into `tests/data/cluster/oepdist_sidecar.json`); a title with a comma and a quote reads back through `csv.reader`; two inputs give a rectangular matrix; untitled molecules become `mol_1`, and two molecules with one title keep two rows; an SDF whose second of three records has a damaged counts line, and a SMILES file whose second line does not parse, each give the other two molecules, exit 0, and a line naming the bad record on standard error; an empty file exits 2; output equal to input exits 2 and leaves the input's bytes unchanged; an unwritable directory exits 2 before computing; `--describe fingerprint` lists `num_bits` with `int` and `2048`; an unknown option key exits 2.
+- [ ] **Step 1: Write the tests** with click's runner. Port the three `oepdist_fp_*.cmake` tests and the `oepdist` parts of `test_cli.py`, and add: `.npz`, `.npy`, `.bin` and `.csv` hold the values of `distance.pdist`; the sidecar equals one written by oepdist for the same input (recorded from the baseline build into `tests/data/cluster/oepdist_sidecar.json`); a title with a comma and a quote reads back through `csv.reader`; two inputs give a rectangular matrix; untitled molecules become `mol_1`, and two molecules with one title keep two rows; an SDF whose second of three records has a damaged counts line, and a SMILES file whose second line does not parse, each give the other two molecules, exit 0, and a line naming the bad record on standard error; an empty file exits 2; output equal to input exits 2 and leaves the input's bytes unchanged; an unwritable directory exits 2 before computing; a failure injected into the computation, and one into the write, each exit 1, leave an existing output's bytes unchanged and leave no temporary file; `--describe fingerprint` lists `num_bits` with `int` and `2048`; an unknown option key exits 2.
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement.** `make_cli` follows `health/cli`'s `make_cli`. Reading goes through `io.read`.
 - [ ] **Step 4: Run** PYTEST on the file. Then run the installed `mol_distance` on `tests/data/cluster/molecules.smi` and load the result. Expected: PASS, and a 500-item matrix.
@@ -892,7 +899,7 @@ def make_cli(prog_name: str, version: str, names: Sequence[str], read: Callable,
 
 ### Task 26: `mol_cluster`
 
-**Risk tier:** standard — command with two kinds of input
+**Risk tier:** high — writes result files and reads two kinds of input
 
 **Depends on:** Task 25
 
@@ -917,6 +924,7 @@ def test_every_command_takes_molecules(command, tmp_path): ...       # exit 0; s
 def test_molecules_without_distance_are_refused(tmp_path): ...   # exit 2, "--distance" on standard error
 def test_csv_matrix_is_refused(tmp_path): ...                    # exit 2, both remedies in the message
 def test_csv_of_molecules_with_distance_works(tmp_path): ...        # exit 0, one row per molecule in --output
+def test_a_failed_run_keeps_the_previous_output(tmp_path): ...   # failure injected into the clustering: exit 1, --output unchanged
 def test_metric_without_distance_is_a_usage_error(tmp_path): ...    # exit 2, "--distance" on standard error
 def test_repeated_and_empty_titles_keep_their_rows(tmp_path): ...   # titles A, "", A: three rows, labels A, mol_1, A
 ```
@@ -938,7 +946,7 @@ def test_repeated_and_empty_titles_keep_their_rows(tmp_path): ...   # titles A, 
 **Files:**
 - Modify: `benchmarks/cluster/*.py`, `benchmarks/distance/*.py` (new names), `benchmarks/results/2026-12-cluster-port.md`, their tests under `tests/python/cluster/`
 
-- [ ] **Step 1:** If `main` has commits this branch lacks, merge it now, then run a clean build, MANIFEST 6 and REGRESS (a test new on `main` is not a regression). `main` is not merged again before the branch is finished. Build a wheel with `scripts/build_python.py` and install it in `/private/tmp/cluster-port/bench-env`. A debug build is never timed.
+- [ ] **Step 1:** If `main` has commits this branch lacks, merge it now, then run a clean build, MANIFEST 6 and REGRESS (a test new on `main` is not a regression). `main` is not merged again before Task 33. Build a wheel with `scripts/build_python.py` and install it in `/private/tmp/cluster-port/bench-env`. A debug build is never timed.
 - [ ] **Step 2:** Run every case of Task 3 by the spec's protocol: the two libraries in turn, one discarded call, 7 timed, on a machine with nothing else running. A result 3% to 8% slower is measured again with 21 calls, and that median decides.
 - [ ] **Step 3:** For each case more than 5% slower, profile it with hyperpowers:profiling-performance and write the cause in the results file. A cause whose fix is a few lines and changes no result is fixed here. Any other goes to the user, with the measurement, as a choice between fixing it now and `BACKLOG.md`.
 - [ ] **Step 4: Commit** as `bench: compare distances and clustering with oecluster 5.30.0`, with the worst ratio in the body.
@@ -955,7 +963,7 @@ def test_repeated_and_empty_titles_keep_their_rows(tmp_path): ...   # titles A, 
 - Test: `tests/python/test_sdk.py`
 
 - [ ] **Step 1: Write the documentation.** README sections `distance` and `cluster`, the module lists, the two commands, and the SDK table; port what stays true from the export's `README.md`, `docs/python-api.md`, `docs/cpp-core.md`, `docs/cli.md` and `docs/mcs-measurements.md`. The changelog lists the renames in a table, the source commit, the options that changed, and any difference Task 24 found. `BACKLOG.md` gains the moves of `oechemicalspace` and `orion-ml-scan`, naming the map; that `io.read` ends early, without an error, at a damaged record of a binary file, which these commands inherit; and the memory-pool question the spec leaves to whichever of `cluster-port` and `mmpa-port` merges second, with the test it asks for. `test_examples.py` runs the README quickstart from `examples/cluster/quickstart.py`.
-- [ ] **Step 2: Bump the version** with `vrzn bump minor -y`. Expected: 0.10.0 if `main` was at 0.9.0 when Task 27 merged it. If `main` moves after that, leave it: the merge at the end settles a version conflict, and it repeats Task 27's timing when it brings a change under `src/`.
+- [ ] **Step 2: Bump the version** with `vrzn bump minor -y`. Expected: 0.10.0 if `main` was at 0.9.0 when Task 27 merged it. If `main` moves after that, leave it to Task 33.
 - [ ] **Step 3: Accept.** At the same time where independent: a clean build with MANIFEST 6, REGRESS, LINT, PYLINT; `make -C docs/site check`; the wheel, `check_wheel.py manifest`, and in a fresh environment `check_wheel.py linking vallis.chem`, `import vallis.chem.distance, vallis.chem.cluster` and both commands on `molecules.smi`. Expected: all pass. The task report names, for each item of the spec's vallis-chem acceptance list, the test or file that shows it.
 - [ ] **Step 4: Commit** as `docs: describe distances and clustering and bump the minor version`.
 
@@ -995,7 +1003,7 @@ class SuperposeComparison : public vallis::chem::distance::Comparison;   // from
 
 ### Task 30: `structure_distance`
 
-**Risk tier:** standard — new command
+**Risk tier:** high — writes files through the shared command
 
 **Depends on:** Task 29, Task 25
 
@@ -1044,3 +1052,16 @@ class SuperposeComparison : public vallis::chem::distance::Comparison;   // from
 - [ ] **Step 3: Implement.** The README's notice goes above everything else, with the rename table from the map (renamed Python names and options, and a pointer to the map for C++). Bump to 5.31.0 with `vrzn`.
 - [ ] **Step 4: Verify.** The whole suite passes in an environment built as Task 1 built it. Then the wheel installs in one environment beside the new vallis-chem and vallis-bio wheels, and all three import in one process in either order. Expected: pass.
 - [ ] **Step 5: Commit** as `chore: deprecate oecluster in favor of vallis-chem and vallis-bio and release 5.31.0`. Publishing it waits for both new versions and for the user.
+
+### Task 33: Final integration with `main`
+
+**Risk tier:** standard — may bring other sessions' work into both branches
+
+**Depends on:** Task 32
+
+**Files:** whatever the merges touch, and `benchmarks/results/2026-12-cluster-port.md`
+
+- [ ] **Step 1:** In each worktree, `git log --oneline HEAD..main`. If both print nothing, record that in the report and skip to the end: this task then makes no commit.
+- [ ] **Step 2:** Otherwise merge `main` into that branch. Where the version files conflict, take `main`'s version and bump the minor version from it with `vrzn`; then update vallis-bio's pin of vallis-chem and the versions in oecluster's warning, README and `test_deprecation.py`, each in its own repository. If the merge brings `mmpa-port`, settle the memory-pool question with the test the spec describes under "OpenEye's memory pool"; if `System` turns out not to be thread-safe, stop and tell the user.
+- [ ] **Step 3:** Repeat Task 28's acceptance step for vallis-chem and Task 31's for vallis-bio in whichever changed; vallis-bio's also when vallis-chem changed. If the merge changed a file under vallis-chem's `src/` or `include/`, repeat Task 27's timing. Expected: as those tasks say.
+- [ ] **Step 4: Commit** the merges, and any fix as `fix: adapt the cluster port to main`.
