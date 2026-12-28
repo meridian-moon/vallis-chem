@@ -14,14 +14,18 @@
 #include "vallis/chem/io/read_status.h"
 
 #include <oechem.h>
+#include <oesystem.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -122,6 +126,45 @@ private:
     std::shared_ptr<const descriptor::Schema> schema_;
 };
 
+/// A one-column source that records which threads compute rows.
+class ThreadRecordingSource : public Source {
+public:
+    ThreadRecordingSource() {
+        SchemaBuilder builder;
+        builder.Add(descriptor::Definition{"Constant", ValueKind::FLOAT});
+        schema_ = builder.Build();
+    }
+    std::shared_ptr<const descriptor::Schema> Schema() const override { return schema_; }
+    Row Compute(const OEChem::OEMolBase& /*mol*/) const override {
+        {
+            const std::scoped_lock lock(mutex_);
+            threads_.insert(std::this_thread::get_id());
+        }
+        return RowBuilder(schema_).Build();
+    }
+
+    std::set<std::thread::id> Threads() const {
+        const std::scoped_lock lock(mutex_);
+        return threads_;
+    }
+
+private:
+    std::shared_ptr<const descriptor::Schema> schema_;
+    mutable std::mutex mutex_;
+    mutable std::set<std::thread::id> threads_;
+};
+
+/// Build a batch from the file at \p path and one from its molecules. \returns The threads
+/// that computed the rows.
+std::set<std::thread::id> threads_of_both_builds(const std::string& path) {
+    const auto source = std::make_shared<ThreadRecordingSource>();
+    const Calculator calculator({SourceEntry(source)});
+    auto mols = read_all(path);
+    EXPECT_EQ(calculator.CalculateBatch(io::read(path), options(4, 1)).Size(), mols.size());
+    EXPECT_EQ(calculator.CalculateBatch(pointers(mols), options(4, 1)).Size(), mols.size());
+    return source->Threads();
+}
+
 /// Collects the warnings OEThrow reports.
 class WarningCollector final : public OESystem::OEErrorHandlerImplBase {
 public:
@@ -221,6 +264,29 @@ TEST(CalculateFromReader, AtomBatchFromReaderKeepsEmptySegments) {
             EXPECT_EQ(actual[atom], expected[atom]) << "column " << column << " atom " << atom;
         }
     }
+}
+
+TEST(CalculateFromReaderPoolMode, BuildsRunOnWorkersUnderTheDefaultPool) {
+    const std::string path =
+        write_sdf("default_pool", std::vector<OEChem::OEGraphMol>(200, flat("CCO", "ethanol")));
+    const auto threads = threads_of_both_builds(path);
+    EXPECT_EQ(threads.count(std::this_thread::get_id()), 0u);
+    EXPECT_FALSE(threads.empty());
+}
+
+// A process may set the pool mode once, so this runs in a child, which the threadsafe style
+// starts anew at this test.
+TEST(CalculateFromReaderPoolModeDeathTest, BuildsStayOnTheCallingThreadUnderAnUnsafePool) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    const std::string path =
+        write_sdf("unsafe_pool", std::vector<OEChem::OEGraphMol>(200, flat("CCO", "ethanol")));
+    EXPECT_EXIT(
+        {
+            OESystem::OESetMemPoolMode(OESystem::OEMemPoolMode::UnboundedCache);
+            const std::set<std::thread::id> caller{std::this_thread::get_id()};
+            std::exit(threads_of_both_builds(path) == caller ? 0 : 1);
+        },
+        ::testing::ExitedWithCode(0), "");
 }
 
 TEST(CalculateFromReader, EmptyInputKeepsTheSchema) {

@@ -46,6 +46,10 @@ BUILD_DOC = """
 """
 
 BUILD_PARAMS = """:param threads: Worker threads; 0 uses one per hardware thread.
+        When ``oechem.OESetMemPoolMode`` was given a mode without the
+        ``ThreadLocal`` or the ``Mutexed`` bit, OpenEye's memory pool is not
+        thread-safe: the build then runs on the calling thread, whatever this
+        says, and keeps the GIL.
     :param chunk_size: Records handed to a worker at a time.
     :param on_error: ``"skip"`` or ``"raise"``; see above."""
 

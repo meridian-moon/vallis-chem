@@ -263,8 +263,6 @@ fingerprint::Spec OpenEyeGenerator::SparseSpec() const {
 
 fingerprint::Spec OpenEyeGenerator::CountSpec() const { throw_no_count_form(binary_spec_); }
 
-bool OpenEyeGenerator::RunsOpenEyeCode() const { return true; }
-
 const OpenEyeOptions& OpenEyeGenerator::Options() const { return options_; }
 
 } // namespace vallis::chem::fingerprint

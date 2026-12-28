@@ -211,7 +211,7 @@ Batch dense_batch_from_producer(chem::detail::RecordProducer& producer, const Ge
         [&generator](const OEChem::OEMolBase& mol) { return generator.Fingerprint(mol); };
     chem::detail::run_pipeline<fingerprint::Fingerprint>(
         producer, compute, chem::detail::append_rows<fingerprint::Fingerprint>(batch), options,
-        checkpoint, "fingerprint", build_stays_on_calling_thread(generator));
+        checkpoint, "fingerprint");
     return batch;
 }
 

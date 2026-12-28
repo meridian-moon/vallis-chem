@@ -1,6 +1,9 @@
 #include "build_pipeline.h"
 
+#include "vallis/chem/detail/pool_mode.h"
+
 #include <oechem.h>
+#include <oesystem.h>
 
 #include <algorithm>
 #include <atomic>
@@ -522,18 +525,27 @@ RecordSource molecule_list_source(const std::vector<const OEChem::OEMolBase*>& m
 }
 
 void run_chunks(const RecordSource& next, ChunkProcessor& processor, const BuildOptions& options,
-                const Checkpoint& checkpoint, const char* module_name, bool on_calling_thread) {
+                const Checkpoint& checkpoint, const char* module_name) {
+    run_chunks_in_pool_mode(OESystem::OEGetMemPoolMode(), next, processor, options, checkpoint,
+                            module_name);
+}
+
+void run_chunks_in_pool_mode(unsigned int pool_mode, const RecordSource& next,
+                             ChunkProcessor& processor, const BuildOptions& options,
+                             const Checkpoint& checkpoint, const char* module_name) {
     if (options.chunk_size == 0) {
         throw std::invalid_argument("BuildOptions.chunk_size must be positive.");
     }
     const bool raise = options.on_error == OnError::RAISE;
     Summary summary;
-    if (on_calling_thread) {
-        summary = run_on_calling_thread(next, processor, raise, checkpoint, module_name);
-    } else {
+    if (pool_is_thread_safe(pool_mode)) {
         Pipeline pipeline(next, processor, resolve_thread_count(options.threads),
                           options.chunk_size, raise);
         summary = pipeline.Run(checkpoint, module_name);
+    } else {
+        // Not even one worker: a build with threads = 1 still reads on one thread, computes on
+        // another and appends on a third.
+        summary = run_on_calling_thread(next, processor, raise, checkpoint, module_name);
     }
     if (summary.first) {
         OESystem::OEThrow.Warning(format_summary(module_name, summary, *summary.first));

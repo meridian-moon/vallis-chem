@@ -99,9 +99,9 @@ CountBatch count_batch_from_producer(chem::detail::RecordProducer& producer,
         [&generator, unfolded](const OEChem::OEMolBase& mol) {
             return unfolded ? generator.SparseCount(mol) : generator.Count(mol);
         };
-    chem::detail::run_pipeline<CountFingerprint>(
-        producer, compute, chem::detail::append_rows<CountFingerprint>(batch), options, checkpoint,
-        "fingerprint", build_stays_on_calling_thread(generator));
+    chem::detail::run_pipeline<CountFingerprint>(producer, compute,
+                                                 chem::detail::append_rows<CountFingerprint>(batch),
+                                                 options, checkpoint, "fingerprint");
     return batch;
 }
 

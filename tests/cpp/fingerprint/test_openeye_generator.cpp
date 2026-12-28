@@ -412,13 +412,4 @@ TEST(OpenEyeGeneratorTest, BatchesAreTheSameWithOneThreadAndWithMany) {
     }
 }
 
-TEST(OpenEyeGeneratorTest, RunsOnTheCallingThreadUnderAnUnsafePool) {
-    const OpenEyeGenerator generator;
-    EXPECT_TRUE(generator.RunsOpenEyeCode());
-    EXPECT_TRUE(
-        detail::build_stays_on_calling_thread(generator, OESystem::OEMemPoolMode::UnboundedCache));
-    // The tests of parallel builds above are parallel only when this holds.
-    EXPECT_FALSE(detail::build_stays_on_calling_thread(generator));
-}
-
 } // namespace vallis::chem::fingerprint::test

@@ -100,7 +100,7 @@ CountBatch64 count_batch64_from_producer(chem::detail::RecordProducer& producer,
         [&generator](const OEChem::OEMolBase& mol) { return generator.SparseCount64(mol); };
     chem::detail::run_pipeline<CountFingerprint64>(
         producer, compute, chem::detail::append_rows<CountFingerprint64>(batch), options,
-        checkpoint, "fingerprint", build_stays_on_calling_thread(generator));
+        checkpoint, "fingerprint");
     return batch;
 }
 

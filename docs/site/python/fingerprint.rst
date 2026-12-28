@@ -81,11 +81,6 @@ given. They hold no counts, so only ``Batch`` and ``SparseBatch`` take it:
    batch = fingerprint.Batch.from_molecules(mols, generator)
    print(generator.options().atom_type)
 
-A batch build with this generator runs on several threads only while OpenEye's
-memory pool is thread-safe, as it is by default. After a call to
-``oechem.OESetMemPoolMode`` with a mode that has neither the ``ThreadLocal`` nor the
-``Mutexed`` bit, the build runs on the calling thread and keeps the GIL.
-
 A fingerprint OEGraphSim made converts both ways:
 
 .. code-block:: python

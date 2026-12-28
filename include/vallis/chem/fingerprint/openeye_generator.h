@@ -47,9 +47,6 @@ struct OpenEyeOptions {
 /// The fingerprints are those of \c OEMakeCircularFP, \c OEMakeTreeFP, \c OEMakePathFP and
 /// \c OEMakeMACCS166FP, with the spec \c from_openeye gives them. They are binary, so the
 /// count forms throw.
-///
-/// Under a memory-pool mode that is not thread-safe, a batch build with this generator runs
-/// on the calling thread alone (see \c Generator::RunsOpenEyeCode).
 class OpenEyeGenerator final : public Generator {
 public:
     /// \brief Construct a reusable generator, resolving and validating its options.
@@ -97,9 +94,6 @@ public:
     ///
     /// \throws std::logic_error: Always.
     fingerprint::Spec CountSpec() const override;
-
-    /// \brief Return true: OEGraphSim makes the fingerprints.
-    bool RunsOpenEyeCode() const override;
 
     /// \brief Return the options with every default resolved.
     ///

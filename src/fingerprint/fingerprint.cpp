@@ -1,7 +1,5 @@
 #include "vallis/chem/fingerprint/fingerprint.h"
 
-#include "vallis/chem/detail/pool_mode.h"
-#include "vallis/chem/fingerprint/detail/build.h"
 #include "vallis/chem/fingerprint/generator.h"
 
 #include <stdexcept>
@@ -45,12 +43,6 @@ CountFingerprint64 Generator::SparseCount64(const OEChem::OEMolBase& /*mol*/) co
 
 fingerprint::Spec Generator::SparseCount64Spec() const {
     throw_no_unfolded_count_form(*this, "64-bit");
-}
-
-bool Generator::RunsOpenEyeCode() const { return false; }
-
-bool detail::build_stays_on_calling_thread(const Generator& generator, unsigned int pool_mode) {
-    return generator.RunsOpenEyeCode() && !chem::detail::pool_is_thread_safe(pool_mode);
 }
 
 namespace {

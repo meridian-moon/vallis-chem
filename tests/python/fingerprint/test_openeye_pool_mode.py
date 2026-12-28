@@ -1,8 +1,9 @@
-"""OpenEye fingerprints under a memory-pool mode that is not thread-safe.
+"""Batch builds and OpenEye fingerprints under a memory pool that is not thread-safe.
 
 OpenEye's memory pool may be used from several threads only when its mode has the
-``Mutexed`` or ``ThreadLocal`` bit. Without either, a batch build runs on the
-calling thread, and it and a single fingerprint keep the GIL.
+``Mutexed`` or ``ThreadLocal`` bit. Without either, every batch build, of
+fingerprints or descriptors, runs on the calling thread, and it and a single OpenEye
+fingerprint keep the GIL.
 
 ``OESetMemPoolMode`` may be called once in a process, so each case runs in a
 child interpreter that sets the mode first. That the cases differ between the
@@ -34,17 +35,65 @@ from openeye import oechem
 
 oechem.OESetMemPoolMode(int(sys.argv[1]))
 
-from vallis.chem import fingerprint, io
+from vallis.chem import descriptor, fingerprint, io
 
 SMILES = ("CC(=O)Nc1ccc(O)cc1", "C1CCC(CC1)c1ccncc1", "O=C(Nc1ccccc1)c1ccco1")
 # Large enough that a build's workers are all started long before its last molecule.
 BUILD = {"threads": 4, "chunk_size": 8}
 
 
-def molecule(smiles):
+BUILDS = {
+    "openeye": lambda source, **options: fingerprint.Batch.from_reader(
+        source, fingerprint.OpenEyeGenerator(), **options
+    ),
+    "openeye_sparse": lambda source, **options: fingerprint.SparseBatch.from_reader(
+        source, fingerprint.OpenEyeGenerator("tree"), **options
+    ),
+    "morgan": lambda source, **options: fingerprint.Batch.from_molecules(
+        source, fingerprint.MorganGenerator(), **options
+    ),
+    "torsion_counts": lambda source, **options: fingerprint.CountBatch64.from_molecules(
+        source, fingerprint.TopologicalTorsionGenerator(), **options
+    ),
+    "descriptor": lambda source, **options: descriptor.Calculator(
+        [descriptor.PropertySource()]
+    ).calculate_batch(source, **options),
+    "kallisto": descriptor.kallisto_atom_batch,
+}
+
+
+def molecule(smiles, title=""):
     mol = oechem.OEGraphMol()
     assert oechem.OESmilesToMol(mol, smiles)
+    # Kallisto describes only 3D molecules. Any coordinates that keep the atoms apart do.
+    for i, atom in enumerate(mol.GetAtoms()):
+        mol.SetCoords(atom, (1.5 * i, 0.5 * (i % 2), 0.0))
+    mol.SetDimension(3)
+    mol.SetTitle(title)
     return mol
+
+
+def molecules(count):
+    return [molecule(SMILES[i % 3], f"mol {i}") for i in range(count)]
+
+
+def content(batch):
+    # Every value of a batch and the identity of its rows.
+    if isinstance(batch, fingerprint.Batch):
+        columns = [batch.words]
+    elif isinstance(batch, fingerprint.SparseBatch):
+        columns = [batch.row_offsets, batch.indices]
+    elif isinstance(batch, fingerprint.CountBatch64):
+        columns = [batch.row_offsets, batch.indices, batch.counts]
+    else:
+        import pyarrow
+
+        # repr, because a missing descriptor is NaN, which equals nothing.
+        table = pyarrow.table(batch)
+        return [repr(table.column(name).to_pylist()) for name in table.column_names]
+    return [
+        *(column.tolist() for column in columns), batch.titles(), batch.record_indices()
+    ]
 
 
 def thread_count():
@@ -94,67 +143,71 @@ def single_gil():
     return ticks_during(lambda: [generator.fingerprint(mol) for _ in range(100)])
 
 
-def build_gil():
-    generator = fingerprint.OpenEyeGenerator()
-    mols = [molecule(SMILES[i % 3]) for i in range(2000)]
-    return ticks_during(lambda: fingerprint.Batch.from_molecules(mols, generator, **BUILD))
+def build_gil(name):
+    mols = molecules(2000)
+    return ticks_during(lambda: BUILDS[name](mols, **BUILD))
 
 
-def build_threads():
+def build_threads(name):
     # The most threads a build adds, seen from the iterable it reads, and whether it
     # reads that on the calling thread.
-    made = [molecule(SMILES[i % 3]) for i in range(2000)]
-    caller = threading.get_ident()
-    result = {}
-    for batch_type in (fingerprint.Batch, fingerprint.SparseBatch):
-        counts = []
-        readers = set()
+    made = molecules(2000)
+    counts = []
+    readers = set()
 
-        def source():
-            for mol in made:
-                counts.append(thread_count())
-                readers.add(threading.get_ident())
-                yield mol
+    def source():
+        for mol in made:
+            counts.append(thread_count())
+            readers.add(threading.get_ident())
+            yield mol
 
-        before = thread_count()
-        batch = batch_type.from_molecules(source(), fingerprint.OpenEyeGenerator(), **BUILD)
-        assert len(batch) == len(made)
-        result[batch_type.__name__] = {
-            "added": max(counts) - before,
-            "on_caller": readers == {caller},
-        }
-    return result
+    before = thread_count()
+    batch = BUILDS[name](source(), **BUILD)
+    assert len(batch) == len(made)
+    return {
+        "added": max(counts) - before,
+        "on_caller": readers == {threading.get_ident()},
+    }
 
 
-def results():
-    mols = [molecule(SMILES[i % 3]) for i in range(50)]
+def build_rows(name, path):
+    mols = molecules(3000)
+    with oechem.oemolostream(path) as out:
+        for mol in mols:
+            oechem.OEWriteMolecule(out, mol)
+    build = BUILDS[name]
+    return {
+        "molecules": content(build(mols, **BUILD)),
+        "one_thread": content(build(mols, threads=1)),
+        "reader": content(build(io.read(path), **BUILD)),
+    }
+
+
+def openeye_failures():
+    # OEGraphSim makes no fingerprint of an empty molecule.
+    mols = molecules(50)
     mols[20] = oechem.OEGraphMol()
-    for index, mol in enumerate(mols):
-        mol.SetTitle(f"mol {index}")
-    with open(sys.argv[3], "w") as out:
-        out.writelines(f"{smiles} {i}\n" for i, smiles in enumerate(SMILES * 20))
-
     found = {}
     for fp_type in ("circular", "tree", "path", "maccs"):
         generator = fingerprint.OpenEyeGenerator(fp_type)
-        dense = fingerprint.Batch.from_molecules(mols, generator, **BUILD)
-        sparse = fingerprint.SparseBatch.from_molecules(mols, generator, **BUILD)
-        read = fingerprint.Batch.from_reader(io.read(sys.argv[3]), generator, **BUILD)
+        warnings = oechem.oeosstream()
+        oechem.OEThrow.SetOutputStream(warnings)
+        batch = fingerprint.Batch.from_molecules(mols, generator, **BUILD)
+        oechem.OEThrow.SetOutputStream(oechem.oeerr)
         try:
             fingerprint.Batch.from_molecules(mols, generator, on_error="raise", **BUILD)
         except RuntimeError as error:
             failed = [str(error), error.record_index]
         found[fp_type] = {
             "single": generator.fingerprint(mols[0]).words.tolist(),
-            "dense": [dense.words.tolist(), dense.titles(), dense.record_indices()],
-            "sparse": [sparse.indices.tolist(), sparse.titles(), sparse.record_indices()],
-            "read": [read.words.tolist(), read.titles(), read.record_indices()],
+            "batch": content(batch),
+            "warnings": warnings.str().decode(),
             "failed": failed,
         }
     return found
 
 
-print(json.dumps(globals()[sys.argv[2]]()))
+print(json.dumps(globals()[sys.argv[2]](*sys.argv[3:])))
 """
 
 
@@ -170,24 +223,41 @@ def _run(mode, case, *args):
     return json.loads(result.stdout.splitlines()[-1])
 
 
-@pytest.mark.parametrize("case", ["single_gil", "build_gil"])
-def test_an_unsafe_pool_keeps_the_gil(case):
-    assert _run(SAFE, case) > 0
-    assert _run(UNSAFE, case) == 0
+_BUILDS = ["openeye", "openeye_sparse", "morgan", "torsion_counts", "descriptor", "kallisto"]
+
+
+def test_an_unsafe_pool_keeps_the_gil_for_an_openeye_fingerprint():
+    assert _run(SAFE, "single_gil") > 0
+    assert _run(UNSAFE, "single_gil") == 0
+
+
+@pytest.mark.parametrize("build", _BUILDS)
+def test_an_unsafe_pool_keeps_the_gil_for_a_build(build):
+    assert _run(SAFE, "build_gil", build) > 0
+    assert _run(UNSAFE, "build_gil", build) == 0
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="counts threads on Linux and macOS only")
-def test_an_unsafe_pool_builds_on_the_calling_thread():
-    for found in _run(SAFE, "build_threads").values():
-        # The reader thread and at least two of the workers.
-        assert found["added"] >= 3
-        assert not found["on_caller"]
-    for found in _run(UNSAFE, "build_threads").values():
-        assert found == {"added": 0, "on_caller": True}
+@pytest.mark.parametrize("build", _BUILDS)
+def test_an_unsafe_pool_builds_on_the_calling_thread(build):
+    found = _run(SAFE, "build_threads", build)
+    # The reader thread and at least two of the workers.
+    assert found["added"] >= 3
+    assert not found["on_caller"]
+    assert _run(UNSAFE, "build_threads", build) == {"added": 0, "on_caller": True}
 
 
-def test_an_unsafe_pool_gives_the_same_results(tmp_path):
-    expected = _run(SAFE, "results", tmp_path / "mols.smi")
-    assert expected["circular"]["dense"][2] == [i for i in range(50) if i != 20]
+@pytest.mark.parametrize("build", _BUILDS)
+def test_an_unsafe_pool_gives_the_same_rows(build, tmp_path):
+    pytest.importorskip("pyarrow")
+    expected = _run(SAFE, "build_rows", build, tmp_path / "mols.sdf")
+    assert expected["molecules"] == expected["one_thread"]
+    assert _run(UNSAFE, "build_rows", build, tmp_path / "mols.sdf") == expected
+
+
+def test_an_unsafe_pool_reports_the_same_failures():
+    expected = _run(SAFE, "openeye_failures")
+    assert expected["circular"]["batch"][-1] == [i for i in range(50) if i != 20]
+    assert "1 of 50 records were skipped" in expected["circular"]["warnings"]
     assert expected["circular"]["failed"][1] == 20
-    assert _run(UNSAFE, "results", tmp_path / "mols.smi") == expected
+    assert _run(UNSAFE, "openeye_failures") == expected

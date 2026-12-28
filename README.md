@@ -630,9 +630,7 @@ their titles and record indices.
 `OpenEyeGenerator` makes OpenEye's own `"circular"`, `"tree"`, `"path"` and
 `"maccs"` fingerprints. An option that is not given takes OpenEye's default, and a
 value OEGraphSim would replace with one of its own is an error. These
-fingerprints hold no counts, so a count batch refuses the generator. If the
-application gives `OESetMemPoolMode` a mode that is not thread-safe, a batch build
-with this generator runs on the calling thread and keeps the GIL:
+fingerprints hold no counts, so a count batch refuses the generator:
 
 ```python
 trees = fingerprint.OpenEyeGenerator("tree", num_bits=2048)
@@ -972,7 +970,11 @@ table = calc.calculate_batch(io.read("tests/data/STI_ideal.sdf"))
 ```
 
 Both take `threads` (0 uses one per hardware thread), `chunk_size` and
-`on_error`. With `on_error="skip"` (the default) a record that fails is left
+`on_error`. If the application gives `OESetMemPoolMode` a mode with neither the
+`ThreadLocal` nor the `Mutexed` bit, OpenEye's memory pool is not thread-safe, and
+a build runs on the calling thread and keeps the GIL whatever `threads` is.
+
+With `on_error="skip"` (the default) a record that fails is left
 out and one OpenEye warning lists the skipped records, so a batch can have
 fewer rows than the input. `record_indices()` gives each row's source
 position, which realigns the rows with the input:
