@@ -739,14 +739,14 @@ Python	oemmpa	oemmpa.DuckDBStore.table_names	vallis.chem.mmpa.DuckDBStore.get_ta
 Python	oemmpa	oemmpa.DuckDBStore.transforms	vallis.chem.mmpa.DuckDBStore.get_transforms	replaced	returns TransformList
 Python	oemmpa	oemmpa.ExperimentalUncertainty	vallis.chem.mmpa.ExperimentalUncertainty	replaced	C++ in mmpa; SciPy no longer needed at runtime
 Python	oemmpa	oemmpa.ExperimentalUncertainty.degrees_of_freedom	vallis.chem.mmpa.ExperimentalUncertainty.degrees_of_freedom	replaced	C++
-Python	oemmpa	oemmpa.ExperimentalUncertainty.from_measurements	vallis.chem.mmpa.ExperimentalUncertainty.from_measurements	replaced	C++ static method
+Python	oemmpa	oemmpa.ExperimentalUncertainty.from_measurements	vallis.chem.mmpa.ExperimentalUncertainty.from_measurements	replaced	C++ static method; compound and source values are compared as str, so 1 and "1" are one replicate group where oemmpa kept them apart
 Python	oemmpa	oemmpa.ExperimentalUncertainty.from_replicate_groups	vallis.chem.mmpa.ExperimentalUncertainty.from_replicate_groups	replaced	C++ static method
 Python	oemmpa	oemmpa.ExperimentalUncertainty.from_sigma	vallis.chem.mmpa.ExperimentalUncertainty.from_sigma	replaced	C++ static method
 Python	oemmpa	oemmpa.ExperimentalUncertainty.has	vallis.chem.mmpa.ExperimentalUncertainty.has	replaced	C++
 Python	oemmpa	oemmpa.ExperimentalUncertainty.is_estimated	vallis.chem.mmpa.ExperimentalUncertainty.is_estimated	replaced	C++
 Python	oemmpa	oemmpa.ExperimentalUncertainty.method	vallis.chem.mmpa.ExperimentalUncertainty.get_method	renamed	method, not property
 Python	oemmpa	oemmpa.ExperimentalUncertainty.n_groups	vallis.chem.mmpa.ExperimentalUncertainty.n_groups	replaced	C++
-Python	oemmpa	oemmpa.ExperimentalUncertainty.properties	vallis.chem.mmpa.ExperimentalUncertainty.properties	replaced	C++
+Python	oemmpa	oemmpa.ExperimentalUncertainty.properties	vallis.chem.mmpa.ExperimentalUncertainty.properties	replaced	C++; returns a set, as oemmpa did
 Python	oemmpa	oemmpa.ExperimentalUncertainty.scale	vallis.chem.mmpa.ExperimentalUncertainty.get_scale	renamed	method, not property
 Python	oemmpa	oemmpa.ExperimentalUncertainty.sigma	vallis.chem.mmpa.ExperimentalUncertainty.sigma	replaced	C++
 Python	oemmpa	oemmpa.ExperimentalUncertainty.to_dict	vallis.chem.mmpa.ExperimentalUncertainty.to_dict	renamed	
@@ -850,7 +850,7 @@ Python	oemmpa	oemmpa.PairResult.transform	vallis.chem.mmpa.MatchedPair.get_trans
 Python	oemmpa	oemmpa.predict_property_delta	vallis.chem.mmpa.predict_property_delta	replaced	C++ in mmpa
 Python	oemmpa	oemmpa.predict_query_property_delta	vallis.chem.mmpa.predict_query_property_delta	replaced	C++ in mmpa
 Python	oemmpa	oemmpa.predict_rule_environment_delta	vallis.chem.mmpa.predict_rule_environment_delta	replaced	C++ in mmpa
-Python	oemmpa	oemmpa.predict_transform_delta	vallis.chem.mmpa.predict_transform_delta	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.predict_transform_delta	vallis.chem.mmpa.predict_transform_delta	replaced	C++ in mmpa; checks aggregation before the transform, so with both invalid it raises ValueError where oemmpa raised KeyError
 Python	oemmpa	oemmpa.PredictionResult	vallis.chem.mmpa.Prediction	replaced	C++ struct mmpa::Prediction
 Python	oemmpa	oemmpa.PredictionResult.aggregation	vallis.chem.mmpa.Prediction.aggregation	replaced	C++ enum; the constructor accepts oemmpa's strings
 Python	oemmpa	oemmpa.PredictionResult.count	vallis.chem.mmpa.Prediction.count	renamed	
@@ -1030,7 +1030,7 @@ Python	oemmpa	oemmpa.TransformResult	vallis.chem.mmpa.Transform	replaced	the SWI
 Python	oemmpa	oemmpa.TransformResult.evidence_count	vallis.chem.mmpa.Transform.get_evidence_count	renamed	method, not property
 Python	oemmpa	oemmpa.TransformResult.to_dict	vallis.chem.mmpa.Transform.to_dict	renamed	%extend
 Python	oemmpa	oemmpa.TransformResult.transform	vallis.chem.mmpa.Transform.get_transform_smiles	renamed	method, not property
-Python	oemmpa	oemmpa.TransformStatisticsCollection	vallis.chem.mmpa.TransformStatisticsList	replaced	SWIG vector of TransformStatistics
+Python	oemmpa	oemmpa.TransformStatisticsCollection	vallis.chem.mmpa.TransformStatisticsList	replaced	SWIG vector of TransformStatistics; a str index looks a row up by transform and raises KeyError when absent, as oemmpa did
 Python	oemmpa	oemmpa.TransformStatisticsCollection.get	vallis.chem.mmpa.TransformStatisticsList.get	renamed	%extend; looks up by transform SMILES
 Python	oemmpa	oemmpa.TransformStatisticsCollection.to_dataframe	vallis.chem.mmpa.TransformStatisticsList.to_dataframe	renamed	through __arrow_c_stream__
 Python	oemmpa	oemmpa.TransformStatisticsCollection.to_dicts	vallis.chem.mmpa.TransformStatisticsList.to_dicts	renamed	
@@ -1055,16 +1055,16 @@ Python	oemmpa	oemmpa.TransformStatisticsResult.transform	vallis.chem.mmpa.Transf
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection	vallis.chem.mmpa.RuleEnvironmentStatisticsList	replaced	Kramer values are in the optional kramer field; no wrapper type
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.filter	vallis.chem.mmpa.RuleEnvironmentStatisticsList.filter	replaced	C++; takes a RuleSelection
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.get	vallis.chem.mmpa.RuleEnvironmentStatisticsList.get	replaced	the list holds RuleEnvironmentStatistics
-Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.to_dataframe	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dataframe	replaced	includes the kramer columns when the kramer field is set
-Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.to_dicts	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dicts	replaced	includes the kramer columns when the kramer field is set
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.to_dataframe	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dataframe	replaced	the kramer columns appear when at least one row has kramer set, None in a row without it; a list annotated with an uncertainty that covers none of its rows has no kramer columns, where oemmpa always had them
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.to_dicts	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dicts	replaced	the kramer columns appear when at least one row has kramer set, None in a row without it; a list annotated with an uncertainty that covers none of its rows has no kramer columns, where oemmpa always had them
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult	vallis.chem.mmpa.RuleEnvironmentStatistics	replaced	Kramer values are in the optional kramer field; no wrapper type
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult.base		removed	the row is the RuleEnvironmentStatistics itself
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult.kramer	vallis.chem.mmpa.RuleEnvironmentStatistics.kramer	replaced	optional field of the statistics row
 Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult.to_dict	vallis.chem.mmpa.RuleEnvironmentStatistics.to_dict	replaced	includes the kramer columns when the kramer field is set
 Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection	vallis.chem.mmpa.TransformStatisticsList	replaced	Kramer values are in the optional kramer field; no wrapper type
 Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.get	vallis.chem.mmpa.TransformStatisticsList.get	replaced	the list holds TransformStatistics
-Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.to_dataframe	vallis.chem.mmpa.TransformStatisticsList.to_dataframe	replaced	includes the kramer columns when the kramer field is set
-Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.to_dicts	vallis.chem.mmpa.TransformStatisticsList.to_dicts	replaced	includes the kramer columns when the kramer field is set
+Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.to_dataframe	vallis.chem.mmpa.TransformStatisticsList.to_dataframe	replaced	the kramer columns appear when at least one row has kramer set, None in a row without it; a list annotated with an uncertainty that covers none of its rows has no kramer columns, where oemmpa always had them
+Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.to_dicts	vallis.chem.mmpa.TransformStatisticsList.to_dicts	replaced	the kramer columns appear when at least one row has kramer set, None in a row without it; a list annotated with an uncertainty that covers none of its rows has no kramer columns, where oemmpa always had them
 Python	oemmpa	oemmpa.UncertaintyTransformStatisticsResult	vallis.chem.mmpa.TransformStatistics	replaced	Kramer values are in the optional kramer field; no wrapper type
 Python	oemmpa	oemmpa.UncertaintyTransformStatisticsResult.base		removed	the row is the TransformStatistics itself
 Python	oemmpa	oemmpa.UncertaintyTransformStatisticsResult.kramer	vallis.chem.mmpa.TransformStatistics.kramer	replaced	optional field of the statistics row

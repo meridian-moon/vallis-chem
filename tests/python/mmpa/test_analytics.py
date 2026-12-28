@@ -61,7 +61,7 @@ def _assert_dict_approx(actual, expected):
 
 
 def test_transform_statistics_to_dict():
-    row = _statistics().get("[*:1]C>>[*:1]O")
+    row = _statistics()["[*:1]C>>[*:1]O"]
 
     _assert_dict_approx(row.to_dict(), TOLUENE_TO_PHENOL)
 
@@ -109,6 +109,19 @@ def test_transform_statistics_list_get_looks_up_by_transform():
     assert statistics.get("[*:1]C>>[*:1]O").count == 2
     assert statistics.get("[*:1]C>>[*:1]Br") is None
     assert statistics.get("[*:1]C>>[*:1]Br", "missing") == "missing"
+
+
+def test_transform_statistics_string_index_missing_raises_key_error():
+    statistics = _statistics()
+
+    with pytest.raises(KeyError, match=r"\[\*:1\]C>>\[\*:1\]Br"):
+        statistics["[*:1]C>>[*:1]Br"]
+    # Integer and slice indexing keep the sequence behaviour.
+    assert statistics[0].transform == statistics.get(statistics[0].transform).transform
+    assert [row.transform for row in statistics[:2]] == [
+        statistics[0].transform,
+        statistics[1].transform,
+    ]
 
 
 def test_transform_statistics_to_dataframe_can_return_query_molecules():

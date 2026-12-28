@@ -29,6 +29,12 @@ def test_uncertainty_sigma_unknown_property_raises_key_error():
         mmpa.ExperimentalUncertainty.from_sigma({"p": 0.3}).sigma("q")
 
 
+def test_uncertainty_properties_is_a_set():
+    uncertainty = mmpa.ExperimentalUncertainty.from_sigma({"pIC50": 0.55, "logD": 0.3})
+
+    assert uncertainty.properties() == {"pIC50", "logD"}
+
+
 def test_from_sigma_accepts_a_mapping_or_a_scalar():
     mapping = mmpa.ExperimentalUncertainty.from_sigma({"pIC50": 0.55, "logD": 0.3}, scale="log10")
     scalar = mmpa.ExperimentalUncertainty.from_sigma(0.55, "pIC50")

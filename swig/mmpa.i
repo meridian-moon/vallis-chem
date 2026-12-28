@@ -1433,6 +1433,16 @@ def predicted_delta(self, aggregation="avg"):
     PyObject* ToDict() const { return vallis_mmpa_uncertainty_dict(*$self); }
 
 %pythoncode %{
+def properties(self):
+    """The properties this uncertainty covers.
+
+    Replaces the generated method, whose tuple would break oemmpa's set
+    comparisons and operations.
+
+    :returns: A ``set`` of property names, as oemmpa returned.
+    """
+    return set(_mmpa_ext.ExperimentalUncertainty_properties(self))
+
 # These replace the generated static methods, taking oemmpa's argument forms.
 @staticmethod
 def from_sigma(sigma, property_name=None, *, scale=None):
@@ -2124,6 +2134,35 @@ MatchedPairList.to_dataframe = _to_dataframe_method(
 TransformList.to_dataframe = _to_dataframe_method((), ("transform",))
 GeneratedProductList.to_dataframe = _to_dataframe_method(("smiles",), ("transform",))
 TransformStatisticsList.to_dataframe = _to_dataframe_method((), ("transform",))
+
+
+def _index_by_transform(cls):
+    """Let a statistics list be indexed by transform, as oemmpa's collections were.
+
+    A ``str`` key returns the list's ``get(key)`` and raises ``KeyError`` when
+    no row has that transform; an int or slice keeps the generated sequence
+    indexing. Shared by the statistics lists that have a ``get`` by transform.
+
+    :param cls: The SWIG proxy list class.
+    :returns: ``cls``, with ``__getitem__`` replaced.
+    """
+    generated = cls.__getitem__
+    missing = object()
+
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            row = self.get(key, missing)
+            if row is missing:
+                raise KeyError(key)
+            return row
+        return generated(self, key)
+
+    __getitem__.__doc__ = generated.__doc__
+    cls.__getitem__ = __getitem__
+    return cls
+
+
+_index_by_transform(TransformStatisticsList)
 
 # ---------------------------------------------------------------------------
 # Transform application
