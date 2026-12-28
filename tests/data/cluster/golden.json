@@ -738,7 +738,7 @@
    "settings": {
     "algorithm": "hdbscan",
     "source": "matrix",
-    "min_cluster_size": 5,
+    "min_cluster_size": 8,
     "min_samples": 2,
     "cluster_selection_method": "leaf"
    },
@@ -755,7 +755,7 @@
    "settings": {
     "algorithm": "hdbscan",
     "source": "comparison",
-    "min_cluster_size": 5,
+    "min_cluster_size": 8,
     "min_samples": 2,
     "cluster_selection_method": "leaf"
    },
@@ -1648,13 +1648,80 @@
    ],
    "dtype": "float64"
   },
+  "scores.sar_coherence.grouped.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "noise": "grouped"
+   },
+   "fields": [
+    "num_samples",
+    "num_scored",
+    "num_clusters"
+   ],
+   "shape": [
+    3
+   ],
+   "dtype": "int64"
+  },
+  "scores.sar_coherence.grouped.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "noise": "grouped"
+   },
+   "fields": [
+    "eta_squared",
+    "omega_squared"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "float64"
+  },
+  "scores.sar_coherence.grouped.cluster_counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "noise": "grouped"
+   },
+   "fields": [
+    "label",
+    "num_scored"
+   ],
+   "shape": [
+    22,
+    2
+   ],
+   "dtype": "int64"
+  },
+  "scores.sar_coherence.grouped.cluster_values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "noise": "grouped"
+   },
+   "fields": [
+    "mean_activity",
+    "stddev_activity"
+   ],
+   "shape": [
+    22,
+    2
+   ],
+   "dtype": "float64"
+  },
   "scores.activity_landscape.counts": {
    "rule": "exact",
    "tolerance": null,
    "threads": 1,
    "settings": {
-    "distance_threshold": 0.3,
-    "activity_threshold": 1.0
+    "distance_threshold": 0.4,
+    "activity_threshold": 1.5
    },
    "fields": [
     "num_samples",
@@ -1673,8 +1740,8 @@
    "tolerance": 1e-12,
    "threads": 1,
    "settings": {
-    "distance_threshold": 0.3,
-    "activity_threshold": 1.0
+    "distance_threshold": 0.4,
+    "activity_threshold": 1.5
    },
    "fields": [
     "cliff_density",
@@ -1753,10 +1820,11 @@
     "kernel": "complement"
    },
    "fields": [
-    "size"
+    "size",
+    "order"
    ],
    "shape": [
-    1
+    2
    ],
    "dtype": "int64"
   },
@@ -1788,10 +1856,11 @@
     "bandwidth": 0.5
    },
    "fields": [
-    "size"
+    "size",
+    "order"
    ],
    "shape": [
-    1
+    2
    ],
    "dtype": "int64"
   },
@@ -1823,10 +1892,11 @@
     "kernel": "complement"
    },
    "fields": [
-    "size"
+    "size",
+    "order"
    ],
    "shape": [
-    1
+    2
    ],
    "dtype": "int64"
   },
@@ -1839,10 +1909,12 @@
     "kernel": "complement"
    },
    "fields": [
-    "score"
+    "score",
+    "min_eigenvalue",
+    "negative_mass"
    ],
    "shape": [
-    1
+    3
    ],
    "dtype": "float64"
   },
@@ -1873,10 +1945,11 @@
    },
    "fields": [
     "score",
-    "min_eigenvalue"
+    "min_eigenvalue",
+    "ridge"
    ],
    "shape": [
-    2
+    3
    ],
    "dtype": "float64"
   },
@@ -1909,10 +1982,11 @@
    },
    "fields": [
     "score",
-    "min_eigenvalue"
+    "min_eigenvalue",
+    "ridge"
    ],
    "shape": [
-    2
+    3
    ],
    "dtype": "float64"
   },
@@ -1931,6 +2005,22 @@
     1
    ],
    "dtype": "int64"
+  },
+  "scores.circles.maxmin.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "threshold": 0.7,
+    "method": "maxmin"
+   },
+   "fields": [
+    "threshold"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "float64"
   },
   "scores.circles.maxmin.members": {
    "rule": "exact",
@@ -1961,6 +2051,22 @@
     1
    ],
    "dtype": "int64"
+  },
+  "scores.circles.sequential.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "threshold": 0.7,
+    "method": "sequential"
+   },
+   "fields": [
+    "threshold"
+   ],
+   "shape": [
+    1
+   ],
+   "dtype": "float64"
   },
   "scores.circles.sequential.members": {
    "rule": "exact",
@@ -2027,6 +2133,45 @@
    "fields": [],
    "shape": [
     78
+   ],
+   "dtype": "float64"
+  },
+  "scores.stability.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 0
+   },
+   "fields": [
+    "resamples",
+    "seed"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 0
+   },
+   "fields": [
+    "mean_jaccard",
+    "mean_agreement",
+    "fraction"
+   ],
+   "shape": [
+    3
    ],
    "dtype": "float64"
   },
@@ -2105,7 +2250,243 @@
    ],
    "dtype": "float64"
   },
+  "scores.stability.reference_labels": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 0
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.indices": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 0
+   },
+   "fields": [],
+   "shape": [
+    20,
+    250
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.resample_labels": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 0
+   },
+   "fields": [],
+   "shape": [
+    20,
+    250
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.fraction.counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [
+    "resamples",
+    "seed"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.fraction.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [
+    "mean_jaccard",
+    "mean_agreement",
+    "fraction"
+   ],
+   "shape": [
+    3
+   ],
+   "dtype": "float64"
+  },
+  "scores.stability.fraction.jaccard": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [],
+   "shape": [
+    6,
+    20
+   ],
+   "dtype": "float64"
+  },
+  "scores.stability.fraction.agreement": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [],
+   "shape": [
+    20
+   ],
+   "dtype": "float64"
+  },
+  "scores.stability.fraction.record_counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [
+    "label",
+    "size",
+    "evaluated"
+   ],
+   "shape": [
+    6,
+    3
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.fraction.record_values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [
+    "mean_jaccard",
+    "dissolved",
+    "recovered"
+   ],
+   "shape": [
+    6,
+    3
+   ],
+   "dtype": "float64"
+  },
+  "scores.stability.fraction.reference_labels": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.fraction.indices": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [],
+   "shape": [
+    20,
+    400
+   ],
+   "dtype": "int64"
+  },
+  "scores.stability.fraction.resample_labels": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "k_medoids",
+    "n_clusters": 6,
+    "resamples": 20,
+    "seed": 7,
+    "fraction": 0.8
+   },
+   "fields": [],
+   "shape": [
+    20,
+    400
+   ],
+   "dtype": "int64"
+  },
   "scores.consensus.threshold.labels": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "threshold": 0.5
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
+  "scores.consensus.threshold.members": {
    "rule": "exact",
    "tolerance": null,
    "threads": 1,
@@ -2126,14 +2507,31 @@
     "threshold": 0.5
    },
    "fields": [
+    "num_samples",
     "num_clusters",
     "num_partitions",
     "unobserved_pairs"
    ],
    "shape": [
-    3
+    4
    ],
    "dtype": "int64"
+  },
+  "scores.consensus.threshold.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "threshold": 0.5
+   },
+   "fields": [
+    "threshold",
+    "mean_agreement"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "float64"
   },
   "scores.consensus.threshold.matrix": {
    "rule": "relative",
@@ -2222,6 +2620,21 @@
    ],
    "dtype": "int64"
   },
+  "scores.consensus.average_linkage.members": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "linkage": "average",
+    "n_clusters": 6,
+    "allow_nonmetric": true
+   },
+   "fields": [],
+   "shape": [
+    500
+   ],
+   "dtype": "int64"
+  },
   "scores.consensus.average_linkage.counts": {
    "rule": "exact",
    "tolerance": null,
@@ -2232,14 +2645,33 @@
     "allow_nonmetric": true
    },
    "fields": [
+    "num_samples",
     "num_clusters",
     "num_partitions",
     "unobserved_pairs"
    ],
    "shape": [
-    3
+    4
    ],
    "dtype": "int64"
+  },
+  "scores.consensus.average_linkage.values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "linkage": "average",
+    "n_clusters": 6,
+    "allow_nonmetric": true
+   },
+   "fields": [
+    "threshold",
+    "mean_agreement"
+   ],
+   "shape": [
+    2
+   ],
+   "dtype": "float64"
   },
   "scores.consensus.average_linkage.matrix": {
    "rule": "relative",
@@ -2336,7 +2768,11 @@
      0.5,
      0.6,
      0.7
-    ]
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    }
    },
    "fields": [
     "winner_index"
@@ -2359,7 +2795,11 @@
      0.5,
      0.6,
      0.7
-    ]
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    }
    },
    "fields": [
     "value",
@@ -2368,6 +2808,146 @@
    "shape": [
     5,
     2
+   ],
+   "dtype": "float64"
+  },
+  "scores.select_parameter.row_flags": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    }
+   },
+   "fields": [
+    "eligible"
+   ],
+   "shape": [
+    5,
+    1
+   ],
+   "dtype": "int64"
+  },
+  "scores.select_parameter.row_report_counts": {
+   "rule": "exact",
+   "tolerance": null,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    }
+   },
+   "fields": [
+    "report.num_samples",
+    "report.num_clusters",
+    "report.num_noise",
+    "report.num_singletons",
+    "report.boundary_violations"
+   ],
+   "shape": [
+    5,
+    5
+   ],
+   "dtype": "int64"
+  },
+  "scores.select_parameter.row_report_values": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    }
+   },
+   "fields": [
+    "report.noise_fraction",
+    "report.singleton_fraction",
+    "report.largest_cluster_fraction",
+    "report.cluster_size_median",
+    "report.cluster_size_p90",
+    "report.size_gini",
+    "report.size_entropy",
+    "report.mean_intra_distance",
+    "report.median_intra_distance",
+    "report.median_radius",
+    "report.p95_diameter",
+    "report.silhouette",
+    "report.dunn_index",
+    "report.median_medoid_member_distance",
+    "report.representative_redundancy",
+    "report.calinski_harabasz_medoid",
+    "report.davies_bouldin_medoid",
+    "report.dunn_mean_separation_mean_diameter",
+    "report.dunn_medoid_separation_medoid_spread",
+    "report.point_biserial",
+    "report.c_index",
+    "report.baker_hubert_gamma"
+   ],
+   "shape": [
+    5,
+    22
+   ],
+   "dtype": "float64"
+  },
+  "scores.select_parameter.row_report_coverage": {
+   "rule": "relative",
+   "tolerance": 1e-12,
+   "threads": 1,
+   "settings": {
+    "algorithm": "butina",
+    "parameter": "threshold",
+    "values": [
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    }
+   },
+   "fields": [
+    "coverage_thresholds",
+    "coverage_at",
+    "noise_coverage_at"
+   ],
+   "shape": [
+    5,
+    3,
+    3
    ],
    "dtype": "float64"
   },
@@ -2384,7 +2964,11 @@
      0.5,
      0.6,
      0.7
-    ]
+    ],
+    "report_options": {
+     "boundary_threshold": 0.4,
+     "compute_pair_rank_indices": true
+    }
    },
    "fields": [],
    "shape": [

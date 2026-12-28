@@ -17,11 +17,14 @@ from __future__ import annotations
 
 import argparse
 import csv
+import functools
 import json
 import platform
 import sys
 from collections import Counter
+from collections.abc import Callable, Iterator
 from importlib.metadata import version
+from numbers import Real
 from pathlib import Path
 from typing import Any
 
@@ -43,9 +46,97 @@ MATRIX_ROWS = slice(0, 20)
 CROSS_ROWS = slice(0, 8)
 CROSS_COLUMNS = slice(20, 32)
 
+# The selected row of a sweep, which ``rows`` holds as well.
+REPEATED = frozenset({"select_parameter.winner"})
+
+
+def _is_oecluster(value: Any) -> bool:
+    return type(value).__module__.partition(".")[0] == "oecluster"
+
+
+def _is_table(value: Any) -> bool:
+    return isinstance(value, (list, tuple)) and bool(value) and _is_oecluster(value[0])
+
+
+def _holds_numbers(value: Any) -> bool:
+    if isinstance(value, np.ndarray):
+        return value.dtype.kind in "iuf"
+    if isinstance(value, (list, tuple)):
+        return any(_holds_numbers(item) for item in value)
+    return isinstance(value, Real) and not isinstance(value, bool)
+
+
+def numeric_paths(result: Any, path: str) -> Iterator[str]:
+    """List the public attributes of a score's result that hold numbers.
+
+    A row of a table and a report inside a result are searched as well. A clustering or a matrix
+    inside one is a single entry, because other cases compare what those hold.
+
+    :param result: What a score function of oecluster returned.
+    :param path: Name of the function, the first component of every path.
+    :returns: Dotted paths; the rows of a table share theirs.
+    """
+    # The reports serve their scalars from ``__getattr__``, so dir() shows only the private copies.
+    for name in sorted({name.removeprefix("_") for name in dir(result)}):
+        if name.startswith("_") or not hasattr(result, name):
+            continue
+        value = getattr(result, name)
+        inner = f"{path}.{name}"
+        if callable(value) or inner in REPEATED:
+            continue
+        if isinstance(value, (oecluster.ClusteringResult, oecluster.DistanceMatrix)):
+            yield inner
+        elif _is_table(value):
+            for row in value:
+                yield from numeric_paths(row, inner)
+        elif _is_oecluster(value):
+            yield from numeric_paths(value, inner)
+        elif _holds_numbers(value):
+            yield inner
+
+
+class RecordedResult:
+    """A score's result that notes which attributes the cases read from it.
+
+    :ivar wrapped: The result itself.
+    """
+
+    def __init__(self, wrapped: Any, path: str, reads: set[str]) -> None:
+        self.wrapped = wrapped
+        self._path = path
+        self._reads = reads
+
+    def __getattr__(self, name: str) -> Any:
+        value = getattr(self.wrapped, name)
+        path = f"{self._path}.{name}"
+        self._reads.add(path)
+        if _is_table(value):
+            return [RecordedResult(row, path, self._reads) for row in value]
+        return RecordedResult(value, path, self._reads) if _is_oecluster(value) else value
+
+
+def _score(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Let an :class:`OeclusterApi` compare the numbers a score holds with those the cases read."""
+
+    @functools.wraps(method)
+    def call(self: OeclusterApi, *args: Any, **options: Any) -> RecordedResult:
+        result = method(self, *args, **options)
+        self.numbers.update(numeric_paths(result, method.__name__))
+        return RecordedResult(result, method.__name__, self.reads)
+
+    return call
+
 
 class OeclusterApi(golden_cases.Api):
-    """The cases' calls, made to oecluster 5.30.0 under its own names."""
+    """The cases' calls, made to oecluster 5.30.0 under its own names.
+
+    :ivar numbers: Path of every number in the scores returned so far.
+    :ivar reads: Path of every attribute the cases have read from them.
+    """
+
+    def __init__(self) -> None:
+        self.numbers: set[str] = set()
+        self.reads: set[str] = set()
 
     def morgan_batch(self, mols: Any, *, radius: int, num_bits: int) -> Any:
         generator = oefp.MorganGenerator(radius=radius, num_bits=num_bits)
@@ -94,45 +185,60 @@ class OeclusterApi(golden_cases.Api):
     def murcko(self, mols: Any, **options: Any) -> Any:
         return oecluster.murcko(mols, **options)
 
+    @_score
     def report(self, result: Any, items: Any, **options: Any) -> Any:
         return oecluster.cluster_report(result, items, **options)
 
+    @_score
     def isim_report(self, result: Any, batch: Any, **options: Any) -> Any:
         return oecluster.isim_report(result, batch, **options)
 
+    @_score
     def partition_agreement(self, a: Any, b: Any, **options: Any) -> Any:
         return oecluster.partition_agreement(a, b, **options)
 
+    @_score
     def sar_coherence(self, result: Any, activity: Any, **options: Any) -> Any:
         return oecluster.sar_coherence(result, activity, **options)
 
+    @_score
     def activity_landscape(self, items: Any, activity: Any, **options: Any) -> Any:
         return oecluster.activity_landscape(items, activity, **options)
 
+    @_score
     def modelability(self, items: Any, activity_classes: Any, **options: Any) -> Any:
         return oecluster.modelability(items, activity_classes, **options)
 
+    @_score
     def vendi_score(self, items: Any, **options: Any) -> Any:
         return oecluster.vendi_score(items, **options)
 
+    @_score
     def logdet_diversity(self, items: Any, **options: Any) -> Any:
         return oecluster.logdet_diversity(items, **options)
 
+    @_score
     def circles(self, items: Any, **options: Any) -> Any:
         return oecluster.circles(items, **options)
 
+    @_score
     def maxmin_select(self, items: Any, **options: Any) -> Any:
         return oecluster.maxmin_select(items, **options)
 
     def spec(self, algorithm: str, **options: Any) -> Any:
         return oecluster.ClusteringSpec(algorithm, **options)
 
+    @_score
     def stability(self, spec: Any, items: Any, **options: Any) -> Any:
         return oecluster.cluster_stability(spec, items, **options)
 
+    @_score
     def consensus(self, ensemble: Any, **options: Any) -> Any:
+        if isinstance(ensemble, RecordedResult):
+            ensemble = ensemble.wrapped
         return oecluster.consensus(ensemble, **options)
 
+    @_score
     def select_parameter(
         self, spec: Any, items: Any, parameter: str, values: Any, **options: Any
     ) -> Any:
@@ -235,6 +341,7 @@ def write_golden(output: Path) -> None:
     """Run every case and write ``golden.npz``, ``golden.json`` and the saved matrices.
 
     :param output: Directory that receives the files.
+    :raises ValueError: When a score holds a number that no case records.
     """
     api = OeclusterApi()
     results = {}
@@ -249,6 +356,8 @@ def write_golden(output: Path) -> None:
             "shape": list(array.shape),
             "dtype": str(array.dtype),
         }
+    if unread := sorted(api.numbers - api.reads):
+        raise ValueError(f"no case records {', '.join(unread)}")
     golden_cases.save_golden(output / "golden.npz", results)
     record = {
         "versions": {

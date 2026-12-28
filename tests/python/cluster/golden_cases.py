@@ -13,6 +13,7 @@ import functools
 import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from operator import attrgetter
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
@@ -379,7 +380,7 @@ _MATRIX_ALGORITHMS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     "dbscan": ({"eps": 0.4, "min_samples": 5}, {"eps": 0.3, "min_samples": 3}),
     "hdbscan": (
         {"min_cluster_size": 5},
-        {"min_cluster_size": 5, "min_samples": 2, "cluster_selection_method": "leaf"},
+        {"min_cluster_size": 8, "min_samples": 2, "cluster_selection_method": "leaf"},
     ),
     "k_medoids": ({"n_clusters": 6}, {"n_clusters": 20}),
     "sphere_exclusion": (
@@ -472,27 +473,23 @@ class Part(NamedTuple):
     fields: tuple[str, ...] = ()
 
 
+def _attributes(source: Any, names: Sequence[str]) -> list[Any]:
+    return [attrgetter(name)(source) for name in names]
+
+
 def _counts(*names: str) -> Part:
-    return Part(
-        lambda result: np.array([getattr(result, name) for name in names], dtype=np.int64),
-        True,
-        names,
-    )
+    return Part(lambda result: np.array(_attributes(result, names), dtype=np.int64), True, names)
 
 
 def _values(*names: str) -> Part:
-    return Part(
-        lambda result: np.array([getattr(result, name) for name in names], dtype=np.float64),
-        False,
-        names,
-    )
+    """Read floats. One the result leaves as None is stored as NaN."""
+    return Part(lambda result: np.array(_attributes(result, names), dtype=np.float64), False, names)
 
 
 def _row_counts(rows: str, *names: str) -> Part:
     return Part(
         lambda result: np.array(
-            [[getattr(row, name) for name in names] for row in getattr(result, rows)],
-            dtype=np.int64,
+            [_attributes(row, names) for row in getattr(result, rows)], dtype=np.int64
         ),
         True,
         names,
@@ -502,8 +499,7 @@ def _row_counts(rows: str, *names: str) -> Part:
 def _row_values(rows: str, *names: str) -> Part:
     return Part(
         lambda result: np.array(
-            [[getattr(row, name) for name in names] for row in getattr(result, rows)],
-            dtype=np.float64,
+            [_attributes(row, names) for row in getattr(result, rows)], dtype=np.float64
         ),
         False,
         names,
@@ -511,53 +507,61 @@ def _row_values(rows: str, *names: str) -> Part:
 
 
 def _index_array(name: str) -> Part:
-    return Part(lambda result: np.asarray(getattr(result, name)).astype(np.int64), True)
+    return Part(lambda result: np.asarray(attrgetter(name)(result)).astype(np.int64), True)
 
 
 def _value_array(name: str) -> Part:
-    return Part(lambda result: np.array(getattr(result, name), dtype=np.float64), False)
+    return Part(lambda result: np.array(attrgetter(name)(result), dtype=np.float64), False)
 
 
 _COVERAGE = ("coverage_thresholds", "coverage_at", "noise_coverage_at")
 
 
+def _coverage_table(report: Any) -> np.ndarray:
+    return np.array(_attributes(report, _COVERAGE), dtype=np.float64).T
+
+
 def _coverage() -> Part:
-    return Part(
-        lambda report: np.array([getattr(report, name) for name in _COVERAGE], dtype=np.float64).T,
-        False,
-        _COVERAGE,
-    )
+    return Part(_coverage_table, False, _COVERAGE)
+
+
+_REPORT_COUNTS = (
+    "num_samples",
+    "num_clusters",
+    "num_noise",
+    "num_singletons",
+    "boundary_violations",
+)
+_REPORT_VALUES = (
+    "noise_fraction",
+    "singleton_fraction",
+    "largest_cluster_fraction",
+    "cluster_size_median",
+    "cluster_size_p90",
+    "size_gini",
+    "size_entropy",
+    "mean_intra_distance",
+    "median_intra_distance",
+    "median_radius",
+    "p95_diameter",
+    "silhouette",
+    "dunn_index",
+    "median_medoid_member_distance",
+    "representative_redundancy",
+    "calinski_harabasz_medoid",
+    "davies_bouldin_medoid",
+    "dunn_mean_separation_mean_diameter",
+    "dunn_medoid_separation_medoid_spread",
+    "point_biserial",
+    "c_index",
+    "baker_hubert_gamma",
+)
 
 
 def _report_parts() -> dict[str, Part]:
     return {
-        "counts": _counts(
-            "num_samples", "num_clusters", "num_noise", "num_singletons", "boundary_violations"
-        ),
-        "values": _values(
-            "noise_fraction",
-            "singleton_fraction",
-            "largest_cluster_fraction",
-            "cluster_size_median",
-            "cluster_size_p90",
-            "size_gini",
-            "size_entropy",
-            "mean_intra_distance",
-            "median_intra_distance",
-            "median_radius",
-            "p95_diameter",
-            "silhouette",
-            "dunn_index",
-            "median_medoid_member_distance",
-            "representative_redundancy",
-            "calinski_harabasz_medoid",
-            "davies_bouldin_medoid",
-            "dunn_mean_separation_mean_diameter",
-            "dunn_medoid_separation_medoid_spread",
-            "point_biserial",
-            "c_index",
-            "baker_hubert_gamma",
-        ),
+        "counts": _counts(*_REPORT_COUNTS),
+        "values": _values(*_REPORT_VALUES),
         "coverage": _coverage(),
         "record_counts": _row_counts(
             "records", "label", "size", "representative", "nearest_cluster", "boundary_violations"
@@ -612,10 +616,12 @@ def _isim_report_parts() -> dict[str, Part]:
 def _consensus_parts() -> dict[str, Part]:
     return {
         "labels": _index_array("labels"),
-        "counts": _counts("num_clusters", "num_partitions", "unobserved_pairs"),
-        "matrix": Part(
-            lambda result: np.array(result.matrix.condensed, dtype=np.float64), exact=False
-        ),
+        # Members in cluster order; "record_counts" holds the sizes that divide them.
+        "members": Part(lambda result: np.concatenate(result.clusters).astype(np.int64), True),
+        "counts": _counts("num_samples", "num_clusters", "num_partitions", "unobserved_pairs"),
+        # A consensus made by another method has no threshold.
+        "values": _values("threshold", "mean_agreement"),
+        "matrix": _value_array("matrix.condensed"),
         "item_consensus": _value_array("item_consensus"),
         "agreement": _value_array("agreement"),
         "record_counts": _row_counts("records", "label", "size"),
@@ -623,9 +629,9 @@ def _consensus_parts() -> dict[str, Part]:
     }
 
 
-def _stability(api: Api, algorithm: str, resamples: int, seed: int, **options: Any) -> Any:
-    spec = api.spec(algorithm, num_threads=THREADS, **options)
-    return api.stability(spec, _matrix(api), resamples=resamples, seed=seed, num_threads=THREADS)
+def _stability(api: Api, algorithm: str, n_clusters: int, **options: Any) -> Any:
+    spec = api.spec(algorithm, n_clusters=n_clusters, num_threads=THREADS)
+    return api.stability(spec, _matrix(api), num_threads=THREADS, **options)
 
 
 _RESAMPLED: dict[str, Any] = {
@@ -696,23 +702,24 @@ def _score_cases() -> dict[str, Case]:
             ),
         },
     )
-    add(
-        "sar_coherence",
-        lambda api, **options: api.sar_coherence(_with_noise(api), activities(), **options),
-        {"noise": "excluded"},
-        {
-            "counts": _counts("num_samples", "num_scored", "num_clusters"),
-            "values": _values("eta_squared", "omega_squared"),
-            "cluster_counts": _row_counts("clusters", "label", "num_scored"),
-            "cluster_values": _row_values("clusters", "mean_activity", "stddev_activity"),
-        },
-    )
+    for name, noise in {"sar_coherence": "excluded", "sar_coherence.grouped": "grouped"}.items():
+        add(
+            name,
+            lambda api, **options: api.sar_coherence(_with_noise(api), activities(), **options),
+            {"noise": noise},
+            {
+                "counts": _counts("num_samples", "num_scored", "num_clusters"),
+                "values": _values("eta_squared", "omega_squared"),
+                "cluster_counts": _row_counts("clusters", "label", "num_scored"),
+                "cluster_values": _row_values("clusters", "mean_activity", "stddev_activity"),
+            },
+        )
     add(
         "activity_landscape",
         lambda api, **options: api.activity_landscape(
             _matrix(api), activities(), num_threads=THREADS, **options
         ),
-        {"distance_threshold": 0.3, "activity_threshold": 1.0},
+        {"distance_threshold": 0.4, "activity_threshold": 1.5},
         {
             "counts": _counts(
                 "num_samples",
@@ -746,7 +753,7 @@ def _score_cases() -> dict[str, Case]:
             ),
             options,
             {
-                "counts": _counts("size"),
+                "counts": _counts("size", "order"),
                 "values": _values("score", "min_eigenvalue", "negative_mass"),
             },
         )
@@ -754,7 +761,11 @@ def _score_cases() -> dict[str, Case]:
         "vendi_score.order_2",
         lambda api, **options: api.vendi_score(_matrix(api), num_threads=THREADS, **options),
         {"order": 2, "kernel": "complement"},
-        {"counts": _counts("size"), "values": _values("score")},
+        {
+            "counts": _counts("size", "order"),
+            # Order 2 needs no eigenvalues, so the last two are None.
+            "values": _values("score", "min_eigenvalue", "negative_mass"),
+        },
     )
     for name, options in {
         "complement": {"kernel": "complement", "ridge": 0.0},
@@ -768,7 +779,7 @@ def _score_cases() -> dict[str, Case]:
             options,
             {
                 "counts": _counts("size", "nonpositive_count"),
-                "values": _values("score", "min_eigenvalue"),
+                "values": _values("score", "min_eigenvalue", "ridge"),
             },
         )
     for method in ("maxmin", "sequential"):
@@ -776,7 +787,11 @@ def _score_cases() -> dict[str, Case]:
             f"circles.{method}",
             lambda api, **options: api.circles(_matrix(api), num_threads=THREADS, **options),
             {"threshold": 0.7, "method": method},
-            {"counts": _counts("count"), "members": _index_array("members")},
+            {
+                "counts": _counts("count"),
+                "values": _values("threshold"),
+                "members": _index_array("members"),
+            },
         )
     selections: dict[str, dict[str, Any]] = {
         "count": {"count": 25},
@@ -789,17 +804,26 @@ def _score_cases() -> dict[str, Case]:
             options,
             {"indices": _index_array("indices"), "pick_distances": _value_array("pick_distances")},
         )
-    add(
-        "stability",
-        _stability,
-        _RESAMPLED,
-        {
-            "jaccard": _value_array("jaccard"),
-            "agreement": _value_array("agreement"),
-            "record_counts": _row_counts("records", "label", "size", "evaluated"),
-            "record_values": _row_values("records", "mean_jaccard", "dissolved", "recovered"),
-        },
-    )
+    for name, options in {
+        "stability": _RESAMPLED,
+        "stability.fraction": {**_RESAMPLED, "seed": 7, "fraction": 0.8},
+    }.items():
+        add(
+            name,
+            _stability,
+            options,
+            {
+                "counts": _counts("resamples", "seed"),
+                "values": _values("mean_jaccard", "mean_agreement", "fraction"),
+                "jaccard": _value_array("jaccard"),
+                "agreement": _value_array("agreement"),
+                "record_counts": _row_counts("records", "label", "size", "evaluated"),
+                "record_values": _row_values("records", "mean_jaccard", "dissolved", "recovered"),
+                "reference_labels": _index_array("reference.labels"),
+                "indices": _index_array("indices"),
+                "resample_labels": _index_array("labels"),
+            },
+        )
     add(
         "consensus.threshold",
         lambda api, **options: api.consensus(
@@ -827,17 +851,34 @@ def _score_cases() -> dict[str, Case]:
     )
     add(
         "select_parameter",
-        lambda api, algorithm, parameter, values: api.select_parameter(
+        lambda api, algorithm, parameter, values, report_options: api.select_parameter(
             api.spec(algorithm, num_threads=THREADS),
             _matrix(api),
             parameter,
             values,
-            report_options={"num_threads": THREADS},
+            report_options={"num_threads": THREADS, **report_options},
         ),
-        {"algorithm": "butina", "parameter": "threshold", "values": [0.3, 0.4, 0.5, 0.6, 0.7]},
+        {
+            "algorithm": "butina",
+            "parameter": "threshold",
+            "values": [0.3, 0.4, 0.5, 0.6, 0.7],
+            "report_options": {"boundary_threshold": 0.4, "compute_pair_rank_indices": True},
+        },
         {
             "winner": _counts("winner_index"),
             "rows": _row_values("rows", "value", "score"),
+            "row_flags": _row_counts("rows", "eligible"),
+            "row_report_counts": _row_counts(
+                "rows", *(f"report.{name}" for name in _REPORT_COUNTS)
+            ),
+            "row_report_values": _row_values(
+                "rows", *(f"report.{name}" for name in _REPORT_VALUES)
+            ),
+            "row_report_coverage": Part(
+                lambda selection: np.array([_coverage_table(row.report) for row in selection.rows]),
+                exact=False,
+                fields=_COVERAGE,
+            ),
             "row_labels": Part(
                 lambda selection: np.array(
                     [np.asarray(row.result.labels) for row in selection.rows], dtype=np.int64
