@@ -20,6 +20,7 @@
 - Names follow the map and the spec's "Naming" section. C++ classes and methods PascalCase, free functions and variables lower_snake_case, constants and enumerators CAPITAL_SNAKE_CASE. Python follows PEP 8 with reStructuredText docstrings.
 - A signature, default, message or algorithm changes only where the map, the spec or this plan says so. A message that names a renamed option or class uses the new name.
 - A golden or ported test that fails because of an intended difference is recorded in `CHANGELOG.md` with its cause. Any other difference is a defect.
+- `docs/migration/disposition-cluster.tsv` decides, test by test, where each oecluster test goes and in which stage. Where a task's Test list disagrees with it, the disposition governs: a file listed under `distance` whose tests call cluster functions is split, those tests go to the same file name under `tests/.../cluster/`, and the cluster task that adds the function they call ports them. Task 24 ports any stage 5 row still left.
 - Comments explain why. No emojis. No line, comment or commit message mentions AI assistance, and there is no `Co-Authored-By` line.
 - Before each commit run `git diff --cached | python3 ~/.claude/scripts/realval-scan.py` and expect `hits: 0`. Stage files by name.
 - The Bash sandbox blocks git's index in the worktrees. Run `git add` and `git commit` outside it.
@@ -262,6 +263,8 @@ def test_every_destination_is_unique_and_every_exception_has_a_reason():
 
 **Interfaces:**
 - Produces: the files at the paths every later task names.
+
+- A Python test file whose rows go to both folders is copied to both; the task that ports each copy deletes the tests that belong to the other.
 
 - [ ] **Step 1: Copy** with a script kept in the scratch directory that also writes `old<TAB>new` for each file. Run `cmp` on every pair. Expected: no output.
 - [ ] **Step 2: Check** that every C++ and Python file named in a `chem` row of the disposition exists. Expected: none missing.
@@ -623,7 +626,7 @@ def test_callback_error_reaches_the_caller(error): ...   # and threading.active_
 **Files:**
 - Modify: `python/vallis/chem/distance/__init__.py`, `_comparisons.py`, `_facts.py`, `tests/python/conftest.py`
 - Create: `python/vallis/chem/distance/_files.py`
-- Test: `tests/python/distance/`: `test_pdist.py`, `test_cdist.py`, `test_comparison_registry.py`, `test_comparison_list_errors.py`, `test_descriptor_comparison.py`, `test_fingerprint_storage.py`, `test_from_condensed.py`, `test_archive_counts.py`, `test_null_self.py`, `test_mcs.py`, `test_rmsd.py`, `test_rocs_conformer_order.py`, `test_integer_arguments.py`, new `test_files.py`
+- Test: `tests/python/distance/`: `test_pdist.py`, `test_cdist.py`, `test_comparison_registry.py`, `test_comparison_list_errors.py`, `test_descriptor_comparison.py`, `test_fingerprint_storage.py`, `test_from_condensed.py`, `test_archive_counts.py`, `test_null_self.py`, `test_mcs.py`, `test_rmsd.py`, `test_rocs_conformer_order.py`, `test_dependency_pins.py`, `test_oecluster.py`, `test_package_imports.py`, `test_stability.py` (the `take` tests), new `test_files.py`; two rows go to `tests/python/test_runtime.py`
 
 **Interfaces:**
 - Produces:
@@ -846,15 +849,16 @@ def test_matrix_from_distance_and_comparison_give_the_same_labels(mols): ...  # 
 **Depends on:** Task 23, Task 3, Task 2
 
 **Files:**
-- Create: `tests/python/cluster/test_golden.py`
-- Modify: `tests/python/cluster/golden_cases.py` (`VallisApi`), `tests/python/test_api_map.py`, `CHANGELOG.md` (each accepted difference)
+- Create: `tests/python/cluster/test_golden.py`, `examples/cluster/quickstart.py`
+- Modify: `tests/python/cluster/golden_cases.py` (`VallisApi`), `tests/python/test_api_map.py`, `CHANGELOG.md` (each accepted difference), `benchmarks/cluster/*.py`, `benchmarks/distance/*.py` (new names)
+- Test: `test_examples.py`, `test_bitbirch_benchmark.py`, `test_streaming_benchmark.py`, `test_streaming_mst_benchmark.py` under `tests/python/cluster/`, and every other stage 5 row not ported yet
 
 **Interfaces:**
 - Consumes: `CASES`, `EXACT`, `TOLERANCE`, `golden.npz`.
 
 - [ ] **Step 1: Write the tests.** `test_golden[<case>]` compares each case by its rule. In `test_api_map.py`, the map becomes a parameter: every Python destination of this map imports (`cluster.x` means `vallis.chem.cluster.x`; `vallis.bio.*` rows are left to vallis-bio), every C++ destination is declared, and no `internal` or `removed` name is public in `vallis.chem.distance` or `vallis.chem.cluster`. `test_signature[<old name>]` compares each function and constructor with `oecluster-signatures.json`, after applying a table of the renamed parameters and defaults; the table holds only what the map or the spec's member table lists.
 - [ ] **Step 2: Run them.** Expected: PASS. A failing case is traced to its cause. If vallis-chem fixed something after oefp 0.3.0, the case moves to a table in `golden_cases.py` that names the commit, and `CHANGELOG.md` lists it. Otherwise it is a defect and is fixed here.
-- [ ] **Step 3:** Clean build, MANIFEST 5, REGRESS, LINT, PYLINT, and the word search of the spec (`oecluster`, `oefp`, `oeselect`, `oepdist` under `include src swig python`). Expected: as the blocks say, and only compatibility comments.
+- [ ] **Step 3:** Port the tests listed above, with the benchmark scripts and the example they run. Clean build, MANIFEST 5, REGRESS, LINT, PYLINT, and the word search of the spec (`oecluster`, `oefp`, `oeselect`, `oepdist` under `include src swig python`). Expected: as the blocks say, and only compatibility comments.
 - [ ] **Step 4: Commit** as `test: compare distances and clusterings with oecluster 5.30.0`. The body gives the number of cases and any difference.
 
 ---
@@ -946,7 +950,7 @@ def test_repeated_and_empty_titles_keep_their_rows(tmp_path): ...   # titles A, 
 **Depends on:** Task 26
 
 **Files:**
-- Modify: `benchmarks/cluster/*.py`, `benchmarks/distance/*.py` (new names), `benchmarks/results/2026-12-cluster-port.md`, their tests under `tests/python/cluster/`
+- Modify: `benchmarks/results/2026-12-cluster-port.md`, `benchmarks/cluster/bench_against_oecluster.py`
 
 - [ ] **Step 1:** If `main` has commits this branch lacks, merge it now, then run a clean build, MANIFEST 6 and REGRESS (a test new on `main` is not a regression). `main` is not merged again before Task 33. Build a wheel with `scripts/build_python.py` and install it in `/private/tmp/cluster-port/bench-env`. A debug build is never timed.
 - [ ] **Step 2:** Run every case of Task 3 by the spec's protocol: the two libraries in turn, one discarded call, 7 timed, on a machine with nothing else running. A result 3% to 8% slower is measured again with 21 calls, and that median decides.
@@ -961,10 +965,10 @@ def test_repeated_and_empty_titles_keep_their_rows(tmp_path): ...   # titles A, 
 
 **Files:**
 - Modify: `README.md`, `CHANGELOG.md`, `BACKLOG.md`, `docs/site/conf.py`, `docs/site/index.rst`, `docs/site/python/index.rst`, `docs/site/getting-started/quickstart.rst`, the files `vrzn` manages
-- Create: `docs/site/python/distance.rst`, `cluster.rst`, `examples/cluster/quickstart.py`, `tests/python/cluster/test_examples.py`
+- Create: `docs/site/python/distance.rst`, `cluster.rst`
 - Test: `tests/python/test_sdk.py`
 
-- [ ] **Step 1: Write the documentation.** README sections `distance` and `cluster`, the module lists, the two commands, and the SDK table; port what stays true from the export's `README.md`, `docs/python-api.md`, `docs/cpp-core.md`, `docs/cli.md` and `docs/mcs-measurements.md`. The changelog lists the renames in a table, the source commit, the options that changed, and any difference Task 24 found. `BACKLOG.md` gains the moves of `oechemicalspace` and `orion-ml-scan`, naming the map; that `io.read` ends early, without an error, at a damaged record of a binary file, which these commands inherit; and the memory-pool question the spec leaves to whichever of `cluster-port` and `mmpa-port` merges second, with the test it asks for. `test_examples.py` runs the README quickstart from `examples/cluster/quickstart.py`.
+- [ ] **Step 1: Write the documentation.** README sections `distance` and `cluster`, the module lists, the two commands, and the SDK table; port what stays true from the export's `README.md`, `docs/python-api.md`, `docs/cpp-core.md`, `docs/cli.md` and `docs/mcs-measurements.md`. The changelog lists the renames in a table, the source commit, the options that changed, and any difference Task 24 found. `BACKLOG.md` gains the moves of `oechemicalspace` and `orion-ml-scan`, naming the map; that `io.read` ends early, without an error, at a damaged record of a binary file, which these commands inherit; and the memory-pool question the spec leaves to whichever of `cluster-port` and `mmpa-port` merges second, with the test it asks for. The README quickstart is `examples/cluster/quickstart.py`, which `test_examples.py` runs.
 - [ ] **Step 2: Bump the version** with `vrzn bump minor -y`. Expected: 0.10.0 if `main` was at 0.9.0 when Task 27 merged it. If `main` moves after that, leave it to Task 33.
 - [ ] **Step 3: Accept.** At the same time where independent: a clean build with MANIFEST 6, REGRESS, LINT, PYLINT; `make -C docs/site check`; the wheel, `check_wheel.py manifest`, and in a fresh environment `check_wheel.py linking vallis.chem`, `import vallis.chem.distance, vallis.chem.cluster` and both commands on `molecules.smi`. Expected: all pass. The task report names, for each item of the spec's vallis-chem acceptance list, the test or file that shows it.
 - [ ] **Step 4: Commit** as `docs: describe distances and clustering and bump the minor version`.
