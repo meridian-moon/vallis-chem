@@ -49,8 +49,8 @@ def regenerate(out_dir: Path | None = None) -> None:
     :param out_dir: Directory to write the TSV files into. Defaults to the
         directory holding this script, i.e. the committed golden fixtures.
     """
-    # Both are resolved through the sys.path entries appended above, which a
-    # static checker cannot model; duckdb also ships no stubs.
+    # _duckdb_dump is resolved through the sys.path entry appended above, which a
+    # static checker cannot model.
     import _duckdb_dump as dump  # type: ignore[import-not-found]
     import duckdb
 

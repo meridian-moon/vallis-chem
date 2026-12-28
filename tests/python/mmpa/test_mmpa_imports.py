@@ -18,7 +18,7 @@ SWIG_WRAPPER = REPO_ROOT / "build" / "debug" / "swig" / "mmpaPYTHON_wrap.cxx"
 
 # A top-level name of the package: vallis.chem.mmpa.<name>, with no further dot.
 _TOP_LEVEL = re.compile(r"^vallis\.chem\.mmpa\.([A-Za-z_][A-Za-z0-9_]*)$")
-# C++ rows name the Python exception class of each error type in their note.
+# Rows name a public Python class (exception, request, option, summary) in a "Python:" note.
 _NOTE_DESTINATION = re.compile(r"^Python: (vallis\.chem\.mmpa\.[A-Za-z_][A-Za-z0-9_]*) ")
 
 
