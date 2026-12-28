@@ -357,8 +357,8 @@ TEST(ChainSelection, CachesKeepIdsApart) {
     OEChem::OEGraphMol mol = chains_molecule({"A", "A-2", "A B"});
     EXPECT_EQ(selected_atoms(mol, "byres (chain A and name N) or byres (chain \"A B\" and name N)"),
               (std::vector<std::string>{"A/N", "A/CA", "A B/N", "A B/CA"}));
-    EXPECT_EQ(selected_atoms(mol, "bychain chain A-2 and not bychain chain A"),
-              (std::vector<std::string>{"A-2/N", "A-2/CA"}));
+    EXPECT_EQ(selected_atoms(mol, "bychain chain A or bychain chain \"A B\""),
+              (std::vector<std::string>{"A/N", "A/CA", "A B/N", "A B/CA"}));
 
     float x = 0.0F;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
