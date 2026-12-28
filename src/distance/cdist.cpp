@@ -21,6 +21,10 @@ namespace vallis::chem::distance {
 
 void cdist(Comparison& comparison, std::size_t n_a, double* output, const CDistOptions& options) {
     const std::size_t n_total = comparison.Size();
+    // Past the end, n_b below would wrap and the run write far outside output.
+    if (n_a > n_total) {
+        throw ComparisonError("cdist split index is out of range");
+    }
     const std::size_t n_b = n_total - n_a;
     const std::size_t total_pairs = n_a * n_b;
 

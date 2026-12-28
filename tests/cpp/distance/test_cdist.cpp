@@ -194,6 +194,40 @@ TEST_F(CDistTest, SimilarityWithCutoffThrowsEvenWithNoPairs) {
     EXPECT_THROW(cdist(comparison, N, nullptr, opts), ComparisonError);
 }
 
+TEST_F(CDistTest, ASplitPastTheLastItemThrows) {
+    // Unchecked, Size() - n_a wraps and the run writes far outside the output.
+    for (const bool bulk : {false, true}) {
+        SCOPED_TRACE(testing::Message() << "bulk = " << bulk);
+        TableComparison comparison(N, false, bulk);
+        std::vector<double> output(N_A * N_B, -1.0);
+        std::size_t progress_calls = 0;
+        CDistOptions opts;
+        opts.progress = [&](std::size_t, std::size_t) { ++progress_calls; };
+        for (const std::size_t n_a : {N + 1, std::numeric_limits<std::size_t>::max()}) {
+            SCOPED_TRACE(testing::Message() << "n_a = " << n_a);
+            try {
+                cdist(comparison, n_a, output.data(), opts);
+                ADD_FAILURE() << "Expected ComparisonError";
+            } catch (const ComparisonError& e) {
+                EXPECT_STREQ(e.what(), "cdist split index is out of range");
+            }
+        }
+        EXPECT_EQ(progress_calls, 0u);
+        for (const double value : output) {
+            EXPECT_EQ(value, -1.0);
+        }
+    }
+}
+
+TEST_F(CDistTest, ASplitAtEitherEndHasNoPairs) {
+    for (const bool bulk : {false, true}) {
+        SCOPED_TRACE(testing::Message() << "bulk = " << bulk);
+        TableComparison comparison(N, false, bulk);
+        EXPECT_NO_THROW(cdist(comparison, 0, nullptr));
+        EXPECT_NO_THROW(cdist(comparison, N, nullptr));
+    }
+}
+
 TEST_F(CDistTest, DistanceWithCutoffStillWorks) {
     for (const bool bulk : {false, true}) {
         SCOPED_TRACE(testing::Message() << "bulk = " << bulk);

@@ -40,11 +40,13 @@ struct CDistOptions {
  * accepted.
  *
  * :param comparison: Pairwise comparison constructed with concatenated items.
- * :param n_a: Number of items in set A (first n_a items in comparison).
+ * :param n_a: Number of items in set A (first n_a items in comparison), at
+ *     most ``comparison.Size()``.
  * :param output: Pre-allocated array of size n_a * (comparison.Size() - n_a).
  * :param options: Threading, chunking, cutoff, and progress options.
- * :raises ComparisonError: If ``options.cutoff > 0`` and the comparison
- *     reports similarities.
+ * :raises ComparisonError: If ``n_a`` is larger than ``comparison.Size()``, or
+ *     if ``options.cutoff > 0`` and the comparison reports similarities. Both
+ *     are refused before anything is written to ``output``.
  */
 void cdist(Comparison& comparison, std::size_t n_a, double* output,
            const CDistOptions& options = {});
