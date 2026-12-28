@@ -298,7 +298,9 @@ _ANY_GENERATOR = """A :class:`MorganGenerator`, :class:`AtomPairGenerator`,
         Morgan generator with ``count_simulation=True`` builds a :class:`Batch`
         only; for it, :class:`SparseBatch` and :class:`CountBatch` raise a
         ``ValueError``. An OpenEye generator has no counts, so for it the count
-        batches raise a ``TypeError``."""
+        batches raise a ``TypeError``. While OpenEye's memory-pool mode is not
+        thread-safe, a build with one keeps the GIL and runs on the calling
+        thread, whatever ``threads`` is."""
 
 
 def _from_reader_doc(
@@ -599,6 +601,11 @@ class OpenEyeGenerator(_fingerprint.OpenEyeGenerator):
     ``OEMakePathFP`` and ``OEMakeMACCS166FP``. ``options()`` returns the
     options with every default resolved. OEGraphSim makes no fingerprint of an
     empty molecule, so ``fingerprint`` raises a ``ValueError`` for one.
+
+    OpenEye may run on several threads only when the mode given to
+    ``oechem.OESetMemPoolMode`` has the ``ThreadLocal`` bit, as the default has,
+    or the ``Mutexed`` one. Under any other mode ``fingerprint`` keeps the GIL,
+    and a batch is built on the calling thread.
     """
 
     def __init__(

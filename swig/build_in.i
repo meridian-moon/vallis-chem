@@ -9,7 +9,9 @@
 // the build's reader thread takes items from, holding the GIL only while it
 // takes and copies one. The calling thread releases the GIL for the whole build
 // and takes it back only in the checkpoint, which runs Python's signal handlers,
-// so Ctrl-C stops a build. A Python exception raised in the producer or the
+// so Ctrl-C stops a build. A build that must stay on the calling thread, because it
+// runs OpenEye's own algorithms under a memory-pool mode that is not thread-safe,
+// keeps the GIL throughout, and its producer runs on the calling thread. A Python exception raised in the producer or the
 // checkpoint is fetched while the GIL is held and raised again once the build
 // has joined its threads.
 //
@@ -27,6 +29,7 @@
 #include <deque>
 #include <memory>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -149,7 +152,7 @@ void vallis_set_not_a_molecule(PyObject* item, std::uint64_t index) {
 
 /// Produces a build's records from a Python iterator.
 ///
-/// The build's reader thread calls Next. When its buffer is empty, Next takes the
+/// The build's reader thread calls Next, or the calling thread in a build that has none. When its buffer is empty, Next takes the
 /// GIL and takes items until it has MAX_TAKEN, or for at most TAKE_TIME, so a
 /// busy Python thread costs one GIL handover per batch of items rather than one
 /// per item, while the pipeline's stop check, which runs between records, still
@@ -271,11 +274,12 @@ void vallis_raise_build_error(const vallis::chem::BuildError& error) {
     Py_DECREF(error_class);
 }
 
-/// Run \p build on \p source with the GIL released.
+/// Run \p build on \p source with the GIL released, or held when \p keep_gil is true.
 ///
 /// \p source is a reader producer capsule or an iterable of molecules (see the
 /// top of this file). \p build is called as build(producer, options, checkpoint)
-/// and returns the batch.
+/// and returns the batch. \p keep_gil is for a \p build that does all its work on the
+/// calling thread: any other would wait for ever for a thread that needs the GIL.
 ///
 /// \throws VallisPythonErrorSet With the Python exception set: the source is not
 ///     iterable, the iterator raised or gave a non-molecule, or the checkpoint
@@ -284,7 +288,7 @@ void vallis_raise_build_error(const vallis::chem::BuildError& error) {
 ///     with the lowest index.
 template <typename Build>
 auto vallis_build_from_source(PyObject* source, std::size_t threads, std::size_t chunk_size,
-                              bool raise_errors, Build build) {
+                              bool raise_errors, Build build, bool keep_gil = false) {
     // Declared first, so they are destroyed last, after the GIL is taken back.
     VallisPendingError pending;
     std::unique_ptr<VallisIterableProducer> iterable;
@@ -343,7 +347,10 @@ auto vallis_build_from_source(PyObject* source, std::size_t threads, std::size_t
     };
 
     try {
-        const VallisGilRelease released;
+        std::optional<VallisGilRelease> released;
+        if (!keep_gil) {
+            released.emplace();
+        }
         return build(*producer, options, checkpoint);
     } catch (const VallisPythonErrorPending&) {
         if (!pending.Restore()) {

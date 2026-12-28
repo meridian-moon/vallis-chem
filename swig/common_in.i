@@ -8,6 +8,10 @@
 // %exception, which would replace this one if it came earlier, and this module
 // must not pick up the handlers of the interfaces it imports.
 
+%{
+#include "vallis/chem/detail/pool_mode.h"
+%}
+
 // std::invalid_argument (bad options, mismatched specs) becomes ValueError;
 // every other C++ exception becomes RuntimeError.
 %define VALLIS_DEFAULT_EXCEPTION
@@ -29,19 +33,38 @@
 // have checked that the function touches no Python object and no data another
 // thread can change while it runs.
 %define VALLIS_RELEASE_GIL(function)
+VALLIS_RELEASE_GIL_WHEN(function, true)
+%enddef
+
+// VALLIS_RELEASE_GIL for a function that runs OpenEye's own algorithms. Under a
+// memory-pool mode that is not thread-safe it keeps the GIL, so that no other
+// Python thread uses OpenEye meanwhile.
+%define VALLIS_RELEASE_GIL_FOR_OPENEYE(function)
+VALLIS_RELEASE_GIL_WHEN(
+    function, vallis::chem::detail::pool_is_thread_safe(OESystem::OEGetMemPoolMode()))
+%enddef
+
+// The shared body: releases the GIL when the C++ expression condition is true, read
+// once before the call.
+%define VALLIS_RELEASE_GIL_WHEN(function, condition)
 %exception function {
-    PyThreadState* _vallis_thread_state = PyEval_SaveThread();
+    PyThreadState* _vallis_thread_state = (condition) ? PyEval_SaveThread() : nullptr;
+    const auto _vallis_take_gil = [&_vallis_thread_state] {
+        if (_vallis_thread_state != nullptr) {
+            PyEval_RestoreThread(_vallis_thread_state);
+        }
+    };
     try {
         $action
-        PyEval_RestoreThread(_vallis_thread_state);
+        _vallis_take_gil();
     } catch (const std::invalid_argument& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
+        _vallis_take_gil();
         SWIG_exception(SWIG_ValueError, e.what());
     } catch (const std::exception& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
+        _vallis_take_gil();
         SWIG_exception(SWIG_RuntimeError, e.what());
     } catch (...) {
-        PyEval_RestoreThread(_vallis_thread_state);
+        _vallis_take_gil();
         SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
     }
 }

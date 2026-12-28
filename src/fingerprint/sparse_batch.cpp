@@ -191,7 +191,7 @@ SparseBatch sparse_batch_from_producer(chem::detail::RecordProducer& producer,
         [&generator](const OEChem::OEMolBase& mol) { return generator.Sparse(mol); };
     chem::detail::run_pipeline<SparseFingerprint>(
         producer, compute, chem::detail::append_rows<SparseFingerprint>(batch), options, checkpoint,
-        "fingerprint");
+        "fingerprint", build_stays_on_calling_thread(generator));
     return batch;
 }
 

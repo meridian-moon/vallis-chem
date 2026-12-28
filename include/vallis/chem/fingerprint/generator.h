@@ -15,7 +15,8 @@ namespace vallis::chem::fingerprint {
 ///
 /// Batch builds (\c Batch::FromReader and the others) call one compute method on many
 /// molecules at once from several threads, so an implementation's compute methods must
-/// be safe to call concurrently on distinct molecules.
+/// be safe to call concurrently on distinct molecules. One that calls OpenEye's own
+/// algorithms overrides \c RunsOpenEyeCode.
 ///
 /// The return type of \c Fingerprint is written qualified, here and in every override:
 /// unqualified, the member's own name would change what \c Fingerprint means inside the
@@ -91,6 +92,16 @@ public:
     /// \throws std::logic_error: As \c SparseCount64, when the generator has no 64-bit
     ///     unfolded count form.
     virtual fingerprint::Spec SparseCount64Spec() const;
+
+    /// \brief Whether the compute methods run OpenEye's own algorithms, such as
+    /// OEGraphSim's.
+    ///
+    /// Those may run on several threads only under a memory-pool mode with the \c Mutexed or
+    /// the \c ThreadLocal bit (\c OESystem::OEGetMemPoolMode). Under any other mode, a batch
+    /// build with a generator that returns true does all its work on the calling thread.
+    ///
+    /// \returns False unless overridden.
+    virtual bool RunsOpenEyeCode() const;
 
 protected:
     Generator(const Generator&) = default;

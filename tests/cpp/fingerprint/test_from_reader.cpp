@@ -18,6 +18,7 @@
 #include "vallis/chem/io/read_status.h"
 
 #include <oechem.h>
+#include <oesystem.h>
 
 #include <array>
 #include <atomic>
@@ -25,6 +26,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -180,9 +182,13 @@ private:
     MorganGenerator inner_;
 };
 
-/// Records which threads compute fingerprints.
+/// Records which threads compute fingerprints. It has every form, and says it runs OpenEye
+/// code when asked to.
 class ThreadRecordingGenerator final : public Generator {
 public:
+    explicit ThreadRecordingGenerator(bool runs_openeye_code = false)
+        : runs_openeye_code_(runs_openeye_code) {}
+
     fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const override {
         Record();
         return inner_.Fingerprint(mol);
@@ -195,9 +201,20 @@ public:
         Record();
         return inner_.Count(mol);
     }
+    CountFingerprint SparseCount(const OEChem::OEMolBase& mol) const override {
+        Record();
+        return inner_.SparseCount(mol);
+    }
+    CountFingerprint64 SparseCount64(const OEChem::OEMolBase& mol) const override {
+        Record();
+        return torsions_.SparseCount64(mol);
+    }
     fingerprint::Spec BinarySpec() const override { return inner_.BinarySpec(); }
     fingerprint::Spec SparseSpec() const override { return inner_.SparseSpec(); }
     fingerprint::Spec CountSpec() const override { return inner_.CountSpec(); }
+    fingerprint::Spec SparseCountSpec() const override { return inner_.SparseCountSpec(); }
+    fingerprint::Spec SparseCount64Spec() const override { return torsions_.SparseCount64Spec(); }
+    bool RunsOpenEyeCode() const override { return runs_openeye_code_; }
 
     std::set<std::thread::id> Threads() const {
         const std::scoped_lock lock(mutex_);
@@ -211,6 +228,8 @@ private:
     }
 
     MorganGenerator inner_;
+    TopologicalTorsionGenerator torsions_;
+    bool runs_openeye_code_;
     mutable std::mutex mutex_;
     mutable std::set<std::thread::id> threads_;
 };
@@ -979,6 +998,137 @@ TEST(FromReader, TimedCheckpointRunsWhileTheCollectorWaits) {
     EXPECT_TRUE(reached);
     EXPECT_GE(calls_when_released, REQUIRED_CALLS);
     EXPECT_EQ(appended, iota_indices(0, RECORDS));
+}
+
+/// Collects the values a pipeline appends, with their record indices.
+struct CollectedValues {
+    std::vector<std::uint64_t> values;
+    std::vector<std::uint64_t> record_indices;
+};
+
+/// Run the pipeline on the calling thread over \p producer, whose molecules are titled with
+/// their record index. The row of a molecule is that index, and record \p bad_record fails.
+/// Checks that nothing runs on another thread.
+void run_titles_on_calling_thread(chem::detail::RecordProducer& producer, OnError on_error,
+                                  std::uint64_t bad_record,
+                                  const chem::detail::Checkpoint& checkpoint,
+                                  CollectedValues& collected) {
+    const std::thread::id caller = std::this_thread::get_id();
+    const std::function<std::uint64_t(const OEChem::OEMolBase&)> compute =
+        [&](const OEChem::OEMolBase& mol) {
+            EXPECT_EQ(std::this_thread::get_id(), caller);
+            const std::uint64_t index = std::stoull(mol.GetTitle());
+            if (index == bad_record) {
+                throw std::runtime_error("bad molecule");
+            }
+            return index;
+        };
+    const std::function<void(std::vector<std::uint64_t>&&, const chem::detail::IdentityColumns&)>
+        append =
+            [&](std::vector<std::uint64_t>&& rows, const chem::detail::IdentityColumns& identity) {
+                collected.values.insert(collected.values.end(), rows.begin(), rows.end());
+                collected.record_indices.insert(collected.record_indices.end(),
+                                                identity.record_indices.begin(),
+                                                identity.record_indices.end());
+            };
+    chem::detail::run_pipeline<std::uint64_t>(producer, compute, append, options(4, 2, on_error),
+                                              checkpoint, "test", true);
+}
+
+constexpr std::uint64_t NO_RECORD = 1000;
+
+TEST(FromReaderOnCallingThread, SkipLeavesAGapAndRethrowsTheProducersError) {
+    ThrowingProducer producer(9, 5);
+    int checkpoints = 0;
+    CollectedValues collected;
+    EXPECT_THROW(run_titles_on_calling_thread(
+                     producer, OnError::SKIP, 3, [&checkpoints] { ++checkpoints; }, collected),
+                 std::invalid_argument);
+
+    const std::vector<std::uint64_t> expected{0, 1, 2, 4, 6, 7, 8};
+    EXPECT_EQ(collected.values, expected);
+    EXPECT_EQ(collected.record_indices, expected);
+    EXPECT_EQ(checkpoints, 9);
+}
+
+TEST(FromReaderOnCallingThread, RaiseReportsAFailedRecordBeforeAProducerError) {
+    ThrowingProducer producer(4);
+    CollectedValues collected;
+    try {
+        run_titles_on_calling_thread(producer, OnError::RAISE, 3, {}, collected);
+        ADD_FAILURE() << "expected BuildError";
+    } catch (const BuildError& error) {
+        EXPECT_EQ(error.RecordIndex(), 3u);
+        EXPECT_STREQ(error.what(), "test: record 3 failed: bad molecule");
+    }
+    EXPECT_EQ(collected.values, iota_indices(0, 3));
+}
+
+TEST(FromReaderOnCallingThread, CheckpointExceptionStopsTheBuild) {
+    ThrowingProducer producer(NO_RECORD);
+    CollectedValues collected;
+    int calls = 0;
+    EXPECT_THROW(run_titles_on_calling_thread(
+                     producer, OnError::SKIP, NO_RECORD,
+                     [&calls] {
+                         if (++calls == 2) {
+                             throw std::runtime_error("stop");
+                         }
+                     },
+                     collected),
+                 std::runtime_error);
+    EXPECT_EQ(collected.values, iota_indices(0, 2));
+}
+
+TEST(FromReaderPoolMode, OnlyOpenEyeCodeUnderAnUnsafePoolStaysOnTheCallingThread) {
+    const ThreadRecordingGenerator runs_openeye(true);
+    const ThreadRecordingGenerator runs_none(false);
+    // Every combination of the bits OEMemPoolMode names.
+    for (unsigned int mode = 0; mode < 64; ++mode) {
+        const bool safe = (mode & OESystem::OEMemPoolMode::Mutexed) != 0u ||
+                          (mode & OESystem::OEMemPoolMode::ThreadLocal) != 0u;
+        EXPECT_EQ(detail::build_stays_on_calling_thread(runs_openeye, mode), !safe) << mode;
+        EXPECT_FALSE(detail::build_stays_on_calling_thread(runs_none, mode)) << mode;
+    }
+    EXPECT_FALSE(MorganGenerator().RunsOpenEyeCode());
+    EXPECT_FALSE(AtomPairGenerator().RunsOpenEyeCode());
+    EXPECT_FALSE(TopologicalTorsionGenerator().RunsOpenEyeCode());
+}
+
+/// Build every kind of batch from the file at \p path with a generator that says it runs
+/// OpenEye code. \returns The threads that computed the rows.
+std::set<std::thread::id> threads_of_every_build(const std::string& path) {
+    const ThreadRecordingGenerator generator(true);
+    const auto build = options(4, 1, OnError::RAISE);
+    std::size_t rows = 0;
+    rows += Batch::FromReader(io::read(path), generator, build).Size();
+    rows += SparseBatch::FromReader(io::read(path), generator, build).Size();
+    rows += CountBatch::FromReader(io::read(path), generator, build).Size();
+    rows += CountBatch::FromReader(io::read(path), generator, build, CountForm::UNFOLDED).Size();
+    rows += CountBatch64::FromReader(io::read(path), generator, build).Size();
+    EXPECT_EQ(rows, 5u * 200u);
+    return generator.Threads();
+}
+
+TEST(FromReaderPoolMode, OpenEyeCodeRunsOnWorkersUnderTheDefaultPool) {
+    const std::string path = write_smiles("default_pool", numbered_records(200));
+    const auto threads = threads_of_every_build(path);
+    EXPECT_EQ(threads.count(std::this_thread::get_id()), 0u);
+    EXPECT_FALSE(threads.empty());
+}
+
+// A process may set the pool mode once, so this runs in a child, which the threadsafe style
+// starts anew at this test.
+TEST(FromReaderPoolModeDeathTest, OpenEyeCodeStaysOnTheCallingThreadUnderAnUnsafePool) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    const std::string path = write_smiles("unsafe_pool", numbered_records(200));
+    EXPECT_EXIT(
+        {
+            OESystem::OESetMemPoolMode(OESystem::OEMemPoolMode::UnboundedCache);
+            const std::set<std::thread::id> caller{std::this_thread::get_id()};
+            std::exit(threads_of_every_build(path) == caller ? 0 : 1);
+        },
+        ::testing::ExitedWithCode(0), "");
 }
 
 TEST(FromReader, ZeroHardwareConcurrencyUsesOneThread) {

@@ -630,7 +630,9 @@ their titles and record indices.
 `OpenEyeGenerator` makes OpenEye's own `"circular"`, `"tree"`, `"path"` and
 `"maccs"` fingerprints. An option that is not given takes OpenEye's default, and a
 value OEGraphSim would replace with one of its own is an error. These
-fingerprints hold no counts, so a count batch refuses the generator:
+fingerprints hold no counts, so a count batch refuses the generator. If the
+application gives `OESetMemPoolMode` a mode that is not thread-safe, a batch build
+with this generator runs on the calling thread and keeps the GIL:
 
 ```python
 trees = fingerprint.OpenEyeGenerator("tree", num_bits=2048)

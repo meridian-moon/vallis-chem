@@ -27,7 +27,10 @@ enum class OnError {
 
 /// \brief How a batch is built from a stream of molecules.
 struct BuildOptions {
-    /// Worker threads; 0 means \c max(1, std::thread::hardware_concurrency()).
+    /// Worker threads; 0 means \c max(1, std::thread::hardware_concurrency()). A fingerprint
+    /// build whose generator runs OpenEye code (\c fingerprint::Generator::RunsOpenEyeCode)
+    /// uses the calling thread alone, whatever this says, while OpenEye's memory pool is not
+    /// thread-safe.
     std::size_t threads = 0;
     /// Records handed to a worker at a time. Must be positive.
     std::size_t chunk_size = 256;

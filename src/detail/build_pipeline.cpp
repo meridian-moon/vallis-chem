@@ -86,6 +86,77 @@ std::string format_summary(const char* module_name, const Summary& summary, cons
     return text;
 }
 
+/// Compute the rows of \p chunk and the identity of its records that did not fail.
+void compute_chunk(const ChunkProcessor& processor, Chunk& chunk, bool raise) {
+    processor.Compute(chunk, raise);
+    const bool has_failure =
+        std::any_of(chunk.records.begin(), chunk.records.end(),
+                    [](const PipelineRecord& record) { return record.failed; });
+    // Under RAISE a chunk with a failure is never appended, and its records
+    // after the failure were not computed.
+    if (!(raise && has_failure)) {
+        chunk.identity.Reserve(chunk.records.size());
+        for (const PipelineRecord& record : chunk.records) {
+            if (!record.failed) {
+                chunk.identity.Append(record.title, record.record_index);
+            }
+        }
+    }
+}
+
+/// Append the computed \p chunk and count its failures, or throw BuildError for the first
+/// one under RAISE. Called on the calling thread, in chunk order.
+void collect_chunk(ChunkProcessor& processor, Chunk& chunk, bool raise, Summary& summary,
+                   const char* module_name) {
+    for (const PipelineRecord& record : chunk.records) {
+        ++summary.records;
+        if (!record.failed) {
+            continue;
+        }
+        if (raise) {
+            // Chunks arrive in order and a chunk's records are in index order, so the
+            // first failure seen here has the lowest index of any.
+            throw BuildError(std::string(module_name) + ": record " +
+                                 std::to_string(record.record_index) + " failed: " + record.error,
+                             record.record_index);
+        }
+        ++summary.skipped;
+        if (!summary.first) {
+            summary.first = Failure{record.record_index, record.error};
+        }
+        if (record.ends_input) {
+            summary.ended = Failure{record.record_index, record.error};
+        }
+    }
+    processor.Append(chunk);
+}
+
+/// Run the build without starting a thread.
+///
+/// Every chunk holds one record, so a failing record is reported before the input is asked
+/// for the next one, which may throw.
+Summary run_on_calling_thread(const RecordSource& next, ChunkProcessor& processor, bool raise,
+                              const Checkpoint& checkpoint, const char* module_name) {
+    Summary summary;
+    bool more = true;
+    while (more) {
+        PipelineRecord record;
+        if (!next(record)) {
+            break;
+        }
+        more = !record.ends_input;
+        Chunk chunk;
+        chunk.number = summary.records;
+        chunk.records.push_back(std::move(record));
+        compute_chunk(processor, chunk, raise);
+        collect_chunk(processor, chunk, raise, summary, module_name);
+        if (checkpoint) {
+            checkpoint();
+        }
+    }
+    return summary;
+}
+
 /// The threads and shared state of one build.
 ///
 /// One mutex guards all shared state, so there is no lock order to keep. Every change a
@@ -133,7 +204,7 @@ public:
 
         Summary summary;
         while (std::unique_ptr<Chunk> chunk = NextInOrder(checkpoint)) {
-            Collect(*chunk, summary, module_name);
+            collect_chunk(processor_, *chunk, raise_, summary, module_name);
             chunk.reset();
             {
                 const std::scoped_lock lock(mutex_);
@@ -270,20 +341,7 @@ private:
                     queue_.pop_front();
                     held = chunk->number;
                 }
-                processor_.Compute(*chunk, raise_);
-                const bool has_failure =
-                    std::any_of(chunk->records.begin(), chunk->records.end(),
-                                [](const PipelineRecord& record) { return record.failed; });
-                // Under RAISE a chunk with a failure is never appended, and its records
-                // after the failure were not computed.
-                if (!(raise_ && has_failure)) {
-                    chunk->identity.Reserve(chunk->records.size());
-                    for (const PipelineRecord& record : chunk->records) {
-                        if (!record.failed) {
-                            chunk->identity.Append(record.title, record.record_index);
-                        }
-                    }
-                }
+                compute_chunk(processor_, *chunk, raise_);
                 {
                     const std::scoped_lock lock(mutex_);
                     const std::uint64_t number = chunk->number;
@@ -312,7 +370,7 @@ private:
     /// CHECKPOINT_INTERVAL while waiting.
     ///
     /// Once the input or a worker has failed, under RAISE it still returns the chunks
-    /// before failed_chunk_, so that Collect reports the lowest failing record among them;
+    /// before failed_chunk_, so that collect_chunk reports the lowest failing record among them;
     /// otherwise, and after those chunks, it rethrows the stored exception. Each of those
     /// chunks is queued, held by a live worker or finished, so the wait for it ends.
     ///
@@ -350,31 +408,6 @@ private:
             std::rethrow_exception(worker_error_);
         }
         return nullptr;
-    }
-
-    void Collect(Chunk& chunk, Summary& summary, const char* module_name) {
-        for (const PipelineRecord& record : chunk.records) {
-            ++summary.records;
-            if (!record.failed) {
-                continue;
-            }
-            if (raise_) {
-                // Chunks arrive in order and a chunk's records are in index order, so the
-                // first failure seen here has the lowest index of any.
-                throw BuildError(std::string(module_name) + ": record " +
-                                     std::to_string(record.record_index) +
-                                     " failed: " + record.error,
-                                 record.record_index);
-            }
-            ++summary.skipped;
-            if (!summary.first) {
-                summary.first = Failure{record.record_index, record.error};
-            }
-            if (record.ends_input) {
-                summary.ended = Failure{record.record_index, record.error};
-            }
-        }
-        processor_.Append(chunk);
     }
 
     const RecordSource& next_;
@@ -489,13 +522,15 @@ RecordSource molecule_list_source(const std::vector<const OEChem::OEMolBase*>& m
 }
 
 void run_chunks(const RecordSource& next, ChunkProcessor& processor, const BuildOptions& options,
-                const Checkpoint& checkpoint, const char* module_name) {
+                const Checkpoint& checkpoint, const char* module_name, bool on_calling_thread) {
     if (options.chunk_size == 0) {
         throw std::invalid_argument("BuildOptions.chunk_size must be positive.");
     }
     const bool raise = options.on_error == OnError::RAISE;
     Summary summary;
-    {
+    if (on_calling_thread) {
+        summary = run_on_calling_thread(next, processor, raise, checkpoint, module_name);
+    } else {
         Pipeline pipeline(next, processor, resolve_thread_count(options.threads),
                           options.chunk_size, raise);
         summary = pipeline.Run(checkpoint, module_name);

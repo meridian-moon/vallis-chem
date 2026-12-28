@@ -159,7 +159,6 @@ VALLIS_DEFAULT_EXCEPTION
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::MorganGenerator::Fingerprint)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::AtomPairGenerator::Fingerprint)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::TopologicalTorsionGenerator::Fingerprint)
-VALLIS_RELEASE_GIL(vallis::chem::fingerprint::OpenEyeGenerator::Fingerprint)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_with_mapping)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_count)
@@ -178,6 +177,9 @@ VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_count)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sparse)
 VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sparse_count)
+
+// OEGraphSim makes these, so they also need a thread-safe memory pool.
+VALLIS_RELEASE_GIL_FOR_OPENEYE(vallis::chem::fingerprint::OpenEyeGenerator::Fingerprint)
 
 // ============================================================================
 // numpy views
@@ -353,8 +355,8 @@ VALLIS_IDENTITY_OUT
 
 // Python builds batches from readers through from_reader (see the build
 // functions below), so the C++ FromReader methods, CountBatch's CountForm, the
-// Generator base and the sparse and count forms it adds to the generators are
-// not wrapped.
+// Generator base and what it adds to the generators for those builds (the sparse and
+// count forms, and RunsOpenEyeCode) are not wrapped.
 %ignore vallis::chem::fingerprint::Batch::FromReader;
 %ignore vallis::chem::fingerprint::CountBatch::FromReader;
 %ignore vallis::chem::fingerprint::CountBatch64::FromReader;
@@ -388,6 +390,7 @@ VALLIS_IDENTITY_OUT
 %ignore vallis::chem::fingerprint::OpenEyeGenerator::BinarySpec;
 %ignore vallis::chem::fingerprint::OpenEyeGenerator::SparseSpec;
 %ignore vallis::chem::fingerprint::OpenEyeGenerator::CountSpec;
+%ignore vallis::chem::fingerprint::OpenEyeGenerator::RunsOpenEyeCode;
 
 // Batch.take copies its indices in from any iterable of integers, anything with
 // __index__. One that no std::size_t holds, a negative one included, is out of range for
@@ -593,7 +596,8 @@ _dense_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Gene
         [&generator](auto& producer, const auto& options, const auto& checkpoint) {
             return vallis::chem::fingerprint::detail::dense_batch_from_producer(
                 producer, generator, options, checkpoint);
-        });
+        },
+        vallis::chem::fingerprint::detail::build_stays_on_calling_thread(generator));
 }
 
 vallis::chem::fingerprint::SparseBatch
@@ -604,7 +608,8 @@ _sparse_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Gen
         [&generator](auto& producer, const auto& options, const auto& checkpoint) {
             return vallis::chem::fingerprint::detail::sparse_batch_from_producer(
                 producer, generator, options, checkpoint);
-        });
+        },
+        vallis::chem::fingerprint::detail::build_stays_on_calling_thread(generator));
 }
 
 vallis::chem::fingerprint::CountBatch
@@ -621,7 +626,8 @@ _count_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Gene
         [&generator, form](auto& producer, const auto& options, const auto& checkpoint) {
             return vallis::chem::fingerprint::detail::count_batch_from_producer(
                 producer, generator, options, checkpoint, form);
-        });
+        },
+        vallis::chem::fingerprint::detail::build_stays_on_calling_thread(generator));
 }
 
 vallis::chem::fingerprint::CountBatch64
@@ -633,7 +639,8 @@ _count_batch64_from_source(PyObject* source, const vallis::chem::fingerprint::Ge
         [&generator](auto& producer, const auto& options, const auto& checkpoint) {
             return vallis::chem::fingerprint::detail::count_batch64_from_producer(
                 producer, generator, options, checkpoint);
-        });
+        },
+        vallis::chem::fingerprint::detail::build_stays_on_calling_thread(generator));
 }
 %}
 

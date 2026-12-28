@@ -9,12 +9,26 @@
 #include "vallis/chem/fingerprint/generator.h"
 #include "vallis/chem/fingerprint/sparse_batch.h"
 
+#include <oesystem.h>
+
 /// \file
 /// The producer forms of the fingerprint batch builds, behind \c Batch::FromReader and
 /// the others. Not a stable API: the Python layer calls these with its own producer and
 /// checkpoint.
 
 namespace vallis::chem::fingerprint::detail {
+
+/// \brief Whether the builds below do all their work on the calling thread, whatever
+/// \c BuildOptions::threads asks for.
+///
+/// They do when \p generator runs OpenEye code and the memory pool is not thread-safe. The
+/// Python layer then keeps the GIL for the build, so that no other Python thread uses
+/// OpenEye meanwhile.
+///
+/// \param generator The generator of the build.
+/// \param pool_mode The \c OESystem::OEMemPoolMode word in force.
+bool build_stays_on_calling_thread(const Generator& generator,
+                                   unsigned int pool_mode = OESystem::OEGetMemPoolMode());
 
 /// \brief Build a dense batch from \p producer with \c Generator::Fingerprint.
 ///

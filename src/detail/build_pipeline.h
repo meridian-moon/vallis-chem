@@ -26,6 +26,9 @@
 /// count. The reader stays at most 3 * threads chunks ahead of the appends, which bounds
 /// memory whether chunks are queued, being computed or waiting for their turn, and leaves
 /// the other workers chunks to compute while one slow chunk holds up the appends.
+///
+/// A build whose compute may not leave the calling thread reads, computes and appends there,
+/// one record at a time, and starts no thread. Its batch and its errors are the same.
 
 namespace vallis::chem::detail {
 
@@ -129,13 +132,17 @@ using RecordSource = std::function<bool(PipelineRecord&)>;
 /// Returns once every thread it started has been joined, on success and on every
 /// exception path.
 ///
+/// \param on_calling_thread Do all the work on the calling thread. \c options.threads and
+///     \c options.chunk_size then have no effect, and the checkpoint is called after each
+///     record.
 /// \throws BuildError: Under \c OnError::RAISE, for the failing record with the lowest
 ///     index, also when \p next or a worker throws for a later record.
 /// \throws std::invalid_argument: When \c options.chunk_size is 0.
 /// \throws Anything \p next or \p checkpoint throws, unchanged; under \c OnError::RAISE
 ///     only when no record before the failure failed.
 void run_chunks(const RecordSource& next, ChunkProcessor& processor, const BuildOptions& options,
-                const Checkpoint& checkpoint, const char* module_name);
+                const Checkpoint& checkpoint, const char* module_name,
+                bool on_calling_thread = false);
 
 /// \brief Adapt a producer to a record source, checking that its indices increase.
 RecordSource producer_source(RecordProducer& producer);
@@ -205,14 +212,17 @@ private:
 /// and is rethrown unchanged.
 ///
 /// \param module_name Names the module in the \c SKIP warning and in \c BuildError.
+/// \param on_calling_thread As for \c run_chunks: \c compute and \p producer run on the
+///     calling thread too.
 template <class Row>
 void run_pipeline(RecordProducer& producer,
                   const std::function<Row(const OEChem::OEMolBase&)>& compute,
                   const std::function<void(std::vector<Row>&&, const IdentityColumns&)>& append,
                   const BuildOptions& options, const Checkpoint& checkpoint,
-                  const char* module_name) {
+                  const char* module_name, bool on_calling_thread = false) {
     TypedChunkProcessor<Row> processor(compute, append);
-    run_chunks(producer_source(producer), processor, options, checkpoint, module_name);
+    run_chunks(producer_source(producer), processor, options, checkpoint, module_name,
+               on_calling_thread);
 }
 
 /// \brief Build a batch from a caller's molecules in parallel, as the producer form does.
