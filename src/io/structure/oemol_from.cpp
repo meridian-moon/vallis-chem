@@ -1703,9 +1703,15 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
     // cannot hold, the records of chains with long ids, stays the block's
     // (keep_long_chains). Rederived label ids already imply it does not run.
     BlockPairs from_block;
-    if (!rederived && !pairs.empty() && has_block) from_block = block_pairs(s);
+    if (!rederived && has_block && (!pairs.empty() || stale)) from_block = block_pairs(s);
+    // Edited residues beside a long chain id: the entities of the block are tied to their chains
+    // by subchains that are named by place, which the edit moved, and the pairs can agree with
+    // the block all the same, since no pair names a long chain. Pass 2 then runs for the rows of
+    // the block that name the chains by author id, also when the molecule has no pair left.
+    const bool reads_rows = has_block && stale && from_block.long_ids;
     const bool pass2 =
-        !rederived && !pairs.empty() && (!has_block || !pairs_agree(pairs, from_block));
+        !rederived &&
+        (reads_rows || (!pairs.empty() && (!has_block || !pairs_agree(pairs, from_block))));
     if (pass2) {
         if (from_block.long_ids) pairs = without_cut_records(pairs, from_block);
         // An unedited COMPND or SOURCE family keeps the block's values
@@ -1723,9 +1729,8 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
             // Residues without label ids were edited, so the subchains no longer say which
             // entity a chain has: they are named by their place in the molecule. The rows of
             // the block name the chains by author id, which an edit of other residues leaves.
-            if (stale && from_block.long_ids) add_recorded_chains(s, built, block_chains, listed);
+            if (reads_rows) add_recorded_chains(s, built, block_chains, listed);
         }
-        const bool rows_read = has_block && stale && from_block.long_ids;
         // The block's sequences, which clear_mapped_families drops, let SEQRES
         // split a chain several entities list when it is unedited (spec 10.4).
         SequenceHints hints;
@@ -1789,7 +1794,7 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
             e.strand_ids = seed;
         }
         // A chain that a row no longer counts for has SEQRES all the same.
-        if (rows_read) {
+        if (reads_rows) {
             seat_sequenced_chains(pairs, built, hints, s);
             list_in_atom_order(s);
         }
