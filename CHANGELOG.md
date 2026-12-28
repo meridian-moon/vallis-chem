@@ -22,6 +22,16 @@
   text, label ids and mmCIF categories that the library does not model.
 - `annotation::rename_chains` (`vallis.chem.annotation.rename_chains`) returns a
   copy of an annotation set with the chains of its keys renamed.
+- `io::list_assemblies` and `io::expand_assembly` (`vallis.chem.io`) list the
+  biological assemblies of REMARK 350 and of mmCIF, operator products such as
+  `(X0)(1-60)` included, and build one as a new molecule. Copies of a chain are
+  named `A-2`, `A-3` as in wwPDB's assembly files, or with one character each
+  (`CopyNames::SHORT`, `names="short"`) for PDB and Maestro files. A copy keeps
+  the bonds, charges, residue data, occupancies and B-factors of its source, its
+  anisotropic B-factors rotated, and the header of the result repeats each record
+  that names chains for every copy. The crystal cell, links to symmetry mates and
+  the assemblies are left out. In Python `expand_assembly` returns an `Expansion`
+  of the molecule and its `ChainCopy` list.
 
 ### Changed
 

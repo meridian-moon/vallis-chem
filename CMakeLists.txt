@@ -312,6 +312,8 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/serialize.cpp
     src/io/pipeline.cpp
     src/io/chains.cpp
+    src/io/chain_copies.cpp
+    src/io/assembly.cpp
     src/io/cube_grid.cpp
     src/io/cube_reader.cpp
     src/io/cube_writer.cpp

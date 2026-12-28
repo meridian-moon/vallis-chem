@@ -1,0 +1,768 @@
+/// \file test_assembly.cpp
+/// \brief list_assemblies and expand_assembly, and the copies of chains below them.
+
+#include <gtest/gtest.h>
+#include <oebio.h>
+#include <oechem.h>
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <map>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../../../../src/io/chain_copies.h"
+#include "../support/fixtures.h"
+#include "vallis/chem/io/assembly.h"
+#include "vallis/chem/io/chains.h"
+#include "vallis/chem/io/structure/mmcif.h"
+#include "vallis/chem/io/structure/mmcif_write.h"
+#include "vallis/chem/io/structure/oemol_bridge.h"
+
+namespace {
+namespace io = vallis::chem::io;
+namespace structure = vallis::chem::io::structure;
+using io::test::fixture_path;
+using io::test::load_molecule;
+using io::test::oechem_text;
+
+using Chains = std::set<std::string>;
+using Point = std::array<double, 3>;
+
+// --- molecules
+// -------------------------------------------------------------------------------------
+
+structure::Structure read_cif_text(const std::string& text) {
+    return structure::MmcifDocument(text, "written").ReadBlock(0);
+}
+
+/// 4INS from its PDB file through OEChem, from its mmCIF file through OEChem ("oechem"), whose
+/// MMCIF block has the atom table, or from its mmCIF file through to_oemol.
+void load_insulin(const std::string& source, OEChem::OEMolBase& mol) {
+    if (source == "pdb") {
+        load_molecule("4INS", mol);
+    } else if (source == "oechem") {
+        OEChem::oemolistream ifs;
+        ASSERT_TRUE(ifs.open(fixture_path("4INS.cif")));
+        ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol));
+    } else {
+        const std::string text = structure::read_text_file(fixture_path("4INS.cif"));
+        structure::to_oemol(read_cif_text(text), 0, mol);
+    }
+    ASSERT_GT(mol.NumAtoms(), 1000u);
+}
+
+std::string number(double value) {
+    std::ostringstream out;
+    out.precision(10);
+    out << value;
+    return out.str();
+}
+
+/// An operator of `_pdbx_struct_oper_list`: a rotation about z by \p degrees, then a translation.
+std::string oper_row(const std::string& id, double degrees, const Point& translation) {
+    const double angle = degrees * M_PI / 180.0;
+    const double c = std::cos(angle);
+    const double s = std::sin(angle);
+    std::ostringstream out;
+    out << id << " 'point symmetry operation' " << number(c) << ' ' << number(-s) << " 0 "
+        << number(translation[0]) << ' ' << number(s) << ' ' << number(c) << " 0 "
+        << number(translation[1]) << " 0 0 1 " << number(translation[2]) << '\n';
+    return out.str();
+}
+
+/// An mmCIF block with one GLY of each of \p chains (N at (1, 0, 0) and CA at (2, 0, 0)),
+/// operators and one assembly made by \p gens: (oper_expression, asym_id_list). Label ids are
+/// L1, L2, ...
+std::string assembly_cif(const std::vector<std::string>& chains, const std::string& opers,
+                         const std::vector<std::pair<std::string, std::string>>& gens) {
+    std::ostringstream out;
+    out << "data_test\n"
+           "loop_\n_atom_site.group_PDB\n_atom_site.id\n_atom_site.type_symbol\n"
+           "_atom_site.label_atom_id\n_atom_site.label_alt_id\n_atom_site.label_comp_id\n"
+           "_atom_site.label_asym_id\n_atom_site.label_entity_id\n_atom_site.label_seq_id\n"
+           "_atom_site.pdbx_PDB_ins_code\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n"
+           "_atom_site.Cartn_z\n_atom_site.occupancy\n_atom_site.B_iso_or_equiv\n"
+           "_atom_site.pdbx_formal_charge\n_atom_site.auth_seq_id\n_atom_site.auth_comp_id\n"
+           "_atom_site.auth_asym_id\n_atom_site.auth_atom_id\n_atom_site.pdbx_PDB_model_num\n";
+    int serial = 0;
+    for (std::size_t i = 0; i < chains.size(); ++i) {
+        const std::string label = "L" + std::to_string(i + 1);
+        out << "ATOM " << ++serial << " N N . GLY " << label << " 1 1 ? 1.000 0.000 0.000 1.00 "
+            << "10.00 ? 5 GLY " << chains[i] << " N 1\n";
+        out << "ATOM " << ++serial << " C CA . GLY " << label << " 1 1 ? 2.000 0.000 0.000 1.00 "
+            << "10.00 ? 5 GLY " << chains[i] << " CA 1\n";
+    }
+    out << "#\nloop_\n_pdbx_struct_oper_list.id\n_pdbx_struct_oper_list.type\n";
+    for (int row = 1; row <= 3; ++row) {
+        for (int column = 1; column <= 3; ++column) {
+            out << "_pdbx_struct_oper_list.matrix[" << row << "][" << column << "]\n";
+        }
+        out << "_pdbx_struct_oper_list.vector[" << row << "]\n";
+    }
+    out << opers << "#\n";
+    out << "loop_\n_pdbx_struct_assembly.id\n_pdbx_struct_assembly.details\n"
+           "_pdbx_struct_assembly.oligomeric_details\n_pdbx_struct_assembly.oligomeric_count\n"
+           "1 author_defined_assembly dimeric 2\n#\n"
+           "loop_\n_pdbx_struct_assembly_gen.assembly_id\n"
+           "_pdbx_struct_assembly_gen.oper_expression\n_pdbx_struct_assembly_gen.asym_id_list\n";
+    for (const auto& [expression, asym_ids] : gens)
+        out << "1 '" << expression << "' " << asym_ids << '\n';
+    out << "#\n";
+    return out.str();
+}
+
+void load_cif(const std::string& text, OEChem::OEMolBase& mol) {
+    structure::to_oemol(read_cif_text(text), 0, mol);
+    ASSERT_GT(mol.NumAtoms(), 0u);
+}
+
+std::string name_of(const OEChem::OEAtomBase& atom) {
+    std::string name = atom.GetName();
+    name.erase(0, name.find_first_not_of(' '));
+    name.erase(name.find_last_not_of(' ') + 1);
+    return name;
+}
+
+std::string chain_of(const OEChem::OEAtomBase& atom) {
+    return OEChem::OEAtomGetResidue(&atom).GetExtChainID();
+}
+
+Chains atom_chains(const OEChem::OEMolBase& mol) {
+    Chains out;
+    for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a)
+        out.insert(chain_of(*a));
+    return out;
+}
+
+std::vector<std::string> copy_names(const std::vector<io::ChainCopy>& copies) {
+    std::vector<std::string> out;
+    out.reserve(copies.size());
+    for (const io::ChainCopy& copy : copies) out.push_back(copy.chain);
+    return out;
+}
+
+/// The coordinates of the atom of \p chain with the name \p name.
+Point position(const OEChem::OEMolBase& mol, const std::string& chain, const std::string& name) {
+    for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        if (chain_of(*a) != chain || name_of(*a) != name) continue;
+        std::array<float, 3> xyz{};
+        mol.GetCoords(a, xyz.data());
+        return {xyz[0], xyz[1], xyz[2]};
+    }
+    ADD_FAILURE() << "no atom " << name << " in chain " << chain;
+    return {};
+}
+
+void expect_near(const Point& a, const Point& b) {
+    for (std::size_t i = 0; i < 3; ++i) EXPECT_NEAR(a[i], b[i], 1e-3) << "coordinate " << i;
+}
+
+std::string state_of(const OEChem::OEMolBase& mol) {
+    std::ostringstream out;
+    for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        std::array<float, 3> xyz{};
+        mol.GetCoords(a, xyz.data());
+        out << a->GetIdx() << ' ' << a->GetName() << ' ' << chain_of(*a) << ' ' << xyz[0] << ' '
+            << xyz[1] << ' ' << xyz[2] << '\n';
+    }
+    for (OESystem::OEIter<const OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p)
+        out << p->GetTag() << p->GetValue() << '\n';
+    out << OEChem::OEGetMMCIFData(mol) << '\n' << mol.NumBonds() << '\n';
+    return out.str();
+}
+
+template <typename F>
+std::string message_of(F f) {
+    try {
+        f();
+    } catch (const std::invalid_argument& e) {
+        return e.what();
+    }
+    ADD_FAILURE() << "no std::invalid_argument";
+    return {};
+}
+
+// --- list_assemblies
+// ------------------------------------------------------------------------------
+
+TEST(ListAssemblies, Insulin) {
+    for (const std::string source : {"pdb", "cif"}) {
+        SCOPED_TRACE(source);
+        OEChem::OEGraphMol mol;
+        load_insulin(source, mol);
+        const std::vector<io::AssemblyInfo> assemblies = io::list_assemblies(mol);
+        // REMARK 350 and _pdbx_struct_assembly both list seven.
+        ASSERT_EQ(assemblies.size(), 7u);
+        for (std::size_t i = 0; i < assemblies.size(); ++i)
+            EXPECT_EQ(assemblies[i].id, std::to_string(i + 1));
+        const io::AssemblyInfo& third = assemblies[2];
+        ASSERT_EQ(third.parts.size(), 1u);
+        EXPECT_EQ(third.parts[0].chains, (std::vector<std::string>{"A", "B", "C", "D"}));
+        EXPECT_EQ(third.parts[0].operations, (std::vector<std::string>{"1", "2", "3"}));
+        EXPECT_TRUE(third.author_unit.empty());
+        const io::AssemblyInfo& sixth = assemblies[5];
+        ASSERT_EQ(sixth.parts.size(), 2u);
+        EXPECT_EQ(sixth.parts[0].chains, (std::vector<std::string>{"A", "B"}));
+        EXPECT_EQ(sixth.parts[0].operations, std::vector<std::string>{"1"});
+        EXPECT_EQ(sixth.parts[1].chains, (std::vector<std::string>{"C", "D"}));
+        EXPECT_EQ(sixth.parts[1].operations, std::vector<std::string>{"2"});
+        const std::string dimeric = source == "pdb" ? "DIMERIC" : "dimeric";
+        EXPECT_EQ(assemblies[0].author_unit, dimeric);
+        EXPECT_EQ(assemblies[0].software_unit, dimeric);
+        EXPECT_TRUE(assemblies[2].author_unit.empty());
+        EXPECT_EQ(assemblies[2].software_unit, source == "pdb" ? "DODECAMERIC" : "dodecameric");
+    }
+}
+
+TEST(ListAssemblies, NoHeader) {
+    OEChem::OEGraphMol mol;
+    OEChem::OESmilesToMol(mol, "CCO");
+    EXPECT_TRUE(io::list_assemblies(mol).empty());
+}
+
+TEST(ListAssemblies, SubAssembliesAreLeftOut) {
+    // 2BUK has a complete icosahedral assembly, sub-assemblies of it, and the crystal asymmetric
+    // unit by a product; its REMARK 350 lists the first only.
+    OEChem::OEGraphMol mol;
+    const std::string text = io::test::read_text_gz(fixture_path("2buk.cif.gz"));
+    structure::to_oemol(read_cif_text(text), 0, mol);
+    const std::vector<io::AssemblyInfo> assemblies = io::list_assemblies(mol);
+    ASSERT_EQ(assemblies.size(), 1u);
+    EXPECT_EQ(assemblies[0].id, "1");
+    ASSERT_EQ(assemblies[0].parts.size(), 1u);
+    EXPECT_EQ(assemblies[0].parts[0].operations.size(), 60u);
+}
+
+// --- expand_assembly
+// ------------------------------------------------------------------------------
+
+TEST(ExpandAssembly, OperatorProducts) {
+    const std::string opers =
+        oper_row("1", 0, {0, 0, 0}) + oper_row("2", 90, {0, 0, 0}) + oper_row("X0", 0, {10, 0, 0});
+    OEChem::OEGraphMol mol;
+    load_cif(assembly_cif({"A"}, opers, {{"(X0)(1,2)", "L1"}}), mol);
+    const std::vector<io::AssemblyInfo> assemblies = io::list_assemblies(mol);
+    ASSERT_EQ(assemblies.size(), 1u);
+    ASSERT_EQ(assemblies[0].parts.size(), 1u);
+    EXPECT_EQ(assemblies[0].parts[0].chains, std::vector<std::string>{"A"});
+    EXPECT_EQ(assemblies[0].parts[0].operations, (std::vector<std::string>{"X0-1", "X0-2"}));
+
+    OEChem::OEGraphMol result;
+    const std::vector<io::ChainCopy> copies = io::expand_assembly(mol, result);
+    ASSERT_EQ(copies.size(), 2u);
+    // No identity: the first copy keeps the name.
+    EXPECT_EQ(copies[0].chain, "A");
+    EXPECT_EQ(copies[0].operation, "X0-1");
+    EXPECT_EQ(copies[1].chain, "A-2");
+    EXPECT_EQ(copies[1].source, "A");
+    EXPECT_EQ(copies[1].operation, "X0-2");
+    // The right factor is applied first.
+    expect_near(copies[1].transform.Apply({1, 0, 0}), {10, 1, 0});
+    expect_near(position(result, "A-2", "N"), {10, 1, 0});
+    expect_near(position(result, "A-2", "CA"), {10, 2, 0});
+    expect_near(position(result, "A", "N"), {11, 0, 0});
+    EXPECT_EQ(result.NumAtoms(), 2 * mol.NumAtoms());
+}
+
+TEST(ExpandAssembly, IdentityKeepsTheName) {
+    const std::string opers = oper_row("1", 0, {0, 0, 0}) + oper_row("2", 90, {0, 0, 0});
+    OEChem::OEGraphMol mol;
+    load_cif(assembly_cif({"A"}, opers, {{"(2,1)", "L1"}}), mol);
+    OEChem::OEGraphMol result;
+    const std::vector<io::ChainCopy> copies = io::expand_assembly(mol, result);
+    ASSERT_EQ(copies.size(), 2u);
+    EXPECT_EQ(copies[0].chain, "A-2");
+    EXPECT_EQ(copies[0].operation, "2");
+    EXPECT_EQ(copies[1].chain, "A");
+    EXPECT_EQ(copies[1].operation, "1");
+    expect_near(position(result, "A", "N"), {1, 0, 0});
+    expect_near(position(result, "A-2", "N"), {0, 1, 0});
+}
+
+TEST(ExpandAssembly, TakenNameIsPassedOver) {
+    const std::string opers = oper_row("1", 0, {0, 0, 0}) + oper_row("2", 90, {0, 0, 0});
+    OEChem::OEGraphMol mol;
+    load_cif(assembly_cif({"A", "A-2"}, opers, {{"(1,2)", "L1,L2"}}), mol);
+    OEChem::OEGraphMol result;
+    const std::vector<io::ChainCopy> copies = io::expand_assembly(mol, result);
+    EXPECT_EQ(copy_names(copies), (std::vector<std::string>{"A", "A-2", "A-3", "A-2-2"}));
+    EXPECT_EQ(atom_chains(result), (Chains{"A", "A-2", "A-3", "A-2-2"}));
+    EXPECT_EQ(copies[3].source, "A-2");
+    expect_near(position(result, "A-3", "N"), {0, 1, 0});
+}
+
+TEST(ExpandAssembly, ChainRepeatedInParts) {
+    const std::string opers = oper_row("1", 0, {0, 0, 0});
+    OEChem::OEGraphMol mol;
+    load_cif(assembly_cif({"A", "B"}, opers, {{"1", "L1"}, {"1", "L1,L2"}}), mol);
+    OEChem::OEGraphMol result;
+    const std::vector<io::ChainCopy> copies = io::expand_assembly(mol, result);
+    EXPECT_EQ(copy_names(copies), (std::vector<std::string>{"A", "B"}));
+    EXPECT_EQ(result.NumAtoms(), mol.NumAtoms());
+}
+
+/// The number of bonds between atoms \p a of residue \p ra of chain \p ca and the like of \p b.
+std::size_t bonds_between(const OEChem::OEMolBase& mol, const std::string& ca, int ra,
+                          const std::string& cb, int rb) {
+    std::size_t count = 0;
+    const auto is = [](const OEChem::OEAtomBase* atom, const std::string& chain, int residue) {
+        const OEChem::OEResidue& r = OEChem::OEAtomGetResidue(atom);
+        return r.GetExtChainID() == chain && r.GetResidueNumber() == residue &&
+               name_of(*atom) == "SG";
+    };
+    for (OESystem::OEIter<const OEChem::OEBondBase> b = mol.GetBonds(); b; ++b) {
+        const OEChem::OEAtomBase* x = b->GetBgn();
+        const OEChem::OEAtomBase* y = b->GetEnd();
+        if ((is(x, ca, ra) && is(y, cb, rb)) || (is(y, ca, ra) && is(x, cb, rb))) ++count;
+    }
+    return count;
+}
+
+TEST(ExpandAssembly, BondsBetweenChains) {
+    for (const std::string source : {"pdb", "cif", "oechem"}) {
+        SCOPED_TRACE(source);
+        OEChem::OEGraphMol mol;
+        load_insulin(source, mol);
+        OEChem::OEGraphMol result;
+        io::expand_assembly(mol, result, "3");
+        EXPECT_EQ(result.NumAtoms(), 3 * mol.NumAtoms());
+        EXPECT_EQ(result.NumBonds(), 3 * mol.NumBonds());
+        for (const std::string suffix : {"", "-2", "-3"})
+            EXPECT_EQ(bonds_between(result, "A" + suffix, 7, "B" + suffix, 7), 1u) << suffix;
+    }
+}
+
+/// An mmCIF block with \p count chains, A to Z and then a to z, and the assembly of all of them by
+/// \p operations operators.
+std::string many_chains(std::size_t count, int operations) {
+    std::vector<std::string> chains;
+    std::string asym_ids;
+    for (std::size_t i = 0; i < count; ++i) {
+        chains.emplace_back(1, static_cast<char>(i < 26 ? 'A' + i : 'a' + (i - 26)));
+        asym_ids += (i == 0 ? "L" : ",L") + std::to_string(i + 1);
+    }
+    std::string opers;
+    for (int i = 1; i <= operations; ++i)
+        opers += oper_row(std::to_string(i), 360.0 * (i - 1) / operations, {0, 0, 0});
+    return assembly_cif(chains, opers, {{"(1-" + std::to_string(operations) + ")", asym_ids}});
+}
+
+TEST(ExpandAssembly, ShortNamesRunOut) {
+    OEChem::OEGraphMol enough;
+    load_cif(many_chains(31, 2), enough);
+    OEChem::OEGraphMol result;
+    const std::vector<io::ChainCopy> copies =
+        io::expand_assembly(enough, result, "1", io::CopyNames::SHORT);
+    ASSERT_EQ(copies.size(), 62u);
+    Chains names;
+    for (const io::ChainCopy& copy : copies) {
+        EXPECT_EQ(copy.chain.size(), 1u) << copy.chain;
+        names.insert(copy.chain);
+    }
+    EXPECT_EQ(names.size(), 62u);
+    EXPECT_EQ(copies[0].chain, "A");
+    EXPECT_EQ(copies[31].chain, "f"); // the first one that the chains of the molecule leave free
+
+    OEChem::OEGraphMol too_many;
+    load_cif(many_chains(21, 3), too_many);
+    OEChem::OEGraphMol untouched;
+    OEChem::OESmilesToMol(untouched, "CCO");
+    const std::string message =
+        message_of([&] { io::expand_assembly(too_many, untouched, "1", io::CopyNames::SHORT); });
+    EXPECT_NE(message.find("62"), std::string::npos) << message;
+    EXPECT_EQ(untouched.NumAtoms(), 3u);
+}
+
+TEST(ExpandAssembly, ShortNamesOfInsulin) {
+    OEChem::OEGraphMol mol;
+    load_insulin("pdb", mol);
+    OEChem::OEGraphMol result;
+    const std::vector<io::ChainCopy> copies =
+        io::expand_assembly(mol, result, "3", io::CopyNames::SHORT);
+    EXPECT_EQ(copy_names(copies), (std::vector<std::string>{"A", "B", "C", "D", "E", "F", "G", "H",
+                                                            "I", "J", "K", "L"}));
+    EXPECT_EQ(copies[4].source, "A");
+    EXPECT_EQ(copies[4].operation, "2");
+}
+
+TEST(ExpandAssembly, Refuses) {
+    OEChem::OEGraphMol mol;
+    load_insulin("pdb", mol);
+    OEChem::OEGraphMol result;
+    OEChem::OESmilesToMol(result, "CCO");
+    const std::string unknown = message_of([&] { io::expand_assembly(mol, result, "9"); });
+    EXPECT_NE(unknown.find("1, 2, 3, 4, 5, 6, 7"), std::string::npos) << unknown;
+    EXPECT_EQ(result.NumAtoms(), 3u);
+
+    OEChem::OEGraphMol bare;
+    OEChem::OESmilesToMol(bare, "CCO");
+    EXPECT_THROW(io::expand_assembly(bare, result), std::invalid_argument);
+
+    const std::string opers = oper_row("1", 0, {0, 0, 0});
+    OEChem::OEGraphMol undefined;
+    load_cif(assembly_cif({"A"}, opers, {{"(1,5)", "L1"}}), undefined);
+    const std::string operation = message_of([&] { io::expand_assembly(undefined, result); });
+    EXPECT_NE(operation.find("'5'"), std::string::npos) << operation;
+
+    OEChem::OEGraphMol without_chains(mol);
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = without_chains.GetAtoms(); a; ++a) {
+        const std::string chain = chain_of(*a);
+        if (chain == "A" || chain == "B") without_chains.DeleteAtom(a);
+    }
+    EXPECT_THROW(io::expand_assembly(without_chains, result, "1"), std::invalid_argument);
+    EXPECT_EQ(result.NumAtoms(), 3u);
+
+    const std::string before = state_of(mol);
+    EXPECT_THROW(io::expand_assembly(mol, mol, "1"), std::invalid_argument);
+    EXPECT_EQ(state_of(mol), before);
+
+    OEChem::OEMol multi(mol);
+    EXPECT_THROW(io::expand_assembly(*multi.GetActive(), multi, "1"), std::invalid_argument);
+    EXPECT_EQ(multi.NumAtoms(), mol.NumAtoms());
+    EXPECT_THROW(io::expand_assembly(mol, result, "1", static_cast<io::CopyNames>(7)),
+                 std::invalid_argument);
+}
+
+TEST(ExpandAssembly, InputDoesNotChange) {
+    OEChem::OEGraphMol mol;
+    load_insulin("cif", mol);
+    const std::string before = state_of(mol);
+    OEChem::OEGraphMol result;
+    io::expand_assembly(mol, result, "3");
+    EXPECT_EQ(state_of(mol), before);
+}
+
+// --- the header of the result
+// ---------------------------------------------------------------------
+
+std::size_t count_if_chain(const std::vector<structure::Helix>& helices, const std::string& c) {
+    std::size_t n = 0;
+    for (const structure::Helix& h : helices) n += h.begin.chain == c ? 1 : 0;
+    return n;
+}
+
+void expect_assembly_three(const structure::Structure& s) {
+    std::map<std::string, std::vector<std::string>> strands;
+    std::map<std::string, std::vector<std::string>> sequences;
+    for (const structure::Entity& e : s.entities) {
+        strands[e.id] = e.strand_ids;
+        sequences[e.id] = e.sequence;
+    }
+    EXPECT_EQ(strands["1"], (std::vector<std::string>{"A", "C", "A-2", "C-2", "A-3", "C-3"}));
+    EXPECT_EQ(strands["2"], (std::vector<std::string>{"B", "D", "B-2", "D-2", "B-3", "D-3"}));
+    EXPECT_EQ(sequences["1"].size(), 21u);
+    EXPECT_EQ(sequences["2"].size(), 30u);
+    EXPECT_EQ(s.helices.size(), 18u);
+    for (const std::string chain : {"A", "A-2", "A-3", "C-3"})
+        EXPECT_EQ(count_if_chain(s.helices, chain), 2u) << chain;
+    std::set<int> serials;
+    std::set<std::string> helix_ids;
+    for (const structure::Helix& h : s.helices) {
+        serials.insert(h.serial);
+        helix_ids.insert(h.id);
+    }
+    EXPECT_EQ(serials.size(), 18u);
+    EXPECT_EQ(helix_ids.size(), 18u);
+    ASSERT_EQ(s.sheets.size(), 3u);
+    std::set<std::string> sheet_ids;
+    for (const structure::Sheet& sheet : s.sheets) sheet_ids.insert(sheet.id);
+    EXPECT_EQ(sheet_ids.size(), 3u);
+    std::size_t disulfides = 0;
+    for (const structure::Connection& c : s.connections) {
+        EXPECT_TRUE(c.p1.symmetry.empty() || c.p1.symmetry == "1555") << c.p1.symmetry;
+        EXPECT_TRUE(c.p2.symmetry.empty() || c.p2.symmetry == "1555") << c.p2.symmetry;
+        disulfides += c.type == "disulf" ? 1 : 0;
+    }
+    EXPECT_EQ(disulfides, 18u);
+    EXPECT_TRUE(s.assemblies.empty());
+    EXPECT_FALSE(s.crystal.has_cell);
+    EXPECT_TRUE(s.crystal.ncs.empty());
+    std::set<std::string> sites;
+    for (const structure::Site& site : s.sites) sites.insert(site.id);
+    EXPECT_EQ(sites.size(), s.sites.size());
+    EXPECT_EQ(s.sites.size(), 24u);
+}
+
+TEST(ExpandAssembly, Header) {
+    for (const std::string source : {"pdb", "cif", "oechem"}) {
+        SCOPED_TRACE(source);
+        OEChem::OEGraphMol mol;
+        load_insulin(source, mol);
+        OEChem::OEGraphMol result;
+        io::expand_assembly(mol, result, "3");
+        EXPECT_FALSE(OEBio::OEHasCrystalSymmetry(result));
+        EXPECT_TRUE(io::list_assemblies(result).empty());
+        const structure::Structure s = structure::from_oemol(result);
+        expect_assembly_three(s);
+        // Label ids of copies.
+        std::set<std::string> labels;
+        for (const structure::Chain& c : s.models[0].chains) {
+            for (const structure::Residue& r : c.residues) labels.insert(r.label_asym_id);
+        }
+        if (source != "pdb") {
+            for (const std::string id : {"A", "A-2", "A-3", "E", "E-2", "E-3", "J-3"})
+                EXPECT_EQ(labels.count(id), 1u) << id;
+        }
+    }
+}
+
+/// Each chain of \p s by the entity of its first residue and that entity's sequence.
+std::map<std::string, std::pair<std::string, std::vector<std::string>>> chain_entities(
+    const structure::Structure& s) {
+    std::map<std::string, std::vector<std::string>> sequence_of;
+    std::map<std::string, std::string> polymer_entity_of;
+    for (const structure::Entity& e : s.entities) {
+        sequence_of[e.id] = e.sequence;
+        for (const std::string& strand : e.strand_ids) polymer_entity_of[strand] = e.id;
+    }
+    std::map<std::string, std::pair<std::string, std::vector<std::string>>> out;
+    for (const structure::Chain& c : s.models[0].chains) {
+        const auto entity = polymer_entity_of.find(c.auth_id);
+        if (entity == polymer_entity_of.end()) continue;
+        out[c.auth_id] = {entity->second, sequence_of[entity->second]};
+    }
+    return out;
+}
+
+TEST(ExpandAssembly, ReadAgain) {
+    for (const std::string source : {"pdb", "cif", "oechem"}) {
+        SCOPED_TRACE(source);
+        OEChem::OEGraphMol mol;
+        load_insulin(source, mol);
+        OEChem::OEGraphMol result;
+        io::expand_assembly(mol, result, "3");
+        const structure::Structure built = structure::from_oemol(result);
+        const auto expected = chain_entities(built);
+        ASSERT_EQ(expected.size(), 12u);
+        for (const auto& [chain, entity] : expected)
+            EXPECT_EQ(entity.second.size(), entity.first == "1" ? 21u : 30u) << chain;
+
+        // As mmCIF.
+        std::ostringstream text;
+        structure::write_mmcif_block(built, text);
+        const structure::Structure cif = read_cif_text(text.str());
+        EXPECT_EQ(chain_entities(cif), expected);
+        expect_assembly_three(cif);
+
+        // Through a molecule.
+        OEChem::OEGraphMol again;
+        structure::to_oemol(cif, 0, again);
+        EXPECT_EQ(again.NumAtoms(), result.NumAtoms());
+        const structure::Structure molecule = structure::from_oemol(again);
+        EXPECT_EQ(chain_entities(molecule), expected);
+        expect_assembly_three(molecule);
+    }
+}
+
+TEST(ExpandAssembly, ShortNamesSurvivePdb) {
+    for (const std::string source : {"pdb", "cif"}) {
+        SCOPED_TRACE(source);
+        OEChem::OEGraphMol mol;
+        load_insulin(source, mol);
+        OEChem::OEGraphMol result;
+        io::expand_assembly(mol, result, "3", io::CopyNames::SHORT);
+        const std::string text = oechem_text(result, OEChem::OEFormat::PDB);
+        OEChem::oemolistream ifs;
+        ifs.SetFormat(OEChem::OEFormat::PDB);
+        ifs.openstring(text);
+        OEChem::OEGraphMol again;
+        ASSERT_TRUE(OEChem::OEReadMolecule(ifs, again));
+        EXPECT_EQ(again.NumAtoms(), result.NumAtoms());
+        EXPECT_EQ(atom_chains(again).size(), 12u);
+        const structure::Structure s = structure::from_oemol(again);
+        const auto entities = chain_entities(s);
+        ASSERT_EQ(entities.size(), 12u);
+        for (const auto& [chain, entity] : entities) {
+            EXPECT_EQ(entity.second.size(), entity.first == "1" ? 21u : 30u) << chain;
+        }
+        std::size_t disulfides = 0;
+        for (const structure::Connection& c : s.connections)
+            disulfides += c.type == "disulf" ? 1 : 0;
+        EXPECT_EQ(disulfides, 18u);
+        EXPECT_EQ(s.helices.size(), 18u);
+    }
+}
+
+TEST(ExpandAssembly, AnisotropicBFactorsTurn) {
+    // 1A6M has ANISOU records; a rotation by 90 degrees about z swaps U11 and U22.
+    OEChem::OEGraphMol mol;
+    load_molecule("1A6M", mol);
+    // An assembly of its own, written into a copy of the header.
+    const structure::Structure s = structure::from_oemol(mol);
+    structure::Structure edited = s;
+    edited.assemblies.clear();
+    structure::Assembly a;
+    a.id = "1";
+    structure::AssemblyGen gen;
+    gen.chains = {"A"};
+    gen.oper_ids = {1, 2};
+    a.gens.push_back(gen);
+    edited.assemblies.push_back(a);
+    edited.operators.clear();
+    structure::Operator identity;
+    identity.id = 1;
+    structure::Operator turn;
+    turn.id = 2;
+    turn.op.m[0][0] = 0;
+    turn.op.m[0][1] = -1;
+    turn.op.m[1][0] = 1;
+    turn.op.m[1][1] = 0;
+    edited.operators = {identity, turn};
+    structure::write_header(edited, mol);
+    OEChem::OEGraphMol result;
+    const std::vector<io::ChainCopy> copies = io::expand_assembly(mol, result);
+    ASSERT_FALSE(copies.empty());
+    std::size_t checked = 0;
+    std::map<std::pair<std::string, int>, OEChem::OEAnisoUij> by_atom;
+    for (OESystem::OEIter<const OEChem::OEAtomBase> a2 = result.GetAtoms(); a2; ++a2) {
+        OEChem::OEAnisoUij u;
+        if (!OEChem::OEGetAnisou(u, a2)) continue;
+        const OEChem::OEResidue& r = OEChem::OEAtomGetResidue(a2);
+        const std::pair<std::string, int> key(
+            std::string(a2->GetName()) + "/" + std::to_string(r.GetResidueNumber()),
+            r.GetExtChainID() == "A" ? 0 : 1);
+        by_atom[key] = u;
+    }
+    for (const auto& [key, u] : by_atom) {
+        if (key.second != 0) continue;
+        const auto turned = by_atom.find({key.first, 1});
+        ASSERT_NE(turned, by_atom.end()) << key.first;
+        EXPECT_EQ(turned->second.GetU11(), u.GetU22()) << key.first;
+        EXPECT_EQ(turned->second.GetU22(), u.GetU11()) << key.first;
+        EXPECT_EQ(turned->second.GetU33(), u.GetU33()) << key.first;
+        EXPECT_EQ(turned->second.GetU12(), -u.GetU12()) << key.first;
+        EXPECT_EQ(turned->second.GetU13(), -u.GetU23()) << key.first;
+        EXPECT_EQ(turned->second.GetU23(), u.GetU13()) << key.first;
+        ++checked;
+    }
+    EXPECT_GT(checked, 1000u);
+}
+
+TEST(ExpandAssembly, IdentityOnly) {
+    // 1IGT has sugars and several entities, and an assembly of the identity alone.
+    OEChem::OEGraphMol mol;
+    load_molecule("1IGT", mol);
+    const std::vector<io::AssemblyInfo> assemblies = io::list_assemblies(mol);
+    ASSERT_FALSE(assemblies.empty());
+    OEChem::OEGraphMol result;
+    const std::vector<io::ChainCopy> copies = io::expand_assembly(mol, result, assemblies[0].id);
+    EXPECT_EQ(result.NumAtoms(), mol.NumAtoms());
+    EXPECT_EQ(result.NumBonds(), mol.NumBonds());
+    for (const io::ChainCopy& copy : copies) EXPECT_EQ(copy.chain, copy.source);
+    const structure::Structure before = structure::from_oemol(mol);
+    const structure::Structure after = structure::from_oemol(result);
+    ASSERT_EQ(after.entities.size(), before.entities.size());
+    for (std::size_t i = 0; i < before.entities.size(); ++i) {
+        EXPECT_EQ(after.entities[i].strand_ids, before.entities[i].strand_ids);
+        EXPECT_EQ(after.entities[i].sequence, before.entities[i].sequence);
+    }
+    EXPECT_EQ(after.connections.size(), before.connections.size());
+    EXPECT_EQ(after.helices.size(), before.helices.size());
+    EXPECT_TRUE(after.assemblies.empty());
+}
+
+TEST(ExpandAssembly, ActiveConformer) {
+    OEChem::OEGraphMol graph;
+    load_insulin("pdb", graph);
+    OEChem::OEMol mol(graph);
+    const OEChem::OEMolBase& base = graph;
+    OEChem::OEConfBase* moved = mol.NewConf(&base);
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = moved->GetAtoms(); a; ++a) {
+        std::array<float, 3> xyz{};
+        moved->GetCoords(a, xyz.data());
+        xyz[0] += 5.0F;
+        moved->SetCoords(a, xyz.data());
+    }
+    mol.SetActive(moved);
+    OEChem::OEGraphMol result;
+    io::expand_assembly(mol, result, "1");
+    Point expected = position(graph, "A", "CA");
+    expected[0] += 5.0;
+    expect_near(position(result, "A", "CA"), expected);
+    EXPECT_EQ(io::list_assemblies(*moved).size(), 7u);
+}
+
+TEST(CopyChains, SugarsAndEntities) {
+    // 1IGT: two heavy and two light chains, sugars on the heavy ones in chains of their own, and
+    // waters. Its assembly is the identity only, so two operations are given here.
+    OEChem::OEGraphMol mol;
+    load_molecule("1IGT", mol);
+    vallis::chem::geometry::RigidTransform turn;
+    turn.rotation = {{{0, -1, 0}, {1, 0, 0}, {0, 0, 1}}};
+    turn.translation = {100, 0, 0};
+    const std::vector<std::string> all = {"A", "B", "C", "D", "E", "F"};
+    const std::vector<io::ChainApplication> applications = {
+        {"1", vallis::chem::geometry::RigidTransform(), true, all}, {"2", turn, false, all}};
+    OEChem::OEGraphMol result;
+    const std::vector<io::ChainCopy> copies =
+        io::copy_chains(mol, result, applications, io::CopyNames::NUMBERED);
+    EXPECT_EQ(copy_names(copies), (std::vector<std::string>{"A", "B", "C", "D", "E", "F", "A-2",
+                                                            "B-2", "C-2", "D-2", "E-2", "F-2"}));
+    EXPECT_EQ(result.NumAtoms(), 2 * mol.NumAtoms());
+    EXPECT_EQ(result.NumBonds(), 2 * mol.NumBonds());
+
+    const structure::Structure source = structure::from_oemol(mol);
+    const structure::Structure built = structure::from_oemol(result);
+    std::ostringstream text;
+    structure::write_mmcif_block(built, text);
+    const structure::Structure cif = read_cif_text(text.str());
+    OEChem::OEGraphMol again;
+    structure::to_oemol(cif, 0, again);
+    const structure::Structure molecule = structure::from_oemol(again);
+    // Each residue keeps the type of its entity, and each copy of a chain the entity of its source.
+    const auto residue_entities = [](const structure::Structure& s) {
+        std::map<std::string, std::string> type_of;
+        for (const structure::Entity& e : s.entities) type_of[e.id] = e.type;
+        std::map<std::string, std::string> polymer_of;
+        for (const structure::Entity& e : s.entities) {
+            for (const std::string& strand : e.strand_ids) polymer_of[strand] = e.id;
+        }
+        std::map<std::string, std::string> out; // chain, number, name -> entity type and polymer
+        for (const structure::Chain& c : s.models[0].chains) {
+            for (const structure::Residue& r : c.residues) {
+                out[c.auth_id + " " + std::to_string(r.seq_num) + " " + r.name] =
+                    type_of[r.entity_id] + " " + polymer_of[c.auth_id];
+            }
+        }
+        return out;
+    };
+    const auto before = residue_entities(source);
+    for (const structure::Structure* s : {&built, &cif, &molecule}) {
+        const auto after = residue_entities(*s);
+        ASSERT_EQ(after.size(), 2 * before.size());
+        for (const auto& [key, value] : before) {
+            const std::size_t space = key.find(' ');
+            const std::string copy = key.substr(0, space) + "-2" + key.substr(space);
+            const auto first = after.find(key);
+            const auto second = after.find(copy);
+            ASSERT_NE(first, after.end()) << key;
+            ASSERT_NE(second, after.end()) << copy;
+            EXPECT_EQ(first->second, value) << key;
+            EXPECT_EQ(second->second, value) << copy;
+        }
+        std::map<std::string, std::vector<std::string>> sequences;
+        for (const structure::Entity& e : s->entities) {
+            for (const std::string& strand : e.strand_ids) sequences[strand] = e.sequence;
+        }
+        for (const structure::Entity& e : source.entities) {
+            for (const std::string& strand : e.strand_ids) {
+                EXPECT_EQ(sequences[strand], e.sequence) << strand;
+                EXPECT_EQ(sequences[strand + "-2"], e.sequence) << strand;
+            }
+        }
+    }
+    // The sugars' links are there for each copy.
+    std::size_t source_links = 0;
+    std::size_t links = 0;
+    for (const structure::Connection& c : source.connections) source_links += c.type != "disulf";
+    for (const structure::Connection& c : molecule.connections) links += c.type != "disulf";
+    EXPECT_EQ(links, 2 * source_links);
+}
+
+} // namespace

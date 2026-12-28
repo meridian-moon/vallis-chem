@@ -1,0 +1,827 @@
+/// \file chain_copies.cpp
+/// \brief copy_chains: the atoms of the copies from the molecule, the header from one edited
+/// Structure for each application, appended.
+
+#include "chain_copies.h"
+
+#include <oechem.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "structure/mmcif_carriers.h"
+#include "structure/mmcif_write_internal.h"
+#include "structure/pdb_format.h"
+#include "structure/residue_edit.h"
+#include "structure/structure_chains.h"
+#include "vallis/chem/io/structure/chains.h"
+#include "vallis/chem/io/structure/oemol_bridge.h"
+
+namespace vallis::chem::io {
+
+namespace {
+
+namespace st = structure;
+using Names = std::map<std::string, std::string>;
+using Chains = std::set<std::string>;
+
+// --- the molecule
+// ----------------------------------------------------------------------------------
+
+std::string trimmed(const std::string& text) {
+    const std::size_t first = text.find_first_not_of(" \t");
+    if (first == std::string::npos) return {};
+    return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+}
+
+/// The chain of an atom as from_oemol reads it.
+std::string chain_of(const OEChem::OEAtomBase& atom) {
+    const OEChem::OEResidue& residue = OEChem::OEAtomGetResidue(&atom);
+    std::string chain = trimmed(residue.GetExtChainID());
+    return chain.empty() ? trimmed(std::string(1, residue.GetChainID())) : chain;
+}
+
+/// The multi-conformer molecule of a conformer, else the molecule itself.
+const OEChem::OEMolBase* owner_of(const OEChem::OEMolBase& mol) {
+    if (const auto* conformer = dynamic_cast<const OEChem::OEConfBase*>(&mol))
+        return &conformer->GetMCMol();
+    return &mol;
+}
+
+/// The chains of the atoms, in the order in which they first appear.
+std::vector<std::string> atom_chain_order(const OEChem::OEMolBase& mol) {
+    std::vector<std::string> out;
+    Chains seen;
+    for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        std::string chain = chain_of(*a);
+        if (seen.insert(chain).second) out.push_back(std::move(chain));
+    }
+    return out;
+}
+
+// --- names
+// ----------------------------------------------------------------------------------------
+
+/// The copies one application makes: its chains in the order of the molecule, with their new names.
+struct Plan {
+    const ChainApplication* application = nullptr;
+    std::vector<std::string> sources;
+    std::vector<std::string> names; ///< one for each source
+};
+
+std::vector<Plan> plans_of(const std::vector<ChainApplication>& applications,
+                           const std::vector<std::string>& molecule_chains) {
+    std::vector<Plan> plans;
+    for (const ChainApplication& application : applications) {
+        Plan plan;
+        plan.application = &application;
+        const Chains wanted(application.chains.begin(), application.chains.end());
+        for (const std::string& chain : molecule_chains) {
+            if (wanted.count(chain) != 0) plan.sources.push_back(chain);
+        }
+        if (!plan.sources.empty()) plans.push_back(std::move(plan));
+    }
+    return plans;
+}
+
+/// The plan that makes the first copy of each source: an identity one, else the first.
+std::map<std::string, std::size_t> first_copies(const std::vector<Plan>& plans) {
+    std::map<std::string, std::size_t> first;
+    for (std::size_t p = 0; p < plans.size(); ++p) {
+        for (const std::string& source : plans[p].sources) {
+            const auto it = first.find(source);
+            if (it == first.end()) {
+                first.emplace(source, p);
+            } else if (plans[p].application->identity && !plans[it->second].application->identity) {
+                it->second = p;
+            }
+        }
+    }
+    return first;
+}
+
+/// Names with CopyNames::NUMBERED: \p taken has every chain id of the molecule.
+void number_copies(std::vector<Plan>& plans, Chains taken) {
+    const std::map<std::string, std::size_t> first = first_copies(plans);
+    std::map<std::string, int> next;
+    for (std::size_t p = 0; p < plans.size(); ++p) {
+        for (const std::string& source : plans[p].sources) {
+            if (first.at(source) == p) {
+                plans[p].names.push_back(source);
+                continue;
+            }
+            int& k = next.emplace(source, 2).first->second;
+            std::string name = source + "-" + std::to_string(k);
+            while (taken.count(name) != 0) name = source + "-" + std::to_string(++k);
+            ++k;
+            taken.insert(name);
+            plans[p].names.push_back(std::move(name));
+        }
+    }
+}
+
+constexpr std::size_t SHORT_NAME_COUNT = 62;
+
+/// Names with CopyNames::SHORT.
+void short_names(std::vector<Plan>& plans, const std::string& function) {
+    std::size_t total = 0;
+    for (const Plan& plan : plans) total += plan.sources.size();
+    if (total > SHORT_NAME_COUNT) {
+        throw std::invalid_argument(function + ": the result would have " + std::to_string(total) +
+                                    " chains, and one-character names are enough for 62 only");
+    }
+    const std::map<std::string, std::size_t> first = first_copies(plans);
+    Chains kept;
+    for (const auto& [source, p] : first) {
+        if (source.size() == 1) kept.insert(source);
+    }
+    std::string free;
+    for (char c = 'A'; c <= 'Z'; ++c) free += c;
+    for (char c = 'a'; c <= 'z'; ++c) free += c;
+    for (char c = '0'; c <= '9'; ++c) free += c;
+    std::size_t next = 0;
+    for (std::size_t p = 0; p < plans.size(); ++p) {
+        for (const std::string& source : plans[p].sources) {
+            if (first.at(source) == p && source.size() == 1) {
+                plans[p].names.push_back(source);
+                continue;
+            }
+            while (next < free.size() && kept.count(free.substr(next, 1)) != 0) ++next;
+            if (next == free.size()) {
+                std::string message = function;
+                message += ": no one-character name is left for a copy of '";
+                message += source;
+                message += '\'';
+                throw std::invalid_argument(message);
+            }
+            plans[p].names.push_back(free.substr(next++, 1));
+        }
+    }
+}
+
+/// The new label ids of each plan by the old ones: the first copy of a chain keeps them, the
+/// others get ``E-2``, ``E-3`` and so on, passing over those that are taken.
+std::vector<Names> label_names(const std::vector<Plan>& plans, const st::Structure& s) {
+    std::map<std::string, std::vector<std::string>> labels_of; // by author chain
+    Chains taken;
+    for (const st::Chain& c : s.models.front().chains) {
+        for (const st::Residue& r : c.residues) {
+            if (r.label_asym_id.empty()) continue;
+            taken.insert(r.label_asym_id);
+            auto& labels = labels_of[c.auth_id];
+            if (std::find(labels.begin(), labels.end(), r.label_asym_id) == labels.end())
+                labels.push_back(r.label_asym_id);
+        }
+    }
+    for (const st::Entity& e : s.entities) taken.insert(e.subchains.begin(), e.subchains.end());
+    const std::map<std::string, std::size_t> first = first_copies(plans);
+    std::map<std::string, int> next;
+    std::vector<Names> out(plans.size());
+    for (std::size_t p = 0; p < plans.size(); ++p) {
+        for (const std::string& source : plans[p].sources) {
+            if (first.at(source) == p) continue;
+            const auto labels = labels_of.find(source);
+            if (labels == labels_of.end()) continue;
+            for (const std::string& label : labels->second) {
+                int& k = next.emplace(label, 2).first->second;
+                std::string name = label + "-" + std::to_string(k);
+                while (taken.count(name) != 0) name = label + "-" + std::to_string(++k);
+                ++k;
+                taken.insert(name);
+                out[p].emplace(label, std::move(name));
+            }
+        }
+    }
+    return out;
+}
+
+// --- the header of one application
+// -------------------------------------------------------------
+
+/// Categories of what is true of the input only: the crystal, its symmetry, and the assemblies.
+const std::set<std::string>& input_only_categories() {
+    static const std::set<std::string> categories = {
+        "_cell",
+        "_symmetry",
+        "_symmetry_equiv",
+        "_space_group",
+        "_space_group_symop",
+        "_atom_sites",
+        "_database_pdb_matrix",
+        "_struct_ncs_oper",
+        "_struct_ncs_ens",
+        "_struct_ncs_ens_gen",
+        "_struct_ncs_dom",
+        "_struct_ncs_dom_lim",
+        "_pdbx_struct_oper_list",
+        "_pdbx_struct_assembly",
+        "_pdbx_struct_assembly_gen",
+        "_pdbx_struct_assembly_prop",
+        "_pdbx_struct_assembly_auth_evidence",
+        "_pdbx_struct_assembly_auth_classification",
+        "_pdbx_struct_assembly_gen_depositor_info",
+        "_pdbx_struct_assembly_depositor_info",
+        "_pdbx_struct_special_symmetry",
+        "_pdbx_validate_symm_contact",
+        "_vallis_assembly_chains",
+        "_vallis_oper_serial",
+    };
+    return categories;
+}
+
+bool is_input_only(const std::string& category) {
+    return input_only_categories().count(st::lower(category)) != 0;
+}
+
+/// True for a PDB record of the crystal or the assemblies.
+bool is_input_only(const st::PdbRecord& record) {
+    const std::string tag = st::trim_tag(record.first);
+    if (tag == "CRYST1") return true;
+    for (const char* family : {"ORIGX", "SCALE", "MTRIX"}) {
+        if (tag.size() == 6 && tag.compare(0, 5, family) == 0) return true;
+    }
+    if (tag != "REMARK") return false;
+    const std::string number = st::col(st::join_line(record), 8, 10);
+    return number == "290" || number == "350";
+}
+
+bool links_to_mate(const st::Connection& c) {
+    const auto mate = [](const std::string& symmetry) {
+        return !symmetry.empty() && symmetry != "1555" && symmetry != "1_555";
+    };
+    return mate(c.p1.symmetry) || mate(c.p2.symmetry);
+}
+
+/// \p s without what is true of it alone: the crystal, the assemblies and links to mates.
+void strip_input_only(st::Structure& s) {
+    s.crystal = st::Crystal();
+    s.assemblies.clear();
+    s.operators.clear();
+    s.connections.erase(std::remove_if(s.connections.begin(), s.connections.end(), links_to_mate),
+                        s.connections.end());
+    for (auto it = s.extra_items.begin(); it != s.extra_items.end();) {
+        it = is_input_only(it->first) ? s.extra_items.erase(it) : std::next(it);
+    }
+    for (std::vector<st::RawCategory>* categories : {&s.extra_rows, &s.extra_categories}) {
+        categories->erase(
+            std::remove_if(categories->begin(), categories->end(),
+                           [](const st::RawCategory& raw) { return is_input_only(raw.name); }),
+            categories->end());
+    }
+    std::vector<st::PdbRecord> records;
+    std::vector<int> positions;
+    for (std::size_t i = 0; i < s.extra_pdb_records.size(); ++i) {
+        if (is_input_only(s.extra_pdb_records[i])) continue;
+        records.push_back(s.extra_pdb_records[i]);
+        if (i < s.extra_pdb_positions.size()) positions.push_back(s.extra_pdb_positions[i]);
+    }
+    s.extra_pdb_records = std::move(records);
+    s.extra_pdb_positions = std::move(positions);
+}
+
+std::optional<std::size_t> column_of(const st::RawCategory& raw, const std::string& item) {
+    for (std::size_t i = 0; i < raw.items.size(); ++i) {
+        if (st::lower(raw.items[i]) == item) return i;
+    }
+    return std::nullopt;
+}
+
+/// Gives the residues, entities and sugars of \p s the label ids \p labels.
+void rename_labels(st::Structure& s, const Names& labels) {
+    if (labels.empty()) return;
+    const auto rename = [&labels](std::string& id) {
+        const auto it = labels.find(id);
+        if (it != labels.end()) id = it->second;
+    };
+    for (st::Model& m : s.models) {
+        for (st::Chain& c : m.chains) {
+            for (st::Residue& r : c.residues) rename(r.label_asym_id);
+        }
+    }
+    for (st::Entity& e : s.entities) {
+        for (std::string& id : e.subchains) rename(id);
+    }
+    // The writer finds the row of a sugar by its label id.
+    for (st::RawCategory& raw : s.extra_categories) {
+        if (st::lower(raw.name) != "_pdbx_branch_scheme") continue;
+        const std::optional<std::size_t> asym = column_of(raw, "asym_id");
+        if (!asym) continue;
+        for (std::vector<std::string>& row : raw.rows) {
+            if (*asym >= row.size() || st::raw_is_null(row[*asym])) continue;
+            std::string id = st::text_from_raw(row[*asym]);
+            rename(id);
+            row[*asym] = st::raw_from_text(id);
+        }
+    }
+}
+
+void move_atoms(st::Structure& s, const geometry::RigidTransform& transform) {
+    for (st::Model& m : s.models) {
+        for (st::Chain& c : m.chains) {
+            for (st::Residue& r : c.residues) {
+                for (st::Atom& a : r.atoms) {
+                    const std::array<double, 3> moved =
+                        transform.Apply({a.xyz.x, a.xyz.y, a.xyz.z});
+                    a.xyz = {moved[0], moved[1], moved[2]};
+                }
+            }
+        }
+    }
+}
+
+/// The header of the copies of one plan: \p base with the chains of the plan only, under their new
+/// names.
+st::Structure header_of_plan(const st::Structure& base, const Chains& known, const Plan& plan,
+                             const Names& labels) {
+    st::Structure s = base;
+    Chains others = known;
+    for (const std::string& source : plan.sources) others.erase(source);
+    st::remove_chains(s, others);
+    Names names;
+    for (std::size_t i = 0; i < plan.sources.size(); ++i) {
+        if (plan.names[i] != plan.sources[i]) names.emplace(plan.sources[i], plan.names[i]);
+    }
+    st::rename_chains(s, names);
+    rename_labels(s, labels);
+    move_atoms(s, plan.application->transform);
+    return s;
+}
+
+// --- appending headers
+// -----------------------------------------------------------------------------
+
+template <typename T>
+void append(std::vector<T>& to, std::vector<T>& from) {
+    std::move(from.begin(), from.end(), std::back_inserter(to));
+}
+
+/// Appends the values of \p from that \p to lacks.
+template <typename T>
+void append_new(std::vector<T>& to, std::vector<T>& from) {
+    std::set<T> present(to.begin(), to.end());
+    for (T& value : from) {
+        if (present.count(value) == 0) to.push_back(std::move(value));
+    }
+}
+
+void append_raw(std::vector<st::RawCategory>& to, std::vector<st::RawCategory>& from) {
+    for (st::RawCategory& raw : from) {
+        const auto same = std::find_if(to.begin(), to.end(), [&raw](const st::RawCategory& c) {
+            return st::lower(c.name) == st::lower(raw.name) && c.items == raw.items;
+        });
+        if (same == to.end()) {
+            to.push_back(std::move(raw));
+        } else {
+            append_new(same->rows, raw.rows);
+        }
+    }
+}
+
+/// A COMPND CHAIN value with the ids of \p more that \p value lacks.
+std::string joined_chain_list(const std::string& value, const std::string& more) {
+    std::vector<std::string> ids = st::compnd_chain_ids(value);
+    std::vector<std::string> added = st::compnd_chain_ids(more);
+    append_new(ids, added);
+    std::string out;
+    for (const std::string& id : ids) out += (out.empty() ? "" : ", ") + id;
+    return out;
+}
+
+void append_entities(st::Structure& to, st::Structure& from) {
+    for (st::Entity& e : from.entities) {
+        const auto same = std::find_if(to.entities.begin(), to.entities.end(),
+                                       [&e](const st::Entity& other) { return other.id == e.id; });
+        if (same == to.entities.end()) {
+            to.entities.push_back(std::move(e));
+            continue;
+        }
+        append_new(same->strand_ids, e.strand_ids);
+        append_new(same->subchains, e.subchains);
+        for (const st::SpecToken& token : e.compnd) {
+            if (token.first != "CHAIN") continue;
+            const auto chain =
+                std::find_if(same->compnd.begin(), same->compnd.end(),
+                             [](const st::SpecToken& t) { return t.first == "CHAIN"; });
+            if (chain != same->compnd.end())
+                chain->second = joined_chain_list(chain->second, token.second);
+        }
+    }
+}
+
+void append_models(st::Structure& to, st::Structure& from) {
+    if (to.models.empty() || from.models.empty()) return;
+    st::Model& model = to.models.front();
+    st::Model& more = from.models.front();
+    const std::size_t offset = model.chains.size();
+    for (st::Bond bond : more.bonds) {
+        bond.a.chain += offset;
+        bond.b.chain += offset;
+        model.bonds.push_back(bond);
+    }
+    append(model.chains, more.chains);
+}
+
+/// Appends to \p to the header and the atoms of \p from, a header of other copies.
+void append_header(st::Structure& to, st::Structure& from) {
+    append_models(to, from);
+    append_entities(to, from);
+    append(to.missing_residues, from.missing_residues);
+    append(to.missing_atoms, from.missing_atoms);
+    append(to.dbrefs, from.dbrefs);
+    append(to.seqadvs, from.seqadvs);
+    append(to.modres, from.modres);
+    to.het_text.insert(from.het_text.begin(), from.het_text.end());
+    to.het_atom_counts.insert(from.het_atom_counts.begin(), from.het_atom_counts.end());
+    append(to.helices, from.helices);
+    append(to.sheets, from.sheets);
+    append(to.connections, from.connections);
+    append(to.cispeps, from.cispeps);
+    append(to.sites, from.sites);
+    for (auto& [category, rows] : from.extra_items)
+        to.extra_items[category].insert(rows.begin(), rows.end());
+    append_raw(to.extra_rows, from.extra_rows);
+    append_raw(to.extra_categories, from.extra_categories);
+    const std::set<st::PdbRecord> records(to.extra_pdb_records.begin(), to.extra_pdb_records.end());
+    for (std::size_t i = 0; i < from.extra_pdb_records.size(); ++i) {
+        if (records.count(from.extra_pdb_records[i]) != 0) continue;
+        to.extra_pdb_records.push_back(from.extra_pdb_records[i]);
+        to.extra_pdb_positions.push_back(
+            i < from.extra_pdb_positions.size() ? from.extra_pdb_positions[i] : -1);
+    }
+    for (st::Component& c : from.components) {
+        if (std::none_of(to.components.begin(), to.components.end(),
+                         [&c](const st::Component& other) { return other.id == c.id; })) {
+            to.components.push_back(std::move(c));
+        }
+    }
+}
+
+// --- ids and numbers of the result
+// --------------------------------------------------------------
+
+/// Ids such as wwPDB gives helices, sheets and sites: AA1 to AA9, AB1 and so on.
+class FreeIds {
+public:
+    explicit FreeIds(Chains taken) : taken_(std::move(taken)) {}
+    std::string Next() {
+        while (true) {
+            const std::size_t group = next_ / 9;
+            std::string id;
+            if (group < std::size_t{26} * 26) {
+                id = std::string{static_cast<char>('A' + group / 26),
+                                 static_cast<char>('A' + group % 26),
+                                 static_cast<char>('1' + next_ % 9)};
+            } else {
+                id = std::to_string(next_);
+            }
+            ++next_;
+            if (taken_.insert(id).second) return id;
+        }
+    }
+
+private:
+    Chains taken_;
+    std::size_t next_ = 0;
+};
+
+/// Gives each element of \p values after the first with an id a new id; \p id reads and writes it.
+/// Returns the old and new ids of the elements that changed, by position.
+template <typename T, typename Id>
+std::vector<std::pair<std::size_t, std::pair<std::string, std::string>>> unique_ids(
+    std::vector<T>& values, Id id) {
+    Chains taken;
+    for (T& value : values) taken.insert(id(value));
+    FreeIds free(taken);
+    Chains seen;
+    std::vector<std::pair<std::size_t, std::pair<std::string, std::string>>> changed;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        std::string& current = id(values[i]);
+        if (seen.insert(current).second) continue;
+        std::string fresh = free.Next();
+        changed.push_back({i, {current, fresh}});
+        current = fresh;
+        seen.insert(std::move(fresh));
+    }
+    return changed;
+}
+
+/// Copies the items kept under the id \p from in \p category to \p to, as their first key field.
+void copy_keyed_items(st::Structure& s, const std::string& category, const std::string& from,
+                      const std::string& to) {
+    const auto rows = s.extra_items.find(category);
+    if (rows == s.extra_items.end()) return;
+    const std::string whole = st::compose_key({from});
+    const std::string start = st::compose_key({from, ""});
+    std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>> copies;
+    for (const auto& [key, items] : rows->second) {
+        if (key == whole) {
+            copies.emplace_back(st::compose_key({to}), items);
+        } else if (key.starts_with(start)) {
+            copies.emplace_back(st::compose_key({to, ""}) + key.substr(start.size()), items);
+        }
+    }
+    for (auto& [key, items] : copies) rows->second.emplace(std::move(key), std::move(items));
+}
+
+/// True when the serials of \p values count them from 1 in order.
+template <typename T, typename Serial>
+bool counted(const std::vector<T>& values, Serial serial) {
+    int expected = 0;
+    for (const T& value : values) {
+        if (serial(value) != ++expected) return false;
+    }
+    return true;
+}
+
+/// The categories whose items are kept by the identity of an element that numbers change.
+constexpr std::array<const char*, 4> IDENTITY_CATEGORIES = {"_struct_conf", "_struct_mon_prot_cis",
+                                                            "_struct_site_gen", "_struct_conn"};
+
+/// Gives the items kept by element identity in \p before the keys of the same elements in \p s.
+void rekey_identity_items(const st::Structure& before, st::Structure& s) {
+    for (const char* category : IDENTITY_CATEGORIES) {
+        const auto rows = s.extra_items.find(category);
+        if (rows == s.extra_items.end()) continue;
+        const std::vector<std::string> old_keys = st::identity_keys(before, category);
+        const std::vector<std::string> new_keys = st::identity_keys(s, category);
+        if (old_keys.size() != new_keys.size() || old_keys == new_keys) continue;
+        auto old_rows = std::move(rows->second);
+        std::map<std::string, std::vector<std::pair<std::string, std::string>>> moved;
+        for (std::size_t i = 0; i < old_keys.size(); ++i) {
+            const auto items = old_rows.find(old_keys[i]);
+            if (items != old_rows.end()) moved[new_keys[i]] = items->second;
+        }
+        for (const std::string& key : old_keys) old_rows.erase(key);
+        for (auto& [key, items] : moved) old_rows[key] = std::move(items);
+        rows->second = std::move(old_rows);
+    }
+}
+
+/// How many molecules of each entity the first model has: for a polymer and a sugar its subchains,
+/// for the others the residues. As remove_chains counts them.
+std::map<std::string, std::size_t> molecule_counts(const st::Structure& s) {
+    std::map<std::string, std::size_t> out;
+    if (s.models.empty()) return out;
+    Chains branched_or_polymer;
+    for (const st::Entity& e : s.entities) {
+        const std::string type = st::lower(st::written_entity_type(e));
+        if (type == "polymer" || type == "branched") {
+            branched_or_polymer.insert(e.id);
+            out[e.id] = e.subchains.size();
+        }
+    }
+    for (const st::Chain& c : s.models[0].chains) {
+        for (const st::Residue& r : c.residues) {
+            if (branched_or_polymer.count(r.entity_id) == 0) ++out[r.entity_id];
+        }
+    }
+    return out;
+}
+
+/// Gives the result the ids, numbers and counts that the copies made wrong.
+void finish_header(const st::Structure& source, st::Structure& s) {
+    // Entities and components in the order of the source.
+    const auto rank = [](const auto& list, const std::string& id) {
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            if (list[i].id == id) return i;
+        }
+        return list.size();
+    };
+    std::stable_sort(s.entities.begin(), s.entities.end(),
+                     [&](const st::Entity& a, const st::Entity& b) {
+                         return rank(source.entities, a.id) < rank(source.entities, b.id);
+                     });
+    std::stable_sort(s.components.begin(), s.components.end(),
+                     [&](const st::Component& a, const st::Component& b) {
+                         return rank(source.components, a.id) < rank(source.components, b.id);
+                     });
+
+    const st::Structure before = s;
+    if (counted(source.helices, [](const st::Helix& h) { return h.serial; })) {
+        int serial = 0;
+        for (st::Helix& h : s.helices) h.serial = ++serial;
+    }
+    unique_ids(s.helices, [](st::Helix& h) -> std::string& { return h.id; });
+    const auto is_disulfide = [](const st::Connection& c) { return c.type == "disulf"; };
+    std::vector<st::Connection> source_disulfides;
+    std::copy_if(source.connections.begin(), source.connections.end(),
+                 std::back_inserter(source_disulfides), is_disulfide);
+    if (counted(source_disulfides, [](const st::Connection& c) { return c.serial; })) {
+        int serial = 0;
+        for (st::Connection& c : s.connections) {
+            if (is_disulfide(c)) c.serial = ++serial;
+        }
+    }
+    if (counted(source.cispeps, [](const st::CisPep& c) { return c.serial; })) {
+        int serial = 0;
+        for (st::CisPep& c : s.cispeps) c.serial = ++serial;
+    }
+    for (const auto& [index, ids] :
+         unique_ids(s.sheets, [](st::Sheet& sheet) -> std::string& { return sheet.id; })) {
+        for (const char* category : {"_struct_sheet", "_struct_sheet_range", "_struct_sheet_order",
+                                     "_pdbx_struct_sheet_hbond"}) {
+            copy_keyed_items(s, category, ids.first, ids.second);
+        }
+    }
+    for (const auto& [index, ids] :
+         unique_ids(s.sites, [](st::Site& site) -> std::string& { return site.id; })) {
+        copy_keyed_items(s, "_struct_site", ids.first, ids.second);
+    }
+    rekey_identity_items(before, s);
+
+    const std::map<std::string, std::size_t> old_counts = molecule_counts(source);
+    const std::map<std::string, std::size_t> counts = molecule_counts(s);
+    if (const auto filed = s.extra_items.find("_entity"); filed != s.extra_items.end()) {
+        for (const auto& [id, count] : counts) {
+            const auto row = filed->second.find(st::compose_key({id}));
+            const auto old = old_counts.find(id);
+            if (row == filed->second.end() || old == old_counts.end()) continue;
+            for (auto& [item, raw] : row->second) {
+                if (st::lower(item) == "pdbx_number_of_molecules" &&
+                    raw == std::to_string(old->second)) {
+                    raw = std::to_string(count);
+                }
+            }
+        }
+    }
+    st::ResidueFingerprints(source).Update(s);
+    st::drop_unwritten_extra_items(s);
+}
+
+// --- the atoms
+// ------------------------------------------------------------------------------------
+
+/// U' = R U R^T, in the integer units of PDB ANISOU records.
+OEChem::OEAnisoUij rotated(const OEChem::OEAnisoUij& u, const geometry::RigidTransform& t) {
+    const std::array<std::array<double, 3>, 3> m = {{
+        {static_cast<double>(u.GetU11()), static_cast<double>(u.GetU12()),
+         static_cast<double>(u.GetU13())},
+        {static_cast<double>(u.GetU12()), static_cast<double>(u.GetU22()),
+         static_cast<double>(u.GetU23())},
+        {static_cast<double>(u.GetU13()), static_cast<double>(u.GetU23()),
+         static_cast<double>(u.GetU33())},
+    }};
+    const auto& r = t.rotation;
+    std::array<std::array<double, 3>, 3> out{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            double sum = 0.0;
+            for (std::size_t k = 0; k < 3; ++k) {
+                for (std::size_t l = 0; l < 3; ++l) sum += r[i][k] * m[k][l] * r[j][l];
+            }
+            out[i][j] = sum;
+        }
+    }
+    const auto whole = [](double value) { return static_cast<int>(std::lround(value)); };
+    return {whole(out[0][0]), whole(out[1][1]), whole(out[2][2]),
+            whole(out[0][1]), whole(out[0][2]), whole(out[1][2])};
+}
+
+/// Copies the atoms of one plan from \p mol into \p result.
+void copy_atoms(const OEChem::OEMolBase& mol, const Plan& plan, const Names& labels,
+                OEChem::OEMolBase& result) {
+    Names names;
+    for (std::size_t i = 0; i < plan.sources.size(); ++i)
+        names.emplace(plan.sources[i], plan.names[i]);
+    const geometry::RigidTransform& transform = plan.application->transform;
+    std::map<const OEChem::OEAtomBase*, OEChem::OEAtomBase*> made;
+    for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        const std::string chain = chain_of(*a);
+        const auto name = names.find(chain);
+        if (name == names.end()) continue;
+        const OEChem::OEAtomBase* original = a;
+        OEChem::OEAtomBase* atom = result.NewAtom(*original);
+        made.emplace(a, atom);
+        std::array<float, 3> xyz{};
+        mol.GetCoords(a, xyz.data());
+        const std::array<double, 3> moved = transform.Apply({xyz[0], xyz[1], xyz[2]});
+        result.SetCoords(
+            atom, std::array<float, 3>{static_cast<float>(moved[0]), static_cast<float>(moved[1]),
+                                       static_cast<float>(moved[2])}
+                      .data());
+        OEChem::OEAnisoUij u;
+        if (OEChem::OEGetAnisou(u, a)) OEChem::OESetAnisou(atom, rotated(u, transform));
+        if (name->second == chain && labels.empty()) continue;
+        OEChem::OEResidue residue = OEChem::OEAtomGetResidue(atom);
+        // OEChem's PDB reader has no label ids and gives an atom its chain as the subchain, with
+        // a blank entity.
+        const std::string entity = residue.GetEntityID();
+        const bool has_label_ids = entity.find_first_not_of(' ') != std::string::npos;
+        const std::string subchain = trimmed(residue.GetSubChainID());
+        if (has_label_ids) {
+            const auto label = labels.find(subchain);
+            if (label != labels.end()) residue.SetSubChainID(label->second.c_str());
+        } else if (subchain == chain) {
+            residue.SetSubChainID(name->second.c_str());
+        }
+        residue.SetExtChainID(name->second.c_str());
+        OEChem::OEAtomSetResidue(atom, residue);
+    }
+    for (OESystem::OEIter<const OEChem::OEBondBase> b = mol.GetBonds(); b; ++b) {
+        const auto begin = made.find(b->GetBgn());
+        const auto end = made.find(b->GetEnd());
+        if (begin == made.end() || end == made.end()) continue;
+        OEChem::OEBondBase* bond = result.NewBond(begin->second, end->second, b->GetOrder());
+        bond->SetAromatic(b->IsAromatic());
+        bond->SetIntType(b->GetIntType());
+    }
+}
+
+void number_atoms(OEChem::OEMolBase& mol) {
+    int serial = 0;
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        OEChem::OEResidue residue = OEChem::OEAtomGetResidue(a);
+        residue.SetSerialNumber(++serial);
+        OEChem::OEAtomSetResidue(a, residue);
+    }
+}
+
+} // namespace
+
+bool shares_atoms(const OEChem::OEMolBase& a, const OEChem::OEMolBase& b) {
+    return owner_of(a) == owner_of(b);
+}
+
+void take_snapshot(const OEChem::OEMolBase& mol, OEChem::OEGraphMol& single) {
+    single = OEChem::OEGraphMol(mol);
+    // A conformer without a header has that of its molecule.
+    const OEChem::OEMolBase* header = &mol;
+    if (!OEChem::OEHasPDBData(mol) && !OEChem::OEHasMMCIFData(mol)) header = owner_of(mol);
+    OEChem::OEClearPDBData(single);
+    OEChem::OEClearMMCIFData(single);
+    OEChem::OECopyPDBData(single, *header);
+    OEChem::OECopyMMCIFData(single, *header);
+    single.SetTitle(header->GetTitle());
+}
+
+std::vector<ChainCopy> copy_chains(const OEChem::OEMolBase& mol, OEChem::OEMolBase& result,
+                                   const std::vector<ChainApplication>& applications,
+                                   CopyNames names) {
+    const std::string function = "io";
+    if (shares_atoms(mol, result)) {
+        throw std::invalid_argument(function +
+                                    ": the result cannot be the molecule or share its atoms");
+    }
+    if (names != CopyNames::NUMBERED && names != CopyNames::SHORT)
+        throw std::invalid_argument(function + ": 'names' is no value of CopyNames");
+    OEChem::OEGraphMol single;
+    take_snapshot(mol, single);
+    std::vector<Plan> plans = plans_of(applications, atom_chain_order(single));
+    if (plans.empty())
+        throw std::invalid_argument(function + ": the molecule has none of the chains to copy");
+    st::Structure source = st::from_oemol(single);
+    st::Structure base = source;
+    strip_input_only(base);
+    const Chains known = st::chain_names(base).ids;
+    if (names == CopyNames::SHORT) {
+        short_names(plans, function);
+    } else {
+        Chains taken = known;
+        for (const std::string& chain : atom_chain_order(single)) taken.insert(chain);
+        number_copies(plans, std::move(taken));
+    }
+    const std::vector<Names> labels = label_names(plans, source);
+
+    st::Structure header;
+    for (std::size_t p = 0; p < plans.size(); ++p) {
+        st::Structure copies = header_of_plan(base, known, plans[p], labels[p]);
+        if (p == 0) {
+            header = std::move(copies);
+        } else {
+            append_header(header, copies);
+        }
+    }
+    finish_header(source, header);
+
+    // The checks are done; result changes from here on.
+    result.Clear();
+    result.SetDimension(3);
+    result.SetTitle(single.GetTitle());
+    std::vector<ChainCopy> out;
+    for (std::size_t p = 0; p < plans.size(); ++p) {
+        copy_atoms(single, plans[p], labels[p], result);
+        for (std::size_t i = 0; i < plans[p].sources.size(); ++i) {
+            out.push_back({plans[p].names[i], plans[p].sources[i], plans[p].application->operation,
+                           plans[p].application->transform});
+        }
+    }
+    number_atoms(result);
+    // write_header keeps the kinds of header data a molecule has, so the result gets those of the
+    // input to replace.
+    OEChem::OECopyPDBData(result, single);
+    if (OEChem::OEHasMMCIFData(single)) OEChem::OECopyMMCIFData(result, single);
+    st::write_header(header, result);
+    return out;
+}
+
+} // namespace vallis::chem::io

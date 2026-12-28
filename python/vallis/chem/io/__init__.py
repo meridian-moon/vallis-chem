@@ -5,6 +5,7 @@ which prepares the OpenEye runtime before the ``_io`` extension loads.
 """
 
 import warnings
+from typing import Any, NamedTuple
 
 from vallis.chem import __version__, __version_info__
 from vallis.chem._io import (
@@ -32,7 +33,9 @@ from vallis.chem._io import (
     WriterConfig,
     _decode_oeb,
     _encode_oeb,
+    _expand_assembly,
     _handoff_kind,
+    _list_assemblies,
     _mol_from_bytes,
     _mol_from_bytes_oeb,
     _mol_from_bytes_token,
@@ -552,6 +555,137 @@ def read_maestro_design_unit(source, du=None, config=None):
     return reader.read(du)
 
 
+class AssemblyPart(NamedTuple):
+    """Chains of an assembly and the operations applied to each of them.
+
+    :ivar chains: Author chains, as REMARK 350 names them; ``""`` for the chain
+        without an id.
+    :ivar operations: Names of the operations in the order of the file. A
+        product of mmCIF such as ``(X0)(1-60)`` gives ``X0-1`` to ``X0-60``; its
+        right factor is applied first.
+    """
+
+    chains: list[str]
+    operations: list[str]
+
+
+class AssemblyInfo(NamedTuple):
+    """A biological assembly of a molecule's header.
+
+    :ivar id: ``"1"``, ``"2"``, ... as BIOMOLECULE and ``_pdbx_struct_assembly.id``.
+    :ivar author_unit: What the authors call it, such as ``DIMERIC``; empty when
+        not said.
+    :ivar software_unit: What software calls it; empty when not said.
+    :ivar parts: The chains and their operations.
+    """
+
+    id: str
+    author_unit: str
+    software_unit: str
+    parts: list[AssemblyPart]
+
+
+class ChainCopy(NamedTuple):
+    """One chain of a molecule made of copies of chains.
+
+    :ivar chain: The id of the chain in the new molecule.
+    :ivar source: The id of the chain it is a copy of.
+    :ivar operation: The name of the operation that made it, such as ``"2"``.
+    :ivar transform: The :class:`vallis.chem.geometry.RigidTransform` that moved
+        the atoms of the source to the copy.
+    """
+
+    chain: str
+    source: str
+    operation: str
+    transform: Any
+
+
+class Expansion(NamedTuple):
+    """A molecule made of copies of chains, and what each of its chains is.
+
+    :ivar molecule: The new ``oechem.OEGraphMol``.
+    :ivar copies: One :class:`ChainCopy` for each chain of the molecule, in its
+        order.
+    """
+
+    molecule: Any
+    copies: list[ChainCopy]
+
+
+_COPY_NAMES = {"numbered": False, "short": True}
+
+
+def list_assemblies(mol):
+    """The biological assemblies of a molecule, in the order of the file.
+
+    They are read from REMARK 350 of the PDB data pairs, or from the assembly
+    categories of the MMCIF block, whose label ids become the author chains of
+    their atoms. Sub-assemblies of point, helical and icosahedral entries are
+    left out, as REMARK 350 leaves them out.
+
+    :param mol: A molecule with a header.
+    :returns: A list of :class:`AssemblyInfo`; empty for a molecule without
+        assemblies.
+    :raises Error: If the molecule carries an MMCIF block that cannot be parsed.
+    """
+    return [
+        AssemblyInfo(
+            id,
+            author_unit,
+            software_unit,
+            [AssemblyPart(chains, operations) for chains, operations in parts],
+        )
+        for id, author_unit, software_unit, parts in _list_assemblies(mol)
+    ]
+
+
+def expand_assembly(mol, id="1", names="numbered"):
+    """Build an assembly: a copy of each of its chains for each operation applied to it.
+
+    The input does not change. A copy has the atoms, bonds, charges, residue
+    data, occupancies and B-factors of its source, anisotropic B-factors rotated
+    with it. Atoms on a symmetry axis are copied like all others, so copies can
+    lie on each other, as in the assembly files of wwPDB. The header of the new
+    molecule describes it: records that name chains are there for each copy
+    with the new names, and the crystal, links to symmetry mates and the
+    assemblies are left out.
+
+    With ``"numbered"`` the first copy of a chain keeps its id and the next ones
+    are ``A-2``, ``A-3`` and so on, as in wwPDB's assembly files; a name that is
+    taken is passed over. PDB records hold one character for a chain, and the
+    PDB writers cut ``A-2`` to ``A``, as Maestro files do, so ``"short"`` gives
+    every chain one character (at most 62 chains) for those formats; an mmCIF
+    file keeps the long names.
+
+    :param mol: A molecule with a header; of a multi-conformer molecule the
+        active conformer is copied.
+    :param id: The id of the assembly, as :func:`list_assemblies` gives it.
+    :param names: ``"numbered"`` or ``"short"``.
+    :returns: An :class:`Expansion` of the new molecule and its copies.
+    :raises ValueError: If the molecule has no assemblies or none with this id
+        (the message lists the ids), if an operation is not defined in the file,
+        if the molecule has none of the assembly's chains, if ``names`` is
+        unknown, or if ``"short"`` would need more than 62 chains.
+    """
+    from openeye import oechem
+
+    from vallis.chem.geometry import RigidTransform
+
+    if names not in _COPY_NAMES:
+        raise ValueError(f"names must be 'numbered' or 'short', not {names!r}")
+    molecule = oechem.OEGraphMol()
+    copies = []
+    for chain, source, operation, rotation, translation in _expand_assembly(
+        mol, molecule, id, _COPY_NAMES[names]
+    ):
+        transform = RigidTransform()
+        transform.rotation = rotation
+        transform.translation = translation
+        copies.append(ChainCopy(chain, source, operation, transform))
+    return Expansion(molecule, copies)
+
+
 def write_maestro(destination, mol, config=None):
     """Write one molecule to a new Maestro file or an output stream.
 
@@ -581,11 +715,15 @@ __all__ = [
     "CONF_TEST_ISOMERIC",
     "CONF_TEST_OMEGA",
     "ArrowStream",
+    "AssemblyInfo",
+    "AssemblyPart",
     "AttachedAnnotations_CLEAR",
     "AttachedAnnotations_REWRITE",
     "AttachedAnnotations_THROW",
+    "ChainCopy",
     "Compression",
     "Error",
+    "Expansion",
     "FileError",
     "FormatError",
     "FormatInfo",
@@ -597,12 +735,14 @@ __all__ = [
     "WriterConfig",
     "__version__",
     "__version_info__",
+    "expand_assembly",
     "filter",
     "formats",
     "from_bytes",
     "from_bytes_into",
     "from_string",
     "from_string_into",
+    "list_assemblies",
     "read",
     "read_maestro",
     "read_maestro_design_unit",

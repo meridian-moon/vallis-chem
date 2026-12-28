@@ -323,6 +323,95 @@ VALLIS_CHAIN_ARGUMENTS
 %include "vallis/chem/io/chains.h"
 
 // ============================================================================
+// Assemblies
+// ============================================================================
+// The results come back as plain tuples and lists, which the package turns into
+// NamedTuples: ChainCopy holds a geometry.RigidTransform, which the geometry
+// extension alone wraps, and nothing here refers into a C++ object.
+IO_CHAIN_FUNCTION(vallis::chem::io::_list_assemblies)
+IO_CHAIN_FUNCTION(vallis::chem::io::_expand_assembly)
+
+%{
+#include "vallis/chem/io/assembly.h"
+
+namespace vallis::chem::io {
+namespace {
+
+/// New reference to a str, or nullptr with the Python error set.
+PyObject* assembly_text(const std::string& text) {
+    return PyUnicode_FromStringAndSize(text.data(), static_cast<Py_ssize_t>(text.size()));
+}
+
+/// New reference to a list of \p values converted by \p convert, which returns a new reference or
+/// nullptr; nullptr with the Python error set when one fails.
+template <typename T, typename Convert>
+PyObject* assembly_list(const std::vector<T>& values, Convert convert) {
+    PyObject* list = PyList_New(static_cast<Py_ssize_t>(values.size()));
+    if (list == nullptr) return nullptr;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        PyObject* item = convert(values[i]);
+        if (item == nullptr) {
+            Py_DECREF(list);
+            return nullptr;
+        }
+        PyList_SetItem(list, static_cast<Py_ssize_t>(i), item);
+    }
+    return list;
+}
+
+PyObject* assembly_texts(const std::vector<std::string>& values) {
+    return assembly_list(values, assembly_text);
+}
+
+PyObject* assembly_numbers(const std::array<double, 3>& values) {
+    return Py_BuildValue("[ddd]", values[0], values[1], values[2]);
+}
+
+}  // namespace
+}  // namespace vallis::chem::io
+%}
+
+%inline %{
+namespace vallis::chem::io {
+// (id, author_unit, software_unit, [(chains, operations), ...]) for each assembly.
+PyObject* _list_assemblies(const OEChem::OEMolBase& mol) {
+    const std::vector<AssemblyInfo> assemblies = list_assemblies(mol);
+    return assembly_list(assemblies, [](const AssemblyInfo& a) -> PyObject* {
+        PyObject* parts = assembly_list(a.parts, [](const AssemblyPart& p) -> PyObject* {
+            PyObject* chains = assembly_texts(p.chains);
+            PyObject* operations = chains == nullptr ? nullptr : assembly_texts(p.operations);
+            if (operations == nullptr) {
+                Py_XDECREF(chains);
+                return nullptr;
+            }
+            return Py_BuildValue("(NN)", chains, operations);
+        });
+        if (parts == nullptr) return nullptr;
+        return Py_BuildValue("(NNNN)", assembly_text(a.id), assembly_text(a.author_unit),
+                             assembly_text(a.software_unit), parts);
+    });
+}
+
+// (chain, source, operation, rotation, translation) for each chain of the result.
+PyObject* _expand_assembly(const OEChem::OEMolBase& mol, OEChem::OEMolBase& result,
+                           const std::string& id, bool short_names) {
+    const std::vector<ChainCopy> copies =
+        expand_assembly(mol, result, id, short_names ? CopyNames::SHORT : CopyNames::NUMBERED);
+    return assembly_list(copies, [](const ChainCopy& c) -> PyObject* {
+        const auto& r = c.transform.rotation;
+        PyObject* rotation =
+            Py_BuildValue("[[ddd][ddd][ddd]]", r[0][0], r[0][1], r[0][2], r[1][0], r[1][1],
+                          r[1][2], r[2][0], r[2][1], r[2][2]);
+        if (rotation == nullptr) return nullptr;
+        return Py_BuildValue("(NNNNN)", assembly_text(c.chain), assembly_text(c.source),
+                             assembly_text(c.operation), rotation,
+                             assembly_numbers(c.transform.translation));
+    });
+}
+}  // namespace vallis::chem::io
+%}
+
+// ============================================================================
 // In-memory serialization (Capability A)
 // ============================================================================
 %{

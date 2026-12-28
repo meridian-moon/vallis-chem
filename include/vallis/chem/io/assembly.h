@@ -1,0 +1,107 @@
+#pragma once
+
+/// \file assembly.h
+/// \brief The biological assemblies of a molecule's header, and the molecules they describe.
+
+#include <string>
+#include <vector>
+
+#include "vallis/chem/io/chain_copies.h"
+
+namespace OEChem {
+class OEMolBase;
+}
+
+namespace vallis::chem::io {
+
+/// \brief Chains of an assembly and the operations applied to each of them.
+struct AssemblyPart {
+    /// Author chains (``auth_asym_id``), as REMARK 350 names them; "" for the chain without an id.
+    std::vector<std::string> chains;
+    /// The names of the operations, in the order of the file. A product of mmCIF such as
+    /// ``(X0)(1-60)`` gives ``X0-1`` to ``X0-60``; its right factor is applied first.
+    std::vector<std::string> operations;
+};
+
+/// \brief A biological assembly of a molecule's header.
+struct AssemblyInfo {
+    /// ``1``, ``2``, ... as BIOMOLECULE and ``_pdbx_struct_assembly.id``.
+    std::string id;
+    /// What the authors call it, such as ``DIMERIC``; empty when not said.
+    std::string author_unit;
+    /// What software calls it; empty when not said.
+    std::string software_unit;
+    /// The chains and the operations applied to them.
+    std::vector<AssemblyPart> parts;
+};
+
+/// \brief The biological assemblies of a molecule, in the order of the file.
+///
+/// They are read from REMARK 350 of the PDB data pairs, or from the assembly categories of the
+/// MMCIF block (``_pdbx_struct_assembly``, ``_pdbx_struct_assembly_gen`` and
+/// ``_pdbx_struct_oper_list``). The chains of mmCIF are label ids, and a part names the author
+/// chains of their atoms. Where the file gives only some subchains of an author chain to an
+/// assembly, such as the protein without its ligand, the whole chain counts. Sub-assemblies of
+/// point, helical and icosahedral entries, such as "icosahedral pentamer", are left out, as REMARK
+/// 350 leaves them out.
+///
+/// A file with assemblies of both kinds, one that REMARK 350 can express and one that has a product
+/// of operators, gives them in the order of their ids when these are numbers.
+///
+/// \param mol A molecule with a header, or a multi-conformer molecule.
+/// \returns Nothing for a molecule without assemblies.
+/// \throws Error if the molecule carries an MMCIF block that cannot be parsed.
+std::vector<AssemblyInfo> list_assemblies(const OEChem::OEMolBase& mol);
+
+/// \brief Builds an assembly: a molecule with a copy of each chain of the assembly for each
+/// operation applied to it.
+///
+/// A chain is copied once for each different operation, also when two parts repeat it, and chains
+/// that the molecule lacks are passed over. The copies of one operation come together, in the order
+/// of the chains in \p mol, and the operations come in the order the parts give them first.
+///
+/// A copy has the atoms, bonds, charges, residue data, occupancies, B-factors and anisotropic
+/// B-factors of its source, the last rotated with it. A bond between two chains is copied when one
+/// operation copies both. Atom serial numbers are counted anew. Atoms on a symmetry axis are copied
+/// like all others, so copies can lie on each other: assembly 3 of 4INS has three zinc ions at each
+/// of two places, each with an occupancy of 0.33, as the assembly file of wwPDB has them.
+///
+/// The header of \p result describes \p result. Each record that names chains is there once for
+/// every operation that copied all of them, with the new names: SEQRES, DBREF, SEQADV, MODRES, HET,
+/// HELIX, SHEET, SSBOND, LINK, CISPEP, SITE, REMARK 465 and 470, and the mmCIF items kept beside
+/// them. The copies of a chain belong to its entity. Helices get new serials, and helices, sheets
+/// and sites of copies get new ids where the ones they had are taken. Label ids of copies follow
+/// the rule of CopyNames::NUMBERED: ``E``, ``E-2``, ``E-3``. Left out are a link to a symmetry
+/// mate, the crystal cell, the space group, ORIGX, SCALE, MTRIX, REMARK 290 and every assembly,
+/// which are true of \p mol only: a second call would copy the copies. An annotation set attached
+/// to \p mol is not carried. Records that the library does not model and that name chains, such as
+/// text, are there once, with the old names.
+///
+/// With CopyNames::NUMBERED the result has chain ids longer than one character, which PDB records
+/// cannot hold. Its header has an MMCIF block then, and an mmCIF file keeps every record. The PDB
+/// writers of OEChem and of this library cut ``A-2`` to ``A``, and Maestro files hold one character
+/// too, so CopyNames::SHORT is for those formats.
+///
+/// \param mol The molecule; it does not change. Of a multi-conformer molecule, the coordinates of
+///     the active conformer are copied.
+/// \param result Cleared, then given the assembly with one conformer. It must not be \p mol, nor
+///     share its atoms with it.
+/// \param id The id of the assembly, as list_assemblies gives it.
+/// \param names How the copies are named.
+/// \returns One entry for each chain of \p result, in its order.
+/// \throws std::invalid_argument, with \p result unchanged,
+///
+///     - if \p result is \p mol, or a conformer of it, or the molecule of which \p mol is one;
+///     - if \p mol has no assemblies;
+///     - if it has none with the id \p id; the message lists the ids;
+///     - if an operation of the assembly is not defined in the file;
+///     - if \p mol has none of the chains of the assembly;
+///     - if \p names is CopyNames::SHORT and the result would have more than 62 chains, or \p names
+///       is no value of CopyNames.
+/// \throws Error if the molecule carries an MMCIF block that cannot be parsed, or the header of
+///     the result cannot be written.
+std::vector<ChainCopy> expand_assembly(const OEChem::OEMolBase& mol, OEChem::OEMolBase& result,
+                                       const std::string& id = "1",
+                                       CopyNames names = CopyNames::NUMBERED);
+
+} // namespace vallis::chem::io
