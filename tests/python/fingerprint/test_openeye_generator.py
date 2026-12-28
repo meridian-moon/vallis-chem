@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import gc
+import sys
+import threading
+import time
 
 import numpy as np
 import pytest
@@ -127,6 +130,8 @@ def test_keyword_options_reach_the_generator():
         (("maccs",), {"max_distance": 2}, ValueError, "max_distance does not apply"),
         (("maccs",), {"atom_type": "AtmNum"}, ValueError, "atom_type does not apply"),
         (("maccs",), {"bond_type": "Order"}, ValueError, "bond_type does not apply"),
+        (("maccs",), {"atom_type": ""}, ValueError, "atom_type does not apply to type='maccs'"),
+        (("MACCS",), {"bond_type": ""}, ValueError, "bond_type does not apply to type='maccs'"),
     ],
 )
 def test_invalid_options_are_refused(args, options, error, message):
@@ -254,3 +259,34 @@ def test_take_passes_on_an_exception_of_the_iterable(batch):
 
     with pytest.raises(KeyError, match="stop"):
         batch.take(indices())
+
+
+def test_take_releases_the_gil(batch):
+    indices = list(range(len(batch))) * 40_000
+    ticks = 0
+    running = True
+
+    def tick():
+        nonlocal ticks
+        while running:
+            ticks += 1
+            time.sleep(0.0001)
+
+    interval = sys.getswitchinterval()
+    ticker = threading.Thread(target=tick)
+    ticker.start()
+    # Longer than the test, so this thread gives up the GIL only where it is released.
+    sys.setswitchinterval(1000)
+    try:
+        # The ticker may still wait with the old interval; let it start a new wait.
+        time.sleep(0.05)
+        before = ticks
+        taken = batch.take(indices)
+        during = ticks - before
+    finally:
+        sys.setswitchinterval(interval)
+        running = False
+        ticker.join()
+
+    assert during > 0
+    assert len(taken) == len(indices)

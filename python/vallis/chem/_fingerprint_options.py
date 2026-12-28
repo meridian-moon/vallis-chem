@@ -273,5 +273,11 @@ def openeye_options(
         if expression is not None:
             if not isinstance(expression, str):
                 raise TypeError(f"OpenEye {name} must be a string.")
+            if not expression and options.type == OpenEyeType_MACCS:
+                # The C++ generator reads an empty expression as one that is not set.
+                raise ValueError(
+                    f"{name} does not apply to type='maccs': maccs is a fixed 166-key "
+                    f"fingerprint and takes no parameters. Drop {name}, or select another type."
+                )
             setattr(options, name, expression)
     return options

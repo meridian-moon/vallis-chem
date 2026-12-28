@@ -424,7 +424,9 @@ VALLIS_IDENTITY_OUT
 }
 %typemap(freearg) const std::vector< std::size_t >& indices ""
 
-%exception vallis::chem::fingerprint::Batch::Take {
+// Python calls the extension below, which copies the rows without the GIL.
+%ignore vallis::chem::fingerprint::Batch::Take;
+%exception vallis::chem::fingerprint::Batch::take {
     try {
         $action
     } catch (const std::out_of_range& e) {
@@ -434,7 +436,7 @@ VALLIS_IDENTITY_OUT
     }
 }
 
-%feature("docstring") vallis::chem::fingerprint::Batch::Take "
+%feature("docstring") vallis::chem::fingerprint::Batch::take "
 Return a batch of the chosen rows, with their titles and record indices.
 
 The rows come in the order of ``indices``, which may repeat one or be empty.
@@ -496,6 +498,15 @@ Dense binary Morgan fingerprint plus separate environment mappings.
 %include "vallis/chem/fingerprint/generator.h"
 
 %include "vallis/chem/fingerprint/batch.h"
+%extend vallis::chem::fingerprint::Batch {
+    vallis::chem::fingerprint::Batch take(const std::vector< std::size_t >& indices) const {
+        // Another Python thread may append to this batch meanwhile; its copy keeps the
+        // rows of now.
+        const vallis::chem::fingerprint::Batch snapshot(*$self);
+        const VallisGilRelease released;
+        return snapshot.Take(indices);
+    }
+}
 %include "vallis/chem/fingerprint/count_batch.h"
 %include "vallis/chem/fingerprint/count_batch64.h"
 %include "vallis/chem/fingerprint/sparse_batch.h"
