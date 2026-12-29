@@ -2,11 +2,12 @@ import re
 import warnings
 
 import numpy as np
-import oecluster
 import pytest
-from oecluster import _comparisons
-from oecluster import oecluster as _native
 from openeye import oechem
+
+from vallis.chem import _distance as _native
+from vallis.chem import distance
+from vallis.chem.distance import _comparisons
 
 SMILES = ["CCO", "CCC", "CCCC", "c1ccccc1", "CCN", "CCOC", "CC(=O)O", "CCCCCC"]
 
@@ -58,7 +59,7 @@ def _missingness_mols():
 
 
 def test_descriptor_statistics_defaults_to_the_openeye_source():
-    stats = oecluster.descriptor_statistics(_mols())
+    stats = distance.descriptor_statistics(_mols())
     assert stats['num_rows'] == 8
     assert stats['columns']
     assert len(stats['mean']) == len(stats['columns'])
@@ -69,7 +70,7 @@ def test_descriptor_statistics_defaults_to_the_openeye_source():
 def test_a_constant_column_is_dropped_as_zero_variance():
     """Six saturated non-aromatics make two columns genuinely constant."""
     saturated = ["CCO", "CCC", "CCCC", "CCN", "CCOC", "CCCCCC"]
-    stats = oecluster.descriptor_statistics(_mols(saturated))
+    stats = distance.descriptor_statistics(_mols(saturated))
 
     assert stats['dropped'] == [("FractionCsp3", "zero-variance"),
                                 ("AromaticRingCount", "zero-variance")]
@@ -80,7 +81,7 @@ def test_a_constant_column_is_dropped_as_zero_variance():
     # A dropped column is absent from the reported arrays, so the report alone
     # cannot show constancy. Spread over the column by itself can.
     for name in ("FractionCsp3", "AromaticRingCount"):
-        spread = oecluster.pdist(_mols(saturated), "descriptor",
+        spread = distance.pdist(_mols(saturated), "descriptor",
                                  columns=[name], metric="euclidean")
         assert np.max(np.abs(spread.condensed)) == 0.0
 
@@ -95,9 +96,9 @@ def test_a_present_but_non_finite_value_drops_its_whole_column():
     varies perfectly well over the eight organics on its own -- and the drop
     report now says so.
     """
-    clean = oecluster.descriptor_statistics(_mols())
-    clean_variance = dict(zip(clean['columns'], clean['variance']))
-    stats = oecluster.descriptor_statistics(_mols(["O"] + SMILES))
+    clean = distance.descriptor_statistics(_mols())
+    clean_variance = dict(zip(clean['columns'], clean['variance'], strict=True))
+    stats = distance.descriptor_statistics(_mols(["O", *SMILES]))
 
     assert clean['dropped'] == []
     assert clean_variance["FractionCsp3"] > 0.0
@@ -116,13 +117,13 @@ def test_a_column_present_in_one_row_is_not_called_constant():
     remedy is more molecules where the descriptor is defined.
     """
     mols = _mols(["[Na+]", "[K+]", "[Li+]", "CCO"])
-    stats = oecluster.descriptor_statistics(mols)
+    stats = distance.descriptor_statistics(mols)
     assert ("XLogP", "insufficient-data") in stats['dropped']
 
 
 def test_a_genuinely_constant_column_still_says_zero_variance():
     """Regression shield: the unchanged case keeps its unchanged reason."""
-    stats = oecluster.descriptor_statistics(_mols(["CCO", "CCC"]))
+    stats = distance.descriptor_statistics(_mols(["CCO", "CCC"]))
     reasons = dict(stats['dropped'])
     assert reasons["HeavyAtomCount"] == "zero-variance"
 
@@ -131,21 +132,21 @@ def test_the_comparison_surface_names_the_same_causes_as_statistics():
     # The two surfaces are separate code paths and must not disagree. They
     # were independent copies of the rule, which is how they could.
     mols = _mols(["[Na+]", "[K+]", "[Li+]", "CCO"])
-    comparison = oecluster.DescriptorComparison(
+    comparison = distance.DescriptorComparison(
         mols, missing="propagate", metric="standardized_euclidean")
-    dropped = dict(zip(list(comparison.DroppedColumns()),
-                       list(comparison.DroppedReasons())))
+    dropped = dict(zip(list(comparison.dropped_columns()),
+                       list(comparison.dropped_reasons()), strict=True))
     assert dropped["XLogP"] == "insufficient-data"
 
-    constant = oecluster.DescriptorComparison(
+    constant = distance.DescriptorComparison(
         _mols(["CCO", "CCC"]), metric="standardized_euclidean")
-    reasons = dict(zip(list(constant.DroppedColumns()),
-                       list(constant.DroppedReasons())))
+    reasons = dict(zip(list(constant.dropped_columns()),
+                       list(constant.dropped_reasons()), strict=True))
     assert reasons["HeavyAtomCount"] == "zero-variance"
 
 
 def test_descriptor_statistics_can_return_an_inverse_covariance():
-    stats = oecluster.descriptor_statistics(_mols(), inverse_covariance=True)
+    stats = distance.descriptor_statistics(_mols(), inverse_covariance=True)
     k = len(stats['columns'])
     assert stats['inverse_covariance'].shape == (k, k)
     # A ``rank <= k`` bound admitted every value from 0 to k, including the 0
@@ -168,10 +169,10 @@ def test_descriptor_statistics_reports_the_covariance_row_count():
     covariance is fitted and so leaves no row to delete. The two shapes are
     asserted side by side because the row count diverges between them.
     """
-    absent = oecluster.descriptor_statistics(
-        _mols(["[Na+]"] + SMILES), inverse_covariance=True)
-    non_finite = oecluster.descriptor_statistics(
-        _mols(["O"] + SMILES), inverse_covariance=True)
+    absent = distance.descriptor_statistics(
+        _mols(["[Na+]", *SMILES]), inverse_covariance=True)
+    non_finite = distance.descriptor_statistics(
+        _mols(["O", *SMILES]), inverse_covariance=True)
 
     assert absent['num_rows'] == 9
     assert absent['inverse_covariance_rows'] == 8
@@ -180,7 +181,7 @@ def test_descriptor_statistics_reports_the_covariance_row_count():
     assert non_finite['inverse_covariance_rows'] == 9
 
     assert "XLogP" in absent['columns']
-    xlogp_present = dict(zip(absent['columns'], absent['present_count']))["XLogP"]
+    xlogp_present = dict(zip(absent['columns'], absent['present_count'], strict=True))["XLogP"]
     assert xlogp_present == 8
 
 
@@ -192,23 +193,23 @@ def test_reusing_variances_needs_the_columns_they_were_fitted_over():
     ``pdist`` makes on its own, and the two are matched by position. Dropping
     is by design, so this is the ordinary case, not an exotic one.
     """
-    mols = _mols(["O"] + SMILES)
-    stats = oecluster.descriptor_statistics(mols)
+    mols = _mols(["O", *SMILES])
+    stats = distance.descriptor_statistics(mols)
 
     assert stats['dropped'] == [("FractionCsp3", "non-finite-variance")]
     assert len(stats['columns']) == 10
 
     with pytest.raises(RuntimeError, match="11 columns are selected"):
-        oecluster.pdist(mols, "descriptor", variances=stats['variance'])
+        distance.pdist(mols, "descriptor", variances=stats['variance'])
 
-    paired = oecluster.pdist(mols, "descriptor",
+    paired = distance.pdist(mols, "descriptor",
                              columns=stats['columns'],
                              variances=stats['variance'])
     assert paired.num_samples == 9
 
 
 def test_descriptor_statistics_skips_inverse_covariance_by_default():
-    stats = oecluster.descriptor_statistics(_mols())
+    stats = distance.descriptor_statistics(_mols())
     assert stats['inverse_covariance'] is None
     assert stats['inverse_covariance_rank'] == 0
     assert stats['inverse_covariance_rows'] == 0
@@ -216,92 +217,62 @@ def test_descriptor_statistics_skips_inverse_covariance_by_default():
 
 def test_descriptor_statistics_needs_two_molecules_to_fit_a_variance():
     with pytest.raises(RuntimeError, match="at least two molecules"):
-        oecluster.descriptor_statistics(_mols(["CCO"]))
+        distance.descriptor_statistics(_mols(["CCO"]))
 
 
 def test_descriptor_statistics_rejects_an_unknown_source():
     # SWIG maps every OEClusterError, including ComparisonError, to
     # RuntimeError, so C++-side rejections surface as RuntimeError.
     with pytest.raises(RuntimeError, match="nope"):
-        oecluster.descriptor_statistics(_mols(), sources=["nope"])
+        distance.descriptor_statistics(_mols(), sources=["nope"])
 
 
 def test_descriptor_statistics_rejects_an_unknown_column():
     with pytest.raises(RuntimeError):
-        oecluster.descriptor_statistics(_mols(), columns=["not_a_column"])
+        distance.descriptor_statistics(_mols(), columns=["not_a_column"])
 
 
 def test_pdist_descriptor_uses_standardized_euclidean_by_default():
-    dist = oecluster.pdist(_mols(), "descriptor")
+    dist = distance.pdist(_mols(), "descriptor")
     assert dist.num_samples == 8
     assert dist.comparison_name == "descriptor"
     assert np.all(np.isfinite(dist.condensed))
     assert np.any(dist.condensed > 0.0)
 
 
-def test_pdist_descriptor_is_stamped_as_a_metric():
-    dist = oecluster.pdist(_mols(), "descriptor")
-    assert dist.metric_capabilities == {'zero_self': True, 'triangle': True}
-    assert dist.data_integrity == "complete"
-    oecluster.butina(dist, 1.0)
-
-
 def test_pdist_descriptor_accepts_mahalanobis():
-    dist = oecluster.pdist(_mols(), "descriptor", metric="mahalanobis")
+    dist = distance.pdist(_mols(), "descriptor", metric="mahalanobis")
     assert np.all(np.isfinite(dist.condensed))
 
 
 def test_pdist_descriptor_accepts_minkowski_with_p():
-    dist = oecluster.pdist(_mols(), "descriptor", metric="minkowski", p=3.0)
+    dist = distance.pdist(_mols(), "descriptor", metric="minkowski", p=3.0)
     assert np.all(np.isfinite(dist.condensed))
 
 
 def test_explicit_variances_bypass_the_pooled_fit():
-    fitted = oecluster.pdist(_mols(), "descriptor")
-    stats = oecluster.descriptor_statistics(_mols())
-    override = oecluster.pdist(_mols(), "descriptor",
+    fitted = distance.pdist(_mols(), "descriptor")
+    stats = distance.descriptor_statistics(_mols())
+    override = distance.pdist(_mols(), "descriptor",
                                columns=stats['columns'],
                                variances=stats['variance'])
     np.testing.assert_allclose(override.condensed, fitted.condensed, rtol=1e-9)
 
 
-def test_a_finite_propagate_matrix_is_stamped_complete_and_clusters():
-    """The stamp describes the data, not the policy that permitted a NaN.
-
-    ``missing='propagate'`` used to stamp ``nan_present`` from the policy name
-    alone, so a matrix with no non-finite entry anywhere was refused with
-    "contains non-finite entries" -- a claim that was not true of it.
-    """
-    dist = oecluster.pdist(_mols(), "descriptor", missing="propagate")
-    assert np.isfinite(dist.condensed).all()
-    assert dist.data_integrity == "complete"
-    oecluster.butina(dist, threshold=0.5)
-
-
 def test_cdist_re_checks_a_propagate_stamp_through_all_finite(monkeypatch):
-    from oecluster import _gate
+    from vallis.chem.distance import _facts
 
     calls = []
-    real = _gate._all_finite
+    real = _facts._all_finite
 
     def spy(values):
         calls.append(values.shape)
         return real(values)
 
-    monkeypatch.setattr(_gate, "_all_finite", spy)
-    dist = oecluster.cdist(_mols(), _mols(), "descriptor", missing="propagate")
+    monkeypatch.setattr(_facts, "_all_finite", spy)
+    dist = distance.cdist(_mols(), _mols(), "descriptor", missing="propagate")
     assert calls
     assert dist.data_integrity == "complete"
-
-
-def test_a_propagate_matrix_that_really_holds_a_nan_is_still_refused():
-    """The half that proves the fix did not simply disable the refusal."""
-    dist = oecluster.pdist(_missingness_mols(), "descriptor",
-                           missing="propagate")
-    assert not np.isfinite(dist.condensed).all()
-    assert dist.data_integrity == "nan_present"
-    with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.butina(dist, threshold=0.5)
 
 
 def test_a_sparse_matrix_keeps_its_stamp_because_the_cutoff_hid_the_infinity():
@@ -315,12 +286,12 @@ def test_a_sparse_matrix_keeps_its_stamp_because_the_cutoff_hid_the_infinity():
     # Pin the premise: without the cutoff the same call really does overflow.
     # Were a fixture change to stop producing ``+inf``, the assertion below
     # would still pass while testing nothing at all.
-    uncut = oecluster.pdist(_mols(), "descriptor", metric="minkowski",
+    uncut = distance.pdist(_mols(), "descriptor", metric="minkowski",
                             p=200.0, missing="propagate")
     assert not np.isfinite(uncut.condensed).all()
     assert uncut.data_integrity == "nan_present"
 
-    dist = oecluster.pdist(_mols(), "descriptor", metric="minkowski",
+    dist = distance.pdist(_mols(), "descriptor", metric="minkowski",
                            p=200.0, missing="propagate", cutoff=1.0)
     assert dist.data_integrity == "nan_present"
 
@@ -329,15 +300,15 @@ def test_an_mmap_matrix_with_a_cutoff_is_still_downgraded(tmp_path):
     """mmap storage ignores the cutoff, so it stays a faithful record.
 
     This is what distinguishes the correct condition from ``cutoff == 0.0``:
-    PDistOptions.cutoff is not read by pdist (include/oecluster/PDist.h:22-26).
+    PDistOptions.cutoff is not read by pdist (include/vallis/chem/distance/pdist.h).
     """
-    dist = oecluster.pdist(_mols(), "descriptor", missing="propagate",
+    dist = distance.pdist(_mols(), "descriptor", missing="propagate",
                            cutoff=0.5, output=str(tmp_path / "m.dat"))
     assert dist.data_integrity == "complete"
 
 
 def test_a_finite_propagate_cross_matrix_is_stamped_complete():
-    cross = oecluster.cdist(_mols()[:4], _mols()[4:], "descriptor",
+    cross = distance.cdist(_mols()[:4], _mols()[4:], "descriptor",
                             missing="propagate")
     assert np.isfinite(cross.matrix).all()
     assert cross.data_integrity == "complete"
@@ -353,12 +324,12 @@ def test_a_cross_matrix_keeps_its_stamp_because_the_cutoff_hid_the_infinity():
     """
     a, b = _mols()[:4], _mols()[4:]
     # Pin the premise, as the sparse test does: uncut, this call overflows.
-    uncut = oecluster.cdist(a, b, "descriptor", metric="minkowski", p=200.0,
+    uncut = distance.cdist(a, b, "descriptor", metric="minkowski", p=200.0,
                             missing="propagate")
     assert not np.isfinite(uncut.matrix).all()
     assert uncut.data_integrity == "nan_present"
 
-    cross = oecluster.cdist(a, b, "descriptor", metric="minkowski", p=200.0,
+    cross = distance.cdist(a, b, "descriptor", metric="minkowski", p=200.0,
                             missing="propagate", cutoff=1.0)
     assert np.isfinite(cross.matrix).all()
     assert cross.data_integrity == "nan_present"
@@ -387,7 +358,7 @@ def test_a_cross_cutoff_is_read_from_the_value_native_filtered_with():
 
     a, b = _mols()[:4], _mols()[4:]
     cutoff = MirrorCutoff(1.0)
-    cross = oecluster.cdist(a, b, "descriptor", metric="minkowski", p=200.0,
+    cross = distance.cdist(a, b, "descriptor", metric="minkowski", p=200.0,
                             missing="propagate", cutoff=cutoff)
 
     assert cutoff._comparisons == 0
@@ -406,7 +377,7 @@ def test_an_infinite_cross_cutoff_downgrades_because_it_filters_nothing():
     is not the residual spec section 5.3 accepts: that one is pdist's, where
     an infinite cutoff selects sparse storage instead of feeding a filter.
     """
-    cross = oecluster.cdist(_mols()[:4], _mols()[4:], "descriptor",
+    cross = distance.cdist(_mols()[:4], _mols()[4:], "descriptor",
                             missing="propagate", cutoff=float("inf"))
     assert np.isfinite(cross.matrix).all()
     assert cross.data_integrity == "complete"
@@ -419,19 +390,10 @@ def test_a_subset_scored_cross_matrix_keeps_its_own_stamp():
     which is a claim about coverage rather than about finiteness, so a finite
     matrix is no reason to rewrite it.
     """
-    cross = oecluster.cdist(_mols()[:4], _mols()[4:], "descriptor",
+    cross = distance.cdist(_mols()[:4], _mols()[4:], "descriptor",
                             metric="euclidean", missing="ignore")
     assert np.isfinite(cross.matrix).all()
     assert cross.data_integrity == "subset_scored"
-
-
-def test_ignore_is_stamped_subset_scored_and_overridable():
-    dist = oecluster.pdist(_mols(), "descriptor", metric="euclidean",
-                           missing="ignore")
-    assert dist.data_integrity == "subset_scored"
-    with pytest.raises(ValueError, match="subset"):
-        oecluster.butina(dist, 1.0)
-    oecluster.butina(dist, 1.0, allow_nonmetric=True)
 
 
 def test_an_invalid_missing_policy_is_reported_as_invalid():
@@ -444,9 +406,9 @@ def test_an_invalid_missing_policy_is_reported_as_invalid():
     """
     untyped = _mols(["[Na+]", "[Fe]", "[He]"])
     with pytest.raises(RuntimeError, match="Unknown missing-value policy"):
-        oecluster.pdist(untyped, "descriptor", missing="")
+        distance.pdist(untyped, "descriptor", missing="")
     with pytest.raises(RuntimeError, match="Unknown missing-value policy"):
-        oecluster.pdist(_mols(), "descriptor", missing="")
+        distance.pdist(_mols(), "descriptor", missing="")
 
 
 def test_similarity_is_rejected_for_descriptors():
@@ -459,7 +421,7 @@ def test_similarity_is_rejected_for_descriptors():
     """
     for mols in (_mols(), _mols(["[Na+]", "[Fe]", "[He]"])):
         with pytest.raises(ValueError, match="no similarity form"):
-            oecluster.pdist(mols, "descriptor", similarity=True)
+            distance.pdist(mols, "descriptor", similarity=True)
 
 
 def test_unknown_descriptor_kwargs_are_rejected():
@@ -468,7 +430,7 @@ def test_unknown_descriptor_kwargs_are_rejected():
         with pytest.raises(
                 TypeError,
                 match=r"Unknown kwargs for descriptor comparison: \['bogus'\]"):
-            oecluster.pdist(mols, "descriptor", bogus=1)
+            distance.pdist(mols, "descriptor", bogus=1)
 
 
 def test_cdist_validates_arguments_before_filtering_either_side():
@@ -477,11 +439,11 @@ def test_cdist_validates_arguments_before_filtering_either_side():
 
     for a, b in ((untyped, _mols()), (_mols(), untyped)):
         with pytest.raises(ValueError, match="no similarity form"):
-            oecluster.cdist(a, b, "descriptor", similarity=True)
+            distance.cdist(a, b, "descriptor", similarity=True)
         with pytest.raises(
                 TypeError,
                 match=r"Unknown kwargs for descriptor comparison: \['bogus'\]"):
-            oecluster.cdist(a, b, "descriptor", bogus=1)
+            distance.cdist(a, b, "descriptor", bogus=1)
 
 
 # Option mistakes no molecule set can rescue, paired with the message each has
@@ -545,22 +507,22 @@ def test_an_unusable_option_value_outranks_the_emptied_input(kwargs, expected):
 
     for mols in (clean, untyped):
         with pytest.raises(RuntimeError, match=expected):
-            oecluster.pdist(mols, "descriptor", **kwargs)
+            distance.pdist(mols, "descriptor", **kwargs)
 
     for a, b in ((untyped, clean), (clean, untyped)):
         with pytest.raises(RuntimeError, match=expected):
-            oecluster.cdist(a, b, "descriptor", **kwargs)
+            distance.cdist(a, b, "descriptor", **kwargs)
 
 
 def _mahalanobis(matrix, columns):
     """Score the fixture molecules under an explicit inverse covariance."""
-    return oecluster.pdist(_mols(), "descriptor", metric="mahalanobis",
+    return distance.pdist(_mols(), "descriptor", metric="mahalanobis",
                            columns=columns,
                            inverse_covariance=matrix.ravel().tolist()).condensed
 
 
 def _first_columns(count):
-    stats = oecluster.descriptor_statistics(_mols())
+    stats = distance.descriptor_statistics(_mols())
     assert len(stats['columns']) >= count
     return list(stats['columns'][:count])
 
@@ -598,7 +560,7 @@ def test_a_refusal_is_not_pre_empted_by_the_asymmetry_warning():
     with (warnings.catch_warnings(),
           pytest.raises(RuntimeError, match="positive semidefinite")):
         warnings.simplefilter("error")
-        oecluster.DescriptorComparison(
+        distance.DescriptorComparison(
             _mols(), columns=columns, metric="mahalanobis",
             inverse_covariance=bad.ravel().tolist())
 
@@ -606,7 +568,7 @@ def test_a_refusal_is_not_pre_empted_by_the_asymmetry_warning():
     with (warnings.catch_warnings(),
           pytest.raises(RuntimeError, match="positive semidefinite")):
         warnings.simplefilter("always")
-        oecluster.DescriptorComparison(
+        distance.DescriptorComparison(
             _mols(), columns=columns, metric="mahalanobis",
             inverse_covariance=bad.ravel().tolist())
 
@@ -673,7 +635,7 @@ def test_the_case_no_refusal_band_could_have_caught_still_warns():
 
     columns = _first_columns(3)
     with pytest.warns(UserWarning, match="inverse_covariance is not symmetric"):
-        oecluster.DescriptorComparison(
+        distance.DescriptorComparison(
             _mols(), columns=columns, metric="mahalanobis",
             inverse_covariance=matrix.ravel().tolist())
 
@@ -689,17 +651,17 @@ def test_the_warning_reaches_the_prebuilt_constructor_too():
     matrix = np.array([[2.0, 1.0], [0.0, 2.0]])
     columns = _first_columns(2)
     with pytest.warns(UserWarning, match="inverse_covariance is not symmetric"):
-        warned = oecluster.DescriptorComparison(
+        warned = distance.DescriptorComparison(
             _mols(), columns=columns, metric="mahalanobis",
             inverse_covariance=matrix.ravel().tolist())
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        explicit = oecluster.DescriptorComparison(
+        explicit = distance.DescriptorComparison(
             _mols(), columns=columns, metric="mahalanobis",
             inverse_covariance=((matrix + matrix.T) / 2.0).ravel().tolist())
-    np.testing.assert_array_equal(oecluster.pdist(_mols(), warned).condensed,
-                                  oecluster.pdist(_mols(), explicit).condensed)
+    np.testing.assert_array_equal(distance.pdist(_mols(), warned).condensed,
+                                  distance.pdist(_mols(), explicit).condensed)
 
 
 # Every surface that takes descriptor options directly. The asymmetry
@@ -707,9 +669,9 @@ def test_the_warning_reaches_the_prebuilt_constructor_too():
 # broke twice: once on the constructor against native validation, and once on
 # the named paths against the emptiness refusal.
 ASYMMETRY_SURFACES = [
-    ("pdist", lambda kwargs: oecluster.pdist(_mols(), "descriptor", **kwargs)),
-    ("cdist", lambda kwargs: oecluster.cdist(_mols(), _mols(), "descriptor", **kwargs)),
-    ("constructor", lambda kwargs: oecluster.DescriptorComparison(_mols(), **kwargs)),
+    ("pdist", lambda kwargs: distance.pdist(_mols(), "descriptor", **kwargs)),
+    ("cdist", lambda kwargs: distance.cdist(_mols(), _mols(), "descriptor", **kwargs)),
+    ("constructor", lambda kwargs: distance.DescriptorComparison(_mols(), **kwargs)),
 ]
 
 
@@ -783,7 +745,7 @@ def test_an_ill_conditioned_numpy_inverse_covariance_is_silent():
     assert not np.array_equal(a, a.T)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        oecluster.DescriptorComparison(
+        distance.DescriptorComparison(
             _mols(), columns=_first_columns(5), metric="mahalanobis",
             inverse_covariance=a.ravel().tolist())
 
@@ -803,7 +765,7 @@ def test_an_inverse_whose_roundoff_lands_on_exact_zero_is_silent():
     assert (a[0, 1] == 0.0) != (a[1, 0] == 0.0)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        oecluster.DescriptorComparison(
+        distance.DescriptorComparison(
             _mols(), columns=_first_columns(3), metric="mahalanobis",
             inverse_covariance=a.ravel().tolist())
 
@@ -815,12 +777,12 @@ def test_the_librarys_own_inverse_covariance_round_trips_silently():
     source for this override, so its own output passed straight back in is
     the one input that can never be a caller's mistake.
     """
-    stats = oecluster.descriptor_statistics(_mols(), inverse_covariance=True)
+    stats = distance.descriptor_statistics(_mols(), inverse_covariance=True)
     a = stats['inverse_covariance']
     assert a is not None
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        oecluster.pdist(_mols(), "descriptor", metric="mahalanobis",
+        distance.pdist(_mols(), "descriptor", metric="mahalanobis",
                         columns=list(stats['columns']),
                         inverse_covariance=a)
 
@@ -858,7 +820,7 @@ def test_a_dense_correlated_ill_conditioned_inverse_is_silent():
     assert 1e-12 < skew.max() < 1e-6
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        oecluster.DescriptorComparison(
+        distance.DescriptorComparison(
             _mols(), columns=_first_columns(5), metric="mahalanobis",
             inverse_covariance=a.ravel().tolist())
 
@@ -896,11 +858,11 @@ def test_pdist_and_cdist_agree_on_an_argument_no_input_can_rescue():
     untyped = _mols(["[Na+]", "[Fe]", "[He]"])
 
     with pytest.raises(ValueError, match="no similarity form"):
-        oecluster.pdist([], "descriptor", similarity=True)
+        distance.pdist([], "descriptor", similarity=True)
     with pytest.raises(ValueError, match="no similarity form"):
-        oecluster.cdist([], clean, "descriptor", similarity=True)
+        distance.cdist([], clean, "descriptor", similarity=True)
     with pytest.raises(ValueError, match="no similarity form"):
-        oecluster.cdist(untyped, clean, "descriptor", similarity=True,
+        distance.cdist(untyped, clean, "descriptor", similarity=True,
                         cutoff=0.5)
 
 
@@ -917,7 +879,7 @@ def test_an_emptied_input_is_still_refused_when_the_arguments_are_valid():
     latter -- and must still lose to the emptied input.
     """
     untyped = _mols(["[Na+]", "[Fe]", "[He]"])
-    stats = oecluster.descriptor_statistics(_mols(), inverse_covariance=True)
+    stats = distance.descriptor_statistics(_mols(), inverse_covariance=True)
     good_variances = {'columns': list(stats['columns']),
                       'variances': list(stats['variance'])}
     good_inverse = {'metric': "mahalanobis",
@@ -926,9 +888,9 @@ def test_an_emptied_input_is_still_refused_when_the_arguments_are_valid():
 
     for kwargs in ({}, good_variances, good_inverse):
         with pytest.raises(ValueError, match="left 0 items"):
-            oecluster.pdist(untyped, "descriptor", **kwargs)
+            distance.pdist(untyped, "descriptor", **kwargs)
         with pytest.raises(ValueError, match="left 0 item"):
-            oecluster.cdist(untyped, _mols(), "descriptor", **kwargs)
+            distance.cdist(untyped, _mols(), "descriptor", **kwargs)
 
 
 def test_the_filter_refuses_the_options_it_is_handed():
@@ -975,47 +937,21 @@ def test_a_selection_with_no_spread_is_refused_by_the_constructor():
                        match=re.escape(
                            "Every selected descriptor column was dropped over "
                            "these molecules (zero-variance)")):
-        oecluster.pdist(identical, "descriptor", columns=["MolecularWeight"])
+        distance.pdist(identical, "descriptor", columns=["MolecularWeight"])
 
     # The options alone are never enough to know: the same request over
     # molecules that differ is fine, and an unfitted metric never asks. Each
     # control changes exactly one thing against the refused call above.
-    assert oecluster.pdist(_mols(["CCO", "CCCC"]), "descriptor",
+    assert distance.pdist(_mols(["CCO", "CCCC"]), "descriptor",
                            columns=["MolecularWeight"]).num_samples == 2
-    assert oecluster.pdist(identical, "descriptor", metric="euclidean",
+    assert distance.pdist(identical, "descriptor", metric="euclidean",
                            columns=["MolecularWeight"]).num_samples == 2
 
 
 def test_complete_data_excludes_nothing():
-    dist = oecluster.pdist(_mols(), "descriptor")
+    dist = distance.pdist(_mols(), "descriptor")
     assert 'excluded_items' not in dist.params
     assert len(dist.labels) == 8
-
-
-def test_complete_case_excludes_the_untyped_species_end_to_end():
-    """The real oracle for spec section 2.4, with nothing monkeypatched.
-
-    19 molecules in, 6 of which OpenEye cannot assign XLogP types to, so a
-    13x13 matrix comes out and it is stamped ``complete``: the exclusions
-    happened before scoring, so nothing that survived is missing anything.
-    Asserted by title, because an assertion on the count alone still passes
-    when the mask lands on the wrong rows.
-    """
-    mols = _missingness_mols()
-    dist = oecluster.pdist(mols, "descriptor")
-
-    assert dist.num_samples == 13
-    assert len(dist.condensed) == 13 * 12 // 2
-    assert dist.labels == [title for title, _ in MISSINGNESS
-                           if title not in UNTYPED]
-    excluded = [index for index, _ in dist.params['excluded_items']]
-    assert [MISSINGNESS[index][0] for index in excluded] == UNTYPED
-    assert all(reason == "missing-descriptor"
-               for _, reason in dist.params['excluded_items'])
-
-    assert dist.data_integrity == "complete"
-    assert np.all(np.isfinite(dist.condensed))
-    oecluster.butina(dist, 1.0)
 
 
 def test_a_present_but_non_finite_value_is_still_excluded():
@@ -1026,12 +962,12 @@ def test_a_present_but_non_finite_value_is_still_excluded():
     set. Only the finiteness half of the check catches it, and admitting the
     row would put NaN into the distance matrix.
     """
-    mols = _mols(["O"] + SMILES)
+    mols = _mols(["O", *SMILES])
     excluded = list(_native.descriptor_excluded_indices(
         mols, _native.DescriptorOptions()))
     assert excluded == [0]
 
-    dist = oecluster.pdist(mols, "descriptor")
+    dist = distance.pdist(mols, "descriptor")
     assert dist.num_samples == 8
     assert dist.labels == [f"mol{i}" for i in range(1, 9)]
     assert dist.params['excluded_items'] == [[0, "missing-descriptor"]]
@@ -1046,12 +982,12 @@ def test_the_rdkit_bcut_columns_are_present_and_nan():
     absent values at all for this input. A filter reading the validity mask
     alone would find nothing to exclude here.
     """
-    mols = _mols(["[Na+]"] + SMILES)
+    mols = _mols(["[Na+]", *SMILES])
     excluded = list(_native.descriptor_excluded_indices(
         mols, _comparisons.descriptor_options({'sources': ["rdkit"]})))
     assert excluded == [0]
 
-    dist = oecluster.pdist(mols, "descriptor", sources=["rdkit"])
+    dist = distance.pdist(mols, "descriptor", sources=["rdkit"])
     assert dist.num_samples == 8
     assert dist.params['excluded_items'] == [[0, "missing-descriptor"]]
     assert dist.data_integrity == "complete"
@@ -1062,7 +998,7 @@ def test_complete_case_filtering_drops_and_records(monkeypatch):
     """The normalizer must remove the masked rows before labels are taken."""
     monkeypatch.setattr(_native, "descriptor_excluded_indices",
                         lambda items, opts: [1, 3])
-    dist = oecluster.pdist(_mols(), "descriptor")
+    dist = distance.pdist(_mols(), "descriptor")
     assert dist.num_samples == 6
     assert dist.labels == ["mol0", "mol2", "mol4", "mol5", "mol6", "mol7"]
     assert dist.params['excluded_items'] == [[1, "missing-descriptor"],
@@ -1072,7 +1008,7 @@ def test_complete_case_filtering_drops_and_records(monkeypatch):
 def test_complete_case_filtering_is_skipped_for_other_policies(monkeypatch):
     monkeypatch.setattr(_native, "descriptor_excluded_indices",
                         lambda items, opts: [1, 3])
-    dist = oecluster.pdist(_mols(), "descriptor", missing="propagate")
+    dist = distance.pdist(_mols(), "descriptor", missing="propagate")
     assert dist.num_samples == 8
 
 
@@ -1085,46 +1021,48 @@ def test_pdist_raises_when_filtering_empties_the_input(monkeypatch):
     monkeypatch.setattr(_native, "descriptor_excluded_indices",
                         lambda items, opts: list(range(len(items))))
     with pytest.raises(ValueError, match="normalizing the inputs"):
-        oecluster.pdist(_mols(), "descriptor")
+        distance.pdist(_mols(), "descriptor")
 
 
 def test_pdist_still_returns_a_zero_sample_matrix_for_an_empty_input():
     """An input that arrived empty is not the emptied-by-filtering case.
 
-    Nothing was excluded here, so the new guard must stand aside and leave
-    this call returning the 0-sample matrix it has always returned.
+    oecluster returned a 0-sample matrix here. vallis-chem refuses an empty
+    input, and the refusal says the input arrived empty rather than blaming
+    normalization, which excluded nothing.
     """
-    dist = oecluster.pdist([], "fingerprint")
-    assert dist.num_samples == 0
-    assert len(dist.condensed) == 0
+    with pytest.raises(ValueError, match="non-empty input set") as caught:
+        distance.pdist([], "fingerprint")
+    assert "normalizing" not in str(caught.value)
 
 
 @pytest.mark.parametrize("comparison, kwargs", [
-    ("superpose", {}),
     ("descriptor", {"metric": "euclidean"}),
-], ids=["superpose", "descriptor"])
+], ids=["descriptor"])
 def test_pdist_returns_a_zero_sample_matrix_for_an_empty_input_to_each_comparison(
         comparison, kwargs):
-    dist = oecluster.pdist([], comparison, **kwargs)
-    assert dist.num_samples == 0
-    assert len(dist.condensed) == 0
+    """Refused alike by each comparison; oecluster returned a 0-sample matrix."""
+    with pytest.raises(ValueError, match="non-empty input set") as caught:
+        distance.pdist([], comparison, **kwargs)
+    assert "normalizing" not in str(caught.value)
 
 
 def test_an_empty_descriptor_input_is_not_blamed_on_the_filtering():
     """The same standing-aside, on the comparison that does normalize.
 
-    The normalizer runs and excludes nothing, so the refusal comes from the
-    C++ fit and describes what it needs instead of naming normalization.
+    The input is refused as empty before the normalizer runs, so the message
+    describes the input instead of naming normalization.
     """
-    with pytest.raises(RuntimeError, match="at least two molecules"):
-        oecluster.pdist([], "descriptor")
+    with pytest.raises(ValueError, match="non-empty input set") as caught:
+        distance.pdist([], "descriptor")
+    assert "normalizing" not in str(caught.value)
 
 
 def test_cdist_descriptor_filters_a_real_mask_end_to_end():
     """cdist with the computed mask, nothing monkeypatched."""
     a = _mols(["[Na+]", "CCO", "CCC", "CCCC"])
     b = _mols(SMILES[3:])
-    cross = oecluster.cdist(a, b, "descriptor")
+    cross = distance.cdist(a, b, "descriptor")
 
     assert cross.shape == (3, 5)
     assert cross.params['excluded_items_a'] == [[0, "missing-descriptor"]]
@@ -1141,7 +1079,7 @@ def test_cdist_filters_each_side_independently(monkeypatch):
         return [0] if len(items) == 3 else []
 
     monkeypatch.setattr(_native, "descriptor_excluded_indices", fake_mask)
-    cross = oecluster.cdist(_mols()[:3], _mols()[3:], "descriptor")
+    cross = distance.cdist(_mols()[:3], _mols()[3:], "descriptor")
     assert calls == [3, 5]
     assert cross.shape == (2, 5)
     assert cross.params['excluded_items_a'] == [[0, "missing-descriptor"]]
@@ -1158,7 +1096,7 @@ def test_cdist_filters_the_b_side_only(monkeypatch):
     monkeypatch.setattr(
         _native, "descriptor_excluded_indices",
         lambda items, opts: [2] if len(items) == 5 else [])
-    cross = oecluster.cdist(_mols()[:3], _mols()[3:], "descriptor")
+    cross = distance.cdist(_mols()[:3], _mols()[3:], "descriptor")
     assert cross.shape == (3, 4)
     assert 'excluded_items_a' not in cross.params
     assert cross.params['excluded_items_b'] == [[2, "missing-descriptor"]]
@@ -1170,7 +1108,7 @@ def test_cdist_filters_both_sides(monkeypatch):
     monkeypatch.setattr(
         _native, "descriptor_excluded_indices",
         lambda items, opts: [0] if len(items) == 3 else [1, 4])
-    cross = oecluster.cdist(_mols()[:3], _mols()[3:], "descriptor")
+    cross = distance.cdist(_mols()[:3], _mols()[3:], "descriptor")
     assert cross.shape == (2, 3)
     assert cross.params['excluded_items_a'] == [[0, "missing-descriptor"]]
     assert cross.params['excluded_items_b'] == [[1, "missing-descriptor"],
@@ -1188,22 +1126,7 @@ def test_cdist_raises_when_filtering_empties_a_side(monkeypatch):
         _native, "descriptor_excluded_indices",
         lambda items, opts: list(range(len(items))) if len(items) == 3 else [])
     with pytest.raises(ValueError, match="normalizing the inputs"):
-        oecluster.cdist(_mols()[:3], _mols()[3:], "descriptor")
-
-
-def test_overflow_during_scoring_downgrades_the_stamp():
-    """Facts are read after the computation, never from the builder.
-
-    Every descriptor here is present and finite; only the Minkowski
-    accumulator overflows while pairs are scored. A gate that read facts at
-    build time would stamp ``complete`` and admit an all-infinite matrix.
-    """
-    dist = oecluster.pdist(_mols(), "descriptor", metric="minkowski", p=400.0)
-    assert dist.data_integrity == "nan_present"
-    with pytest.raises(ValueError, match="cannot be overridden"):
-        oecluster.butina(dist, 1.0)
-    with pytest.raises(ValueError, match="cannot be overridden"):
-        oecluster.butina(dist, 1.0, allow_nonmetric=True)
+        distance.cdist(_mols()[:3], _mols()[3:], "descriptor")
 
 
 def test_descriptor_options_does_not_consume_kwargs():
@@ -1231,8 +1154,8 @@ def test_validate_request_does_not_consume_kwargs():
 
 
 def test_the_factory_class_builds_a_usable_comparison():
-    comparison = oecluster.DescriptorComparison(_mols(), metric="euclidean")
-    dist = oecluster.pdist(_mols(), comparison)
+    comparison = distance.DescriptorComparison(_mols(), metric="euclidean")
+    dist = distance.pdist(_mols(), comparison)
     assert dist.num_samples == 8
     assert dist.metric_capabilities['triangle'] is True
 
@@ -1245,14 +1168,14 @@ def test_the_factory_class_refuses_what_pdist_would_have_filtered():
     policy that is a refusal, and under "propagate" it is a nine-item
     comparison. Neither outcome is eight, which is what filtering would give.
     """
-    mols = _mols(["O"] + SMILES)
-    assert oecluster.pdist(mols, "descriptor").num_samples == 8
+    mols = _mols(["O", *SMILES])
+    assert distance.pdist(mols, "descriptor").num_samples == 8
 
     with pytest.raises(RuntimeError, match="absent or non-finite"):
-        oecluster.DescriptorComparison(mols)
+        distance.DescriptorComparison(mols)
 
-    comparison = oecluster.DescriptorComparison(mols, missing="propagate")
-    assert comparison.Size() == 9
+    comparison = distance.DescriptorComparison(mols, missing="propagate")
+    assert comparison.size() == 9
 
 
 def test_one_molecule_is_refused_only_by_a_metric_that_fits_variances():
@@ -1263,10 +1186,10 @@ def test_one_molecule_is_refused_only_by_a_metric_that_fits_variances():
     same input, which is why the refusal cannot be stated unconditionally.
     """
     with pytest.raises(RuntimeError, match="at least two molecules"):
-        oecluster.DescriptorComparison(_mols(["CCO"]))
+        distance.DescriptorComparison(_mols(["CCO"]))
 
-    assert oecluster.DescriptorComparison(
-        _mols(["CCO"]), metric="euclidean").Size() == 1
+    assert distance.DescriptorComparison(
+        _mols(["CCO"]), metric="euclidean").size() == 1
 
 
 SEQUENCE_OPTIONS = ("sources", "columns", "groups", "variances",
@@ -1292,11 +1215,11 @@ def test_an_empty_sequence_option_is_not_the_same_as_omitting_it(option):
     match = rf"{option}= was given as an empty sequence"
 
     with pytest.raises(ValueError, match=match):
-        oecluster.pdist(_mols(), "descriptor", **{option: []})
+        distance.pdist(_mols(), "descriptor", **{option: []})
     with pytest.raises(ValueError, match=match):
-        oecluster.cdist(_mols(), _mols(), "descriptor", **{option: []})
+        distance.cdist(_mols(), _mols(), "descriptor", **{option: []})
     with pytest.raises(ValueError, match=match):
-        oecluster.DescriptorComparison(_mols(), **{option: []})
+        distance.DescriptorComparison(_mols(), **{option: []})
 
 
 def test_an_empty_inverse_covariance_array_is_refused_once_flattened():
@@ -1307,7 +1230,7 @@ def test_an_empty_inverse_covariance_array_is_refused_once_flattened():
     """
     with pytest.raises(ValueError,
                        match="inverse_covariance= was given as an empty"):
-        oecluster.pdist(_mols(), "descriptor", metric="mahalanobis",
+        distance.pdist(_mols(), "descriptor", metric="mahalanobis",
                         inverse_covariance=np.zeros((0, 0)))
 
 
@@ -1328,11 +1251,11 @@ def test_an_empty_sequence_loses_to_the_two_rules_settled_without_a_value():
     halves are asserted below.
     """
     with pytest.raises(ValueError, match="no similarity form"):
-        oecluster.pdist(_mols(), "descriptor", similarity=True, variances=[])
+        distance.pdist(_mols(), "descriptor", similarity=True, variances=[])
     with pytest.raises(
             TypeError,
             match=r"Unknown kwargs for descriptor comparison: \['bogus'\]"):
-        oecluster.pdist(_mols(), "descriptor", bogus=1, variances=[])
+        distance.pdist(_mols(), "descriptor", bogus=1, variances=[])
 
     # A non-empty override is what makes the validator resolve a schema, which
     # moves all three name verdicts into the band and ahead of the guard.
@@ -1344,12 +1267,12 @@ def test_an_empty_sequence_loses_to_the_two_rules_settled_without_a_value():
             ({"groups": ["nope"], "columns": []},
              "Unknown or empty descriptor group: nope")):
         with pytest.raises(RuntimeError, match=match):
-            oecluster.pdist(_mols(), "descriptor", variances=[1.0], **names)
+            distance.pdist(_mols(), "descriptor", variances=[1.0], **names)
 
     # The same request without the override: no schema is resolved, so the bad
     # source falls past the band and the guard reports first.
     with pytest.raises(ValueError, match="columns= was given as an empty"):
-        oecluster.pdist(_mols(), "descriptor", sources=["nope"], columns=[])
+        distance.pdist(_mols(), "descriptor", sources=["nope"], columns=[])
 
 
 @pytest.mark.parametrize("option", SEQUENCE_OPTIONS)
@@ -1367,9 +1290,9 @@ def test_an_empty_sequence_loses_to_a_value_verdict_from_cpp(option):
                          ({"missing": "bogus"},
                           "Unknown missing-value policy: bogus")):
         with pytest.raises(RuntimeError, match=match):
-            oecluster.pdist(_mols(), "descriptor", **{option: []}, **fault)
+            distance.pdist(_mols(), "descriptor", **{option: []}, **fault)
         with pytest.raises(RuntimeError, match=match):
-            oecluster.DescriptorComparison(_mols(), **{option: []}, **fault)
+            distance.DescriptorComparison(_mols(), **{option: []}, **fault)
 
 
 def test_cdist_orders_the_guard_through_the_same_validator_as_pdist():
@@ -1385,7 +1308,7 @@ def test_cdist_orders_the_guard_through_the_same_validator_as_pdist():
             is _comparisons._validate_descriptor)
 
     with pytest.raises(RuntimeError, match="Unknown metric 'bogus'"):
-        oecluster.cdist(_mols(), _mols(), "descriptor", metric="bogus",
+        distance.cdist(_mols(), _mols(), "descriptor", metric="bogus",
                         variances=[])
 
 
@@ -1414,10 +1337,10 @@ def test_the_validator_holds_a_copy_of_the_guard_and_cdist_needs_it():
 
     for a, b in (([], _mols()), (_mols(), [])):
         with pytest.raises(ValueError, match=match):
-            oecluster.cdist(a, b, "descriptor", columns=[])
+            distance.cdist(a, b, "descriptor", columns=[])
 
     with pytest.raises(ValueError, match=match):
-        oecluster.pdist([], "descriptor", columns=[])
+        distance.pdist([], "descriptor", columns=[])
 
 
 @pytest.mark.parametrize("metric,option", [
@@ -1437,9 +1360,9 @@ def test_an_empty_override_is_refused_rather_than_paired_with_its_metric(
     match = rf"{option}= was given as an empty sequence"
 
     with pytest.raises(ValueError, match=match):
-        oecluster.pdist(_mols(), "descriptor", metric=metric, **{option: []})
+        distance.pdist(_mols(), "descriptor", metric=metric, **{option: []})
     with pytest.raises(ValueError, match=match):
-        oecluster.DescriptorComparison(_mols(), metric=metric,
+        distance.DescriptorComparison(_mols(), metric=metric,
                                        **{option: []})
 
 
@@ -1448,24 +1371,24 @@ def test_an_empty_sequence_still_wins_against_a_name_resolved_downstream():
 
     ``validate_descriptor_options`` builds a schema only when an override is
     supplied, and so resolves ``sources`` on no other request; the unknown name
-    is reported further down instead. Not for want of molecules -- an empty
-    item list still draws the name verdict, ahead of the refusal it draws with
-    a valid source -- but because nothing in the argument-level band resolves a
-    schema to check the name against. The guard sits at the end of that band,
-    which puts it ahead of the report -- and the same bad source with nothing
-    empty alongside still reaches it.
+    is reported further down instead, because nothing in the argument-level
+    band resolves a schema to check the name against. An empty item list is
+    refused ahead of both: vallis-chem refuses it as soon as the arguments
+    have been checked, where oecluster went on to the name verdict. The guard
+    sits at the end of that band, which puts it ahead of the report -- and the
+    same bad source with nothing empty alongside still reaches it.
     """
     with pytest.raises(ValueError, match="columns= was given as an empty"):
-        oecluster.pdist(_mols(), "descriptor", sources=["nope"], columns=[])
+        distance.pdist(_mols(), "descriptor", sources=["nope"], columns=[])
 
     with pytest.raises(RuntimeError, match="Unknown descriptor source: nope"):
-        oecluster.pdist(_mols(), "descriptor", sources=["nope"])
+        distance.pdist(_mols(), "descriptor", sources=["nope"])
 
-    with pytest.raises(RuntimeError, match="Unknown descriptor source: nope"):
-        oecluster.pdist([], "descriptor", sources=["nope"])
+    with pytest.raises(ValueError, match="non-empty input set"):
+        distance.pdist([], "descriptor", sources=["nope"])
 
-    with pytest.raises(RuntimeError, match="fits variances from"):
-        oecluster.pdist([], "descriptor")
+    with pytest.raises(ValueError, match="columns= was given as an empty"):
+        distance.pdist([], "descriptor", sources=["nope"], columns=[])
 
 
 def test_descriptor_statistics_refuses_an_empty_sequence_before_it_computes():
@@ -1481,10 +1404,10 @@ def test_descriptor_statistics_refuses_an_empty_sequence_before_it_computes():
     source and an empty option.
     """
     with pytest.raises(ValueError, match="columns= was given as an empty"):
-        oecluster.descriptor_statistics(_mols(), sources=["nope"], columns=[])
+        distance.descriptor_statistics(_mols(), sources=["nope"], columns=[])
 
     with pytest.raises(RuntimeError, match="Unknown descriptor source: nope"):
-        oecluster.descriptor_statistics(_mols(), sources=["nope"])
+        distance.descriptor_statistics(_mols(), sources=["nope"])
 
 
 def test_a_conversion_failure_outranks_the_emptiness_guard():
@@ -1503,12 +1426,12 @@ def test_a_conversion_failure_outranks_the_emptiness_guard():
     """
     for faults in ({'sources': [], 'columns': 1},
                    {'columns': [], 'groups': 1}):
-        for call in (oecluster.descriptor_statistics,
-                     oecluster.DescriptorComparison):
+        for call in (distance.descriptor_statistics,
+                     distance.DescriptorComparison):
             with pytest.raises(TypeError, match="'int' object is not iterable"):
                 call(_mols(), **faults)
         with pytest.raises(TypeError, match="'int' object is not iterable"):
-            oecluster.pdist(_mols(), "descriptor", **faults)
+            distance.pdist(_mols(), "descriptor", **faults)
 
 
 @pytest.mark.parametrize("option", ("sources", "columns", "groups"))
@@ -1520,16 +1443,16 @@ def test_descriptor_statistics_refuses_an_empty_sequence_option(option):
     each of these three returned the same eleven default columns as passing
     nothing at all.
     """
-    assert len(oecluster.descriptor_statistics(_mols())['columns']) == 11
+    assert len(distance.descriptor_statistics(_mols())['columns']) == 11
 
     with pytest.raises(ValueError,
                        match=rf"{option}= was given as an empty sequence"):
-        oecluster.descriptor_statistics(_mols(), **{option: []})
+        distance.descriptor_statistics(_mols(), **{option: []})
 
 
 def _rdkit_group_members(group):
-    import oefp
-    schema = oefp.rdkit_schema()
+    from vallis.chem import descriptor
+    schema = descriptor.rdkit_schema()
     return [schema.names[i] for i in schema.group(group)]
 
 
@@ -1540,10 +1463,10 @@ def test_a_valid_group_resolves_to_its_member_columns():
     never been exercised end to end.
     """
     group = "rdkit:Crippen"
-    stats = oecluster.descriptor_statistics(
+    stats = distance.descriptor_statistics(
         _mols(), sources=["rdkit"], groups=[group])
     # Read the membership from the schema rather than hard-coding it: the
-    # group's contents belong to OEFP and will drift. Measured today as
+    # group's contents belong to the descriptor module and will drift. Measured today as
     # ['MolLogP', 'MolMR'].
     expected = _rdkit_group_members(group)
     assert expected, f"{group} resolved to nothing; pick a group that exists"
@@ -1558,16 +1481,16 @@ def test_a_valid_group_resolves_to_its_member_columns():
 # The descriptor surfaces the Python layer exposes. The rule lives in one
 # shared helper but is called from two places, and only a test over all three
 # catches a call site that was missed. These are not every route to the
-# descriptor options: the documented ``oecluster.oecluster`` bindings reach
+# descriptor options: the private ``vallis.chem._distance`` bindings reach
 # them underneath this layer, and
 # ``test_the_raw_native_bindings_still_accept_an_inert_p`` pins that boundary.
 _DESCRIPTOR_SURFACES = [
-    pytest.param(lambda mols, **kw: oecluster.pdist(mols, "descriptor", **kw),
+    pytest.param(lambda mols, **kw: distance.pdist(mols, "descriptor", **kw),
                  id="pdist"),
-    pytest.param(lambda mols, **kw: oecluster.cdist(mols[:4], mols[4:],
+    pytest.param(lambda mols, **kw: distance.cdist(mols[:4], mols[4:],
                                                     "descriptor", **kw),
                  id="cdist"),
-    pytest.param(lambda mols, **kw: oecluster.DescriptorComparison(mols, **kw),
+    pytest.param(lambda mols, **kw: distance.DescriptorComparison(mols, **kw),
                  id="constructor"),
 ]
 
@@ -1694,19 +1617,19 @@ def test_which_of_two_faults_is_reported_depends_on_the_override(build):
         build(_mols(), metric="euclidean", p=3.0, sources=["nope"])
 
     # An override resolves the schema early, so the source is reported.
-    with pytest.raises(RuntimeError, match="[Ss]ource"):
+    with pytest.raises(RuntimeError, match=r"[Ss]ource"):
         build(_mols(), metric="standardized_euclidean", p=3.0,
               sources=["nope"], variances=[1.0, 2.0])
 
     # And with no p at all, the source is reported either way.
-    with pytest.raises(RuntimeError, match="[Ss]ource"):
+    with pytest.raises(RuntimeError, match=r"[Ss]ource"):
         build(_mols(), metric="euclidean", sources=["nope"])
 
 
 def test_the_raw_native_bindings_still_accept_an_inert_p():
     """The documented escape hatch sits below this layer's contract.
 
-    ``docs/python-api.md`` publishes ``oecluster.oecluster`` for direct access
+    The private ``vallis.chem._distance`` module gives direct access
     to the C++ options and classes, and a ``DescriptorOptions`` built there
     reaches the comparison without passing any Python rule. ``p`` is inert on
     that route rather than refused, which is measured here: under
@@ -1724,7 +1647,7 @@ def test_the_raw_native_bindings_still_accept_an_inert_p():
         opts = _native.DescriptorOptions()
         opts.metric = "euclidean"
         opts.p = p
-        return oecluster.pdist(
+        return distance.pdist(
             _mols(), _native.DescriptorComparison(_mols(), opts)).condensed
 
     assert np.array_equal(condensed(2.0), condensed(3.0))

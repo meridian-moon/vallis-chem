@@ -412,3 +412,267 @@ def from_condensed(cls, values, *, labels=None, comparison_name="precomputed",
     storage = _distance.DenseStorage(n)
     _fill_dense_storage(storage, result)
     return cls(storage, comparison_name, labels, _copied_params(params), facts)
+
+
+def _plain_value(value, where):
+    """
+    Return ``value`` as the plain JSON value it stands for.
+
+    :param value: A params value, or an element nested in one.
+    :param where: How to name the value in a refusal, such as ``"params['k']"``.
+    :returns: A ``dict``, ``list``, ``str``, ``int``, ``float``, ``bool`` or None.
+    :raises TypeError: If JSON cannot hold the value, or a nested dict has a
+        key that is not a string.
+    """
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    if isinstance(value, (int, float)):
+        # A subclass such as an IntEnum is written by its value, as json does.
+        return float(value) if isinstance(value, float) else int(value)
+    if isinstance(value, np.generic):
+        return _plain_value(value.item(), where)
+    if isinstance(value, np.ndarray):
+        return _plain_value(value.tolist(), where)
+    if isinstance(value, (list, tuple)):
+        return [_plain_value(item, f"{where}[{index}]")
+                for index, item in enumerate(value)]
+    if isinstance(value, dict):
+        return _plain_dict(value, where)
+    raise TypeError(
+        f"{where} is a {type(value).__name__}, which a matrix's params cannot "
+        f"hold: they are stored as JSON")
+
+
+def _plain_dict(mapping, where):
+    """
+    Return a dict of plain JSON values, refusing a key that is not a string.
+
+    JSON writes every key as a string, so an int key would come back as
+    another key.
+
+    :param mapping: The dict.
+    :param where: How to name the dict in a refusal.
+    :returns: A new dict.
+    :raises TypeError: For a non-string key or a value JSON cannot hold.
+    """
+    plain = {}
+    for key, value in mapping.items():
+        if not isinstance(key, str):
+            raise TypeError(
+                f"{where} has the key {key!r}, a {type(key).__name__}; a "
+                f"matrix's params are stored as JSON, whose keys are strings")
+        plain[str(key)] = _plain_value(value, f"{where}[{key!r}]")
+    return plain
+
+
+def plain_params(params):
+    """
+    Return a matrix's params as plain JSON values.
+
+    Tuples and arrays become lists and numpy scalars Python ones, so the
+    params read back from the stored JSON equal the ones returned here.
+
+    :param params: Mapping of parameter names to values, or None.
+    :returns: A new dict.
+    :raises TypeError: If a value cannot be written as JSON, naming its key.
+    """
+    if params is None:
+        return {}
+    return _plain_dict(dict(params), "params")
+
+
+def squareform(matrix):
+    """
+    Return a matrix's distances as a square array, without SciPy.
+
+    :param matrix: A ``Matrix``.
+    :returns: Float64 array of shape (n, n), symmetric, with a zero diagonal.
+    """
+    n = matrix.num_samples
+    square = np.zeros((n, n), dtype=np.float64)
+    values = matrix.condensed
+    # Row by row, the inverse of _upper_triangle, without the two index
+    # arrays of n(n-1)/2 int64 values each that np.triu_indices allocates.
+    start = 0
+    for row in range(n - 1):
+        stop = start + n - 1 - row
+        square[row, row + 1:] = values[start:stop]
+        square[row + 1:, row] = values[start:stop]
+        start = stop
+    return square
+
+
+def sparse(matrix):
+    """
+    Return a matrix as a SciPy COO matrix in square form.
+
+    For sparse storage it holds every stored entry, stored 0.0 values and
+    superseded duplicates of a pair included. For dense or memory-mapped
+    storage it holds the upper-triangle pairs whose value is not 0.0.
+
+    :param matrix: A ``Matrix``.
+    :returns: ``scipy.sparse.coo_matrix`` of shape (n, n).
+    :raises ImportError: If SciPy is not installed.
+    """
+    try:
+        from scipy.sparse import coo_matrix  # type: ignore[import-untyped]
+    except ImportError as error:
+        raise ImportError(
+            "scipy is required for sparse matrix support. "
+            "Install it with: pip install scipy") from error
+
+    n = matrix.num_samples
+    storage = matrix.storage
+    if isinstance(storage, _distance.SparseStorage):
+        rows, cols, data = _sparse_columns(storage)
+        if not data.size:
+            return coo_matrix((n, n), dtype=np.float64)
+        return coo_matrix(
+            (data, (rows.astype(np.intp, copy=False),
+                    cols.astype(np.intp, copy=False))),
+            shape=(n, n))
+
+    values = matrix.condensed
+    keep = np.flatnonzero(values != 0.0)
+    rows, cols = np.triu_indices(n, k=1)
+    return coo_matrix(
+        (values[keep].astype(np.float64, copy=True),
+         (rows[keep].astype(np.intp, copy=False),
+          cols[keep].astype(np.intp, copy=False))),
+        shape=(n, n), dtype=np.float64)
+
+
+def _positions(indices, num_items):
+    """
+    Validate ``indices`` for ``num_items`` items.
+
+    ``numpy.asarray`` first, then the dtype is checked rather than coerced:
+    ``[0.9, 1.1]`` must not select rows 0 and 1.
+
+    :param indices: Integer positions.
+    :param num_items: Number of items they select from.
+    :returns: ``intp`` array.
+    :raises TypeError: For a non-1-D or non-integer array.
+    :raises ValueError: For an empty, out-of-range or repeated position.
+    """
+    positions = np.asarray(indices)
+    if positions.ndim != 1:
+        raise TypeError(
+            "indices must be a one-dimensional sequence of positions, not "
+            f"{positions.ndim}-D")
+    if positions.size == 0:
+        raise ValueError("indices must select at least one item")
+    if positions.dtype.kind not in "iu":
+        raise TypeError(
+            f"indices must be integers, not {positions.dtype}; float, boolean "
+            "and string positions are refused rather than coerced")
+    if bool(np.any(positions < 0)) or bool(np.any(positions >= num_items)):
+        raise ValueError(
+            f"indices must lie in [0, {num_items}) for {num_items} items")
+    if np.unique(positions).size != positions.size:
+        raise ValueError(
+            "indices must be distinct; a repeated position would select an "
+            "item twice")
+    return positions.astype(np.intp)
+
+
+def _thread_count(num_threads):
+    """
+    Validate a worker count.
+
+    :raises TypeError: For a bool or a non-integer.
+    :raises ValueError: For a negative count.
+    """
+    if (isinstance(num_threads, bool)
+            or not isinstance(num_threads, (int, np.integer))):
+        raise TypeError("num_threads must be an int")
+    if num_threads < 0:
+        raise ValueError("num_threads must be non-negative")
+    return int(num_threads)
+
+
+def _integrity_after_nan_exclusion(subset):
+    """
+    Return what a NaN-free proper subset of a NaN-present source may claim.
+
+    A descriptor comparison under ``missing="ignore"`` scores each pair on the
+    dimensions both items have, which is subset-scored, and an observed NaN
+    hides that stamp behind ``nan_present``. Excluding the NaN items uncovers
+    the subset-scored matrix, not a complete one. Under ``propagate`` and
+    ``complete_case`` every remaining pair was scored on the full data. A
+    descriptor matrix that records no policy (saved before oecluster 5.16.0)
+    is treated as subset-scored, which never claims more than the data
+    supports.
+
+    :param subset: The new ``Matrix``.
+    :returns: ``"complete"`` or ``"subset_scored"``.
+    """
+    if subset.comparison_name != "descriptor":
+        return "complete"
+    policy = subset.params.get("missing")
+    if policy in ("propagate", "complete_case"):
+        return "complete"
+    return "subset_scored"
+
+
+def _data_facts(subset, source_facts):
+    """
+    Return the facts a proper subset re-measures: the probe and NaN presence.
+
+    The comparison facts and a complete or subset-scored ``data_integrity``
+    describe the comparison and are inherited; the probe and the NaN presence
+    describe the data.
+
+    :param subset: The new ``Matrix``.
+    :param source_facts: Facts of the matrix it was taken from.
+    :returns: The facts to update.
+    """
+    is_sparse = isinstance(subset.storage, _distance.SparseStorage)
+    facts = {}
+    if not is_sparse and source_facts["metric_probe"] != "not_run":
+        # The from_condensed defaults, so a subset is probed as a fresh
+        # precomputed matrix would be. A sparse subset keeps the source's
+        # result: the probe needs the condensed form, which would densify it.
+        facts.update(_facts.probe_triangle(subset.condensed, subset.num_samples))
+    if source_facts["data_integrity"] == "nan_present":
+        # Sparse entries are scanned natively; ``condensed`` on a sparse matrix
+        # is a densified copy.
+        if is_sparse:
+            finite = not subset.storage._has_nonfinite()
+        else:
+            finite = _facts._all_finite(subset.condensed)
+        facts["data_integrity"] = (_integrity_after_nan_exclusion(subset)
+                                   if finite else "nan_present")
+    return facts
+
+
+def take(matrix, indices, num_threads=0):
+    """
+    Return a matrix over the items at ``indices``, in that order.
+
+    See ``Matrix.take``.
+
+    :param matrix: The source ``Matrix``.
+    :param indices: Integer positions, distinct and in range, in any order.
+    :param num_threads: Worker threads for a dense or memory-mapped source.
+    :returns: A new ``Matrix``.
+    """
+    positions = _positions(indices, matrix.num_samples)
+    workers = _thread_count(num_threads)
+    source = matrix.storage
+    count = int(positions.size)
+    is_sparse = isinstance(source, _distance.SparseStorage)
+    destination = (_distance.SparseStorage(count, source.cutoff()) if is_sparse
+                   else _distance.DenseStorage(count))
+    _distance.take_pairs(source, positions.tolist(), destination, workers)
+    labels = matrix.labels
+    sliced = [labels[int(p)] for p in positions] if len(labels) else None
+    source_facts = matrix.facts
+    subset = type(matrix)(destination, matrix.comparison_name, sliced,
+                          dict(matrix.params), source_facts)
+    if count < matrix.num_samples:
+        # A permutation of every item excluded nothing and keeps every fact.
+        facts = dict(source_facts)
+        facts.update(_data_facts(subset, source_facts))
+        subset._set_facts(_facts.facts_to_native(facts))
+    return subset

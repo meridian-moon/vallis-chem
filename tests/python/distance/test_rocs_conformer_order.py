@@ -8,9 +8,10 @@ answer, or a ``TypeError``, depending only on their order.
 """
 
 import numpy as np
-import oecluster
 import pytest
-from oecluster import oecluster as native
+
+from vallis.chem import _distance as native
+from vallis.chem import distance
 
 oechem = pytest.importorskip("openeye.oechem")
 
@@ -35,7 +36,7 @@ def mixed_pair():
     query_graph = oechem.OEGraphMol(query)
     flex = _conformers("CCCCCC(=O)NCCc1ccccc1", 30)
     worst = max(
-        (oecluster.ROCSComparison([query_graph, oechem.OEGraphMol(c)]).Compare(0, 1),
+        (distance.ROCSComparison([query_graph, oechem.OEGraphMol(c)]).compare(0, 1),
          c.GetIdx())
         for c in flex.GetConfs())
     for conf in flex.GetConfs():
@@ -45,7 +46,7 @@ def mixed_pair():
 
 
 def _pdist_cell(mols):
-    return np.asarray(oecluster.pdist(mols, comparison="rocs",
+    return np.asarray(distance.pdist(mols, comparison="rocs",
                                       num_threads=1).squareform())[0, 1]
 
 
@@ -66,7 +67,7 @@ def test_cdist_reads_set_b_by_its_own_type_whatever_set_a_holds(mixed_pair):
     query, query_graph, flex = mixed_pair
 
     def cell(items_a, items_b):
-        return oecluster.cdist(items_a, items_b, "rocs",
+        return distance.cdist(items_a, items_b, "rocs",
                                num_threads=1).matrix[0][0]
 
     reference = cell([query], [flex])
@@ -84,15 +85,15 @@ def test_both_constructor_forms_read_every_conformer(mixed_pair):
     builds the two-argument one."""
     query, query_graph, flex = mixed_pair
     options = native.ROCSOptions()
-    reference = native.ROCSComparison([query, flex], options).Compare(0, 1)
+    reference = native.ROCSComparison([query, flex], options).compare(0, 1)
     active_only = native.ROCSComparison(
-        [query_graph, oechem.OEGraphMol(flex)], options).Compare(0, 1)
+        [query_graph, oechem.OEGraphMol(flex)], options).compare(0, 1)
     assert active_only - reference > 0.1, "fixture cannot discriminate"
     # Compare(i, j) overlays j onto i, so the reverse list is read as (1, 0).
     for mols, i, j in (([query_graph, flex], 0, 1), ([flex, query_graph], 1, 0)):
-        assert native.ROCSComparison(mols, options).Compare(i, j) == pytest.approx(
+        assert native.ROCSComparison(mols, options).compare(i, j) == pytest.approx(
             reference, abs=1e-6)
-        assert native.ROCSComparison(mols).Compare(i, j) == pytest.approx(
+        assert native.ROCSComparison(mols).compare(i, j) == pytest.approx(
             reference, abs=1e-6)
 
 
@@ -111,16 +112,16 @@ def test_mcs_accepts_a_mixed_list_in_either_order():
     toluene = _parsed(oechem.OEMol, "Cc1ccccc1")
     expected = 1.0 / 7.0
     for mols in ([benzene, toluene], [toluene, benzene]):
-        assert oecluster.pdist(mols, "mcs").condensed[0] == pytest.approx(
+        assert distance.pdist(mols, "mcs").condensed[0] == pytest.approx(
             expected, abs=1e-6)
-        assert oecluster.MCSComparison(mols).Compare(0, 1) == pytest.approx(
+        assert distance.MCSComparison(mols).compare(0, 1) == pytest.approx(
             expected, abs=1e-6)
-        assert native.MCSComparison(mols).Compare(0, 1) == pytest.approx(
+        assert native.MCSComparison(mols).compare(0, 1) == pytest.approx(
             expected, abs=1e-6)
-        assert native.MCSComparison(mols, native.MCSOptions()).Compare(
+        assert native.MCSComparison(mols, native.MCSOptions()).compare(
             0, 1) == pytest.approx(expected, abs=1e-6)
     for items_a, items_b in (([benzene], [toluene]), ([toluene], [benzene])):
-        assert oecluster.cdist(items_a, items_b, "mcs").matrix[0][0] == (
+        assert distance.cdist(items_a, items_b, "mcs").matrix[0][0] == (
             pytest.approx(expected, abs=1e-6))
 
 
@@ -129,12 +130,12 @@ _CLASSES = {"rocs": "ROCSComparison", "mcs": "MCSComparison"}
 
 def _call(comparison, route, mols, good):
     if route == "class":
-        getattr(oecluster, _CLASSES[comparison])(mols)
+        getattr(distance, _CLASSES[comparison])(mols)
     elif route == "pdist":
-        oecluster.pdist(mols, comparison)
+        distance.pdist(mols, comparison)
     elif route == "cdist":
         # The bad element sits in set A, which cdist names.
-        oecluster.cdist(mols, [good], comparison)
+        distance.cdist(mols, [good], comparison)
     else:
         native_class = getattr(native, _CLASSES[comparison])
         options = getattr(native, _CLASSES[comparison].replace(
@@ -203,4 +204,4 @@ def test_rmsd_still_refuses_a_graph_molecule():
     with pytest.raises(TypeError, match=r"not an OEMol\b"):
         native.RMSDComparison(mols, native.RMSDOptions())
     with pytest.raises(TypeError, match=r"not an OEMol\b"):
-        oecluster.RMSDComparison(mols)
+        distance.RMSDComparison(mols)

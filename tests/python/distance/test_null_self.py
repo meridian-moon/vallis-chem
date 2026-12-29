@@ -12,17 +12,20 @@ import pytest
 _CALLS = {
     "getter": "n.PDistOptions.num_threads.fget(None)",
     "setter": "n.PDistOptions.num_threads.fset(None, 3)",
-    "method": "n.DenseStorage.Finalize(None)",
-    "const method": "n.DenseStorage.Get(None, 0, 1)",
-    "overloaded method": "n.DoubleVector.resize(None, 3)",
-    "destructor": "n._oecluster.delete_DenseStorage(None)",
+    "method": "n.DenseStorage.finalize(None)",
+    "const method": "n.DenseStorage.get(None, 0, 1)",
+    # The module wraps no overloaded method, so the overload dispatcher is
+    # reached through the one overloaded function, whose comparison is a
+    # reference. The dispatcher refuses None before any overload runs.
+    "overloaded method": "n._pdist(None, n.DenseStorage(3))",
+    "destructor": "n._distance_ext.delete_DenseStorage(None)",
 }
 
 
 @pytest.mark.parametrize("label", sorted(_CALLS))
 def test_a_none_self_is_refused(label):
     script = (
-        "from oecluster import oecluster as n\n"
+        "from vallis.chem import _distance as n\n"
         "try:\n"
         f"    {_CALLS[label]}\n"
         "except Exception as e:\n"
@@ -35,4 +38,6 @@ def test_a_none_self_is_refused(label):
     report = (result.returncode, result.stdout, result.stderr[-2000:])
     assert result.returncode == 0, report
     assert result.stdout.startswith("raised TypeError"), report
-    assert "invalid null reference" in result.stdout, report
+    expected = ("Wrong number or type of arguments for overloaded function"
+                if label == "overloaded method" else "invalid null reference")
+    assert expected in result.stdout, report

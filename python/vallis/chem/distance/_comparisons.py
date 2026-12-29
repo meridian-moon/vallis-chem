@@ -1,6 +1,6 @@
 """
-Comparison construction shared by :func:`oecluster.pdist` and
-:func:`oecluster.cdist`.
+Comparison construction shared by :func:`vallis.chem.distance.pdist` and
+:func:`vallis.chem.distance.cdist`.
 
 The module owns two registries keyed on the lowercase comparison name: a
 builder that turns items plus keyword options into a C++ comparison object,
@@ -13,28 +13,29 @@ step (conformer expansion, complete-case filtering) without ``pdist`` and
 import contextlib
 import math
 import re
-import sys
 import warnings
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 
-from . import oecluster as _oecluster
-from .oecluster import DescriptorComparison as _DescriptorComparison
-from .oecluster import (
+from vallis.chem import _distance
+from vallis.chem._distance import (
     DescriptorOptions,
     FingerprintOptions,
     MCSOptions,
     RMSDOptions,
     ROCSOptions,
-    SuperposeOptions,
 )
-from .oecluster import FingerprintComparison as _FingerprintComparison
-from .oecluster import MCSComparison as _MCSComparison
-from .oecluster import RMSDComparison as _RMSDComparison
-from .oecluster import ROCSComparison as _ROCSComparison
-from .oecluster import SuperposeComparison as _SuperposeComparison
+
+# The C++ classes, constructed with an options struct. The public classes of
+# the same names take keyword options too, but this module builds the struct
+# itself, so it passes one and no keywords.
+_DescriptorComparison = _distance.DescriptorComparison
+_FingerprintComparison = _distance.FingerprintComparison
+_MCSComparison = _distance.MCSComparison
+_RMSDComparison = _distance.RMSDComparison
+_ROCSComparison = _distance.ROCSComparison
 
 Builder = Callable[[list[Any], bool, dict[str, Any], bool], tuple[Any, str]]
 Normalizer = Callable[[list[Any], dict[str, Any]],
@@ -50,8 +51,8 @@ def register_comparison(name, builder, normalizer=None, validator=None):
     """
     Register a comparison builder, and optional hooks, under a name.
 
-    :param name: Lowercase comparison name accepted by :func:`oecluster.pdist`
-                 and :func:`oecluster.cdist`.
+    :param name: Lowercase comparison name accepted by :func:`pdist` and
+                 :func:`cdist`.
     :param builder: Callable ``(items, similarity, kwargs, symmetric)``
                     returning ``(comparison_obj, comparison_name)``. It must
                     pop every keyword it consumes from ``kwargs`` and raise
@@ -65,7 +66,7 @@ def register_comparison(name, builder, normalizer=None, validator=None):
                       popping. Register one whenever a later guard would
                       otherwise report a different problem first -- a
                       normalizer that empties the input, or the cutoff and
-                      arrived-empty checks :func:`oecluster.cdist` makes after
+                      arrived-empty checks :func:`cdist` makes after
                       validation. The builder remains the enforcing copy.
     """
     _BUILDERS[name] = builder
@@ -79,9 +80,15 @@ def supported_comparisons():
     """
     List the registered comparison names.
 
-    :returns: Sorted list of names accepted by ``pdist`` and ``cdist``.
+    :returns: Tuple of the names accepted by ``pdist`` and ``cdist``, in the
+        order they were registered.
     """
-    return sorted(_BUILDERS)
+    return tuple(_BUILDERS)
+
+
+# oecluster's protein comparisons, which moved to vallis-bio with the
+# superposition code they need.
+_MOVED_TO_VALLIS_BIO = ("superpose", "sitehopper")
 
 
 def _resolve_name(comparison):
@@ -90,9 +97,14 @@ def _resolve_name(comparison):
 
     :param comparison: Comparison name in any case.
     :returns: The lowercase registered name.
-    :raises ValueError: If no builder is registered under the name.
+    :raises ValueError: If no builder is registered under the name, naming
+        vallis-bio's class for a comparison that moved there.
     """
     name = comparison.lower()
+    if name in _MOVED_TO_VALLIS_BIO:
+        raise ValueError(
+            f"comparison {name!r} is in vallis-bio: pass a "
+            f"vallis.bio.compare.SuperposeComparison")
     if name not in _BUILDERS:
         valid = ", ".join(repr(known) for known in supported_comparisons())
         raise ValueError(
@@ -223,10 +235,10 @@ def normalize_items(comparison, items, kwargs):
 
 
 # The attribute a conversion's refusal stores the refused item's index under:
-# _oecluster_list_item_error in swig/oecluster.i sets it, and so does
-# _molecule_item_error here. It marks the TypeError as a conversion's own,
-# which is what items_named_by_set requires before renaming one.
-_ITEM_INDEX_ATTRIBUTE = "_oecluster_item_index"
+# _vallis_list_item_error in swig/openeye_typemaps.i sets it. It marks the
+# TypeError as a conversion's own, which is what items_named_by_set requires
+# before renaming one.
+_ITEM_INDEX_ATTRIBUTE = "_vallis_item_index"
 
 # A conversion's refusal message, "<noun> list item <index> is a <rest>",
 # where <rest> is the item's type name and why it was refused. Only <rest> is
@@ -277,7 +289,7 @@ def items_named_by_set(*sets):
 
 # The per-molecule failure FingerprintComparison raises for an OpenEye type,
 # "Failed to generate the OpenEye '<family>' fingerprint for molecule <i>:
-# <detail>" (src/comparisons/FingerprintComparison.cpp). <i> counts across the
+# <detail>" (src/distance/fingerprint_comparison.cpp). <i> counts across the
 # concatenated molecule list.
 _FINGERPRINT_MOLECULE_ERROR = re.compile(
     r"\A(Failed to generate the OpenEye '[^']*' fingerprint for molecule )(\d+)(: .*)\Z",
@@ -294,9 +306,10 @@ def molecules_named_by_set(*sets):
     molecule first set, an empty first molecule of the second set is reported
     as "for molecule 0 of the second set".
 
-    Only a plain ``RuntimeError`` with that constructor message is rewritten,
-    and the original is chained as its cause; anything else, and an index past
-    the last set, is re-raised as it was.
+    Only the ``ComparisonError`` the constructor raises, or a plain
+    ``RuntimeError``, with that constructor message is rewritten, as the same
+    type with the original chained as its cause; anything else, and an index
+    past the last set, is re-raised as it was.
 
     :param sets: ``(ordinal, size)`` pairs, one per set the guarded step was
         given, in the order it concatenated them, such as ``("first", 3)``.
@@ -306,13 +319,14 @@ def molecules_named_by_set(*sets):
         yield
     except RuntimeError as exc:
         match = (_FINGERPRINT_MOLECULE_ERROR.match(str(exc))
-                 if type(exc) is RuntimeError else None)
+                 if type(exc) in (RuntimeError, _distance.ComparisonError)
+                 else None)
         if match is None:
             raise
         index = int(match.group(2))
         for ordinal, size in sets:
             if index < size:
-                raise RuntimeError(
+                raise type(exc)(
                     f"{match.group(1)}{index} of the {ordinal} set"
                     f"{match.group(3)}") from exc
             index -= size
@@ -357,7 +371,7 @@ def build_comparison(items, comparison, similarity, kwargs, *, symmetric):
 _FINGERPRINT_KEYS = (
     'fp_type',
     'storage',
-    'numbits',
+    'num_bits',
     'metric',
     'radius',
     'min_distance',
@@ -374,37 +388,35 @@ _FINGERPRINT_KEYS = (
 
 _SPARSE_STORAGES = ('sparse', 'sparse_count')
 
-# Mirrors normalize_family in src/comparisons/FingerprintComparison.cpp. The
-# C++ constructor folds these spellings onto three OEFP generators and four
-# OEGraphSim types; a rule keyed on the raw spelling would let an alias skip
-# the family checks.
+# Mirrors normalize_family in src/distance/fingerprint_comparison.cpp. The
+# C++ constructor folds these spellings onto three generators of the
+# fingerprint module and four OEGraphSim types; a rule keyed on the raw
+# spelling would let an alias skip the family checks.
 _FAMILY_ALIASES = {
     'morgan': 'morgan',
     'atom_pair': 'atom_pair',
     'atompair': 'atom_pair',
-    'topological_atom_pair': 'atom_pair',
-    'topological_torsions': 'topological_torsions',
-    'topological_torsion': 'topological_torsions',
+    'topological_torsion': 'topological_torsion',
     'circular': 'circular',
     'tree': 'tree',
     'path': 'path',
     'maccs': 'maccs',
 }
 
-_OEFP_FAMILIES = ('morgan', 'atom_pair', 'topological_torsions')
+_OEFP_FAMILIES = ('morgan', 'atom_pair', 'topological_torsion')
 
 # The OpenEye types that read a width, a range and atom and bond masks.
 _OPENEYE_PARAMETERIZED = ('circular', 'tree', 'path')
 
-_OPENEYE_FAMILIES = _OPENEYE_PARAMETERIZED + ('maccs',)
+_OPENEYE_FAMILIES = (*_OPENEYE_PARAMETERIZED, 'maccs')
 
 # Which families read each per-family option, and which option replaces it for
 # a family that does not. Keyed on canonical families only.
 _FAMILY_ONLY_KEYS = {
     'radius': ('morgan',),
-    'min_distance': ('atom_pair',) + _OPENEYE_PARAMETERIZED,
-    'max_distance': ('atom_pair',) + _OPENEYE_PARAMETERIZED,
-    'torsion_atom_count': ('topological_torsions',),
+    'min_distance': ('atom_pair', *_OPENEYE_PARAMETERIZED),
+    'max_distance': ('atom_pair', *_OPENEYE_PARAMETERIZED),
+    'torsion_atom_count': ('topological_torsion',),
     'atom_type': _OPENEYE_PARAMETERIZED,
     'bond_type': _OPENEYE_PARAMETERIZED,
 }
@@ -413,7 +425,7 @@ _FAMILY_ONLY_KEYS = {
 _FAMILY_REPLACEMENT = {
     'morgan': 'radius',
     'atom_pair': 'min_distance/max_distance',
-    'topological_torsions': 'torsion_atom_count',
+    'topological_torsion': 'torsion_atom_count',
     'circular': 'min_distance/max_distance',
     'tree': 'min_distance/max_distance',
     'path': 'min_distance/max_distance',
@@ -422,15 +434,15 @@ _FAMILY_REPLACEMENT = {
 
 # MACCS is a fixed set of 166 structural keys: no width, range or mask.
 _MACCS_REFUSED_KEYS = (
-    'numbits', 'min_distance', 'max_distance', 'atom_type', 'bond_type')
+    'num_bits', 'min_distance', 'max_distance', 'atom_type', 'bond_type')
 
 # Where a named option goes for circular, tree and path. C++ keeps these in
-# separate fields because it cannot tell a set numbits from its 2048 default,
+# separate fields because it cannot tell a set num_bits from its 2048 default,
 # and OpenEye's defaults differ; only this layer knows what the caller named.
 _OPENEYE_ROUTED_KEYS = {
-    'numbits': 'oe_numbits',
-    'min_distance': 'oe_min_distance',
-    'max_distance': 'oe_max_distance',
+    'num_bits': 'openeye_num_bits',
+    'min_distance': 'openeye_min_distance',
+    'max_distance': 'openeye_max_distance',
 }
 
 _METRIC_ONLY_KEYS = {
@@ -636,7 +648,7 @@ def symmetrize_inverse_covariance(kwargs, *, emit=True):
         f"meant, or mirror the entries you filled if it is not.")
     kwargs['inverse_covariance'] = (matrix + matrix.T) / 2.0
     if emit:
-        warnings.warn(message, UserWarning)
+        warnings.warn(message, UserWarning, stacklevel=2)
     return message
 
 
@@ -671,9 +683,9 @@ def _routing_family(fp_type):
 
 
 def _set_openeye_field(opts, key, value):
-    """Write a named ``numbits``/``min_distance``/``max_distance`` to its ``oe_*`` field.
+    """Write a named ``num_bits``/``min_distance``/``max_distance`` to its ``openeye_*`` field.
 
-    -1 in an ``oe_*`` field means OpenEye's default, so a negative value is
+    -1 in an ``openeye_*`` field means OpenEye's default, so a negative value is
     refused here, as the unsigned shared field's setter would refuse it,
     instead of being read as "use the default".
 
@@ -695,22 +707,22 @@ def _quoted_families(families):
     return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def numbits_is_inapplicable(named, storage):
-    """Report whether an explicitly named ``numbits`` has no meaning here.
+def num_bits_is_inapplicable(named, storage):
+    """Report whether an explicitly named ``num_bits`` has no meaning here.
 
     One predicate serves both call sites in ``_build_fingerprint`` -- the
     pre-construction reset and the post-construction rejection -- and they must
     agree exactly. If the reset could ever fire where the rejection does not, a
-    caller-supplied ``numbits`` would be silently discarded on a call that
+    caller-supplied ``num_bits`` would be silently discarded on a call that
     succeeds, which is the one outcome the explicitness rules exist to prevent.
     Sharing the predicate makes that drift impossible rather than merely
     unlikely.
 
     :param named: Option names the caller passed explicitly.
     :param storage: Selected storage, or ``None`` for the default.
-    :returns: ``True`` when ``numbits`` was named and the storage is sparse.
+    :returns: ``True`` when ``num_bits`` was named and the storage is sparse.
     """
-    return ('numbits' in named
+    return ('num_bits' in named
             and _default_selector(storage, 'binary', 'storage') in _SPARSE_STORAGES)
 
 
@@ -749,11 +761,11 @@ def reject_inapplicable_fingerprint_kwargs(named, *, fp_type, storage, metric):
     store = _default_selector(storage, 'binary', 'storage')
     metric_name = _default_selector(metric, 'tanimoto', 'metric')
 
-    if numbits_is_inapplicable(named, storage):
+    if num_bits_is_inapplicable(named, storage):
         raise TypeError(
-            f"numbits does not apply to storage={store!r}: a sparse "
+            f"num_bits does not apply to storage={store!r}: a sparse "
             f"fingerprint keeps its family's own domain rather than folding to "
-            f"a chosen width. Drop numbits, or use storage='binary'. "
+            f"a chosen width. Drop num_bits, or use storage='binary'. "
             f"storage='count' folds to a width too, but only together with a "
             f"numeric metric such as 'manhattan': the default 'tanimoto' is a "
             f"bit-set metric and counted storage refuses it.")
@@ -797,8 +809,18 @@ def reject_inapplicable_fingerprint_kwargs(named, *, fp_type, storage, metric):
                 f"to {owner!r}. Drop {key}, or select metric={owner!r}.")
 
 
-def _build_fingerprint(items, similarity, kwargs, symmetric):
-    """Build a :class:`FingerprintComparison` from keyword options."""
+def fingerprint_options(similarity, kwargs):
+    """
+    Build a :class:`FingerprintOptions` from keyword options, consuming them.
+
+    :param similarity: Whether to compute similarities instead of distances.
+    :param kwargs: Fingerprint keyword options; every one is popped.
+    :returns: ``(options, named)``, where ``named`` is the set of options the
+        caller gave a value other than ``None``, for
+        :func:`check_fingerprint_options`.
+    :raises TypeError: If a keyword is not a fingerprint option.
+    :raises OverflowError: If a routed OpenEye option is negative.
+    """
     # Captured before the pops: the explicitness rules turn on which options
     # the caller named, which is exactly what the pops destroy. A ``None``
     # value is not a named option -- see _set_if_given -- so a rule keyed on an
@@ -807,16 +829,23 @@ def _build_fingerprint(items, similarity, kwargs, symmetric):
 
     opts = FingerprintOptions()
     opts.similarity = similarity
-    # circular, tree and path read their width and range from the oe_* fields,
-    # whose -1 default is OpenEye's own default for the type. Only a named
-    # option is routed, so an unnamed one takes OpenEye's value rather than
-    # the 2048-bit width and the atom-pair 1-30 range.
-    routed = _routing_family(kwargs.get('fp_type')) in _OPENEYE_PARAMETERIZED
+    # circular, tree and path read their width and range from the openeye_*
+    # fields, whose -1 default is OpenEye's own default for the type. Only a
+    # named option is routed, so an unnamed one takes OpenEye's value rather
+    # than the 2048-bit width and the atom-pair 1-30 range.
+    family = _routing_family(kwargs.get('fp_type'))
+    routed = family in _OPENEYE_PARAMETERIZED
     for key in _FINGERPRINT_KEYS:
         if key in kwargs:
             value = kwargs.pop(key)
             if routed and key in _OPENEYE_ROUTED_KEYS and value is not None:
                 _set_openeye_field(opts, key, value)
+            elif family == 'maccs' and key in _MACCS_REFUSED_KEYS:
+                # Held back from C++, whose generator refuses a mask for
+                # maccs with a ValueError; check_fingerprint_options refuses
+                # every one of these by name with the TypeError oecluster
+                # raised, once C++ has ruled on the rest.
+                continue
             else:
                 _set_if_given(opts, key, value)
     if kwargs:
@@ -824,46 +853,40 @@ def _build_fingerprint(items, similarity, kwargs, symmetric):
             f"Unknown kwargs for fingerprint comparison: {list(kwargs)}")
 
     # Morgan's sparse generators validate a num_bits they do not read: with
-    # storage='sparse' and numbits=0 the constructor raises "Morgan num_bits
+    # storage='sparse' and num_bits=0 the constructor raises "Morgan num_bits
     # must be greater than zero", which names the one remedy that cannot work
-    # -- a positive numbits is rejected below, and only dropping it succeeds.
-    # atom_pair and topological_torsions accept numbits=0 under sparse storage,
-    # which is what makes this an upstream OEFP inconsistency rather than a
-    # rule to mirror here. Reset the field so C++ never validates a value it
-    # will not read.
+    # -- a positive num_bits is rejected afterwards, and only dropping it
+    # succeeds. Reset the field so C++ never validates a value it will not
+    # read.
     #
-    # No caller-supplied value is silently discarded: numbits_is_inapplicable
-    # guards both this reset and the rejection below, so every call that
-    # reaches this line goes on to raise by name -- from the constructor if
-    # something else is wrong, from the rejector otherwise.
-    if numbits_is_inapplicable(named, opts.storage):
-        opts.numbits = FingerprintOptions().numbits
+    # No caller-supplied value is silently discarded: num_bits_is_inapplicable
+    # guards both this reset and the rejection in check_fingerprint_options,
+    # so every call that reaches this line goes on to raise by name -- from the
+    # constructor if something else is wrong, from the rejector otherwise.
+    if num_bits_is_inapplicable(named, opts.storage):
+        opts.num_bits = FingerprintOptions().num_bits
+    return opts, named
 
-    # C++ speaks first, and that ordering is the whole design. The constructor
-    # validates every selector and every metric parameter it owns; anything it
-    # rejects raises here, so no advisory rule below can pre-empt an
-    # authoritative error by naming a remedy that cannot make the call valid.
-    # Having Python predict the verdict instead does not work: the advisory
-    # rules below cannot enumerate every case the constructor refuses, so one
-    # placed ahead of it will eventually answer for a call it cannot judge.
-    #
-    # Construction is not free -- it computes the fingerprints, and the cost
-    # scales with molecule size: roughly 10 ms for 400 molecules of 120 heavy
-    # atoms, which is nearly all of what that pdist costs. Ordering it first is
-    # still free on the success path, because pdist builds this same object
-    # anyway and reuses it. What it costs is one wasted fingerprint pass before
-    # an advisory raise, about 17 ms for 2000 small molecules. That is the
-    # price of an authoritative message, and it is worth paying.
-    comparison = _FingerprintComparison(items, opts)
 
+def check_fingerprint_options(named, opts, *, symmetric):
+    """
+    Apply the advisory fingerprint rules, after C++ has accepted ``opts``.
+
+    :param named: Option names the caller gave, from
+        :func:`fingerprint_options`.
+    :param opts: The options the comparison was built with.
+    :param symmetric: True when the caller is ``pdist``, which refuses an
+        asymmetric Tversky.
+    :raises TypeError: If a named option does not apply to this configuration.
+    :raises ValueError: If ``symmetric`` and the Tversky weights differ.
+    """
     reject_inapplicable_fingerprint_kwargs(
         named, fp_type=opts.fp_type, storage=opts.storage, metric=opts.metric)
 
     # Tversky is symmetric only when alpha == beta, which the condensed pdist
     # form requires. Rejecting here names both parameters; the C++
-    # ValidateForPDist message can only report the metric. No precondition is
-    # needed any more: an unrecognized metric or an out-of-range weight has
-    # already raised at construction above.
+    # ValidateForPDist message can only report the metric. An unrecognized
+    # metric or an out-of-range weight has already raised at construction.
     if (symmetric and opts.metric.lower() == 'tversky'
             and opts.tversky_alpha != opts.tversky_beta):
         raise ValueError(
@@ -872,6 +895,23 @@ def _build_fingerprint(items, similarity, kwargs, symmetric):
             f"tversky_beta={opts.tversky_beta} is asymmetric. Use equal "
             "alpha and beta, or compute a rectangular result with cdist.")
 
+
+def _build_fingerprint(items, similarity, kwargs, symmetric):
+    """Build a :class:`FingerprintComparison` from keyword options."""
+    opts, named = fingerprint_options(similarity, kwargs)
+
+    # C++ speaks first, and that ordering is the whole design. The constructor
+    # validates every selector and every metric parameter it owns; anything it
+    # rejects raises here, so no advisory rule can pre-empt an authoritative
+    # error by naming a remedy that cannot make the call valid. Having Python
+    # predict the verdict instead does not work: the advisory rules cannot
+    # enumerate every case the constructor refuses, so one placed ahead of it
+    # will eventually answer for a call it cannot judge.
+    #
+    # Construction computes the fingerprints, so an advisory refusal costs one
+    # fingerprint pass; on the success path pdist reuses the object.
+    comparison = _FingerprintComparison(items, opts)
+    check_fingerprint_options(named, opts, symmetric=symmetric)
     return comparison, "fingerprint"
 
 
@@ -883,10 +923,10 @@ def _build_rocs(items, similarity, kwargs, symmetric):
         st = kwargs.pop('score_type')
         if st is not None:
             score_map = {
-                'combo_norm': _oecluster.ROCSScoreType_ComboNorm,
-                'combo': _oecluster.ROCSScoreType_Combo,
-                'shape': _oecluster.ROCSScoreType_Shape,
-                'color': _oecluster.ROCSScoreType_Color,
+                'combo_norm': _distance.ROCSScoreType_COMBO_NORM,
+                'combo': _distance.ROCSScoreType_COMBO,
+                'shape': _distance.ROCSScoreType_SHAPE,
+                'color': _distance.ROCSScoreType_COLOR,
             }
             if st not in score_map:
                 raise ValueError(f"Unknown ROCS score type: {st}")
@@ -898,72 +938,14 @@ def _build_rocs(items, similarity, kwargs, symmetric):
     return _ROCSComparison(items, opts), "rocs"
 
 
-def _build_superpose(items, similarity, kwargs, symmetric, *, default_method):
-    """Build a :class:`SuperposeComparison` from keyword options."""
-    opts = SuperposeOptions()
-    opts.similarity = similarity
-    method = kwargs.pop('method', None)
-    if method is None:
-        method = default_method
-    elif not method and default_method is not None:
-        # The sitehopper alias implies its own method, so an unusable value
-        # falls back to the one the alias is named for -- the base chain's
-        # behavior, preserved deliberately. On plain superpose there is no
-        # implied method, so default_method is None and an unusable value
-        # falls through to the ValueError below rather than being replaced by
-        # a C++ default the caller never asked for.
-        method = default_method
-    if method is not None:
-        method_map = {
-            'global_carbon_alpha': _oecluster.SuperposeMethod_GlobalCarbonAlpha,
-            'global': _oecluster.SuperposeMethod_Global,
-            'ddm': _oecluster.SuperposeMethod_DDM,
-            'weighted': _oecluster.SuperposeMethod_Weighted,
-            'sse': _oecluster.SuperposeMethod_SSE,
-            'sitehopper': _oecluster.SuperposeMethod_SiteHopper,
-        }
-        if method not in method_map:
-            raise ValueError(f"Unknown superpose method: {method}")
-        opts.method = method_map[method]
-    if 'score_type' in kwargs:
-        st = kwargs.pop('score_type')
-        if st is not None:
-            st_map = {
-                'auto': _oecluster.SuperposeScoreType_Auto,
-                'rmsd': _oecluster.SuperposeScoreType_RMSD,
-                'tanimoto': _oecluster.SuperposeScoreType_Tanimoto,
-                'patch_score': _oecluster.SuperposeScoreType_PatchScore,
-            }
-            if st not in st_map:
-                raise ValueError(f"Unknown superpose score type: {st}")
-            opts.score_type = st_map[st]
-    if 'predicate' in kwargs:
-        _set_if_given(opts, 'predicate', kwargs.pop('predicate'))
-    if 'ref_predicate' in kwargs:
-        _set_if_given(opts, 'ref_predicate', kwargs.pop('ref_predicate'))
-    if 'fit_predicate' in kwargs:
-        _set_if_given(opts, 'fit_predicate', kwargs.pop('fit_predicate'))
-    if kwargs:
-        raise TypeError(
-            f"Unknown kwargs for superpose comparison: {list(kwargs)}")
-    comparison_obj = _SuperposeComparison(items, opts)
-    return comparison_obj, comparison_obj.ComparisonName()
-
-
 def _string_vector(values):
-    """Convert a Python sequence into a SWIG ``StringVector``."""
-    vector = _oecluster.StringVector()
-    for value in values:
-        vector.push_back(str(value))
-    return vector
+    """Convert a Python sequence into the list of strings a string vector takes."""
+    return [str(value) for value in values]
 
 
 def _double_vector(values):
-    """Convert a Python sequence into a SWIG ``DoubleVector``."""
-    vector = _oecluster.DoubleVector()
-    for value in values:
-        vector.push_back(float(value))
-    return vector
+    """Convert a Python sequence into the list of floats a double vector takes."""
+    return [float(value) for value in values]
 
 
 def _empty_option_error(name):
@@ -1096,6 +1078,40 @@ def descriptor_options(kwargs):
     return opts
 
 
+def descriptor_constructor_options(kwargs):
+    """
+    Build the options of a ``DescriptorComparison`` built from keywords.
+
+    The C++ constructor gives the verdicts on option values itself, but it is
+    never reached on a call refused here, so the same validation runs first
+    wherever this layer refuses: a caller who also misspelled the metric is
+    told about the metric before the empty sequence or ``p``.
+
+    :param kwargs: Descriptor keyword options, every key present with
+        ``None`` for an option not given; ``inverse_covariance`` is replaced
+        when it is asymmetric.
+    :returns: ``(options, asymmetry)``, where ``asymmetry`` is the warning to
+        give once the comparison is built, or ``False``. Warning before C++ has
+        accepted the options would put an advisory ahead of a real refusal,
+        and under ``-W error`` replace it.
+    :raises ValueError: If a sequence option was given as an empty sequence.
+    :raises TypeError: If ``p`` is given with a metric that does not take it.
+    :raises RuntimeError: If C++ refuses an option value outright.
+    """
+    opts, empty = _descriptor_options_and_empties(kwargs)
+    if empty:
+        _distance.validate_descriptor_options(opts)
+        raise _empty_option_error(empty[0])
+    if kwargs.get('p') is not None:
+        _distance.validate_descriptor_options(opts)
+        refuse_inapplicable_p(kwargs)
+    asymmetry = symmetrize_inverse_covariance(kwargs, emit=False)
+    if asymmetry:
+        # Rebuilt only on the path that substituted the matrix.
+        opts, _ = _descriptor_options_and_empties(kwargs)
+    return opts, asymmetry
+
+
 def _normalize_descriptor(items, kwargs):
     """Drop molecules missing a descriptor value under the complete-case policy."""
     # Only ``None`` is unspecified, as in ``_default_selector``. Folding any
@@ -1108,7 +1124,7 @@ def _normalize_descriptor(items, kwargs):
         return items, []
 
     excluded = sorted(
-        int(index) for index in _oecluster.descriptor_excluded_indices(
+        int(index) for index in _distance.descriptor_excluded_indices(
             items, descriptor_options(kwargs)))
     if not excluded:
         return items, []
@@ -1186,7 +1202,7 @@ def _validate_descriptor(similarity, kwargs):
     # complete-case row check, the refusal when every selected column is
     # dropped. None of it can be decided here.
     opts, empty = _descriptor_options_and_empties(kwargs)
-    _oecluster.validate_descriptor_options(opts)
+    _distance.validate_descriptor_options(opts)
 
     # After the C++ verdicts, so a caller who also misspelled the metric is
     # told about the metric; before the emptiness refusal, which keeps the
@@ -1257,7 +1273,7 @@ def _expand_conformers_requested(kwargs):
     Read the ``expand_conformers`` flag, refusing a value that is not boolean.
 
     ``numpy.bool_`` counts as boolean here, matching
-    :func:`oecluster._gate.require_metric`. The three C++ options do not accept
+    :func:`vallis.chem.distance._facts.require_metric`. The three C++ options do not accept
     it, because their SWIG setters take a plain ``bool``.
 
     :param kwargs: Comparison keyword options, read but never consumed.
@@ -1279,46 +1295,6 @@ def _expand_conformers_requested(kwargs):
     return bool(expand)
 
 
-def _item_type_name(item):
-    """
-    Name a refused item's type as the native refusals do.
-
-    As in ``_oecluster_item_type_name`` in swig/oecluster.i, the name is
-    ``<unnamed type>`` when reading ``__name__`` raises an ``Exception`` or
-    gives something other than a string. Any other ``BaseException``, such as
-    ``KeyboardInterrupt`` or ``SystemExit``, propagates unchanged. A ``str``
-    subclass contributes its contents rather than its own ``__str__`` or
-    ``__format__``.
-
-    :param item: The refused item.
-    :returns: The type name, as a plain ``str``.
-    """
-    name: object = None
-    try:
-        name = type(item).__name__
-    except Exception:  # noqa: BLE001, S110 - a failing name still owes the refusal
-        pass
-    if not isinstance(name, str):
-        return "<unnamed type>"
-    return str.__str__(name)
-
-
-def _molecule_item_error(index, item, tail):
-    """
-    Build the ``TypeError`` a native molecule list conversion raises for a
-    refused item, marked as a conversion's own.
-
-    :param index: The item's position in the list.
-    :param item: The refused item.
-    :param tail: Why it was refused, such as ``", not an OEMol"``.
-    :returns: The marked ``TypeError``, for the caller to raise.
-    """
-    error = TypeError(
-        f"molecule list item {index} is a {_item_type_name(item)}{tail}")
-    setattr(error, _ITEM_INDEX_ATTRIBUTE, index)
-    return error
-
-
 def _require_oemol_items(items):
     """
     Refuse an item the strict ``OEMol`` list conversion would refuse, in its
@@ -1327,47 +1303,21 @@ def _require_oemol_items(items):
     Conformer expansion calls ``NumConfs`` and ``GetTitle`` on each item
     before the comparison is built, so an item that only claims to be a
     molecule would otherwise reach OEChem's own binding, with an error naming
-    a method rather than the item. The check is the conversion's own cast
-    check, without the copy the conversion makes of each molecule. Where
-    nothing is expanded, the native conversion refuses the item itself.
+    a method rather than the item. The check is the conversion's own, run
+    without the copy the conversion makes of each molecule. Where nothing is
+    expanded, the native conversion refuses the item itself.
 
     The check verifies the object one read of ``this`` gives. An item whose
     ``this`` changes from read to read can still show OEChem's own methods a
     different object afterwards; the native conversion, which pins the
-    reference it verified, is what keeps such an item out of oecluster's
-    native code.
+    reference it verified, is what keeps such an item out of the native code.
 
     :param items: The items given to the RMSD comparison.
     :raises TypeError: For the first item that is not an ``OEMol``, whose
         ``this`` is not an ``OEMol``'s, or that wraps no molecule, as an
         ``OEMol`` made by ``__new__`` without ``__init__`` does.
-    :raises RuntimeError: For an item whose SWIG type is in no SWIG runtime
-        oecluster can read.
     """
-    from openeye import oechem
-
-    for index, item in enumerate(items):
-        if not isinstance(item, oechem.OEMol):
-            raise _molecule_item_error(index, item, ", not an OEMol")
-        # Any exception but AttributeError from reading ``this`` propagates,
-        # as the native conversion propagates it; an AttributeError means the
-        # item wraps nothing, which the check answers as 2.
-        verdict = _oecluster._swig_cast_verdict(
-            item, "_p_OEChem__OEMCMolBase")
-        if verdict == 1:
-            continue
-        if verdict == 0:
-            raise _molecule_item_error(index, item, ", not an OEMol")
-        if verdict == 2:
-            raise _molecule_item_error(index, item, " that wraps no molecule")
-        # 3: mirrors the native refusal, which carries no item index.
-        loaded = ", ".join(sorted(
-            name for name in sys.modules
-            if isinstance(name, str) and name.startswith("swig_runtime_data"))
-        ) or "none"
-        raise RuntimeError(
-            f"molecule list item is a {_item_type_name(item)} whose SWIG type "
-            f"is in no SWIG runtime oecluster can read (loaded: {loaded})")
+    _distance._check_oemol_items(list(items))
 
 
 def _normalize_rmsd(items, kwargs):
@@ -1418,7 +1368,7 @@ def _validate_rmsd(similarity, kwargs):
     """Reject RMSD arguments before any molecule is read.
 
     Registered as the comparison's validator so it runs ahead of
-    ``_normalize_rmsd`` and, in :func:`oecluster.cdist`, ahead of the cutoff
+    ``_normalize_rmsd`` and, in :func:`cdist`, ahead of the cutoff
     and arrived-empty guards. Without it,
     ``cdist(a, b, "rmsd", similarity=True, cutoff=0.5)`` would report the
     cutoff and name a remedy that cannot work, instead of naming the argument
@@ -1468,14 +1418,14 @@ _MCS_KEYS = ('search_mode', 'match_level', 'max_matches')
 # The scoped C++ enums flatten to module-level names in the generated wrapper,
 # the way SuperposeMethod does above.
 _MCS_SEARCH_MODES = {
-    'approximate': _oecluster.MCSSearchMode_Approximate,
-    'exhaustive': _oecluster.MCSSearchMode_Exhaustive,
+    'approximate': _distance.MCSSearchMode_APPROXIMATE,
+    'exhaustive': _distance.MCSSearchMode_EXHAUSTIVE,
 }
 
 _MCS_MATCH_LEVELS = {
-    'default': _oecluster.MCSMatchLevel_Default,
-    'exact': _oecluster.MCSMatchLevel_Exact,
-    'loose': _oecluster.MCSMatchLevel_Loose,
+    'default': _distance.MCSMatchLevel_DEFAULT,
+    'exact': _distance.MCSMatchLevel_EXACT,
+    'loose': _distance.MCSMatchLevel_LOOSE,
 }
 
 
@@ -1529,7 +1479,7 @@ def mcs_options(kwargs):
 def _validate_mcs(similarity, kwargs):
     """Reject MCS arguments before any molecule is read.
 
-    Registered as the comparison's validator so that, in :func:`oecluster.cdist`,
+    Registered as the comparison's validator so that, in :func:`cdist`,
     an unknown keyword or an unusable ``search_mode`` is reported ahead of the
     cutoff and arrived-empty guards, which would otherwise name a remedy that
     cannot fix it.
@@ -1574,18 +1524,11 @@ def _build_mcs(items, similarity, kwargs, symmetric):
     return _MCSComparison(items, opts), "mcs"
 
 
+# Registered in the order supported_comparisons lists them.
 register_comparison("fingerprint", _build_fingerprint)
-register_comparison("rocs", _build_rocs)
-register_comparison(
-    "superpose",
-    lambda items, similarity, kwargs, symmetric: _build_superpose(
-        items, similarity, kwargs, symmetric, default_method=None))
-register_comparison(
-    "sitehopper",
-    lambda items, similarity, kwargs, symmetric: _build_superpose(
-        items, similarity, kwargs, symmetric, default_method="sitehopper"))
 register_comparison("descriptor", _build_descriptor, _normalize_descriptor,
                     _validate_descriptor)
+register_comparison("rocs", _build_rocs)
 register_comparison("rmsd", _build_rmsd, _normalize_rmsd, _validate_rmsd)
 # No normalizer: MCS is topological, so multi-conformer input passes through
 # untouched and 3D coordinates are irrelevant.

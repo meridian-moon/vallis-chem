@@ -1,4 +1,4 @@
-"""Shared fixtures and configuration for oecluster Python tests."""
+"""Shared fixtures for the vallis.chem.distance tests."""
 
 import pytest
 

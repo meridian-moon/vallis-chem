@@ -463,9 +463,13 @@ namespace chem {
 namespace distance {
 namespace detail {
 // Forwards a preallocated numpy array's data address, passed as an integer,
-// to cdist. The Python caller owns the dtype, shape and lifetime checks.
+// to cdist. The Python caller owns the dtype, shape and lifetime checks; a
+// null address is refused here, because cdist writes through it unchecked.
 void cdist_into_address(Comparison& comparison, std::size_t n_a, std::size_t address,
                         const CDistOptions& options) {
+    if (address == 0) {
+        throw std::invalid_argument("cdist output address is null");
+    }
     cdist(comparison, n_a, reinterpret_cast<double*>(address), options);
 }
 }  // namespace detail
@@ -493,6 +497,41 @@ PyObject* vallis_distance_caller_pool_mode() {
         Py_RETURN_NONE;
     }
     return PyLong_FromUnsignedLong(*mode);
+}
+%}
+
+// For the RMSD conformer expansion, which reads each item before the strict
+// OEMol list conversion of the comparison's constructor runs.
+%rename(_check_oemol_items) vallis_distance_check_oemol_items;
+%feature("docstring") vallis_distance_check_oemol_items
+"Refuse, as the strict OEMol list conversion would, the first item of a list
+that is not an OEMol, whose 'this' is not an OEMol's, or that wraps no
+molecule, without copying any molecule.";
+%inline %{
+PyObject* vallis_distance_check_oemol_items(PyObject* items) {
+    if (!PyList_Check(items)) {
+        PyErr_SetString(PyExc_TypeError, "Expected a list of OEMol objects");
+        return NULL;
+    }
+    // A tuple copy, as in the conversion: an item's checks can run Python
+    // code that resizes the list.
+    PyObject* held = PyList_AsTuple(items);
+    if (!held) {
+        return NULL;
+    }
+    const Py_ssize_t size = PyTuple_Size(held);
+    for (Py_ssize_t i = 0; i < size; ++i) {
+        PyObject* this_ref = NULL;
+        void* ptr = _vallis_molecule_item(PyTuple_GetItem(held, i), i, _vallis_is_oemol,
+                                          _vallis_oe_oemcmolbase_swig_names, "OEMol", &this_ref);
+        Py_XDECREF(this_ref);
+        if (!ptr) {
+            Py_DECREF(held);
+            return NULL;
+        }
+    }
+    Py_DECREF(held);
+    Py_RETURN_NONE;
 }
 %}
 
@@ -624,24 +663,6 @@ _ROCS_SCORE_TYPES = {
     "shape": ROCSScoreType_SHAPE,
     "color": ROCSScoreType_COLOR,
 }
-_MCS_SEARCH_MODES = {
-    "approximate": MCSSearchMode_APPROXIMATE,
-    "exhaustive": MCSSearchMode_EXHAUSTIVE,
-}
-_MCS_MATCH_LEVELS = {
-    "default": MCSMatchLevel_DEFAULT,
-    "exact": MCSMatchLevel_EXACT,
-    "loose": MCSMatchLevel_LOOSE,
-}
-
-# circular, tree and path read their width and range from the openeye_*
-# fields, whose -1 default is OpenEye's own default for the type.
-_OPENEYE_PARAMETERIZED = ("circular", "tree", "path")
-_OPENEYE_ROUTED = {
-    "num_bits": "openeye_num_bits",
-    "min_distance": "openeye_min_distance",
-    "max_distance": "openeye_max_distance",
-}
 
 
 def _options_or_keywords(name, options, keywords, build):
@@ -650,7 +671,8 @@ def _options_or_keywords(name, options, keywords, build):
     :param name: The comparison class name, for the error message.
     :param options: The positional options struct, or None.
     :param keywords: The keyword options, None meaning "not given".
-    :param build: Callable building the struct from ``keywords``.
+    :param build: Callable building the struct from ``keywords``, called only
+        when ``options`` is None.
     :returns: The options struct.
     :raises TypeError: If both an options struct and keyword options are given.
     """
@@ -683,61 +705,12 @@ def _selector(value, table, name):
         raise ValueError(f"Unknown {name}: {value}") from None
 
 
-def _fingerprint_options(keywords):
-    options = FingerprintOptions()
-    fp_type = keywords.get("fp_type")
-    routed = isinstance(fp_type, str) and fp_type.lower() in _OPENEYE_PARAMETERIZED
-    for key, value in keywords.items():
-        if value is None:
-            continue
-        if routed and key in _OPENEYE_ROUTED:
-            # -1 in an openeye_* field means OpenEye's default, so a negative
-            # value is refused, as the unsigned shared field would refuse it.
-            if isinstance(value, int) and value < 0:
-                raise OverflowError(f"{key} must be a non-negative integer; got {value}")
-            setattr(options, _OPENEYE_ROUTED[key], value)
-        else:
-            setattr(options, key, value)
-    return options
-
-
-def _descriptor_options(keywords):
-    options = DescriptorOptions()
-    inverse_covariance = keywords.pop("inverse_covariance", None)
-    _set_given(options, keywords)
-    if inverse_covariance is not None:
-        # A k x k matrix is accepted as well as its row-major flattening.
-        import numpy as np
-
-        options.inverse_covariance = (
-            np.asarray(inverse_covariance, dtype=np.float64).ravel().tolist())
-    return options
-
-
 def _rocs_options(keywords):
     options = ROCSOptions()
     score_type = keywords.pop("score_type", None)
     _set_given(options, keywords)
     if score_type is not None:
         options.score_type = _selector(score_type, _ROCS_SCORE_TYPES, "ROCS score type")
-    return options
-
-
-def _rmsd_options(keywords):
-    options = RMSDOptions()
-    _set_given(options, keywords)
-    return options
-
-
-def _mcs_options(keywords):
-    options = MCSOptions()
-    search_mode = keywords.pop("search_mode", None)
-    match_level = keywords.pop("match_level", None)
-    _set_given(options, keywords)
-    if search_mode is not None:
-        options.search_mode = _selector(search_mode, _MCS_SEARCH_MODES, "MCS search mode")
-    if match_level is not None:
-        options.match_level = _selector(match_level, _MCS_MATCH_LEVELS, "MCS match level")
     return options
 %}
 
@@ -770,18 +743,34 @@ def __init__(self, mols, options=None, *, fp_type=None, storage=None, metric=Non
     :param tversky_alpha: Tversky reference weight. Defaults to 0.5.
     :param tversky_beta: Tversky fit weight. Defaults to 0.5.
     :param similarity: Return similarity instead of distance.
-    :raises TypeError: If both ``options`` and keyword options are given.
+    :raises TypeError: If both ``options`` and keyword options are given, or
+        a named option does not apply to the selected family, storage or
+        metric. That check runs after the C++ constructor has accepted the
+        options, so its refusals come first.
     """
-    options = _options_or_keywords("FingerprintComparison", options, {
+    keywords = {
         "fp_type": fp_type, "storage": storage, "metric": metric, "num_bits": num_bits,
         "radius": radius, "min_distance": min_distance, "max_distance": max_distance,
         "torsion_atom_count": torsion_atom_count, "use_chirality": use_chirality,
         "atom_type": atom_type, "bond_type": bond_type, "p": p,
         "tversky_alpha": tversky_alpha, "tversky_beta": tversky_beta,
-        "similarity": similarity,
-    }, _fingerprint_options)
+    }
+    if options is not None:
+        _options_or_keywords("FingerprintComparison", options,
+                             dict(keywords, similarity=similarity), None)
+        _distance_ext.FingerprintComparison_swiginit(
+            self, _distance_ext.new_FingerprintComparison(mols, options))
+        return
+    from vallis.chem.distance import _comparisons
+
+    # Built as pdist builds it, so this path cannot become the way around the
+    # rules for options the configuration ignores. symmetric=False: an
+    # asymmetric Tversky is a valid comparison, refused only by pdist.
+    options, named = _comparisons.fingerprint_options(
+        False if similarity is None else similarity, keywords)
     _distance_ext.FingerprintComparison_swiginit(
         self, _distance_ext.new_FingerprintComparison(mols, options))
+    _comparisons.check_fingerprint_options(named, options, symmetric=False)
 %}
 }
 
@@ -801,16 +790,32 @@ def __init__(self, mols, options=None, *, sources=None, columns=None, groups=Non
     :param inverse_covariance: Inverse covariance for "mahalanobis", as a
         k x k matrix or its row-major flattening.
     :param missing: "complete_case" (default), "propagate" or "ignore".
-    :param p: Minkowski order.
-    :raises TypeError: If both ``options`` and keyword options are given.
+    :param p: Minkowski order, accepted only with metric="minkowski".
+    :raises TypeError: If both ``options`` and keyword options are given, or
+        ``p`` is given with a metric that does not take it.
+    :raises ValueError: If a sequence option is given as an empty sequence,
+        which C++ cannot tell apart from an omitted option.
+    :warns UserWarning: If ``inverse_covariance`` is asymmetric beyond
+        round-off; the metric scores ``(A + A.T) / 2``, which is used instead.
     """
-    options = _options_or_keywords("DescriptorComparison", options, {
+    keywords = {
         "sources": sources, "columns": columns, "groups": groups, "metric": metric,
         "variances": variances, "inverse_covariance": inverse_covariance,
         "missing": missing, "p": p,
-    }, _descriptor_options)
+    }
+    asymmetry = False
+    if options is not None:
+        _options_or_keywords("DescriptorComparison", options, keywords, None)
+    else:
+        from vallis.chem.distance import _comparisons
+
+        options, asymmetry = _comparisons.descriptor_constructor_options(keywords)
     _distance_ext.DescriptorComparison_swiginit(
         self, _distance_ext.new_DescriptorComparison(mols, options))
+    if asymmetry:
+        import warnings
+
+        warnings.warn(asymmetry, UserWarning, stacklevel=2)
 %}
 }
 
@@ -847,9 +852,11 @@ def __init__(self, mols, options=None, *, overlay=None, automorph=None, heavy_on
     :param heavy_only: Ignore hydrogens. Defaults to True.
     :raises TypeError: If both ``options`` and keyword options are given.
     """
+    from vallis.chem.distance import _comparisons
+
     options = _options_or_keywords("RMSDComparison", options, {
         "overlay": overlay, "automorph": automorph, "heavy_only": heavy_only,
-    }, _rmsd_options)
+    }, _comparisons.rmsd_options)
     _distance_ext.RMSDComparison_swiginit(self, _distance_ext.new_RMSDComparison(mols, options))
 %}
 }
@@ -869,10 +876,20 @@ def __init__(self, mols, options=None, *, search_mode=None, match_level=None,
     :param similarity: Return the bond Tanimoto rather than one minus it.
     :raises TypeError: If both ``options`` and keyword options are given.
     """
+    from vallis.chem.distance import _comparisons
+
+    def build(keywords):
+        built = _comparisons.mcs_options(keywords)
+        # mcs_options leaves similarity to its caller. Assigned raw, so the
+        # bool typemap refuses a string the caller meant as false.
+        if keywords["similarity"] is not None:
+            built.similarity = keywords["similarity"]
+        return built
+
     options = _options_or_keywords("MCSComparison", options, {
         "search_mode": search_mode, "match_level": match_level,
         "max_matches": max_matches, "similarity": similarity,
-    }, _mcs_options)
+    }, build)
     _distance_ext.MCSComparison_swiginit(self, _distance_ext.new_MCSComparison(mols, options))
 %}
 }
@@ -886,14 +903,17 @@ def __init__(self, storage, comparison_name, labels=None, params=None, facts=Non
         matrix shares.
     :param comparison_name: Name of the comparison that produced the values.
     :param labels: Item labels, as strings.
-    :param params: Comparison parameters, a dict that can be written as JSON.
+    :param params: Comparison parameters. Tuples and arrays become lists and
+        numpy scalars Python ones, as JSON stores them.
     :param facts: Capability facts; anything omitted stays "unknown".
+    :raises TypeError: If a params value cannot be written as JSON, naming
+        its key.
     """
-    from vallis.chem.distance import _facts
+    from vallis.chem.distance import _facts, _matrix
 
     _distance_ext.Matrix_swiginit(self, _distance_ext.new_Matrix(
         storage, comparison_name, [] if labels is None else list(labels),
-        _json.dumps({} if params is None else params), _facts.facts_to_native(facts)))
+        _json.dumps(_matrix.plain_params(params)), _facts.facts_to_native(facts)))
 
 @property
 def storage(self):
@@ -913,7 +933,11 @@ def comparison_name(self):
 
 @property
 def labels(self):
-    """Item labels; the same list on each read."""
+    """Item labels; the same list on each read.
+
+    A change made to the list in place is what :meth:`to_file` writes, and
+    :meth:`take` reads, but the C++ matrix keeps the labels it was built with.
+    """
     try:
         return self.__dict__["_labels_list"]
     except KeyError:
@@ -924,7 +948,11 @@ def labels(self):
 
 @property
 def params(self):
-    """Comparison parameters, read once from the stored JSON."""
+    """Comparison parameters, read once from the stored JSON; the same dict on each read.
+
+    A change made to the dict in place is what :meth:`to_file` writes, and
+    :meth:`take` copies, but the C++ matrix keeps the JSON it was built with.
+    """
     try:
         return self.__dict__["_params_dict"]
     except KeyError:
@@ -1027,6 +1055,87 @@ def from_condensed(cls, values, *, labels=None, comparison_name="precomputed", p
                                   params=params, check=check, probe_triples=probe_triples,
                                   seed=seed)
 
+@property
+def sparse(self):
+    """The distances as a SciPy COO matrix in square form.
+
+    For sparse storage it holds every stored entry, stored 0.0 values and
+    superseded duplicates of a pair included. For dense or memory-mapped
+    storage it holds the upper-triangle pairs whose value is not 0.0. SciPy
+    is imported on the first read.
+
+    :raises ImportError: If SciPy is not installed.
+    """
+    from vallis.chem.distance import _matrix
+
+    return _matrix.sparse(self)
+
+def squareform(self):
+    """Return the distances as a square array, with zeros on the diagonal.
+
+    Needs no SciPy. A matrix of no items gives a 0 x 0 array.
+
+    :returns: Float64 array of shape (n, n).
+    """
+    from vallis.chem.distance import _matrix
+
+    return _matrix.squareform(self)
+
+def take(self, indices, *, num_threads=0):
+    """Return a matrix over the items at ``indices``, in that order.
+
+    Dense and memory-mapped sources give a DenseStorage; a sparse source
+    stays sparse with the same cutoff. The comparison name, params, sliced
+    labels and facts are carried over. A permutation of every item keeps
+    every fact; a proper subset of a dense or memory-mapped source re-runs
+    the triangle probe when the source's had run, and a source stamped
+    "nan_present" is measured again on the subset (a NaN-free subset of an
+    ignore-scored descriptor matrix is "subset_scored", not "complete").
+
+    :param indices: Integer positions, distinct and in range, in any order.
+    :param num_threads: Worker threads for a dense or memory-mapped source
+        (0 for the hardware concurrency); a sparse source is copied in one
+        pass.
+    :returns: A new Matrix.
+    :raises TypeError: For a non-1-D or non-integer ``indices`` array, or a
+        non-integer ``num_threads``.
+    :raises ValueError: For empty, out-of-range or repeated positions, or a
+        negative ``num_threads``.
+    """
+    from vallis.chem.distance import _matrix
+
+    return _matrix.take(self, indices, num_threads)
+
+def to_file(self, path):
+    """Save the matrix to a compressed .npz file in oecluster's layout.
+
+    The labels and params written are :attr:`labels` and :attr:`params` as
+    they are now. Sparse storage is written as its entry list.
+
+    :param path: Output file path.
+    :raises TypeError: If a params value cannot be written as JSON.
+    :raises ValueError: If sparse storage holds an entry that could not be
+        loaded back from the file.
+    """
+    from vallis.chem.distance import _files
+
+    _files.matrix_to_file(self, path)
+
+@classmethod
+def from_file(cls, path):
+    """Load a symmetric matrix from a .npz file, one written by oecluster included.
+
+    A "complete" or "unknown" data_integrity stamp that the loaded values
+    contradict (any NaN or infinity) reads back as "nan_present".
+
+    :param path: Input file path.
+    :returns: A Matrix over a DenseStorage or SparseStorage.
+    :raises ValueError: If the file is a cross matrix or malformed.
+    """
+    from vallis.chem.distance import _files
+
+    return _files.matrix_from_file(cls, path)
+
 def __array__(self, dtype=None, copy=None):
     from vallis.chem.distance import _matrix
 
@@ -1051,14 +1160,17 @@ def __init__(self, matrix, comparison_name, labels_a=None, labels_b=None, params
     :param comparison_name: Name of the comparison that produced the values.
     :param labels_a: Labels of the rows (reference side), as strings.
     :param labels_b: Labels of the columns (fit side), as strings.
-    :param params: Comparison parameters, a dict that can be written as JSON.
+    :param params: Comparison parameters. Tuples and arrays become lists and
+        numpy scalars Python ones, as JSON stores them.
     :param facts: Capability facts; anything omitted stays "unknown".
+    :raises TypeError: If a params value cannot be written as JSON, naming
+        its key.
     :raises ValueError: If ``matrix`` is not two-dimensional, or a label list
         does not match its side.
     """
     import numpy as np
 
-    from vallis.chem.distance import _facts
+    from vallis.chem.distance import _facts, _matrix
 
     values = np.ascontiguousarray(matrix, dtype=np.float64)
     if values.ndim != 2:
@@ -1067,7 +1179,7 @@ def __init__(self, matrix, comparison_name, labels_a=None, labels_b=None, params
     _distance_ext.CrossMatrix_swiginit(self, _distance_ext.new_CrossMatrix(
         values.ctypes.data, rows, columns, comparison_name,
         [] if labels_a is None else list(labels_a), [] if labels_b is None else list(labels_b),
-        _json.dumps({} if params is None else params), _facts.facts_to_native(facts)))
+        _json.dumps(_matrix.plain_params(params)), _facts.facts_to_native(facts)))
 
 @property
 def matrix(self):
@@ -1165,6 +1277,34 @@ def probe_violations(self):
 def probe_sampled(self):
     """Distinct triples the probe tested."""
     return self.facts["probe_sampled"]
+
+def to_file(self, path):
+    """Save the matrix to a compressed .npz file in oecluster's layout.
+
+    The labels and params written are :attr:`labels_a`, :attr:`labels_b` and
+    :attr:`params` as they are now.
+
+    :param path: Output file path.
+    :raises TypeError: If a params value cannot be written as JSON.
+    """
+    from vallis.chem.distance import _files
+
+    _files.cross_to_file(self, path)
+
+@classmethod
+def from_file(cls, path):
+    """Load a cross matrix from a .npz file, one written by oecluster included.
+
+    A "complete" or "unknown" data_integrity stamp that the loaded values
+    contradict (any NaN or infinity) reads back as "nan_present".
+
+    :param path: Input file path.
+    :returns: A CrossMatrix.
+    :raises ValueError: If the file is not a cross matrix or is malformed.
+    """
+    from vallis.chem.distance import _files
+
+    return _files.cross_from_file(cls, path)
 
 def __array__(self, dtype=None, copy=None):
     from vallis.chem.distance import _matrix

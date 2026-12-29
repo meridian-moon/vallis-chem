@@ -125,6 +125,39 @@ def test_condensed_densifies_without_the_entry_list(case, monkeypatch):
         condensed[0] = 1.0  # still writable, as it was
 
 
+
+@pytest.mark.parametrize("case", sorted(_CASES))
+def test_sparse_export_keeps_every_entry_without_the_entry_list(
+        case, monkeypatch):
+    pytest.importorskip("scipy")
+    storage = _storage(*_CASES[case])
+    entries = storage._entries()
+    _refuse_entry_list(monkeypatch)
+    coo = _matrix(storage).sparse
+    assert coo.shape == (storage.num_samples(), storage.num_samples())
+    assert coo.row.tolist() == [entry[0] for entry in entries]
+    assert coo.col.tolist() == [entry[1] for entry in entries]
+    np.testing.assert_array_equal(
+        coo.data, np.array([entry[2] for entry in entries], dtype=np.float64))
+
+
+def test_to_file_writes_the_entries_without_the_entry_list(
+        tmp_path, monkeypatch):
+    storage = _storage(*_CASES["superseded"])
+    entries = storage._entries()
+    path = tmp_path / "sparse.npz"
+    _refuse_entry_list(monkeypatch)
+    _matrix(storage).to_file(str(path))
+    with np.load(str(path), allow_pickle=False) as data:
+        assert data["sparse_i"].dtype == np.int64
+        assert data["sparse_j"].dtype == np.int64
+        assert data["sparse_v"].dtype == np.float64
+        assert data["sparse_i"].tolist() == [entry[0] for entry in entries]
+        assert data["sparse_j"].tolist() == [entry[1] for entry in entries]
+        np.testing.assert_array_equal(
+            data["sparse_v"],
+            np.array([entry[2] for entry in entries], dtype=np.float64))
+
 def test_densifying_a_sparse_matrix_allocates_its_output_columns_and_a_chunk(
         monkeypatch):
     # The default chunk holds more entries than this test stores, so the

@@ -1,9 +1,8 @@
 """A bad element in a comparison's list is reported by its position.
 
 Fingerprint, Descriptor and RMSD each have one constructor whose defaulted
-options argument makes SWIG emit one- and two-argument forms, and Superpose
-has a constructor for each of two list types, so all four sit behind SWIG's
-overload dispatcher. A dispatcher that rejected a bad element raised its own
+options argument makes SWIG emit one- and two-argument forms, so all three
+sit behind SWIG's overload dispatcher. A dispatcher that rejected a bad element raised its own
 "new_<Class>" message, which names no element, and whether it did depended on
 where the bad element sat. ROCS and MCS are covered the same way in
 ``test_rocs_conformer_order.py``.
@@ -12,10 +11,11 @@ where the bad element sat. ROCS and MCS are covered the same way in
 set and the index within that set, for every comparison.
 """
 
-import oecluster
 import pytest
-from oecluster import _comparisons
-from oecluster import oecluster as native
+
+from vallis.chem import _distance as native
+from vallis.chem import distance
+from vallis.chem.distance import _comparisons
 
 oechem = pytest.importorskip("openeye.oechem")
 
@@ -34,8 +34,6 @@ _CLASSES = {
     "descriptor": ("DescriptorComparison", "DescriptorOptions",
                    oechem.OEMolBase, "OEMolBase"),
     "rmsd": ("RMSDComparison", "RMSDOptions", oechem.OEMol, "OEMol"),
-    "superpose": ("SuperposeComparison", "SuperposeOptions",
-                  oechem.OEMolBase, "OEMolBase"),
 }
 
 _ROUTES = ["class", "pdist", "cdist", "native"]
@@ -51,11 +49,11 @@ def _calls(comparison, route, items, good):
     """
     class_name, options_name, _, _ = _CLASSES[comparison]
     if route == "class":
-        return [lambda: getattr(oecluster, class_name)(items)], None
+        return [lambda: getattr(distance, class_name)(items)], None
     if route == "pdist":
-        return [lambda: oecluster.pdist(items, comparison)], None
+        return [lambda: distance.pdist(items, comparison)], None
     if route == "cdist":
-        return [lambda: oecluster.cdist(items, [good], comparison)], "items_a"
+        return [lambda: distance.cdist(items, [good], comparison)], "items_a"
     native_class = getattr(native, class_name)
     options = getattr(native, options_name)()
     return [lambda: native_class(items),
@@ -98,45 +96,6 @@ def test_a_non_molecule_is_reported_by_position(comparison, route, position):
     _assert_reported(calls, _expected(items, accepted, expected_name, list_name))
 
 
-def test_superpose_still_takes_both_list_types():
-    """The molecule typecheck accepts any list, so only the order in which
-    the dispatcher examines the two typechecks keeps a design-unit list on
-    the design-unit constructor. Had the molecule one come first, this list
-    would be refused as "not an OEMolBase"."""
-    mols = [_parsed(oechem.OEGraphMol, "c1ccccc1"),
-            _parsed(oechem.OEGraphMol, "Cc1ccccc1")]
-    units = [oechem.OEDesignUnit(), oechem.OEDesignUnit()]
-    for items in (mols, units):
-        assert oecluster.SuperposeComparison(items).Size() == 2
-        assert native.SuperposeComparison(items).Size() == 2
-        assert native.SuperposeComparison(
-            items, native.SuperposeOptions()).Size() == 2
-
-
-def test_superpose_accepts_an_empty_list():
-    """Superpose accepts an empty list, as Fingerprint and an unfitted Descriptor do."""
-    assert native.SuperposeComparison([]).Size() == 0
-    assert native.SuperposeComparison([], native.SuperposeOptions()).Size() == 0
-
-
-@pytest.mark.parametrize("route", _ROUTES)
-def test_superpose_reports_a_mixed_list_at_index_one(route):
-    """A list's first element picks the constructor, and the conversion then
-    names the first element that does not belong."""
-    mol = _parsed(oechem.OEGraphMol, "c1ccccc1")
-    unit = oechem.OEDesignUnit()
-
-    calls, list_name = _calls("superpose", route, [mol, unit], mol)
-    _assert_reported(
-        calls, f"{list_name or 'molecule list'} item 1 is a OEDesignUnit, "
-               "not an OEMolBase")
-
-    calls, list_name = _calls("superpose", route, [unit, "x"], unit)
-    _assert_reported(
-        calls, f"{list_name or 'design unit list'} item 1 is a str, "
-               "not an OEDesignUnit")
-
-
 class _PoseLike:
     """Answers ``NumConfs`` like a two-conformer molecule but is not one."""
 
@@ -153,9 +112,9 @@ def test_rmsd_checks_each_item_before_expanding_conformers(index):
     items = [mol, mol]
     items[index] = _PoseLike()
     expected = f"item {index} is a _PoseLike, not an OEMol"
-    _assert_reported([lambda: oecluster.pdist(items, "rmsd")],
+    _assert_reported([lambda: distance.pdist(items, "rmsd")],
                      f"molecule list {expected}")
-    _assert_reported([lambda: oecluster.cdist([mol], items, "rmsd")],
+    _assert_reported([lambda: distance.cdist([mol], items, "rmsd")],
                      f"items_b {expected}")
 
 
@@ -190,14 +149,12 @@ _CDIST_COMPARISONS = pytest.mark.parametrize(
     "comparison, kwargs, expected_name, while_normalizing", [
         ("fingerprint", {}, "OEMolBase", False),
         ("rocs", {}, "OEMolBase", False),
-        ("superpose", {}, "OEMolBase", False),
-        ("sitehopper", {}, "OEMolBase", False),
         ("descriptor", {}, "OEMolBase", True),
         ("descriptor", {"missing": "propagate"}, "OEMolBase", False),
         ("rmsd", {}, "OEMol", True),
         ("rmsd", {"expand_conformers": False}, "OEMol", False),
         ("mcs", {}, "OEMolBase", False),
-    ], ids=["fingerprint", "rocs", "superpose", "sitehopper", "descriptor",
+    ], ids=["fingerprint", "rocs", "descriptor",
             "descriptor-propagate", "rmsd", "rmsd-unexpanded", "mcs"])
 
 # Set sizes, where the bad element sits, and its index in ``items_a +
@@ -222,7 +179,7 @@ def test_cdist_names_the_set_and_the_index_within_it(
     items_b = [mol] * size_b
     (items_a if set_name == "items_a" else items_b)[index] = 1
     with pytest.raises(TypeError) as caught:
-        oecluster.cdist(items_a, items_b, comparison, **kwargs)
+        distance.cdist(items_a, items_b, comparison, **kwargs)
     assert str(caught.value) == (
         f"{set_name} item {index} is a int, not an {expected_name}")
     # The report it replaced stays attached as the cause, with the index the
@@ -232,18 +189,10 @@ def test_cdist_names_the_set_and_the_index_within_it(
         f"molecule list item {raw_index} is a int, not an {expected_name}")
 
 
-def test_cdist_names_a_design_unit_set():
-    unit = oechem.OEDesignUnit()
-    with pytest.raises(TypeError) as caught:
-        oecluster.cdist([unit, unit, unit], [unit, unit, 1, unit, unit, unit],
-                        "superpose")
-    assert str(caught.value) == "items_b item 2 is a int, not an OEDesignUnit"
-
-
 def test_cdist_passes_any_other_type_error_through_untouched():
     mol = _parsed(oechem.OEMol, "c1ccccc1")
     with pytest.raises(TypeError) as caught:
-        oecluster.cdist([mol], [mol], "rocs", colour=1)
+        distance.cdist([mol], [mol], "rocs", colour=1)
     assert str(caught.value) == "Unknown kwargs for rocs comparison: ['colour']"
     assert caught.value.__cause__ is None
 
@@ -255,7 +204,7 @@ class _ForgedRefusal:
     def __init__(self):
         self.raised = []
 
-    @property
+    @property  # type: ignore[misc]
     def __class__(self):
         error = TypeError("molecule list item 1 is a sentinel, not an OEMolBase")
         self.raised.append(error)
@@ -272,9 +221,9 @@ def test_an_element_s_own_type_error_is_never_renamed(comparison, route):
     bad = _ForgedRefusal()
     with pytest.raises(TypeError) as caught:
         if route == "pdist":
-            oecluster.pdist([mol, bad], comparison)
+            distance.pdist([mol, bad], comparison)
         else:
-            oecluster.cdist([mol], [mol, bad], comparison)
+            distance.cdist([mol], [mol, bad], comparison)
     assert caught.value is bad.raised[-1]
     assert caught.value.__cause__ is None
 
@@ -302,10 +251,10 @@ def test_rmsd_names_an_unnamed_type_as_the_conversion_does(meta, kwargs):
     mol = _parsed(oechem.OEMol, "c1ccccc1")
     odd = meta("Odd", (), {})()
     expected = "item 1 is a <unnamed type>, not an OEMol"
-    _assert_reported([lambda: oecluster.pdist([mol, odd], "rmsd", **kwargs)],
+    _assert_reported([lambda: distance.pdist([mol, odd], "rmsd", **kwargs)],
                      f"molecule list {expected}")
     _assert_reported(
-        [lambda: oecluster.cdist([mol], [mol, odd], "rmsd", **kwargs)],
+        [lambda: distance.cdist([mol], [mol, odd], "rmsd", **kwargs)],
         f"items_b {expected}")
 
 
@@ -355,17 +304,15 @@ def test_rmsd_lets_an_exit_request_through_the_type_name(kwargs):
     mol = _parsed(oechem.OEMol, "c1ccccc1")
     odd = _exiting_item()
     _assert_exit_propagates(
-        [lambda: oecluster.pdist([mol, odd], "rmsd", **kwargs),
-         lambda: oecluster.cdist([mol], [mol, odd], "rmsd", **kwargs)], odd)
+        [lambda: distance.pdist([mol, odd], "rmsd", **kwargs),
+         lambda: distance.cdist([mol], [mol, odd], "rmsd", **kwargs)], odd)
 
 
 # The comparison, the noun its refusal names the list by and the type it
-# expects. Superpose is given design units, so the design-unit conversion is
-# the one refusing.
+# expects.
 _RAW_CONVERSIONS = {
     "rmsd": ("molecule", "OEMol"),
     "fingerprint": ("molecule", "OEMolBase"),
-    "superpose": ("design unit", "OEDesignUnit"),
 }
 
 
@@ -375,8 +322,7 @@ def test_a_raw_conversion_applies_the_one_type_name_rule(comparison):
     ``Exception`` or is no string gives ``<unnamed type>``, and one that
     raises an exit request lets it through."""
     noun, expected_name = _RAW_CONVERSIONS[comparison]
-    good = (oechem.OEDesignUnit() if comparison == "superpose"
-            else _parsed(oechem.OEMol, "c1ccccc1"))
+    good = _parsed(oechem.OEMol, "c1ccccc1")
     for meta in (_NamelessMeta, _MisnamedMeta):
         calls, _ = _calls(comparison, "native", [good, meta("Odd", (), {})()],
                           good)

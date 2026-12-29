@@ -5,22 +5,24 @@ import pytest
 
 
 def test_import():
-    import oecluster
-    assert hasattr(oecluster, '__version__')
-    assert hasattr(oecluster, 'pdist')
+    import vallis.chem
+    from vallis.chem import distance
+    assert hasattr(vallis.chem, '__version__')
+    assert hasattr(distance, 'pdist')
 
 def test_dense_storage_roundtrip():
-    from oecluster import DenseStorage
+    from vallis.chem.distance import DenseStorage
     s = DenseStorage(4)
-    s.Set(0, 1, 0.5)
-    assert s.Get(0, 1) == pytest.approx(0.5)
-    assert s.NumSamples() == 4
-    assert s.NumPairs() == 6
+    s.set(0, 1, 0.5)
+    assert s.get(0, 1) == pytest.approx(0.5)
+    assert s.num_samples() == 4
+    assert s.num_pairs() == 6
 
 def test_pdist_fingerprint():
     """Test pdist with default Morgan fingerprint comparison on simple molecules."""
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     smiles = ["c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC", "c1ccncc1"]
     mols = []
@@ -29,7 +31,7 @@ def test_pdist_fingerprint():
         oechem.OESmilesToMol(mol, smi)
         mols.append(mol)
 
-    dist = oecluster.pdist(mols, "fingerprint")
+    dist = distance.pdist(mols, "fingerprint")
     assert dist.num_samples == 4
     assert len(dist) == 6  # 4*3/2
     assert dist.comparison_name == "fingerprint"
@@ -50,8 +52,9 @@ def test_pdist_fingerprint():
 
 def test_pdist_fingerprint_atom_pair():
     """Test pdist with OEFP Atom Pair fingerprints."""
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     smiles = ["c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC"]
     mols = []
@@ -60,7 +63,7 @@ def test_pdist_fingerprint_atom_pair():
         oechem.OESmilesToMol(mol, smi)
         mols.append(mol)
 
-    dist = oecluster.pdist(mols, "fingerprint", fp_type="atom_pair")
+    dist = distance.pdist(mols, "fingerprint", fp_type="atom_pair")
     arr = np.asarray(dist)
     assert dist.num_samples == 3
     assert arr.shape == (3,)
@@ -69,8 +72,9 @@ def test_pdist_fingerprint_atom_pair():
 
 def test_pdist_fingerprint_metric_kwarg():
     """Test pdist selects the OEFP scalar metric with the metric kwarg."""
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     smiles = ["c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC"]
     mols = []
@@ -79,7 +83,7 @@ def test_pdist_fingerprint_metric_kwarg():
         oechem.OESmilesToMol(mol, smi)
         mols.append(mol)
 
-    dist = oecluster.pdist(mols, "fingerprint", metric="dice")
+    dist = distance.pdist(mols, "fingerprint", metric="dice")
     arr = np.asarray(dist)
     assert dist.num_samples == 3
     assert arr.shape == (3,)
@@ -88,15 +92,16 @@ def test_pdist_fingerprint_metric_kwarg():
 
 def test_pdist_fingerprint_lingo_raises():
     """lingo is variable-width, so it cannot enter a fixed-width batch."""
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     mols = [oechem.OEGraphMol(), oechem.OEGraphMol()]
     oechem.OESmilesToMol(mols[0], "C")
     oechem.OESmilesToMol(mols[1], "CC")
 
     with pytest.raises(RuntimeError, match="not a fixed-width bit vector"):
-        oecluster.pdist(mols, "fingerprint", fp_type="lingo")
+        distance.pdist(mols, "fingerprint", fp_type="lingo")
 
 
 _OPENEYE_FP_TYPES = {
@@ -152,48 +157,51 @@ def _oe_defaults(type_name):
 
 @pytest.mark.parametrize("family", sorted(_OPENEYE_FP_TYPES))
 def test_pdist_openeye_fingerprint_matches_oetanimoto(family):
-    import oecluster
     from openeye import oegraphsim
+
+    from vallis.chem import distance
 
     mols = _oe_mols(_SMALL_SMILES)
     fptype = getattr(oegraphsim, _OPENEYE_FP_TYPES[family])
     expected = _oe_distances(
         mols, lambda fp, mol: oegraphsim.OEMakeFP(fp, mol, fptype))
 
-    distance = np.asarray(oecluster.pdist(mols, "fingerprint", fp_type=family))
-    similarity = np.asarray(oecluster.pdist(
+    distances = np.asarray(distance.pdist(mols, "fingerprint", fp_type=family))
+    similarity = np.asarray(distance.pdist(
         mols, "fingerprint", fp_type=family, similarity=True))
     # OETanimoto returns a float, hence the 1e-7 tolerance.
-    np.testing.assert_allclose(distance, expected, rtol=0, atol=1e-7)
+    np.testing.assert_allclose(distances, expected, rtol=0, atol=1e-7)
     np.testing.assert_allclose(similarity, 1.0 - expected, rtol=0, atol=1e-7)
 
 
-def test_pdist_named_numbits_sets_the_circular_width():
-    import oecluster
+def test_pdist_named_num_bits_sets_the_circular_width():
     from openeye import oegraphsim
+
+    from vallis.chem import distance
 
     p = _oe_defaults("OEFPType_Circular")
     mols = _oe_mols(_DRUG_SMILES)
 
-    def oe_distances(numbits):
+    def oe_distances(num_bits):
         return _oe_distances(mols, lambda fp, mol: oegraphsim.OEMakeCircularFP(
-            fp, mol, numbits, p.GetMinDistance(), p.GetMaxDistance(),
+            fp, mol, num_bits, p.GetMinDistance(), p.GetMaxDistance(),
             p.GetAtomTypes(), p.GetBondTypes()))
 
     narrow = oe_distances(16)
     # Without this the test could not fail: if 16 bits and the default width
-    # gave the same distances, a numbits that never reached OEGraphSim would
+    # gave the same distances, a num_bits that never reached OEGraphSim would
     # pass the assertion below.
     assert not np.allclose(narrow, oe_distances(p.GetNumBits()), rtol=0, atol=1e-7)
 
-    got = np.asarray(oecluster.pdist(
-        mols, "fingerprint", fp_type="circular", numbits=16))
+    got = np.asarray(distance.pdist(
+        mols, "fingerprint", fp_type="circular", num_bits=16))
     np.testing.assert_allclose(got, narrow, rtol=0, atol=1e-7)
 
 
 def test_pdist_named_max_distance_sets_the_tree_range():
-    import oecluster
     from openeye import oegraphsim
+
+    from vallis.chem import distance
 
     p = _oe_defaults("OEFPType_Tree")
     mols = _oe_mols(_DRUG_SMILES)
@@ -206,14 +214,15 @@ def test_pdist_named_max_distance_sets_the_tree_range():
     short = oe_distances(1)
     assert not np.allclose(short, oe_distances(p.GetMaxDistance()), rtol=0, atol=1e-7)
 
-    got = np.asarray(oecluster.pdist(
+    got = np.asarray(distance.pdist(
         mols, "fingerprint", fp_type="tree", max_distance=1))
     np.testing.assert_allclose(got, short, rtol=0, atol=1e-7)
 
 
 def test_pdist_atom_type_reaches_the_circular_generator():
-    import oecluster
     from openeye import oegraphsim
+
+    from vallis.chem import distance
 
     p = _oe_defaults("OEFPType_Circular")
     mols = _oe_mols(_DRUG_SMILES)
@@ -226,41 +235,44 @@ def test_pdist_atom_type_reaches_the_circular_generator():
     coarse = oe_distances(oegraphsim.OEGetFPAtomType("AtmNum"))
     assert not np.allclose(coarse, oe_distances(p.GetAtomTypes()), rtol=0, atol=1e-7)
 
-    got = np.asarray(oecluster.pdist(
+    got = np.asarray(distance.pdist(
         mols, "fingerprint", fp_type="circular", atom_type="AtmNum"))
     np.testing.assert_allclose(got, coarse, rtol=0, atol=1e-7)
 
 
 def test_pdist_fingerprint_rejects_openeye_mask_kwargs():
     """OpenEye atom and bond mask kwargs are no longer part of the API."""
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     mols = [oechem.OEGraphMol(), oechem.OEGraphMol()]
     oechem.OESmilesToMol(mols[0], "C")
     oechem.OESmilesToMol(mols[1], "CC")
 
     with pytest.raises(TypeError, match="Unknown kwargs"):
-        oecluster.pdist(mols, "fingerprint", atom_type_mask=1)
+        distance.pdist(mols, "fingerprint", atom_type_mask=1)
 
 
 def test_pdist_fingerprint_rejects_similarity_func_kwarg():
     """The old similarity_func name is not part of the hard-break API."""
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     mols = [oechem.OEGraphMol(), oechem.OEGraphMol()]
     oechem.OESmilesToMol(mols[0], "C")
     oechem.OESmilesToMol(mols[1], "CC")
 
     with pytest.raises(TypeError, match="Unknown kwargs"):
-        oecluster.pdist(mols, "fingerprint", similarity_func="dice")
+        distance.pdist(mols, "fingerprint", similarity_func="dice")
 
 
 def test_pdist_with_cutoff():
     """Test pdist with cutoff produces sparse result."""
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     smiles = ["c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC"]
     mols = []
@@ -269,7 +281,7 @@ def test_pdist_with_cutoff():
         oechem.OESmilesToMol(mol, smi)
         mols.append(mol)
 
-    dist = oecluster.pdist(mols, "fingerprint", cutoff=0.5)
+    dist = distance.pdist(mols, "fingerprint", cutoff=0.5)
     assert dist.num_samples == 3
 
 
@@ -287,8 +299,9 @@ def test_pdist_similarity_with_cutoff_raises():
     ``fingerprint`` would leave every other similarity-capable comparison
     corrupting, and the 5.7.0 CHANGELOG entry claims exactly the opposite.
     """
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     mols = []
     for smi in ["c1ccccc1", "Cc1ccccc1"]:
@@ -300,7 +313,7 @@ def test_pdist_similarity_with_cutoff_raises():
         with pytest.raises(ValueError,
                            match="cutoff > 0 is not supported with "
                                  "similarity=True"):
-            oecluster.pdist(mols, name, similarity=True, cutoff=0.2)
+            distance.pdist(mols, name, similarity=True, cutoff=0.2)
 
 
 def test_pdist_and_cdist_share_the_cutoff_refusal_text():
@@ -311,8 +324,9 @@ def test_pdist_and_cdist_share_the_cutoff_refusal_text():
     would leave the two functions describing the same mistake differently,
     which is the inconsistency this task exists to remove.
     """
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     mols = []
     for smi in ["c1ccccc1", "Cc1ccccc1"]:
@@ -321,9 +335,9 @@ def test_pdist_and_cdist_share_the_cutoff_refusal_text():
         mols.append(mol)
 
     with pytest.raises(ValueError) as from_pdist:
-        oecluster.pdist(mols, "fingerprint", similarity=True, cutoff=0.2)
+        distance.pdist(mols, "fingerprint", similarity=True, cutoff=0.2)
     with pytest.raises(ValueError) as from_cdist:
-        oecluster.cdist(mols, mols, "fingerprint", similarity=True,
+        distance.cdist(mols, mols, "fingerprint", similarity=True,
                         cutoff=0.2)
 
     assert str(from_pdist.value) == str(from_cdist.value)
@@ -350,41 +364,38 @@ def test_pdist_prebuilt_similarity_with_cutoff_raises(factory):
     the MCS pair's 0.857 came back as 0.0. The progress callback proves the
     refusal lands before any pair is scored.
     """
-    import oecluster
-
+    from vallis.chem import distance
     mols = _benzene_toluene()
-    comparison = getattr(oecluster, factory)(mols, similarity=True)
+    comparison = getattr(distance, factory)(mols, similarity=True)
     calls = []
     with pytest.raises(ValueError,
                        match="cutoff > 0 is not supported for a prebuilt "
                              "comparison that reports similarities"):
-        oecluster.pdist(mols, comparison, cutoff=0.5,
+        distance.pdist(mols, comparison, cutoff=0.5,
                         progress=lambda done, total: calls.append(done))
     assert calls == []
 
 
 def test_pdist_prebuilt_distance_with_cutoff_is_sparse():
     """A prebuilt distance-oriented comparison keeps its sparse cutoff path."""
-    import oecluster
-
+    from vallis.chem import distance
     mols = _benzene_toluene()
-    comparison = oecluster.MCSComparison(mols, similarity=False)
-    result = oecluster.pdist(mols, comparison, cutoff=0.5)
+    comparison = distance.MCSComparison(mols, similarity=False)
+    result = distance.pdist(mols, comparison, cutoff=0.5)
 
-    assert isinstance(result.storage, oecluster.SparseStorage)
+    assert isinstance(result.storage, distance.SparseStorage)
     assert np.asarray(result.condensed) == pytest.approx([1.0 / 7.0])
 
 
 def test_pdist_prebuilt_similarity_without_sparse_storage_is_accepted(
         tmp_path):
     """No cutoff, or an mmap output that ignores it, leaves values intact."""
-    import oecluster
-
+    from vallis.chem import distance
     mols = _benzene_toluene()
-    comparison = oecluster.MCSComparison(mols, similarity=True)
+    comparison = distance.MCSComparison(mols, similarity=True)
 
-    dense = oecluster.pdist(mols, comparison)
-    mapped = oecluster.pdist(mols, comparison, cutoff=0.5,
+    dense = distance.pdist(mols, comparison)
+    mapped = distance.pdist(mols, comparison, cutoff=0.5,
                              output=str(tmp_path / "sim.mmap"))
 
     assert np.asarray(dense.condensed) == pytest.approx([6.0 / 7.0])
@@ -404,7 +415,7 @@ def _titled_mols(smiles_list):
 
 
 _THREE = ["c1ccccc1", "Cc1ccccc1", "CCO"]
-_FIVE = _THREE + ["CCC", "CCCC"]
+_FIVE = [*_THREE, "CCC", "CCCC"]
 
 
 def test_a_prebuilt_comparison_refuses_comparison_options():
@@ -413,39 +424,35 @@ def test_a_prebuilt_comparison_refuses_comparison_options():
     The prebuilt branch never read ``kwargs``, so every option was dropped in
     silence while the docstring promised a TypeError.
     """
-    import oecluster
-
+    from vallis.chem import distance
     mols = _titled_mols(_THREE)
-    prebuilt = oecluster.FingerprintComparison(mols)
+    prebuilt = distance.FingerprintComparison(mols)
     with pytest.raises(TypeError, match=r"does not take comparison options"):
-        oecluster.pdist(mols, prebuilt, fp_type="atom_pair")
+        distance.pdist(mols, prebuilt, fp_type="atom_pair")
 
 
 def test_a_prebuilt_comparison_refuses_a_different_item_count():
     """Measured before the fix: 5 items in, a 3-sample matrix out, no error."""
-    import oecluster
-
-    prebuilt = oecluster.FingerprintComparison(_titled_mols(_THREE))
+    from vallis.chem import distance
+    prebuilt = distance.FingerprintComparison(_titled_mols(_THREE))
     with pytest.raises(ValueError,
                        match=r"5 items and a prebuilt comparison over 3"):
-        oecluster.pdist(_titled_mols(_FIVE), prebuilt)
+        distance.pdist(_titled_mols(_FIVE), prebuilt)
 
 
 def test_a_prebuilt_comparison_refuses_items_without_a_length():
-    import oecluster
-
+    from vallis.chem import distance
     mols = _titled_mols(_THREE)
     with pytest.raises(TypeError, match=r"items to be a sized sequence"):
-        oecluster.pdist(iter(mols), oecluster.FingerprintComparison(mols))
+        distance.pdist(iter(mols), distance.FingerprintComparison(mols))
 
 
 def test_a_prebuilt_comparison_accepts_the_matching_item_count():
     """Regression shield: passes before the fix, must keep passing after."""
-    import oecluster
-
+    from vallis.chem import distance
     mols = _titled_mols(_THREE)
-    assert oecluster.pdist(
-        mols, oecluster.FingerprintComparison(mols)).num_samples == 3
+    assert distance.pdist(
+        mols, distance.FingerprintComparison(mols)).num_samples == 3
 
 
 def test_raw_pdist_refuses_similarity_into_sparse_storage():
@@ -455,30 +462,30 @@ def test_raw_pdist_refuses_similarity_into_sparse_storage():
     Without the native guard the benzene-toluene MCS similarity of 0.857 is
     dropped by the sparse storage and reads back as 0.0.
     """
-    import oecluster
-    from oecluster import oecluster as native
+    from vallis.chem import _distance as native
+    from vallis.chem import distance
 
     mols = _benzene_toluene()
-    comparison = oecluster.MCSComparison(mols, similarity=True)
-    storage = oecluster.SparseStorage(comparison.Size(), 0.5)
+    comparison = distance.MCSComparison(mols, similarity=True)
+    storage = distance.SparseStorage(comparison.size(), 0.5)
 
     with pytest.raises(RuntimeError, match="reports similarities"):
-        native.pdist(comparison, storage, oecluster.PDistOptions())
+        native._pdist(comparison, storage, distance.PDistOptions())
 
 
 def test_raw_cdist_refuses_similarity_with_cutoff():
     """The native cdist refuses a cutoff for a similarity comparison."""
-    import oecluster
-    from oecluster import oecluster as native
+    from vallis.chem import _distance as native
+    from vallis.chem import distance
 
     mols = _benzene_toluene()
-    comparison = oecluster.MCSComparison(mols, similarity=True)
+    comparison = distance.MCSComparison(mols, similarity=True)
     output = np.full((1, 1), -1.0, dtype=np.float64)
-    options = oecluster.CDistOptions()
+    options = distance.CDistOptions()
     options.cutoff = 0.5
 
     with pytest.raises(RuntimeError, match="reports similarities"):
-        native.cdist_into_address(comparison, 1, output.ctypes.data, options)
+        native._cdist_into_address(comparison, 1, output.ctypes.data, options)
     assert output[0, 0] == -1.0
 
 
@@ -498,8 +505,9 @@ def test_pdist_cutoff_positivity_is_decided_once():
     cached flag is invisible to the False-then-True direction, which
     short-circuits before ever reaching the second test.
     """
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     class ShiftingCutoff(float):
         """Compares as zero once, then as positive."""
@@ -547,13 +555,13 @@ def test_pdist_cutoff_positivity_is_decided_once():
         mols.append(mol)
 
     shifting = ShiftingCutoff(0.2)
-    result = oecluster.pdist(mols, "fingerprint", similarity=True,
+    result = distance.pdist(mols, "fingerprint", similarity=True,
                              cutoff=shifting)
     assert result.condensed[0] == pytest.approx(0.2727, abs=1e-4)
     assert shifting._comparisons == 1
 
     proxy = ProxyCutoff(0.2)
-    result = oecluster.pdist(mols, "fingerprint", similarity=True,
+    result = distance.pdist(mols, "fingerprint", similarity=True,
                              cutoff=proxy)
     assert result.condensed[0] == pytest.approx(0.2727, abs=1e-4)
     assert proxy.truth.conversions == 1
@@ -562,7 +570,7 @@ def test_pdist_cutoff_positivity_is_decided_once():
     with pytest.raises(ValueError,
                        match="cutoff > 0 is not supported with "
                              "similarity=True"):
-        oecluster.pdist(mols, "fingerprint", similarity=True, cutoff=mirror)
+        distance.pdist(mols, "fingerprint", similarity=True, cutoff=mirror)
     assert mirror._comparisons == 1
 
 
@@ -576,8 +584,9 @@ def test_pdist_reports_a_typod_kwarg_before_the_cutoff():
     validate_request; ``mcs`` does, and ``fingerprint`` does not, so this
     would not bite with ``fingerprint``.
     """
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     mols = []
     for smi in ["c1ccccc1", "Cc1ccccc1"]:
@@ -586,9 +595,9 @@ def test_pdist_reports_a_typod_kwarg_before_the_cutoff():
         mols.append(mol)
 
     with pytest.raises(TypeError, match="Unknown kwargs for mcs"):
-        oecluster.pdist(mols, "mcs", bogus=1, similarity=True, cutoff=0.5)
+        distance.pdist(mols, "mcs", bogus=1, similarity=True, cutoff=0.5)
     with pytest.raises(TypeError, match="Unknown kwargs for mcs"):
-        oecluster.cdist(mols, mols, "mcs", bogus=1, similarity=True,
+        distance.cdist(mols, mols, "mcs", bogus=1, similarity=True,
                         cutoff=0.5)
 
 
@@ -605,8 +614,9 @@ def test_pdist_reports_an_unsupported_similarity_before_the_cutoff():
     ``validate_request`` a hardcoded ``False`` would leave that test green
     while silently putting the cutoff refusal ahead of both refusals here.
     """
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     mols = []
     for smi in ["c1ccccc1", "Cc1ccccc1"]:
@@ -616,16 +626,17 @@ def test_pdist_reports_an_unsupported_similarity_before_the_cutoff():
 
     with pytest.raises(ValueError,
                        match="rmsd comparison has no similarity form"):
-        oecluster.pdist(mols, "rmsd", similarity=True, cutoff=0.5)
+        distance.pdist(mols, "rmsd", similarity=True, cutoff=0.5)
     with pytest.raises(ValueError,
                        match="descriptor comparison has no similarity form"):
-        oecluster.pdist(mols, "descriptor", similarity=True, cutoff=0.5)
+        distance.pdist(mols, "descriptor", similarity=True, cutoff=0.5)
 
 
 def test_pdist_progress():
     """Test progress callback is invoked."""
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     smiles = ["c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC"]
     mols = []
@@ -635,14 +646,15 @@ def test_pdist_progress():
         mols.append(mol)
 
     calls = []
-    oecluster.pdist(mols, "fingerprint",
+    distance.pdist(mols, "fingerprint",
                     progress=lambda d, t: calls.append((d, t)))
     assert len(calls) > 0
 
 def test_distance_matrix_serialization(tmp_path):
-    """Test DistanceMatrix save/load roundtrip."""
-    import oecluster
+    """Test Matrix save/load roundtrip."""
     from openeye import oechem
+
+    from vallis.chem import distance
 
     smiles = ["c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC"]
     mols = []
@@ -651,11 +663,11 @@ def test_distance_matrix_serialization(tmp_path):
         oechem.OESmilesToMol(mol, smi)
         mols.append(mol)
 
-    dist = oecluster.pdist(mols, "fingerprint")
+    dist = distance.pdist(mols, "fingerprint")
     path = str(tmp_path / "test.npz")
     dist.to_file(path)
 
-    loaded = oecluster.SymmetricDistanceMatrix.from_file(path)
+    loaded = distance.Matrix.from_file(path)
     np.testing.assert_array_almost_equal(
         np.asarray(dist), np.asarray(loaded)
     )
@@ -664,8 +676,9 @@ def test_distance_matrix_serialization(tmp_path):
 
 def test_pdist_fingerprint_similarity():
     """Test pdist with fingerprint comparison in similarity mode."""
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     smiles = ["c1ccccc1", "c1ccc(O)cc1", "CCCCCCCC"]
     mols = []
@@ -674,131 +687,54 @@ def test_pdist_fingerprint_similarity():
         oechem.OESmilesToMol(mol, smi)
         mols.append(mol)
 
-    dist = oecluster.pdist(mols, "fingerprint", similarity=True)
+    dist = distance.pdist(mols, "fingerprint", similarity=True)
     arr = np.asarray(dist)
     # Tanimoto similarity should be in [0, 1]
     assert np.all(arr >= 0.0)
     assert np.all(arr <= 1.0)
 
     # Compare with distance mode: sim + dist should equal 1.0
-    dist_d = oecluster.pdist(mols, "fingerprint", similarity=False)
+    dist_d = distance.pdist(mols, "fingerprint", similarity=False)
     arr_d = np.asarray(dist_d)
     np.testing.assert_array_almost_equal(arr + arr_d, np.ones_like(arr))
 
 
-def test_pdist_superpose_sitehopper_alias():
-    """Test that 'sitehopper' routes to superpose with method=sitehopper."""
-    import oecluster
-    from openeye import oechem
-
-    # Use a single DU so pdist exercises the alias-dispatch path without
-    # invoking Distance() — this test covers routing, not scoring. Scoring
-    # of SiteHopper is covered by the superpose:sitehopper integration tests.
-    du = oechem.OEDesignUnit()
-    path = "tests/assets/spruce_5FQD_1_5FQD_1-ALIGNED_BC__DU__LVY_B-1438.oedu"
-    if not oechem.OEReadDesignUnit(path, du):
-        pytest.skip(f"Cannot read {path}")
-
-    dm = oecluster.pdist([du], "sitehopper")
-    assert "sitehopper" in dm.comparison_name
-
-
-def test_pdist_superpose_kwargs():
-    """Test superpose with method kwarg."""
-    import oecluster
-    from openeye import oechem
-
-    files = [
-        "tests/assets/spruce_5FQD_1_5FQD_1-ALIGNED_BC__DU__LVY_B-1438.oedu",
-        "tests/assets/spruce_8G66_1_8G66_1-ALIGNED_BC__DU__YOT_B-502.oedu",
-    ]
-    dus = []
-    for f in files:
-        du = oechem.OEDesignUnit()
-        if not oechem.OEReadDesignUnit(f, du):
-            pytest.skip(f"Cannot read {f}")
-        dus.append(du)
-
-    dm = oecluster.pdist(dus, "superpose", method="ddm")
-    assert dm.comparison_name == "superpose:ddm"
-
-
-def test_pdist_superpose_predicate():
-    """Test superpose with predicate kwarg."""
-    import oecluster
-    from openeye import oechem
-
-    files = [
-        "tests/assets/spruce_5FQD_1_5FQD_1-ALIGNED_BC__DU__LVY_B-1438.oedu",
-        "tests/assets/spruce_8G66_1_8G66_1-ALIGNED_BC__DU__YOT_B-502.oedu",
-    ]
-    dus = []
-    for f in files:
-        du = oechem.OEDesignUnit()
-        if not oechem.OEReadDesignUnit(f, du):
-            pytest.skip(f"Cannot read {f}")
-        dus.append(du)
-
-    dm = oecluster.pdist(dus, "superpose", method="global", predicate="name CA")
-    arr = np.asarray(dm)
-    assert arr.shape == (1,)
-    assert np.isfinite(arr[0])
-
-
-def test_pdist_superpose_similarity():
-    """Test superpose with similarity=True for SSE method."""
-    import oecluster
-    from openeye import oechem
-
-    files = [
-        "tests/assets/spruce_5FQD_1_5FQD_1-ALIGNED_BC__DU__LVY_B-1438.oedu",
-        "tests/assets/spruce_8G66_1_8G66_1-ALIGNED_BC__DU__YOT_B-502.oedu",
-    ]
-    dus = []
-    for f in files:
-        du = oechem.OEDesignUnit()
-        if not oechem.OEReadDesignUnit(f, du):
-            pytest.skip(f"Cannot read {f}")
-        dus.append(du)
-
-    dm = oecluster.pdist(dus, "superpose", method="sse", similarity=True)
-    arr = np.asarray(dm)
-    # SSE Tanimoto similarity in [0, 1]
-    assert np.all(arr >= 0.0)
-    assert np.all(arr <= 1.0)
-
-
 def test_pdist_unknown_kwargs_raises():
     """Test that unknown kwargs raise TypeError."""
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     mols = [oechem.OEGraphMol(), oechem.OEGraphMol()]
     oechem.OESmilesToMol(mols[0], "C")
     oechem.OESmilesToMol(mols[1], "CC")
 
     with pytest.raises(TypeError, match="Unknown kwargs"):
-        oecluster.pdist(mols, "fingerprint", bogus_option=42)
+        distance.pdist(mols, "fingerprint", bogus_option=42)
 
 
 def test_symmetric_distance_matrix_hierarchy():
-    """SymmetricDistanceMatrix is the concrete pdist result; base is abstract."""
-    from oecluster import DenseStorage, DistanceMatrix, SymmetricDistanceMatrix
+    """Matrix is the concrete pdist result; there is no abstract base.
+
+    oecluster's ``DistanceMatrix`` base is removed: the two matrix kinds share
+    no storage, so a caller that accepts both names both.
+    """
+    from vallis.chem import distance
+    from vallis.chem.distance import CrossMatrix, DenseStorage, Matrix
 
     storage = DenseStorage(3)
-    storage.Set(0, 1, 0.5)
-    storage.Set(0, 2, 0.25)
-    storage.Set(1, 2, 0.75)
-    dm = SymmetricDistanceMatrix(storage, "test", ["a", "b", "c"], {})
+    storage.set(0, 1, 0.5)
+    storage.set(0, 2, 0.25)
+    storage.set(1, 2, 0.75)
+    dm = Matrix(storage, "test", ["a", "b", "c"], {})
 
-    assert isinstance(dm, DistanceMatrix)
+    assert isinstance(dm, (Matrix, CrossMatrix))
+    assert not isinstance(dm, CrossMatrix)
     assert dm.num_samples == 3
     assert dm.shape == (3, 3)
     assert dm.comparison_name == "test"
-    assert repr(dm).startswith("SymmetricDistanceMatrix(")
-    # The abstract base must not be directly constructible as a symmetric matrix.
-    with pytest.raises(TypeError):
-        DistanceMatrix("test", {})  # type: ignore[call-arg]
+    assert repr(dm).startswith("Matrix(")
+    assert not hasattr(distance, "DistanceMatrix")
 
 
 def test_pdist_rocs_end_to_end():
@@ -809,8 +745,9 @@ def test_pdist_rocs_end_to_end():
     allocation and the condensed result.
     """
     pytest.importorskip("openeye.oeomega")
-    import oecluster
     from openeye import oechem, oeomega
+
+    from vallis.chem import distance
 
     omega = oeomega.OEOmega()
     omega.SetMaxConfs(1)
@@ -823,7 +760,7 @@ def test_pdist_rocs_end_to_end():
         mol.SetTitle(f"m{idx}")
         mols.append(mol)
 
-    dist = oecluster.pdist(mols, "rocs", score_type="shape")
+    dist = distance.pdist(mols, "rocs", score_type="shape")
     assert dist.comparison_name == "rocs"
     assert dist.num_samples == 3
     assert dist.labels == ["m0", "m1", "m2"]
@@ -918,9 +855,8 @@ def _rocs_orientation_gap(mols, score_type):
     round and the block's own asymmetry is the orientation gap. One call rather
     than two, and through the public surface rather than the protected seam.
     """
-    import oecluster
-
-    block = np.asarray(oecluster.cdist(mols, mols, "rocs", score_type=score_type))
+    from vallis.chem import distance
+    block = np.asarray(distance.cdist(mols, mols, "rocs", score_type=score_type))
     off_diagonal = ~np.eye(len(mols), dtype=bool)
     return float(np.max(np.abs(block - block.T)[off_diagonal]))
 
@@ -941,8 +877,7 @@ def test_rocs_pdist_does_not_depend_on_input_order(multiconformer_rocs_mols,
     combine happens on the raw Tanimoto and each type converts it differently,
     so these are four distinct conversions of one rule.
     """
-    import oecluster
-
+    from vallis.chem import distance
     mols = multiconformer_rocs_mols
 
     # First establish that the two orientations disagree at all on this
@@ -956,9 +891,9 @@ def test_rocs_pdist_does_not_depend_on_input_order(multiconformer_rocs_mols,
         f"(gap={gap}), so the reversal assertion below would pass vacuously")
 
     forward = np.asarray(
-        oecluster.pdist(mols, comparison="rocs", score_type=score_type).squareform())
+        distance.pdist(mols, comparison="rocs", score_type=score_type).squareform())
     reversed_ = np.asarray(
-        oecluster.pdist(mols[::-1], comparison="rocs",
+        distance.pdist(mols[::-1], comparison="rocs",
                         score_type=score_type).squareform())
     assert np.allclose(forward, reversed_[::-1, ::-1],
                        rtol=0.0, atol=ROCS_ORDER_TOLERANCE)
@@ -982,8 +917,9 @@ def test_rocs_pdist_survives_an_input_that_saturates_a_reused_overlay():
     was found in -- it is not a thread race.
     """
     pytest.importorskip("openeye.oeomega")
-    import oecluster
     from openeye import oechem, oeomega
+
+    from vallis.chem import distance
 
     omega = oeomega.OEOmega()
     omega.SetMaxConfs(1)
@@ -1003,7 +939,7 @@ def test_rocs_pdist_survives_an_input_that_saturates_a_reused_overlay():
 
     def square(ordered):
         return np.asarray(
-            oecluster.pdist(ordered, comparison="rocs", num_threads=1).squareform())
+            distance.pdist(ordered, comparison="rocs", num_threads=1).squareform())
 
     base = square(mols)
     # Not vacuous only if this input still reaches the saturating branch at
@@ -1034,8 +970,9 @@ def test_cdist_rocs_does_not_depend_on_thread_count_or_target_order():
     differently-oriented score but a wrong one.
     """
     pytest.importorskip("openeye.oeomega")
-    import oecluster
     from openeye import oechem, oeomega
+
+    from vallis.chem import distance
 
     omega = oeomega.OEOmega()
     omega.SetMaxConfs(1)
@@ -1056,7 +993,7 @@ def test_cdist_rocs_does_not_depend_on_thread_count_or_target_order():
 
     def cell(targets, **kwargs):
         block = np.asarray(
-            oecluster.cdist([phenol], targets, "rocs", **kwargs))
+            distance.cdist([phenol], targets, "rocs", **kwargs))
         return block[0, targets.index(benzene)]
 
     readings = [
@@ -1085,8 +1022,9 @@ def test_cdist_rocs_stays_directional():
     lose that asymmetry.
     """
     pytest.importorskip("openeye.oeomega")
-    import oecluster
     from openeye import oechem, oeomega
+
+    from vallis.chem import distance
 
     omega = oeomega.OEOmega()
     omega.SetMaxConfs(5)
@@ -1101,9 +1039,9 @@ def test_cdist_rocs_stays_directional():
     assert reference.NumConfs() == 1
 
     forward = np.asarray(
-        oecluster.cdist([reference], [multi], "rocs", score_type="shape"))
+        distance.cdist([reference], [multi], "rocs", score_type="shape"))
     backward = np.asarray(
-        oecluster.cdist([multi], [reference], "rocs", score_type="shape"))
+        distance.cdist([multi], [reference], "rocs", score_type="shape"))
 
     # The ensemble as the fit set contains the reference's own pose, so the
     # search recovers it exactly. Measured 0.0 on 2026-10-15.
@@ -1125,8 +1063,9 @@ def test_pdist_rocs_accepts_graph_molecules():
     perfectly plausible numbers.
     """
     pytest.importorskip("openeye.oeomega")
-    import oecluster
     from openeye import oechem, oeomega
+
+    from vallis.chem import distance
 
     omega = oeomega.OEOmega()
     omega.SetMaxConfs(1)
@@ -1140,14 +1079,14 @@ def test_pdist_rocs_accepts_graph_molecules():
         oemols.append(mol)
     graphs = [oechem.OEGraphMol(mol) for mol in oemols]
 
-    dist = oecluster.pdist(graphs, "rocs", score_type="shape")
+    dist = distance.pdist(graphs, "rocs", score_type="shape")
     assert dist.comparison_name == "rocs"
     assert dist.num_samples == 3
     assert dist.labels == ["m0", "m1", "m2"]
 
     # One conformer apiece on both routes, so BestOverlay has the same single
     # pose to choose from and the two must agree exactly.
-    reference = oecluster.pdist(oemols, "rocs", score_type="shape")
+    reference = distance.pdist(oemols, "rocs", score_type="shape")
     assert np.allclose(np.asarray(dist), np.asarray(reference), atol=1e-6)
 
 
@@ -1159,8 +1098,9 @@ def test_pdist_rocs_refuses_molecules_without_coordinates():
     so the C++ precondition is asserted here from the outside as well. Needs no
     Omega: molecules with no coordinates at all are the input under test.
     """
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import distance
 
     mols = []
     for smi in ["c1ccccc1", "CCCCCCCC"]:
@@ -1169,7 +1109,7 @@ def test_pdist_rocs_refuses_molecules_without_coordinates():
         mols.append(mol)
 
     with pytest.raises(RuntimeError, match="requires 3D coordinates"):
-        oecluster.pdist(mols, "rocs")
+        distance.pdist(mols, "rocs")
 
 
 def test_condensed_survives_the_matrix_that_produced_it():
@@ -1182,16 +1122,17 @@ def test_condensed_survives_the_matrix_that_produced_it():
     """
     import gc
 
-    from oecluster import DenseStorage, SymmetricDistanceMatrix, _StorageView
+    from vallis.chem.distance import DenseStorage, Matrix
+    from vallis.chem.distance._matrix import _StorageView
 
     expected = [0.5, 0.25, 0.75]
 
     def build_and_discard():
         storage = DenseStorage(3)
-        storage.Set(0, 1, expected[0])
-        storage.Set(0, 2, expected[1])
-        storage.Set(1, 2, expected[2])
-        matrix = SymmetricDistanceMatrix(storage, "test", ["a", "b", "c"], {})
+        storage.set(0, 1, expected[0])
+        storage.set(0, 2, expected[1])
+        storage.set(1, 2, expected[2])
+        matrix = Matrix(storage, "test", ["a", "b", "c"], {})
         return matrix.condensed
 
     arr = build_and_discard()
@@ -1215,19 +1156,19 @@ def test_condensed_stays_a_zero_copy_view():
     Guards the obvious wrong fix: copying the buffer would satisfy the
     lifetime test above while changing documented zero-copy behavior.
     """
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     storage = DenseStorage(3)
-    storage.Set(0, 1, 0.5)
-    storage.Set(0, 2, 0.25)
-    storage.Set(1, 2, 0.75)
-    matrix = SymmetricDistanceMatrix(storage, "test", ["a", "b", "c"], {})
+    storage.set(0, 1, 0.5)
+    storage.set(0, 2, 0.25)
+    storage.set(1, 2, 0.75)
+    matrix = Matrix(storage, "test", ["a", "b", "c"], {})
 
     arr = matrix.condensed
     assert not arr.flags.owndata
 
     arr[0] = 0.125
-    assert storage.Get(0, 1) == pytest.approx(0.125)
+    assert storage.get(0, 1) == pytest.approx(0.125)
 
 
 def test_default_fingerprint_path_is_unchanged_by_the_5_0_0_rewrite():
@@ -1266,7 +1207,7 @@ def test_default_fingerprint_path_is_unchanged_by_the_5_0_0_rewrite():
       cannot reach this vector because the default ``tanimoto`` is a bit-set
       metric they refuse outright, but ``'sparse'`` yields an identical vector
       and the literals alone would not notice it.
-    * ``numbits`` is not resolved at all. 8192, 4096, 1024 and 512 all
+    * ``num_bits`` is not resolved at all. 8192, 4096, 1024 and 512 all
       reproduce this vector; only 256 and below move it, because five small
       saturated molecules do not collide at a plausible width. Making
       2048-vs-1024 observable in output would need a forced collision and a
@@ -1274,7 +1215,7 @@ def test_default_fingerprint_path_is_unchanged_by_the_5_0_0_rewrite():
 
     Both are pinned at the declared level instead:
     ``FingerprintOptions().storage`` separates ``'binary'`` from ``'sparse'``
-    and ``FingerprintOptions().numbits`` catches a width change the vector
+    and ``FingerprintOptions().num_bits`` catches a width change the vector
     cannot see. Neither assertion says anything about what the pipeline then
     does with the value, which is what the literals below are for.
 
@@ -1282,14 +1223,15 @@ def test_default_fingerprint_path_is_unchanged_by_the_5_0_0_rewrite():
     only pins that spelling the defaults out is the same request as leaving
     them off.
     """
-    import oecluster
     from openeye import oechem
 
-    declared = oecluster.FingerprintOptions()
+    from vallis.chem import distance
+
+    declared = distance.FingerprintOptions()
     assert declared.fp_type == "morgan"
     assert declared.storage == "binary"
     assert declared.metric == "tanimoto"
-    assert declared.numbits == 2048
+    assert declared.num_bits == 2048
     assert declared.radius == 2
 
     smiles = ["CCO", "CCC", "CCCC", "c1ccccc1", "CCCCCC"]
@@ -1299,16 +1241,16 @@ def test_default_fingerprint_path_is_unchanged_by_the_5_0_0_rewrite():
         oechem.OESmilesToMol(mol, smi)
         mols.append(mol)
 
-    dist = oecluster.pdist(mols, "fingerprint")
+    dist = distance.pdist(mols, "fingerprint")
     np.testing.assert_allclose(
         dist.condensed,
         [4.0 / 7.0, 5.0 / 8.0, 1.0, 7.0 / 10.0, 0.5, 1.0, 5.0 / 8.0, 1.0, 0.5,
          1.0],
         rtol=0.0, atol=1e-12)
 
-    reference = oecluster.pdist(
+    reference = distance.pdist(
         mols, "fingerprint", fp_type="morgan", storage="binary",
-        metric="tanimoto", numbits=2048, radius=2, similarity=False)
+        metric="tanimoto", num_bits=2048, radius=2, similarity=False)
     np.testing.assert_array_equal(dist.condensed, reference.condensed)
     assert dist.metric_capabilities == {'zero_self': True, 'triangle': True}
 
@@ -1316,77 +1258,295 @@ def test_default_fingerprint_path_is_unchanged_by_the_5_0_0_rewrite():
 def test_pdist_refuses_a_negative_num_threads():
     """A negative count is a ValueError, as in butina, not the binding's
     OverflowError from a size_t field."""
-    import oecluster
-
+    from vallis.chem import distance
     with pytest.raises(ValueError, match="num_threads must be non-negative"):
-        oecluster.pdist(_benzene_toluene(), "fingerprint", num_threads=-1)
+        distance.pdist(_benzene_toluene(), "fingerprint", num_threads=-1)
 
 
 @pytest.mark.parametrize("value", [2.5, "8", None], ids=["float", "str", "none"])
 def test_pdist_refuses_a_non_integer_num_threads(value):
     """A float, a string or None is refused rather than truncated."""
-    import oecluster
-
+    from vallis.chem import distance
     with pytest.raises(TypeError):
-        oecluster.pdist(_benzene_toluene(), "fingerprint", num_threads=value)
+        distance.pdist(_benzene_toluene(), "fingerprint", num_threads=value)
 
 
 def test_pdist_accepts_a_numpy_integer_num_threads():
-    import oecluster
-
+    from vallis.chem import distance
     mols = _benzene_toluene()
-    expected = oecluster.pdist(mols, "fingerprint", num_threads=2)
-    got = oecluster.pdist(mols, "fingerprint", num_threads=np.int64(2))  # pyright: ignore[reportArgumentType]
+    expected = distance.pdist(mols, "fingerprint", num_threads=2)
+    got = distance.pdist(mols, "fingerprint", num_threads=np.int64(2))  # pyright: ignore[reportArgumentType]
     np.testing.assert_array_equal(got.condensed, expected.condensed)
 
 
 @pytest.mark.parametrize("stale", [False, True], ids=["new", "existing"])
 @pytest.mark.parametrize("comparison, count", [
-    ("fingerprint", 0), ("fingerprint", 1), ("superpose", 0)])
+    ("fingerprint", 0), ("fingerprint", 1)])
 def test_pdist_output_with_no_pairs_writes_an_empty_file(tmp_path, comparison,
                                                          count, stale):
-    """Fewer than two items own no pair, so the file is sized to 0 bytes.
+    """One item owns no pair, so the file is sized to 0 bytes.
 
     A zero-length mapping is an error on POSIX and Win32, and MMapStorage
     used to truncate the file before failing to map it: the caller got an
-    exception and lost whatever the file held.
+    exception and lost whatever the file held. No items at all is refused
+    before the file is touched, where oecluster wrote a 0-sample matrix:
+    a new file is not created and an existing one keeps its bytes.
     """
-    import oecluster
-
+    from vallis.chem import distance
     path = tmp_path / "matrix.bin"
     if stale:
         path.write_bytes(b"stale bytes")
     items = _benzene_toluene()[:count]
 
-    matrix = oecluster.pdist(items, comparison, output=str(path))
+    if count == 0:
+        with pytest.raises(ValueError, match="non-empty input set"):
+            distance.pdist(items, comparison, output=str(path))
+        if stale:
+            assert path.read_bytes() == b"stale bytes"
+        else:
+            assert not path.exists()
+        return
 
-    assert isinstance(matrix.storage, oecluster.MMapStorage)
+    matrix = distance.pdist(items, comparison, output=str(path))
+
+    assert isinstance(matrix.storage, distance.MMapStorage)
     assert matrix.num_samples == count
     assert matrix.num_pairs == 0
     # The zero-copy view over a storage with no pairs wraps a null address.
     assert matrix.condensed.size == 0
     assert matrix.squareform().shape == (count, count)
-    if count == 1:
-        assert matrix.storage.Get(0, 0) == 0.0
-        np.testing.assert_array_equal(matrix.squareform(), [[0.0]])
+    assert matrix.storage.get(0, 0) == 0.0
+    np.testing.assert_array_equal(matrix.squareform(), [[0.0]])
     assert path.stat().st_size == 0
 
 
 def test_squareform_of_an_empty_matrix_is_empty():
     """SciPy reads an empty condensed array as one sample, so squareform
-    must not hand it a zero-item matrix: that would invent an item."""
-    import oecluster
+    must not hand it a zero-item matrix: that would invent an item.
 
-    square = oecluster.pdist([], "fingerprint").squareform()
+    pdist refuses no items, so the zero-item matrix is built on its storage.
+    """
+    from vallis.chem import distance
+    matrix = distance.Matrix(distance.DenseStorage(0), "fingerprint")
+    square = matrix.squareform()
     assert square.shape == (0, 0)
     assert square.dtype == np.float64
 
 
 def test_an_empty_matrix_round_trips_through_a_file(tmp_path):
-    import oecluster
-
+    from vallis.chem import distance
     path = tmp_path / "empty.npz"
-    oecluster.pdist([], "fingerprint").to_file(str(path))
-    loaded = oecluster.SymmetricDistanceMatrix.from_file(str(path))
+    distance.Matrix(distance.DenseStorage(0), "fingerprint").to_file(str(path))
+    loaded = distance.Matrix.from_file(str(path))
     assert loaded.num_samples == 0
     assert loaded.squareform().shape == (0, 0)
+
+
+# ---- vallis-chem additions ----
+
+_JSON_SMILES = ["CCO", "CCCN", "c1ccccc1O", "CC(=O)Oc1ccccc1C(=O)O",
+                "C[C@H](N)C(=O)O"]
+
+
+def _titled(smiles):
+    from openeye import oechem
+    mols = []
+    for index, smi in enumerate(smiles):
+        mol = oechem.OEGraphMol()
+        oechem.OESmilesToMol(mol, smi)
+        mol.SetTitle(f"m{index}")
+        mols.append(mol)
+    return mols
+
+
+def _poses():
+    """Three conformers of one molecule, as separate OEMols, for ROCS and RMSD."""
+    oeomega = pytest.importorskip("openeye.oeomega")
+    from openeye import oechem
+    mol = oechem.OEMol()
+    oechem.OESmilesToMol(mol, "CCCCCC(=O)NCCc1ccccc1")
+    omega = oeomega.OEOmega()
+    omega.SetMaxConfs(3)
+    omega.SetStrictStereo(False)
+    assert omega(mol)
+    return [oechem.OEMol(conf) for conf in mol.GetConfs()]
+
+
+def _color_ff():
+    oeshape = pytest.importorskip("openeye.oeshape")
+    return oeshape.OEColorFFType_ImplicitMillsDean
+
+
+# One keyword set per option of each comparison: (name, kwargs, similarity).
+# The descriptor sets run over a list with a sodium ion, so complete-case
+# filtering records excluded_items too.
+_EVERY_OPTION: list[tuple[str, dict[str, object], bool]] = [
+    ("fingerprint", {"fp_type": "atom_pair"}, False),
+    ("fingerprint", {"storage": "count", "metric": "bray_curtis"}, False),
+    ("fingerprint", {"num_bits": 1024}, False),
+    ("fingerprint", {"metric": "dice"}, False),
+    ("fingerprint", {"radius": 3}, False),
+    ("fingerprint", {"fp_type": "atom_pair", "min_distance": 1,
+                     "max_distance": 5}, False),
+    ("fingerprint", {"fp_type": "topological_torsion",
+                     "torsion_atom_count": 5}, False),
+    ("fingerprint", {"use_chirality": True}, False),
+    ("fingerprint", {"fp_type": "circular", "atom_type": "AtmNum",
+                     "bond_type": "Order"}, False),
+    ("fingerprint", {"metric": "minkowski", "p": 3.0}, False),
+    ("fingerprint", {"metric": "tversky", "tversky_alpha": 0.5,
+                     "tversky_beta": 0.5}, True),
+    ("descriptor", {"sources": ["openeye"]}, False),
+    ("descriptor", {"columns": ("MolecularWeight", "HeavyAtomCount")}, False),
+    ("descriptor", {"sources": ["rdkit"], "groups": ["rdkit:Crippen"]}, False),
+    ("descriptor", {"metric": "manhattan"}, False),
+    ("descriptor", {"columns": ["MolecularWeight", "HeavyAtomCount"],
+                    "variances": np.array([1.0, 2.0]),
+                    "metric": "standardized_euclidean"}, False),
+    ("descriptor", {"columns": ["MolecularWeight", "HeavyAtomCount"],
+                    "inverse_covariance": np.eye(2),
+                    "metric": "mahalanobis"}, False),
+    ("descriptor", {"missing": "propagate"}, False),
+    ("descriptor", {"metric": "minkowski", "p": np.float64(3.0)}, False),
+    ("rocs", {"score_type": "shape"}, False),
+    ("rocs", {"color_ff_type": "colour"}, False),
+    ("rmsd", {"overlay": True}, False),
+    ("rmsd", {"automorph": False}, False),
+    ("rmsd", {"heavy_only": False}, False),
+    ("rmsd", {"expand_conformers": False}, False),
+    ("mcs", {"search_mode": "exhaustive"}, False),
+    ("mcs", {"match_level": "loose"}, False),
+    ("mcs", {"max_matches": 5}, False),
+]
+
+
+@pytest.mark.parametrize(
+    "name, kwargs, similarity", _EVERY_OPTION,
+    ids=[f"{name}-{'-'.join(kwargs)}" for name, kwargs, _ in _EVERY_OPTION])
+def test_params_survive_json(name, kwargs, similarity):
+    """Whatever a comparison records, a matrix's params are plain JSON values."""
+    import json
+
+    from vallis.chem import distance
+    kwargs = dict(kwargs)
+    if kwargs.get("color_ff_type") == "colour":
+        kwargs["color_ff_type"] = _color_ff()
+    if name in ("rocs", "rmsd"):
+        items = _poses()
+    elif name == "descriptor":
+        items = _titled([*_JSON_SMILES, "[Na+]"])
+    else:
+        items = _titled(_JSON_SMILES)
+    m = distance.pdist(items, name, similarity=similarity, **kwargs)
+    assert json.loads(json.dumps(m.params)) == m.params
+
+
+def test_params_become_plain_json_values():
+    """Tuples and arrays become lists and numpy scalars Python ones, before
+    the matrix stores them; a value JSON cannot hold is refused by name."""
+    from vallis.chem import distance
+    storage = distance.DenseStorage(2)
+    params = {"tuple": (1, 2), "array": np.array([[1.0, 2.0]]),
+              "scalar": np.int64(3), "nested": {"flag": np.bool_(True)}}
+    m = distance.Matrix(storage, "test", None, params)
+    assert m.params == {"tuple": [1, 2], "array": [[1.0, 2.0]], "scalar": 3,
+                        "nested": {"flag": True}}
+    assert type(m.params["scalar"]) is int
+    assert type(m.params["nested"]["flag"]) is bool
+    with pytest.raises(TypeError, match="'when'"):
+        distance.Matrix(storage, "test", None, {"when": object()})
+
+
+def test_pdist_reads_a_reader(tmp_path):
+    from openeye import oechem
+
+    from vallis.chem import distance, io
+    mols = _titled(_JSON_SMILES)
+    path = tmp_path / "mols.smi"
+    stream = oechem.oemolostream(str(path))
+    for mol in mols:
+        oechem.OEWriteMolecule(stream, mol)
+    stream.close()
+
+    expected = distance.pdist(mols, "fingerprint")
+    got = distance.pdist(io.read(str(path)), "fingerprint")
+    np.testing.assert_array_equal(got.condensed, expected.condensed)
+    assert got.labels == expected.labels == [f"m{i}" for i in range(5)]
+
+
+def test_one_item():
+    from vallis.chem import distance
+    m = distance.pdist(_titled(_JSON_SMILES)[:1], "fingerprint")
+    assert (m.num_samples, m.num_pairs) == (1, 0)
+
+
+def test_no_items():
+    from vallis.chem import distance
+    with pytest.raises(ValueError):
+        distance.pdist([], "fingerprint")
+
+
+def test_squareform_needs_no_scipy():
+    import subprocess
+    import sys
+    code = (
+        "import sys\n"
+        "sys.modules['scipy'] = None\n"
+        "import numpy as np\n"
+        "from vallis.chem import distance\n"
+        "storage = distance.DenseStorage(3)\n"
+        "for (i, j), value in zip([(0, 1), (0, 2), (1, 2)], [0.5, 0.25, 0.75]):\n"
+        "    storage.set(i, j, value)\n"
+        "square = distance.Matrix(storage, 'test').squareform()\n"
+        "assert square.shape == (3, 3), square.shape\n"
+        "assert np.array_equal(square, square.T)\n"
+        "assert not np.diagonal(square).any()\n"
+        "assert square[0, 2] == 0.25\n"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                            text=True, check=False)
+    assert result.returncode == 0, result.stderr
+
+
+# ---- pdist(output=...) and the file it writes ----
+
+def _failing_progress(error):
+    def progress(done, total):
+        raise error
+    return progress
+
+
+@pytest.mark.parametrize("error", [RuntimeError("stop"), KeyboardInterrupt()],
+                         ids=["raises", "cancelled"])
+def test_pdist_removes_an_output_file_it_created_when_the_run_fails(
+        tmp_path, error):
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    with pytest.raises(type(error)):
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
+                       chunk_size=1, progress=_failing_progress(error))
+    assert not path.exists()
+
+
+def test_pdist_leaves_an_existing_output_file_when_the_run_fails(tmp_path):
+    """A file that existed before is not the call's to remove; the docstring
+    says it may hold a partial matrix."""
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    path.write_bytes(b"\0" * 80)
+    with pytest.raises(RuntimeError, match="stop"):
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
+                       chunk_size=1,
+                       progress=_failing_progress(RuntimeError("stop")))
+    assert path.exists()
+    assert "left as it is" in distance.pdist.__doc__
+
+
+def test_pdist_keeps_an_output_file_after_a_finished_run(tmp_path):
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    mols = _titled(_JSON_SMILES)
+    mapped = distance.pdist(mols, "fingerprint", output=str(path))
+    assert path.stat().st_size == 10 * 8
+    np.testing.assert_array_equal(
+        mapped.condensed, distance.pdist(mols, "fingerprint").condensed)

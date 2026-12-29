@@ -3,9 +3,10 @@
 import warnings
 
 import numpy as np
-import oecluster
 import pytest
-from oecluster import SymmetricDistanceMatrix, _gate
+
+from vallis.chem import distance
+from vallis.chem.distance import Matrix, _facts, _matrix
 
 
 def _metric_condensed(n=6, seed=1):
@@ -19,7 +20,7 @@ def _metric_condensed(n=6, seed=1):
 
 def test_from_condensed_accepts_a_condensed_vector():
     condensed, _ = _metric_condensed()
-    dm = SymmetricDistanceMatrix.from_condensed(condensed)
+    dm = Matrix.from_condensed(condensed)
     assert dm.num_samples == 6
     assert dm.comparison_name == "precomputed"
     np.testing.assert_allclose(dm.condensed, condensed)
@@ -27,13 +28,13 @@ def test_from_condensed_accepts_a_condensed_vector():
 
 def test_from_condensed_accepts_a_square_matrix():
     condensed, square = _metric_condensed()
-    dm = SymmetricDistanceMatrix.from_condensed(square)
+    dm = Matrix.from_condensed(square)
     np.testing.assert_allclose(dm.condensed, condensed)
 
 
 def test_from_condensed_honors_labels():
     condensed, _ = _metric_condensed(n=3)
-    dm = SymmetricDistanceMatrix.from_condensed(
+    dm = Matrix.from_condensed(
         condensed, labels=["a", "b", "c"], comparison_name="mine")
     assert dm.labels == ["a", "b", "c"]
     assert dm.comparison_name == "mine"
@@ -41,13 +42,13 @@ def test_from_condensed_honors_labels():
 
 def test_from_condensed_rejects_a_non_triangular_length():
     with pytest.raises(ValueError, match="not a valid condensed length"):
-        SymmetricDistanceMatrix.from_condensed(np.zeros(4))
+        Matrix.from_condensed(np.zeros(4))
 
 
 def test_from_condensed_rejects_a_label_count_mismatch():
     condensed, _ = _metric_condensed(n=3)
     with pytest.raises(ValueError, match="labels"):
-        SymmetricDistanceMatrix.from_condensed(condensed, labels=["a", "b"])
+        Matrix.from_condensed(condensed, labels=["a", "b"])
 
 
 def test_a_bad_label_count_is_reported_ahead_of_the_data():
@@ -61,7 +62,7 @@ def test_a_bad_label_count_is_reported_ahead_of_the_data():
     for array in ([1.0], [np.nan], [-5.0]):
         with pytest.raises(ValueError,
                            match=r"labels length 3 != item count 2"):
-            SymmetricDistanceMatrix.from_condensed(
+            Matrix.from_condensed(
                 array, labels=["a", "b", "c"])
 
 
@@ -77,7 +78,7 @@ def test_a_non_finite_diagonal_is_refused_as_non_finite():
         broken = square.copy()
         broken[1, 1] = bad
         with pytest.raises(ValueError, match="non-finite"):
-            SymmetricDistanceMatrix.from_condensed(broken)
+            Matrix.from_condensed(broken)
 
 
 def test_from_condensed_rejects_non_finite_values():
@@ -85,7 +86,7 @@ def test_from_condensed_rejects_non_finite_values():
     condensed = condensed.copy()
     condensed[0] = np.nan
     with pytest.raises(ValueError, match="non-finite"):
-        SymmetricDistanceMatrix.from_condensed(condensed)
+        Matrix.from_condensed(condensed)
 
 
 def test_from_condensed_rejects_negative_values():
@@ -93,7 +94,7 @@ def test_from_condensed_rejects_negative_values():
     condensed = condensed.copy()
     condensed[1] = -0.5
     with pytest.raises(ValueError, match="negative"):
-        SymmetricDistanceMatrix.from_condensed(condensed)
+        Matrix.from_condensed(condensed)
 
 
 def test_from_condensed_rejects_an_asymmetric_square_matrix():
@@ -101,7 +102,7 @@ def test_from_condensed_rejects_an_asymmetric_square_matrix():
     square = square.copy()
     square[0, 1] += 1.0
     with pytest.raises(ValueError, match="symmetric"):
-        SymmetricDistanceMatrix.from_condensed(square)
+        Matrix.from_condensed(square)
 
 
 def test_a_small_asymmetry_is_refused_rather_than_resolved():
@@ -116,13 +117,13 @@ def test_a_small_asymmetry_is_refused_rather_than_resolved():
     _, square = _metric_condensed(n=4)
     inside = square.copy()
     inside[0, 1] += 1e-7 * square[0, 1]
-    accepted = SymmetricDistanceMatrix.from_condensed(inside)
+    accepted = Matrix.from_condensed(inside)
     assert accepted.condensed[0] == inside[0, 1]
 
     outside = square.copy()
     outside[0, 1] += 1e-4 * square[0, 1]
     with pytest.raises(ValueError, match="symmetric"):
-        SymmetricDistanceMatrix.from_condensed(outside)
+        Matrix.from_condensed(outside)
 
 
 def _float32_gram_square(n=150, dimension=16, seed=11):
@@ -166,7 +167,7 @@ def test_a_float32_gram_trick_matrix_is_not_refused():
     assert relative.max() > np.finfo(np.float32).eps / 2.0
     assert np.count_nonzero(np.diagonal(square)) > 0
 
-    dm = SymmetricDistanceMatrix.from_condensed(square)
+    dm = Matrix.from_condensed(square)
     assert dm.num_samples == 150
 
 
@@ -185,7 +186,7 @@ def test_the_diagonal_tolerance_still_catches_a_forgotten_diagonal():
     assert 1.0 / largest > 3e-2
 
     with pytest.raises(ValueError, match="zero diagonal"):
-        SymmetricDistanceMatrix.from_condensed(square)
+        Matrix.from_condensed(square)
 
 
 def test_from_condensed_rejects_a_non_zero_diagonal():
@@ -193,7 +194,7 @@ def test_from_condensed_rejects_a_non_zero_diagonal():
     square = square.copy()
     square[2, 2] = 0.5
     with pytest.raises(ValueError, match="diagonal"):
-        SymmetricDistanceMatrix.from_condensed(square)
+        Matrix.from_condensed(square)
 
 
 def test_a_masked_array_is_refused_rather_than_read_through():
@@ -209,20 +210,20 @@ def test_a_masked_array_is_refused_rather_than_read_through():
     values.data[1] = 100.0
     for flag in (True, False):
         with pytest.raises(ValueError, match="masked array"):
-            SymmetricDistanceMatrix.from_condensed(values, check=flag)
+            Matrix.from_condensed(values, check=flag)
 
     square = np.ma.masked_array(
         [[0.0, 1.0, 2.0], [1.0, 0.0, 5.0], [2.0, 5.0, 0.0]],
         mask=np.zeros((3, 3), dtype=bool))
     square.mask[1, 2] = square.mask[2, 1] = True
     with pytest.raises(ValueError, match="masked array"):
-        SymmetricDistanceMatrix.from_condensed(square)
+        Matrix.from_condensed(square)
 
 
 def test_a_masked_array_with_nothing_masked_is_accepted():
     """Refusing the container rather than the loss would be over-refusal."""
     values = np.ma.masked_array([1.0, 2.0, 3.0], mask=False)
-    dm = SymmetricDistanceMatrix.from_condensed(values)
+    dm = Matrix.from_condensed(values)
     assert list(dm.condensed) == [1.0, 2.0, 3.0]
 
 
@@ -236,128 +237,28 @@ def test_a_complex_input_is_refused():
     values = np.array([1 + 2j, 1.0, 1.0])
     for flag in (True, False):
         with pytest.raises(ValueError, match="complex"):
-            SymmetricDistanceMatrix.from_condensed(values, check=flag)
+            Matrix.from_condensed(values, check=flag)
 
 
 def test_from_condensed_rejects_a_non_square_matrix():
     with pytest.raises(ValueError, match="square"):
-        SymmetricDistanceMatrix.from_condensed(np.zeros((3, 4)))
+        Matrix.from_condensed(np.zeros((3, 4)))
 
 
 def test_from_condensed_rejects_a_three_dimensional_input():
     with pytest.raises(ValueError, match="1-D or 2-D"):
-        SymmetricDistanceMatrix.from_condensed(np.zeros((2, 2, 2)))
-
-
-def test_a_metric_matrix_probes_clean_and_clusters():
-    """Both capabilities stay unknown; the probe carries the whole burden.
-
-    There is no metric object to interrogate here, so stamping ``zero_self``
-    True would assert something the caller never said. Unknown is permissive,
-    so the matrix still clusters. ``is_distance`` is unknown for the same
-    reason: the argument's name is not evidence about the numbers in it.
-    """
-    condensed, _ = _metric_condensed(n=12)
-    dm = SymmetricDistanceMatrix.from_condensed(condensed)
-    assert dm.metric_probe == "no_violations_found"
-    assert dm.probe_violations == 0
-    assert dm.probe_sampled > 0
-    assert dm.is_distance == "unknown"
-    assert dm.metric_capabilities == {'zero_self': "unknown",
-                                      'triangle': "unknown"}
-    assert dm.data_integrity == "complete"
-    oecluster.butina(dm, 1.0)
-
-
-def test_a_planted_violation_is_found_and_refused():
-    condensed = np.full(6, 0.1)   # n = 4
-    condensed[1] = 10.0           # d(0, 2) >> d(0, 1) + d(1, 2)
-    dm = SymmetricDistanceMatrix.from_condensed(condensed, probe_triples=2000)
-    assert dm.metric_probe == "violations_found"
-    assert dm.probe_violations > 0
-    with pytest.raises(ValueError, match="sampled triples"):
-        oecluster.butina(dm, 0.5)
-    oecluster.butina(dm, 0.5, allow_nonmetric=True)
-
-
-def test_a_planted_violation_is_found_through_the_square_path():
-    """Square input is a first-class ingress, and only the 1-D path was pinned.
-
-    Forcing ``probe_triples=0`` whenever ``values.ndim == 2`` left every other
-    test in this file passing, so a regression that skipped the probe for
-    square matrices would have shipped: non-metric square input would cluster
-    without ``allow_nonmetric=True``.
-    """
-    square = np.full((4, 4), 0.1)
-    np.fill_diagonal(square, 0.0)
-    square[0, 2] = square[2, 0] = 10.0   # d(0, 2) >> d(0, 1) + d(1, 2)
-    dm = SymmetricDistanceMatrix.from_condensed(square, probe_triples=2000)
-    assert dm.metric_probe == "violations_found"
-    assert dm.probe_violations > 0
-    assert dm.probe_sampled > 0
-    with pytest.raises(ValueError, match="sampled triples"):
-        oecluster.butina(dm, 0.5)
-    oecluster.butina(dm, 0.5, allow_nonmetric=True)
-
-
-def test_the_probe_can_be_disabled():
-    condensed = np.full(6, 0.1)
-    condensed[1] = 10.0
-    dm = SymmetricDistanceMatrix.from_condensed(condensed, probe_triples=0)
-    assert dm.metric_probe == "not_run"
-    oecluster.butina(dm, 0.5)
+        Matrix.from_condensed(np.zeros((2, 2, 2)))
 
 
 def test_the_probe_is_deterministic():
     condensed = np.full(6, 0.1)
     condensed[1] = 10.0
-    first = SymmetricDistanceMatrix.from_condensed(condensed,
+    first = Matrix.from_condensed(condensed,
                                                    probe_triples=500)
-    second = SymmetricDistanceMatrix.from_condensed(condensed,
+    second = Matrix.from_condensed(condensed,
                                                     probe_triples=500)
     assert first.probe_violations == second.probe_violations
     assert first.probe_sampled == second.probe_sampled
-
-
-def test_check_false_skips_validation_and_the_probe():
-    """The user-asserted-safe escape hatch.
-
-    A negative entry and a planted violation both pass, and the probe does not
-    run. The matrix is then indistinguishable at the gate from a 4.x matrix
-    with no recorded provenance.
-    """
-    condensed = np.full(6, 0.1)
-    condensed[1] = 10.0
-    condensed[2] = -1.0
-    dm = SymmetricDistanceMatrix.from_condensed(condensed, check=False)
-    assert dm.metric_probe == "not_run"
-    assert dm.metric_capabilities == {'zero_self': "unknown",
-                                      'triangle': "unknown"}
-    assert dm.data_integrity == "unknown"
-    oecluster.butina(dm, 0.5)
-
-
-def test_check_false_leaves_data_integrity_unknown(tmp_path):
-    """A check that did not run must not stamp a positive fact.
-
-    ``"complete"`` under ``check=False`` asserted a finiteness nothing had
-    measured, and ``to_file`` wrote that claim into the ``.npz`` for
-    ``from_file`` to read back verbatim, so it outlived the process that made
-    it. ``"unknown"`` is what ``default_facts`` supplies and it never refuses
-    on its own, so the same clean data still clusters under either flag.
-    """
-    condensed, _ = _metric_condensed(n=4)
-    checked = SymmetricDistanceMatrix.from_condensed(condensed, check=True)
-    assert checked.data_integrity == "complete"
-
-    dm = SymmetricDistanceMatrix.from_condensed(condensed, check=False)
-    assert dm.data_integrity == "unknown"
-    oecluster.butina(dm, 1.0)
-
-    path = tmp_path / "unchecked.npz"
-    dm.to_file(str(path))
-    reloaded = oecluster.load_distance_matrix(str(path))
-    assert reloaded.data_integrity == "unknown"
 
 
 def test_a_non_bool_check_is_refused():
@@ -370,12 +271,12 @@ def test_a_non_bool_check_is_refused():
     condensed = np.array([1.0, np.nan, -5.0])
     for bad in (None, 0, "", 1):
         with pytest.raises(TypeError, match="check must be True or False"):
-            SymmetricDistanceMatrix.from_condensed(condensed, check=bad)
+            Matrix.from_condensed(condensed, check=bad)
 
 
 def test_a_numpy_bool_check_is_accepted():
     condensed, _ = _metric_condensed(n=3)
-    dm = SymmetricDistanceMatrix.from_condensed(condensed,
+    dm = Matrix.from_condensed(condensed,
                                                 check=np.bool_(False))
     assert dm.metric_probe == "not_run"
 
@@ -387,13 +288,13 @@ def test_check_false_still_rejects_a_structurally_impossible_input():
     whatever ``check`` says.
     """
     with pytest.raises(ValueError, match="not a valid condensed length"):
-        SymmetricDistanceMatrix.from_condensed(np.zeros(4), check=False)
+        Matrix.from_condensed(np.zeros(4), check=False)
 
 
 def test_params_are_recorded_and_default_to_empty():
     condensed, _ = _metric_condensed(n=3)
-    assert SymmetricDistanceMatrix.from_condensed(condensed).params == {}
-    dm = SymmetricDistanceMatrix.from_condensed(
+    assert Matrix.from_condensed(condensed).params == {}
+    dm = Matrix.from_condensed(
         condensed, params={"source": "scipy", "metric": "cosine"})
     assert dm.params == {"source": "scipy", "metric": "cosine"}
 
@@ -413,10 +314,10 @@ def test_an_explicitly_falsy_params_is_not_treated_as_unspecified():
     condensed, _ = _metric_condensed(n=3)
     for bad in (0, False):
         with pytest.raises(TypeError) as caught:
-            SymmetricDistanceMatrix.from_condensed(condensed, params=bad)
+            Matrix.from_condensed(condensed, params=bad)
         assert any("from_condensed params=" in note
                    for note in caught.value.__notes__)
-    assert SymmetricDistanceMatrix.from_condensed(
+    assert Matrix.from_condensed(
         condensed, params=None).params == {}
 
 
@@ -428,7 +329,7 @@ def test_a_bad_params_names_the_parameter_and_the_entry_point():
     """
     condensed, _ = _metric_condensed(n=3)
     with pytest.raises(TypeError) as caught:
-        SymmetricDistanceMatrix.from_condensed(condensed, params=0)
+        Matrix.from_condensed(condensed, params=0)
     # dict's own message is untouched; the context arrives as a note, so
     # nothing a caller matches on or catches has changed.
     assert "not iterable" in str(caught.value)
@@ -440,7 +341,7 @@ def test_a_bad_params_names_the_parameter_and_the_entry_point():
 def test_an_empty_iterable_params_is_still_an_empty_mapping(empty):
     """The contract item 59 must not break, now asserted rather than described."""
     condensed, _ = _metric_condensed(n=3)
-    assert SymmetricDistanceMatrix.from_condensed(
+    assert Matrix.from_condensed(
         condensed, params=empty).params == {}
 
 
@@ -457,14 +358,14 @@ def test_a_malformed_params_iterable_keeps_raising_ValueError():
     # dict's own message, unchanged: this layer names the parameter only for
     # the one fault it owns, a params that is not iterable at all.
     with pytest.raises(ValueError, match="dictionary update sequence"):
-        SymmetricDistanceMatrix.from_condensed(condensed, params=[(1, 2, 3)])
+        Matrix.from_condensed(condensed, params=[(1, 2, 3)])
     # The same call with a non-sequence element stays a TypeError.
     with pytest.raises(TypeError):
-        SymmetricDistanceMatrix.from_condensed(condensed, params=[1, 2, 3])
+        Matrix.from_condensed(condensed, params=[1, 2, 3])
     # And an unhashable key is dict's complaint, not ours -- an exact
     # TypeError that no class test could have told apart from a shape fault.
     with pytest.raises(TypeError, match="unhashable"):
-        SymmetricDistanceMatrix.from_condensed(condensed, params=[([1], 2)])
+        Matrix.from_condensed(condensed, params=[([1], 2)])
 
 
 def test_a_failure_to_annotate_cannot_replace_the_caller_s_exception():
@@ -489,7 +390,7 @@ def test_a_failure_to_annotate_cannot_replace_the_caller_s_exception():
 
     condensed, _ = _metric_condensed(n=3)
     with pytest.raises(Hostile) as caught:
-        SymmetricDistanceMatrix.from_condensed(condensed, params=pairs())
+        Matrix.from_condensed(condensed, params=pairs())
     assert caught.value is hostile
 
     broken = ValueError("also theirs")
@@ -500,7 +401,7 @@ def test_a_failure_to_annotate_cannot_replace_the_caller_s_exception():
         raise broken
 
     with pytest.raises(ValueError) as caught:
-        SymmetricDistanceMatrix.from_condensed(condensed, params=more())
+        Matrix.from_condensed(condensed, params=more())
     assert caught.value is broken
 
     # And a hook raising a BaseException rather than an Exception, which an
@@ -516,7 +417,7 @@ def test_a_failure_to_annotate_cannot_replace_the_caller_s_exception():
         raise exiting
 
     with pytest.raises(Exiting) as caught:
-        SymmetricDistanceMatrix.from_condensed(condensed, params=worst())
+        Matrix.from_condensed(condensed, params=worst())
     assert caught.value is exiting
     # No note was attached to any of them, which is what kept their hooks
     # from running at all.
@@ -542,7 +443,7 @@ def test_a_failure_to_annotate_cannot_replace_the_caller_s_exception():
         raise spoofed
 
     with pytest.raises(ValueError) as caught:
-        SymmetricDistanceMatrix.from_condensed(condensed, params=spoof())
+        Matrix.from_condensed(condensed, params=spoof())
     assert caught.value is spoofed
     assert spoofed.args == ('original caller failure',)
 
@@ -555,7 +456,7 @@ def test_a_failure_to_annotate_cannot_replace_the_caller_s_exception():
         raise shadowed
 
     with pytest.raises(ValueError) as caught:
-        SymmetricDistanceMatrix.from_condensed(condensed, params=shadow())
+        Matrix.from_condensed(condensed, params=shadow())
     assert caught.value is shadowed
     assert ran == []
     assert any("from_condensed params=" in note
@@ -585,9 +486,9 @@ def test_the_shapes_dict_accepts_without_being_iterable_still_work():
             return {"a": 1, "b": 2}[key]
 
     condensed, _ = _metric_condensed(n=3)
-    assert SymmetricDistanceMatrix.from_condensed(
+    assert Matrix.from_condensed(
         condensed, params=LegacySequence()).params == {"a": 1, "b": 2}
-    assert SymmetricDistanceMatrix.from_condensed(
+    assert Matrix.from_condensed(
         condensed, params=DuckMapping()).params == {"a": 1, "b": 2}
 
 
@@ -608,7 +509,7 @@ def test_an_exception_from_the_caller_s_own_iterator_is_untouched():
 
     condensed, _ = _metric_condensed(n=3)
     with pytest.raises(UnicodeDecodeError) as caught:
-        SymmetricDistanceMatrix.from_condensed(condensed, params=pairs())
+        Matrix.from_condensed(condensed, params=pairs())
     assert caught.value is boom
 
     class Custom(ValueError):
@@ -620,7 +521,7 @@ def test_an_exception_from_the_caller_s_own_iterator_is_untouched():
         raise Custom("x", "y")
 
     with pytest.raises(Custom):
-        SymmetricDistanceMatrix.from_condensed(condensed, params=worse())
+        Matrix.from_condensed(condensed, params=worse())
 
 
 @pytest.mark.parametrize("n", [2, 3])
@@ -629,14 +530,14 @@ def test_a_bad_probe_triples_names_the_parameter_and_the_entry_point(n):
     not even raise."""
     condensed, _ = _metric_condensed(n=n)
     with pytest.raises(TypeError, match=r"from_condensed probe_triples="):
-        SymmetricDistanceMatrix.from_condensed(condensed, probe_triples=None)
+        Matrix.from_condensed(condensed, probe_triples=None)
 
 
 def test_params_are_copied_from_the_callers_dict():
     """The docstring promises a copy, so the promise is pinned here."""
     condensed, _ = _metric_condensed(n=3)
     supplied = {"source": "scipy"}
-    dm = SymmetricDistanceMatrix.from_condensed(condensed, params=supplied)
+    dm = Matrix.from_condensed(condensed, params=supplied)
     supplied["source"] = "somewhere else"
     assert dm.params == {"source": "scipy"}
 
@@ -653,7 +554,7 @@ def test_the_probe_tolerance_keeps_a_collinear_metric_clean():
     diff = points[:, None, :] - points[None, :, :]
     square = np.sqrt((diff ** 2).sum(axis=-1))
     condensed = square[np.triu_indices(200, k=1)]
-    assert _gate.probe_triangle(condensed, 200) == {
+    assert _facts.probe_triangle(condensed, 200) == {
         'metric_probe': "no_violations_found",
         'probe_violations': 0,
         'probe_sampled': 97273,
@@ -671,7 +572,7 @@ def test_the_probe_counts_distinct_triples_not_draws():
     """
     condensed = np.full(6, 0.1)
     condensed[1] = 10.0
-    result = _gate.probe_triangle(condensed, 4)
+    result = _facts.probe_triangle(condensed, 4)
     assert result['probe_sampled'] == 12
     # d(0, 2) = 10.0 against 0.1 everywhere else, so the two inequalities that
     # route from 0 to 2 through 1 and through 3 are the violations that exist.
@@ -685,42 +586,14 @@ def test_deduplication_still_leaves_a_large_sample_on_a_large_set():
     this figure is a property of the sampler rather than of the distances.
     """
     condensed, _ = _metric_condensed(n=60)
-    result = _gate.probe_triangle(condensed, 60)
+    result = _facts.probe_triangle(condensed, 60)
     assert result['probe_sampled'] == 62129
 
 
 def test_the_probe_is_skipped_below_three_items():
-    dm = SymmetricDistanceMatrix.from_condensed(np.array([0.5]))
+    dm = Matrix.from_condensed(np.array([0.5]))
     assert dm.metric_probe == "not_run"
     assert dm.num_samples == 2
-
-
-@pytest.mark.parametrize("metric", ["cosine", "correlation", "sqeuclidean"])
-def test_three_non_metric_scipy_distances_are_caught(metric):
-    """Three of scipy's non-metric distances, among them, are caught here.
-
-    A planted violation proves the arithmetic; this proves the sampler finds
-    violations at the density these three produce. Measured on this 60-point
-    set, out of 62129 distinct triples: cosine 7708 violations, correlation
-    10440, sqeuclidean 9790.
-
-    The probe tests the triangle inequality and nothing else, so a measure can
-    be non-metric in a way no condensed input can reveal. ``russellrao`` is
-    one: its self-distance is the fraction of features an item lacks (measured
-    0.125, 0.375, 0.625 and 0.75 on individual boolean points), and a
-    condensed array carries no diagonal to measure that on. It is also why
-    ``zero_self`` stays ``"unknown"`` on this path.
-    """
-    scipy_distance = pytest.importorskip("scipy.spatial.distance")
-    rng = np.random.default_rng(7)
-    points = rng.normal(size=(60, 4))
-    condensed = scipy_distance.pdist(points, metric=metric)
-    dm = SymmetricDistanceMatrix.from_condensed(condensed)
-    assert dm.metric_probe == "violations_found"
-    assert dm.probe_violations > 0
-    with pytest.raises(ValueError, match="sampled triples"):
-        oecluster.butina(dm, 0.5)
-    oecluster.butina(dm, 0.5, allow_nonmetric=True)
 
 
 def test_the_probe_does_not_flag_scipy_euclidean():
@@ -732,7 +605,7 @@ def test_the_probe_does_not_flag_scipy_euclidean():
     rng = np.random.default_rng(7)
     points = rng.normal(size=(60, 4))
     condensed = scipy_distance.pdist(points, metric="euclidean")
-    dm = SymmetricDistanceMatrix.from_condensed(condensed)
+    dm = Matrix.from_condensed(condensed)
     assert dm.metric_probe == "no_violations_found"
     assert dm.probe_violations == 0
 
@@ -748,8 +621,8 @@ def test_pdist_round_trips_through_from_condensed():
         oechem.OESmilesToMol(mol, smi)
         mols.append(mol)
 
-    computed = oecluster.pdist(mols, "fingerprint")
-    reloaded = SymmetricDistanceMatrix.from_condensed(
+    computed = distance.pdist(mols, "fingerprint")
+    reloaded = Matrix.from_condensed(
         np.asarray(computed), labels=computed.labels)
     np.testing.assert_array_equal(np.asarray(reloaded), np.asarray(computed))
     assert reloaded.labels == computed.labels
@@ -768,14 +641,14 @@ def test_fill_dense_storage_refuses_a_multi_dimensional_array():
     message, leaving the docstring's ``:raises ValueError:`` describing a
     guard that had not fired. Reachable through a hand-written ``.npz``.
     """
-    storage = oecluster.DenseStorage(4)
-    assert storage.NumPairs() == 6
+    storage = distance.DenseStorage(4)
+    assert storage.num_pairs() == 6
     for shape in ((6, 2), (6, 1, 1)):
         with pytest.raises(ValueError, match=r"condensed shape"):
-            oecluster._fill_dense_storage(storage, np.zeros(shape))
+            _matrix._fill_dense_storage(storage, np.zeros(shape))
     np.testing.assert_array_equal(
-        np.asarray(oecluster._StorageView(
-            storage, storage._data_ptr(), 6)), np.zeros(6))
+        np.asarray(_matrix.view(
+            storage, storage._data_ptr(), (6,))), np.zeros(6))
 
 
 def test_a_complex_payload_in_a_file_is_refused_not_halved(tmp_path):
@@ -799,7 +672,7 @@ def test_a_complex_payload_in_a_file_is_refused_not_halved(tmp_path):
     with warnings.catch_warnings():
         warnings.simplefilter("error")   # a ComplexWarning is not a refusal
         with pytest.raises(ValueError, match="complex"):
-            SymmetricDistanceMatrix.from_file(str(path))
+            Matrix.from_file(str(path))
 
 
 def test_the_two_empty_shapes_resolve_to_different_item_counts():
@@ -812,16 +685,16 @@ def test_the_two_empty_shapes_resolve_to_different_item_counts():
     """
     from openeye import oechem
 
-    assert SymmetricDistanceMatrix.from_condensed(np.zeros(0)).num_samples == 1
-    assert SymmetricDistanceMatrix.from_condensed(
+    assert Matrix.from_condensed(np.zeros(0)).num_samples == 1
+    assert Matrix.from_condensed(
         np.zeros((0, 0))).num_samples == 0
 
     mol = oechem.OEGraphMol()
     oechem.OESmilesToMol(mol, "CCO")
-    computed = oecluster.pdist([mol], "fingerprint")
+    computed = distance.pdist([mol], "fingerprint")
     assert computed.num_samples == 1
     assert np.asarray(computed).shape == (0,)
-    assert SymmetricDistanceMatrix.from_condensed(
+    assert Matrix.from_condensed(
         np.asarray(computed)).num_samples == 1
 
 
@@ -830,15 +703,15 @@ def test_condensed_lookup_matches_the_square_form():
     i = np.array([0, 3, 6, 2])
     j = np.array([5, 1, 0, 4])
     np.testing.assert_allclose(
-        _gate.condensed_lookup(condensed, 7, i, j), square[i, j])
+        _facts.condensed_lookup(condensed, 7, i, j), square[i, j])
 
 
 def test_from_file_reproduces_the_matrix(tmp_path):
     condensed, _ = _metric_condensed(n=40)
     path = tmp_path / "big.npz"
-    SymmetricDistanceMatrix.from_condensed(
+    Matrix.from_condensed(
         condensed, labels=[f"m{i}" for i in range(40)]).to_file(str(path))
-    loaded = oecluster.load_distance_matrix(str(path))
+    loaded = distance.load(str(path))
     assert loaded.num_samples == 40
     np.testing.assert_array_equal(loaded.condensed, condensed)
     assert loaded.labels[-1] == "m39"

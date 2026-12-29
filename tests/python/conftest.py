@@ -25,33 +25,9 @@ with warnings.catch_warnings():
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
-# The tests copied from oecluster still import oecluster, so they are not collected
-# until each module's tests are ported. The distance files listed need
-# distance.pdist, distance.cdist or the matrix files, which Task 16 ports.
-collect_ignore = [
-    "cluster",
-    *(
-        f"distance/{name}.py"
-        for name in (
-            "test_archive_counts",
-            "test_cdist",
-            "test_comparison_list_errors",
-            "test_comparison_registry",
-            "test_dependency_pins",
-            "test_descriptor_comparison",
-            "test_fingerprint_storage",
-            "test_from_condensed",
-            "test_mcs",
-            "test_null_self",
-            "test_oecluster",
-            "test_package_imports",
-            "test_pdist",
-            "test_rmsd",
-            "test_rocs_conformer_order",
-            "test_stability",
-        )
-    ),
-]
+# The cluster tests copied from oecluster still import oecluster, so they are not
+# collected until the cluster module is ported.
+collect_ignore = ["cluster"]
 
 @pytest.fixture
 def crambin():

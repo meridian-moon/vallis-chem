@@ -1,16 +1,16 @@
 import numpy as np
-import oecluster
 import pytest
 from openeye import oechem
 
+from vallis.chem import distance
+
 SMILES = ["CCO", "CCC", "CCCC", "c1ccccc1", "CCN", "CCCCCCCCCCCCCCCC"]
 
-FAMILIES = ["morgan", "atom_pair", "topological_atom_pair",
-            "topological_torsions"]
+FAMILIES = ["morgan", "atom_pair", "topological_torsion"]
 STORAGES = ["binary", "count", "sparse", "sparse_count"]
 
-# topological_torsions has no sparse-count batch type in OEFP.
-UNSUPPORTED = {("topological_torsions", "sparse_count")}
+# topological_torsion has no sparse-count batch type in OEFP.
+UNSUPPORTED = {("topological_torsion", "sparse_count")}
 
 
 def _mols():
@@ -29,10 +29,10 @@ def test_the_family_by_storage_grid(family, storage):
     metric = "tanimoto" if storage in ("binary", "sparse") else "bray_curtis"
     if (family, storage) in UNSUPPORTED:
         with pytest.raises(RuntimeError):
-            oecluster.pdist(_mols(), "fingerprint", fp_type=family,
+            distance.pdist(_mols(), "fingerprint", fp_type=family,
                             storage=storage, metric=metric)
         return
-    dist = oecluster.pdist(_mols(), "fingerprint", fp_type=family,
+    dist = distance.pdist(_mols(), "fingerprint", fp_type=family,
                            storage=storage, metric=metric)
     assert dist.num_samples == 6
     assert np.all(np.isfinite(dist.condensed))
@@ -40,7 +40,7 @@ def test_the_family_by_storage_grid(family, storage):
 
 def test_a_boolean_metric_is_rejected_on_count_storage():
     with pytest.raises(RuntimeError, match="count"):
-        oecluster.pdist(_mols(), "fingerprint", storage="count",
+        distance.pdist(_mols(), "fingerprint", storage="count",
                         metric="tanimoto")
 
 
@@ -53,8 +53,8 @@ def test_count_storage_separates_homologs_that_binary_cannot():
         mol.SetTitle(f"c{idx}")
         mols.append(mol)
 
-    binary = oecluster.pdist(mols, "fingerprint", storage="binary")
-    counted = oecluster.pdist(mols, "fingerprint", storage="count",
+    binary = distance.pdist(mols, "fingerprint", storage="binary")
+    counted = distance.pdist(mols, "fingerprint", storage="count",
                               metric="bray_curtis")
     assert binary.condensed[0] == pytest.approx(0.0, abs=1e-12)
     assert counted.condensed[0] > 0.1
@@ -92,7 +92,7 @@ def test_the_declared_atom_pair_window_is_1_to_30_and_output_honours_it():
       unnoticed. Only the declared value separates the two, which is what the
       ``FingerprintOptions`` assertions are for.
     """
-    declared = oecluster.FingerprintOptions()
+    declared = distance.FingerprintOptions()
     assert declared.min_distance == 1
     assert declared.max_distance == 30
 
@@ -103,7 +103,7 @@ def test_the_declared_atom_pair_window_is_1_to_30_and_output_honours_it():
     mols.append(chain)
 
     def window(**kwargs):
-        return oecluster.pdist(mols, "fingerprint", fp_type="atom_pair",
+        return distance.pdist(mols, "fingerprint", fp_type="atom_pair",
                                **kwargs).condensed
 
     default = window()
@@ -116,31 +116,45 @@ def test_the_declared_atom_pair_window_is_1_to_30_and_output_honours_it():
         window(min_distance=1, max_distance=31)
 
 
-def test_topological_atom_pair_is_an_alias_of_atom_pair():
-    alias = oecluster.pdist(_mols(), "fingerprint",
-                            fp_type="topological_atom_pair")
-    base = oecluster.pdist(_mols(), "fingerprint", fp_type="atom_pair")
-    np.testing.assert_allclose(alias.condensed, base.condensed)
+@pytest.mark.parametrize("kwargs", [
+    {"storage": "binary", "metric": "tanimoto"},
+    {"storage": "count", "metric": "bray_curtis"},
+    {"storage": "sparse", "metric": "tanimoto"},
+    {"storage": "sparse_count", "metric": "bray_curtis"},
+    {},
+    {"use_chirality": True},
+], ids=["binary", "count", "sparse", "sparse_count", "default", "chirality"])
+def test_the_removed_topological_atom_pair_name_is_refused(kwargs):
+    """oecluster read ``topological_atom_pair`` as an alias of ``atom_pair``.
+
+    vallis-chem removes the alias, so the old name is refused under every
+    storage and option it was once accepted with, and the message names the
+    family to use instead.
+    """
+    with pytest.raises(RuntimeError, match=r"Unknown fingerprint type: "
+                                           r"topological_atom_pair.*'atom_pair'"):
+        distance.pdist(_mols(), "fingerprint",
+                       fp_type="topological_atom_pair", **kwargs)
 
 
 def test_distance_atom_pair_is_rejected_as_unimplemented():
     with pytest.raises(RuntimeError, match="distance_atom_pair"):
-        oecluster.pdist(_mols(), "fingerprint", fp_type="distance_atom_pair")
+        distance.pdist(_mols(), "fingerprint", fp_type="distance_atom_pair")
 
 
 def test_an_unknown_family_is_rejected():
     with pytest.raises(RuntimeError):
-        oecluster.pdist(_mols(), "fingerprint", fp_type="nonsense")
+        distance.pdist(_mols(), "fingerprint", fp_type="nonsense")
 
 
 def test_haversine_is_rejected_on_fingerprints():
     with pytest.raises(RuntimeError, match="haversine"):
-        oecluster.pdist(_mols(), "fingerprint", metric="haversine")
+        distance.pdist(_mols(), "fingerprint", metric="haversine")
 
 
 def test_radius_controls_the_morgan_radius():
-    small = oecluster.pdist(_mols(), "fingerprint", radius=1)
-    large = oecluster.pdist(_mols(), "fingerprint", radius=4)
+    small = distance.pdist(_mols(), "fingerprint", radius=1)
+    large = distance.pdist(_mols(), "fingerprint", radius=4)
     assert not np.allclose(small.condensed, large.condensed)
 
 
@@ -152,13 +166,13 @@ def test_max_distance_no_longer_aliases_the_morgan_radius():
     names the replacement.
     """
     with pytest.raises(TypeError, match="radius"):
-        oecluster.pdist(_mols(), "fingerprint", max_distance=2)
+        distance.pdist(_mols(), "fingerprint", max_distance=2)
 
 
 def test_the_family_refusal_is_singular_for_one_family():
     """The trailing clause has to agree with how many families were named."""
     with pytest.raises(TypeError, match=r"or select that family\."):
-        oecluster.pdist(_mols(), "fingerprint", fp_type="atom_pair", radius=3)
+        distance.pdist(_mols(), "fingerprint", fp_type="atom_pair", radius=3)
 
 
 def test_the_family_refusal_is_plural_for_several_families():
@@ -166,7 +180,7 @@ def test_the_family_refusal_is_plural_for_several_families():
             TypeError,
             match=r"belongs to 'atom_pair', 'circular', 'tree' and 'path'\. "
                   r"Use radius instead, or select one of those families\."):
-        oecluster.pdist(_mols(), "fingerprint", max_distance=2)
+        distance.pdist(_mols(), "fingerprint", max_distance=2)
 
 
 def test_the_factory_class_accepts_the_new_options():
@@ -184,24 +198,24 @@ def test_the_factory_class_accepts_the_new_options():
     the other three named options are live on this fixture too, so the equality
     is over a configuration none of them is inert in.
     """
-    options = {'fp_type': "topological_torsions", 'storage': "count",
+    options = {'fp_type': "topological_torsion", 'storage': "count",
                'metric': "bray_curtis", 'torsion_atom_count': 3}
-    comparison = oecluster.FingerprintComparison(_mols(), **options)
-    factory = oecluster.pdist(_mols(), comparison).condensed
+    comparison = distance.FingerprintComparison(_mols(), **options)
+    factory = distance.pdist(_mols(), comparison).condensed
     np.testing.assert_array_equal(
-        factory, oecluster.pdist(_mols(), "fingerprint", **options).condensed)
+        factory, distance.pdist(_mols(), "fingerprint", **options).condensed)
 
     # One probe per named option, dropping or moving only that one.
     def without(key):
         return {k: v for k, v in options.items() if k != key}
 
     with pytest.raises(TypeError, match="torsion_atom_count does not apply"):
-        oecluster.pdist(_mols(), "fingerprint", **without("fp_type"))
+        distance.pdist(_mols(), "fingerprint", **without("fp_type"))
     with pytest.raises(RuntimeError, match="bit-set metric"):
-        oecluster.pdist(_mols(), "fingerprint", **without("metric"))
-    assert not np.allclose(factory, oecluster.pdist(
+        distance.pdist(_mols(), "fingerprint", **without("metric"))
+    assert not np.allclose(factory, distance.pdist(
         _mols(), "fingerprint", **{**options, 'storage': "binary"}).condensed)
-    assert not np.allclose(factory, oecluster.pdist(
+    assert not np.allclose(factory, distance.pdist(
         _mols(), "fingerprint",
         **{**options, 'torsion_atom_count': 4}).condensed)
 
@@ -210,28 +224,28 @@ def test_the_factory_class_enforces_the_same_explicitness_rules():
     """The prebuilt-object path must not be the way around the rules.
 
     All eight advisory rules, so that no single one of them can be lost to the
-    factory path unnoticed: ``numbits`` against sparse storage, the four
+    factory path unnoticed: ``num_bits`` against sparse storage, the four
     family-only options against a family that ignores them, and the three
     metric-only options against a metric that ignores them.
     """
     with pytest.raises(TypeError,
-                       match="max_distance does not apply.*Use radius instead"):
-        oecluster.FingerprintComparison(_mols(), max_distance=2)
+                       match=r"max_distance does not apply.*Use radius instead"):
+        distance.FingerprintComparison(_mols(), max_distance=2)
     with pytest.raises(TypeError, match="min_distance does not apply"):
-        oecluster.FingerprintComparison(_mols(), min_distance=2)
+        distance.FingerprintComparison(_mols(), min_distance=2)
     with pytest.raises(TypeError, match="radius does not apply"):
-        oecluster.FingerprintComparison(_mols(), fp_type="atom_pair", radius=3)
+        distance.FingerprintComparison(_mols(), fp_type="atom_pair", radius=3)
     with pytest.raises(TypeError, match="torsion_atom_count does not apply"):
-        oecluster.FingerprintComparison(_mols(), torsion_atom_count=4)
-    with pytest.raises(TypeError, match="numbits does not apply"):
-        oecluster.FingerprintComparison(_mols(), storage="sparse",
-                                        numbits=4096)
+        distance.FingerprintComparison(_mols(), torsion_atom_count=4)
+    with pytest.raises(TypeError, match="num_bits does not apply"):
+        distance.FingerprintComparison(_mols(), storage="sparse",
+                                        num_bits=4096)
     with pytest.raises(TypeError, match="p does not apply"):
-        oecluster.FingerprintComparison(_mols(), p=3.0)
+        distance.FingerprintComparison(_mols(), p=3.0)
     with pytest.raises(TypeError, match="tversky_alpha does not apply"):
-        oecluster.FingerprintComparison(_mols(), tversky_alpha=0.5)
+        distance.FingerprintComparison(_mols(), tversky_alpha=0.5)
     with pytest.raises(TypeError, match="tversky_beta does not apply"):
-        oecluster.FingerprintComparison(_mols(), tversky_beta=0.5)
+        distance.FingerprintComparison(_mols(), tversky_beta=0.5)
 
 
 def _stereo_pair():
@@ -272,22 +286,22 @@ def test_use_chirality_is_read_by_every_family(family):
     it is the first thing the next person will reach for. Measured over
     ``C[C@H](N)C(=O)O`` / ``C[C@@H](N)C(=O)O`` and over the four-substituent
     ``C[C@](N)(O)C(=O)O`` / ``C[C@@](N)(O)C(=O)O``, morgan and
-    topological_torsions separate the two, while ``atom_pair`` and
+    topological_torsion separate the two, while ``atom_pair`` and
     ``topological_atom_pair`` score 0.0 with the option set either way. That
     is what those two fixtures show; whether it holds for every enantiomer
     pair was not established here.
 
-    Universal is not the same as unruled: ``numbits`` is read by all four
+    Universal is not the same as unruled: ``num_bits`` is read by all four
     families too (2048 against a tight enough width moves the condensed vector
     for every one of them over this file's fixture), but its rule is keyed on
     storage rather than on family, so the family-only table was never where it
     belonged.
     """
-    oecluster.FingerprintComparison(_mols(), fp_type=family,
+    distance.FingerprintComparison(_mols(), fp_type=family,
                                     use_chirality=True)
 
     def stereo(flag):
-        return oecluster.pdist(_stereo_pair(), "fingerprint", fp_type=family,
+        return distance.pdist(_stereo_pair(), "fingerprint", fp_type=family,
                                use_chirality=flag).condensed
 
     ignored = stereo(False)

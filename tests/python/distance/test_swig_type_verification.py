@@ -300,6 +300,13 @@ _CHILD_PRELUDE = textwrap.dedent(r'''
         return mols
 
 
+    class Spoof(oechem.OEGraphMol):
+        """``isinstance`` calls it an OEMol, since its ``__class__`` answers
+        OEMol, while its ``this`` wraps the OEGraphMol it really is."""
+
+        __class__ = property(lambda self: oechem.OEMol)
+
+
     class Borrowing:
         """Once constructed, ``this`` answers the object given instead."""
 
@@ -385,6 +392,66 @@ def shaped_pair(tmp_path_factory):
     return path
 
 
+_ROUTES = ("class", "pdist", "cdist", "native", "native with options")
+
+_SPOOF_SCORES = r'''
+    comparison, name, path = sys.argv[1:4]
+    native_class = getattr(native, comparison)
+    options = getattr(native, comparison.replace("Comparison", "Options"))
+    first, second = read(path)
+    for label, items in (("plain", [first, second]),
+                         ("spoof", [Spoof(first), second])):
+        report(label + " class",
+               lambda: getattr(distance, comparison)(items).compare(0, 1))
+        report(label + " pdist",
+               lambda: distance.pdist(items, name).condensed[0])
+        report(label + " cdist",
+               lambda: distance.cdist(items[:1], items[1:], name).matrix[0][0])
+        report(label + " native", lambda: native_class(items).compare(0, 1))
+        report(label + " native with options",
+               lambda: native_class(items, options()).compare(0, 1))
+'''
+
+
+@pytest.mark.parametrize("comparison, name", [
+    ("ROCSComparison", "rocs"), ("MCSComparison", "mcs")], ids=["rocs", "mcs"])
+def test_rocs_and_mcs_read_a_spoof_as_the_molecule_it_wraps(
+        comparison, name, shaped_pair):
+    """A spoof passes both of the conversion's ``isinstance`` checks, as an
+    OEMolBase and as an OEMCMolBase, but wraps an OEGraphMol, which does not
+    convert to OEMCMolBase. It is copied as the one-conformer molecule it is,
+    so every route scores it exactly as the plain OEGraphMol."""
+    outcomes = _run_child(_SPOOF_SCORES, comparison, name, shaped_pair)
+    for route in _ROUTES:
+        assert outcomes[f"plain {route}"].startswith("returned "), outcomes
+        assert outcomes[f"spoof {route}"] == outcomes[f"plain {route}"], route
+
+
+_RMSD_SPOOF = r'''
+    first = read(sys.argv[1])[0]
+    items = [oechem.OEMol(first), Spoof(first)]
+    report("class", lambda: distance.RMSDComparison(items))
+    report("pdist", lambda: distance.pdist(items, "rmsd"))
+    report("cdist", lambda: distance.cdist(items, [items[0]], "rmsd"))
+    report("native", lambda: native.RMSDComparison(items))
+    report("native with options",
+           lambda: native.RMSDComparison(items, native.RMSDOptions()))
+'''
+
+
+def test_rmsd_refuses_a_spoof_by_position(shaped_pair):
+    """RMSD's ``isinstance(OEMol)`` accepts the spoof, which wraps an
+    OEGraphMol, so the conversion refuses it as not an OEMol. ``cdist``
+    names the set the spoof is in. The pose is the same molecule as the
+    OEMol beside it, so a conversion that accepted the spoof would build a
+    comparison."""
+    outcomes = _run_child(_RMSD_SPOOF, shaped_pair)
+    refused = "raised TypeError: {} item 1 is a Spoof, not an OEMol"
+    assert outcomes == {
+        route: refused.format("items_a" if route == "cdist" else "molecule list")
+        for route in _ROUTES}
+
+
 _REFUSAL = r'''
     comparison, holder, good, donor = sys.argv[1:5]
     native_class = getattr(native, comparison)
@@ -445,6 +512,51 @@ def test_an_item_holding_another_object_s_this_is_refused(comparison, donor):
 def test_an_item_whose_this_is_a_plain_object_is_refused(comparison):
     """An int is no SwigPyObject, so nothing in it is read as one."""
     _assert_refused_by_position(comparison, "int")
+
+
+_PDIST_LABELS = r'''
+    donor = sys.argv[1]
+    borrowed = 5 if donor == "int" else oechem.OEDesignUnit().this
+    items = [parsed(oechem.OEGraphMol, "c1ccccc1"), BorrowingGraphMol(borrowed)]
+    report("pdist", lambda: distance.pdist(items, "fingerprint"))
+'''
+
+
+@pytest.mark.parametrize("donor", ["OEDesignUnit", "int"])
+def test_pdist_converts_before_it_reads_a_label(donor):
+    """pdist builds the comparison, whose conversion verifies each item,
+    before it reads any title: an item that only claims to be a molecule is
+    refused by this module's conversion rather than reaching OEChem's own
+    binding first."""
+    outcomes = _run_child(_PDIST_LABELS, donor)
+    assert outcomes == {"pdist": (
+        "raised TypeError: molecule list item 1 is a BorrowingGraphMol, "
+        "not an OEMolBase")}
+
+
+_EXPAND_RMSD = r'''
+    donor = sys.argv[1]
+    borrowed = 5 if donor == "int" else oechem.OEDesignUnit().this
+    items = [parsed(oechem.OEMol, "c1ccccc1"), BorrowingMol(borrowed)]
+    report("pdist", lambda: distance.pdist(
+        items, "rmsd", expand_conformers=True))
+    report("cdist", lambda: distance.cdist(
+        items, items, "rmsd", expand_conformers=True))
+'''
+
+
+@pytest.mark.parametrize("donor", ["OEDesignUnit", "int"])
+def test_conformer_expansion_verifies_an_item_before_it_reads_it(donor):
+    """The expansion reads NumConfs and titles before the comparison is
+    built, so it must verify each item with the conversion's own check
+    rather than reach OEChem's binding with one that only claims to be a
+    molecule."""
+    outcomes = _run_child(_EXPAND_RMSD, donor)
+    assert outcomes == {
+        "pdist": ("raised TypeError: molecule list item 1 is a "
+                  "BorrowingMol, not an OEMol"),
+        "cdist": ("raised TypeError: items_a item 1 is a "
+                  "BorrowingMol, not an OEMol")}
 
 
 _PRODUCED = r'''
@@ -555,3 +667,99 @@ def test_a_converted_list_releases_every_this_it_verified():
     for _ in range(50):
         native.FingerprintComparison([good] * 200)
     assert sys.getrefcount(this) == before
+
+
+_LATE_OECHEM = r'''
+    from openeye import oedepict
+
+
+    def conformers(oeomega, n):
+        mol = parsed(oechem.OEMol, "CCCCCC(=O)NCCc1ccccc1")
+        omega = oeomega.OEOmega()
+        omega.SetMaxConfs(n)
+        omega.SetStrictStereo(False)
+        assert omega(mol)
+        return mol
+
+
+    # The molecules live in a function, which frees them when it returns. In
+    # this import order, molecules still held by module globals at exit can
+    # make SWIG print "memory leak" lines on stdout, with or without
+    # vallis-chem imported.
+    def check():
+        mol = parsed(oechem.OEMol, "CCO")
+        # RMSD refuses a molecule with no coordinates; 2D ones are enough.
+        assert oedepict.OEPrepareDepiction(mol)
+        graph = parsed(oechem.OEGraphMol, "CCO")
+
+        def converts(item):
+            """1 when RMSD's strict OEMol list conversion takes ``item``."""
+            try:
+                native.RMSDComparison([mol, item])
+            except TypeError:
+                return 0
+            return 1
+
+        report("OEMol", lambda: converts(mol))
+        report("OEGraphMol", lambda: converts(graph))
+        report("rmsd",
+               lambda: type(distance.RMSDComparison([mol, mol])).__name__)
+        try:
+            from openeye import oeomega
+        except ImportError:
+            print("rocs", "skipped", sep="\t")
+            return
+        query_graph = oechem.OEGraphMol(conformers(oeomega, 1))
+        flex = conformers(oeomega, 30)
+        # Each conformer's distance from the query, as a one-conformer copy.
+        alone = {
+            conf.GetIdx(): distance.ROCSComparison(
+                [query_graph, oechem.OEGraphMol(conf)]).compare(0, 1)
+            for conf in flex.GetConfs()}
+        worst = max(alone, key=alone.get)
+        for conf in flex.GetConfs():
+            if conf.GetIdx() == worst:
+                flex.SetActive(conf)
+        report("best conformer", lambda: min(alone.values()))
+        report("active conformer", lambda: alone[worst])
+        report("rocs", lambda: float(distance.pdist(
+            [query_graph, flex], "rocs", num_threads=1).condensed[0]))
+
+
+    check()
+'''
+
+
+def test_casts_are_found_whatever_the_openeye_import_order():
+    """Runtime 4 merges a cast list that more than one OpenEye module
+    defines, so with ``openeye.oegraphsim`` and ``openeye.oedepict`` imported
+    before ``openeye.oechem`` the type records an OEMol's ``this`` carries
+    can come from another module than usual. The conversions' allowlists
+    must still recognise them. The rest of this suite imports
+    ``openeye.oechem`` first, so this child is the one place the other
+    order is tested.
+
+    oecluster asked ``_swig_cast_verdict`` directly; vallis-chem has no such
+    helper, so the child asks RMSD's strict OEMol list conversion instead. An
+    OEMol converts and an OEGraphMol still does not. ROCS reads all 30
+    conformers of an OEMol whose active conformer is its worst overlay, so it
+    scores the best one. The ROCS part needs ``openeye.oeomega``; the child
+    skips it without Omega, and the test then reports a skip after checking
+    the rest.
+    """
+    outcomes = _run_child(
+        _LATE_OECHEM,
+        imports_first="from openeye import oedepict, oegraphsim\n")
+    assert outcomes["OEMol"] == "returned 1", outcomes
+    assert outcomes["OEGraphMol"] == "returned 0", outcomes
+    assert outcomes["rmsd"] == "returned 'RMSDComparison'", outcomes
+    if outcomes["rocs"] == "skipped":
+        pytest.skip("openeye.oeomega is unavailable, so the child did not "
+                    "check ROCS's conformer reading")
+    scores = {}
+    for label in ("best conformer", "active conformer", "rocs"):
+        assert outcomes[label].startswith("returned "), outcomes
+        scores[label] = float(outcomes[label].removeprefix("returned "))
+    assert scores["active conformer"] - scores["best conformer"] > 0.1, (
+        "fixture cannot discriminate")
+    assert scores["rocs"] == pytest.approx(scores["best conformer"], abs=1e-6)
