@@ -479,11 +479,12 @@ moved it (`transform`).
   non-crystallographic symmetry are not made: a file whose MTRIX records are not
   marked as given lacks those chains, and `expand_assembly` may build them. It
   raises `ValueError` for a molecule without a cell (or with the cell of 1
-  angstrom of a structure without a crystal), an unknown space group, or a
-  distance that is not finite and positive. It also refuses a search of more
-  than 100000 operations with cell translations, or more than 10000 copies of
-  chains, which only a cell far smaller than the distance or the molecule calls
-  for: 4INS makes 54 copies at 5 angstroms, 1IGT 48 at 25 angstroms.
+  angstrom of a structure without a crystal), an unknown space group, a cell
+  that a lattice cannot have, a molecule without atoms, or a distance that is
+  not finite and positive. It also refuses a search of more than 100000
+  operations with cell translations, or more than 10000 copies of chains, which
+  only a cell far smaller than the distance or the molecule calls for: 4INS makes
+  54 copies at 5 angstroms, 1IGT 48 at 25 angstroms.
 
 The copies of a chain are named in one of two ways:
 
@@ -580,7 +581,9 @@ cell (`grid::UnitCell`), the space group, its operations (`grid::SymOp`, the
 identity first) and the fractional frame, or nothing for a molecule without a
 crystal; `symmetry_images` gives every image of an atom, under every operation
 and cell translation but the identity, that lies within a distance of given
-centers, images that fall on their own atom included.
+centers, images that fall on their own atom included. It refuses a search of
+more than 100000 operations with cell translations, as `symmetry_mates` does,
+and returns at most 1000000 images, refusing when there would be more.
 
 ```cpp
 #include <oechem.h>

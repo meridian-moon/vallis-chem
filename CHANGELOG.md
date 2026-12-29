@@ -20,10 +20,12 @@ of a chain `AA`, and the internal header `health/detail/sasa.h` is gone.
   remove chains of a molecule, in its atoms and in every header record that names
   one: SEQRES, DBREF, SEQADV, MODRES, HET, HELIX, SHEET, SSBOND, LINK, CISPEP,
   SITE, REMARK 350, 465 and 470, the entities, and the mmCIF items beside them.
-  Several names apply at once, so two chains can be swapped. An attached
-  annotation set stops a renaming unless `attached` says to clear or rewrite it.
-  A molecule read from a PDB file gets an MMCIF block when a chain gets a name
-  longer than one character, because PDB records cannot hold it.
+  Several names apply at once, so two chains can be swapped. A new name must not
+  be empty or have a comma, a colon, a semicolon, a quotation mark, white space
+  or a control character. An attached annotation set stops a renaming unless
+  `attached` says to clear or rewrite it. A molecule read from a PDB file gets an
+  MMCIF block when a chain gets a name longer than one character, because PDB
+  records cannot hold it.
 - `io::structure::rename_chains` and `io::structure::remove_chains` (C++) do the
   same for a `Structure`. Their header lists what keeps the old names, such as
   text, label ids and mmCIF categories that the library does not model.
@@ -38,12 +40,17 @@ of a chain `AA`, and the internal header `health/detail/sasa.h` is gone.
   anisotropic B-factors rotated, and the header of the result repeats each record
   that names chains for every copy. The crystal cell, links to symmetry mates and
   the assemblies are left out. In Python `expand_assembly` returns an `Expansion`
-  of the molecule and its `ChainCopy` list.
+  of the molecule and its `ChainCopy` list. Both raise `ValueError`
+  (`std::invalid_argument`), before the operations are spelled out, for a file in
+  which an operator expression has a range of more integers than the file defines
+  operators or gives more than 100000 operations.
 - `io::symmetry_mates` (`vallis.chem.io.symmetry_mates`) adds to a copy of a
   molecule every whole chain of its crystal that has an atom within a distance of
   it, named and built as `expand_assembly` builds copies; `ChainCopy.operation` is
   the triplet with the cell translation, such as `-y+1,x-y,z`. A copy that lies on
-  its own chain, such as an ion on a symmetry axis, is left out. The C++-only
+  its own chain, every atom within 0.2 angstroms of its source, is left out, so
+  an ion on a symmetry axis that is a chain of its own has no copy; the atoms on
+  an axis of a larger chain are copied, and the copies lie on them. The C++-only
   `io::crystal_symmetry` reads the cell, the space group (by gemmi's tables, R
   groups by their angles) and the frame of SCALE, with `grid::UnitCell` and
   `grid::SymOp`, and `io::symmetry_images` finds every image of an atom within a
@@ -77,8 +84,10 @@ of a chain `AA`, and the internal header `health/detail/sasa.h` is gone.
 - The internal header `health/detail/sasa.h` is gone. `SasaSphere`,
   `SASA_POINT_COUNT` and `solvent_accessible_areas` are now public in
   `vallis/chem/geometry/sasa.h` and the namespace `vallis::chem::geometry`. The
-  areas are the same, but a target without a sphere, no points, and a probe
-  radius that is negative or not finite now throw `std::invalid_argument`.
+  areas are the same, but a target that is not the index of a sphere, a
+  `point_count` of 0 or above 1,000,000, a probe radius that is negative or not
+  finite, and a radius that is negative or too large to compute with now throw
+  `std::invalid_argument`.
 
 ### Fixed
 
