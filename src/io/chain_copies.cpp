@@ -504,23 +504,30 @@ bool is_mate_code(const std::string& code) {
     return code != "1_555" && code != "1555";
 }
 
+/// The rows of the categories kept whole that name no chain and that the header of an earlier plan
+/// has, by category and items.
+using ChainlessRows =
+    std::map<std::pair<std::string, std::vector<std::string>>, std::set<std::vector<std::string>>>;
+
 /// What the rows of the categories kept whole need to name the copies of one plan.
 struct KeptRowNames {
     Names chains;                  ///< new author chains by those of the source
     const Names* labels = nullptr; ///< new label ids by those of the source
     const std::map<std::string, std::string>* label_chains = nullptr; ///< label id -> chain
     const Chains* known = nullptr;                                    ///< every chain of the source
-    const Names* serials = nullptr; ///< `_atom_site.id` of the copies by those of the sources
-    bool moves = false;             ///< the copies are moved
-    bool first_plan = false;        ///< the plan whose header keeps the rows naming no chain
+    const Names* serials = nullptr;     ///< `_atom_site.id` of the copies by those of the sources
+    bool moves = false;                 ///< the copies are moved
+    ChainlessRows* chainless = nullptr; ///< the rows naming no chain that earlier plans keep
 };
 
 /// Gives the rows of the categories kept whole (`_pdbx_refine_tls_group`, `_pdbx_validate_*`,
 /// `_geom_*`, ...) to the copies of one plan, in its header \p s. A row is the copies' when every
 /// chain it names, by an author chain or a label id, is one they copy; it gets their chains, label
-/// ids and atom serials. A row that names a symmetry mate is left out, as links to mates are, and
-/// one that names no chain, or chains in text only, stays with the first plan.
-/// `_pdbx_branch_scheme` follows the chain edits instead.
+/// ids and atom serials. A row that names a symmetry mate is left out, as links to mates are.
+/// A row that names no chain, or chains in text only, is for the result once: it stays in the
+/// first header that has it. remove_chains has taken the rows of the entities a plan does not copy
+/// out of that plan's header, so which plan that is depends on the row, and a row of an entity
+/// that no plan copies is in no header. `_pdbx_branch_scheme` follows the chain edits instead.
 void give_kept_rows(st::Structure& s, const Plan& plan, const KeptRowNames& to) {
     const Chains sources(plan.sources.begin(), plan.sources.end());
     for (st::RawCategory& raw : s.extra_categories) {
@@ -534,6 +541,9 @@ void give_kept_rows(st::Structure& s, const Plan& plan, const KeptRowNames& to) 
             atoms.push_back(names_atom(category, item));
             symmetries.push_back(st::lower(item).find("symmetry") != std::string::npos);
         }
+        std::set<std::vector<std::string>>& earlier = (*to.chainless)[{category, raw.items}];
+        // Kept apart from `earlier` until the category is done: rows that the input repeats stay.
+        std::vector<std::vector<std::string>> chainless;
         std::vector<std::vector<std::string>> rows;
         for (std::vector<std::string>& row : raw.rows) {
             Chains named;
@@ -551,7 +561,10 @@ void give_kept_rows(st::Structure& s, const Plan& plan, const KeptRowNames& to) 
                     named.insert(chain->second);
             }
             if (named.empty()) {
-                if (to.first_plan) rows.push_back(std::move(row));
+                if (earlier.count(row) == 0) {
+                    chainless.push_back(row);
+                    rows.push_back(std::move(row));
+                }
                 continue;
             }
             if (mate) continue;
@@ -571,6 +584,8 @@ void give_kept_rows(st::Structure& s, const Plan& plan, const KeptRowNames& to) 
             rows.push_back(std::move(row));
         }
         raw.rows = std::move(rows);
+        earlier.insert(std::make_move_iterator(chainless.begin()),
+                       std::make_move_iterator(chainless.end()));
     }
 }
 
@@ -770,6 +785,37 @@ bool counted(const std::vector<T>& values, Serial serial) {
         if (serial(value) != ++expected) return false;
     }
     return true;
+}
+
+/// The serials of the disulfides of \p connections as the mmCIF reader counts them: one for each
+/// pair of residues, which the rows of its alternate locations share. Other links keep theirs.
+std::vector<int> bridge_serials(const std::vector<st::Connection>& connections) {
+    std::vector<int> out;
+    out.reserve(connections.size());
+    int count = 0;
+    for (std::size_t i = 0; i < connections.size(); ++i) {
+        const st::Connection& c = connections[i];
+        if (c.type != "disulf") {
+            out.push_back(c.serial);
+            continue;
+        }
+        std::size_t first = 0;
+        while (first < i && !(connections[first].type == "disulf" &&
+                              st::same_residue(connections[first].p1.res, c.p1.res) &&
+                              st::same_residue(connections[first].p2.res, c.p2.res))) {
+            ++first;
+        }
+        out.push_back(first < i ? out[first] : ++count);
+    }
+    return out;
+}
+
+/// The serials of \p connections.
+std::vector<int> serials_of(const std::vector<st::Connection>& connections) {
+    std::vector<int> out;
+    out.reserve(connections.size());
+    for (const st::Connection& c : connections) out.push_back(c.serial);
+    return out;
 }
 
 /// The categories whose items are kept by the identity of an element that numbers change.
@@ -981,15 +1027,11 @@ void finish_header(const st::Structure& source, st::Structure& s) {
         for (st::Helix& h : s.helices) h.serial = ++serial;
     }
     unique_ids(s.helices, [](st::Helix& h) -> std::string& { return h.id; });
-    const auto is_disulfide = [](const st::Connection& c) { return c.type == "disulf"; };
-    std::vector<st::Connection> source_disulfides;
-    std::copy_if(source.connections.begin(), source.connections.end(),
-                 std::back_inserter(source_disulfides), is_disulfide);
-    if (counted(source_disulfides, [](const st::Connection& c) { return c.serial; })) {
-        int serial = 0;
-        for (st::Connection& c : s.connections) {
-            if (is_disulfide(c)) c.serial = ++serial;
-        }
+    // The reader of the result's mmCIF rows counts the disulfides by their place, and the SSBOND
+    // records stored beside the rows must say the same, whichever copy comes first.
+    if (serials_of(source.connections) == bridge_serials(source.connections)) {
+        const std::vector<int> serials = bridge_serials(s.connections);
+        for (std::size_t i = 0; i < s.connections.size(); ++i) s.connections[i].serial = serials[i];
     }
     if (counted(source.cispeps, [](const st::CisPep& c) { return c.serial; })) {
         int serial = 0;
@@ -1009,16 +1051,30 @@ void finish_header(const st::Structure& source, st::Structure& s) {
 
     const std::map<std::string, std::size_t> old_counts = molecule_counts(source);
     const std::map<std::string, std::size_t> counts = molecule_counts(s);
-    if (const auto filed = s.extra_items.find("_entity"); filed != s.extra_items.end()) {
+    // The row of an entity is that of the first header with the entity, where remove_chains has
+    // counted the molecules of that plan alone. So the source says whether the number is a count.
+    const auto source_filed = source.extra_items.find("_entity");
+    if (const auto filed = s.extra_items.find("_entity");
+        filed != s.extra_items.end() && source_filed != source.extra_items.end()) {
         for (const auto& [id, count] : counts) {
-            const auto row = filed->second.find(st::compose_key({id}));
+            const std::string key = st::compose_key({id});
+            const auto row = filed->second.find(key);
+            const auto source_row = source_filed->second.find(key);
             const auto old = old_counts.find(id);
-            if (row == filed->second.end() || old == old_counts.end()) continue;
+            if (row == filed->second.end() || source_row == source_filed->second.end() ||
+                old == old_counts.end()) {
+                continue;
+            }
+            const auto number = std::find_if(
+                source_row->second.begin(), source_row->second.end(), [](const auto& item) {
+                    return st::lower(item.first) == "pdbx_number_of_molecules";
+                });
+            if (number == source_row->second.end() ||
+                number->second != std::to_string(old->second)) {
+                continue;
+            }
             for (auto& [item, raw] : row->second) {
-                if (st::lower(item) == "pdbx_number_of_molecules" &&
-                    raw == std::to_string(old->second)) {
-                    raw = std::to_string(count);
-                }
+                if (st::lower(item) == "pdbx_number_of_molecules") raw = std::to_string(count);
             }
         }
     }
@@ -1283,6 +1339,7 @@ std::vector<ChainCopy> copy_chains(const OEChem::OEMolBase& mol, OEChem::OEMolBa
     st::Structure header;
     // For each sequence difference of header, the alignment of header it names.
     std::vector<std::optional<std::size_t>> alignments;
+    ChainlessRows chainless;
     for (std::size_t p = 0; p < plans.size(); ++p) {
         const bool only_first =
             std::all_of(plans[p].sources.begin(), plans[p].sources.end(),
@@ -1291,7 +1348,7 @@ std::vector<ChainCopy> copy_chains(const OEChem::OEMolBase& mol, OEChem::OEMolBa
         KeptRowNames kept;
         kept.label_chains = &label_chains;
         kept.serials = &serials[p];
-        kept.first_plan = p == 0;
+        kept.chainless = &chainless;
         st::Structure copies =
             header_of_plan(base, known, plans[p], labels[p], only_first, kept, named);
         // append_header appends the alignments and differences of copies in their order.

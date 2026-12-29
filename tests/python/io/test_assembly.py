@@ -571,3 +571,110 @@ def test_assembly_file_order():
     mol = oechem.OEGraphMol()
     assert oechem.OEReadMolecule(ifs, mol)
     assert [a.id for a in io.list_assemblies(mol)] == two_first
+
+
+def _read_cif_text(text, reader):
+    """mmCIF text through this library's reader ("cif") or OEChem's ("oechem")."""
+    if reader == "cif":
+        return io.from_string(text, "cif")
+    ifs = oechem.oemolistream()
+    ifs.SetFormat(oechem.OEFormat_MMCIF)
+    assert ifs.openstring(text)
+    mol = oechem.OEGraphMol()
+    assert oechem.OEReadMolecule(ifs, mol)
+    return mol
+
+
+def _chainless_rows(block):
+    """The rows of every category that names no chain and no atom, sorted, by category."""
+    gemmi = pytest.importorskip("gemmi")
+    out = {}
+    for name in block.get_mmcif_category_names():
+        table = block.find_mmcif_category(name)
+        items = [tag.split(".", 1)[1].lower() for tag in table.tags]
+        if name.lower().startswith(("_atom_site", "_vallis_")):
+            continue
+        if any("asym_id" in item or "strand_id" in item for item in items):
+            continue
+        out[name.rstrip(".").lower()] = sorted(
+            tuple("?" if gemmi.cif.is_null(value) else gemmi.cif.as_string(value) for value in row)
+            for row in table
+        )
+    return out
+
+
+_ENTITY_CATEGORIES = (
+    "_pdbx_entity_nonpoly",
+    "_pdbx_entity_branch",
+    "_pdbx_entity_branch_descriptor",
+    "_pdbx_entity_branch_list",
+    "_pdbx_entity_branch_link",
+)
+
+
+@pytest.mark.parametrize("reader", ["cif", "oechem"])
+def test_entity_rows_in_either_generator_order(reader):
+    # 1a14 with operator 1 on the Fab and operator 2 on the neuraminidase with its sugars and its
+    # calcium: the rows of the sugar and ligand entities name no chain and are written whichever
+    # generator comes first. Nothing that names no chain depends on that order.
+    gemmi = pytest.importorskip("gemmi")
+    text = gzip.open(DATA / "mmcif/1a14.cif.gz", "rt").read()
+    one = (
+        "_pdbx_struct_assembly_gen.assembly_id       1 \n"
+        "_pdbx_struct_assembly_gen.oper_expression   1,2,3,4 \n"
+        "_pdbx_struct_assembly_gen.asym_id_list      A,B,C,D,E,F,G,H \n"
+    )
+    assert one in text
+    loop = (
+        "loop_\n_pdbx_struct_assembly_gen.assembly_id\n_pdbx_struct_assembly_gen.oper_expression\n"
+        "_pdbx_struct_assembly_gen.asym_id_list\n"
+    )
+    source = _chainless_rows(gemmi.cif.read_string(text).sole_block())
+    results = []
+    for gens in ("1 1 B,C\n1 2 A,D,E,F,G,H\n", "1 2 A,D,E,F,G,H\n1 1 B,C\n"):
+        mol = _read_cif_text(text.replace(one, loop + gens), reader)
+        expansion = io.expand_assembly(mol, "1")
+        assert {(copy.source, copy.operation) for copy in expansion.copies} == {
+            ("H", "1"),
+            ("L", "1"),
+            ("N", "2"),
+            ("A", "2"),
+        }
+        written = io.to_string(expansion.molecule, "cif")
+        rows = _chainless_rows(gemmi.cif.read_string(written).sole_block())
+        for category in _ENTITY_CATEGORIES:
+            assert source[category], category
+            assert rows.get(category) == source[category], category
+        results.append(rows)
+    assert results[0].keys() == results[1].keys()
+    for category, rows in results[0].items():
+        assert rows == results[1][category], category
+
+
+@pytest.mark.parametrize("reader", ["cif", "oechem"])
+@pytest.mark.parametrize(
+    ("gens", "ligands"),
+    [
+        ("1 1 A,G\n1 2 B,E,H\n", [("3", "ZN"), ("4", "HOH")]),
+        ("1 2 B,E,H\n1 1 A,G\n", [("3", "ZN"), ("4", "HOH")]),
+        ("1 1 A,G\n", [("4", "HOH")]),
+    ],
+)
+def test_ligand_entity_of_a_moved_chain(reader, gens, ligands):
+    # Insulin's chain A by the identity and chain B, which has the zinc, by a crystal operator: the
+    # zinc's entity row is written in either order, and the waters of both chains are counted.
+    # Without chain B no copy has the zinc, and its row is left out.
+    gemmi = pytest.importorskip("gemmi")
+    text = (DATA / "mmcif/4INS.cif").read_text()
+    one = "1 1     A,B,E,G,H           \n"
+    assert one in text
+    expansion = io.expand_assembly(_read_cif_text(text.replace(one, gens), reader), "1")
+    written = io.to_string(expansion.molecule, "cif")
+    again = io.to_string(io.from_string(written, "cif"), "cif")
+    for block in (gemmi.cif.read_string(t).sole_block() for t in (written, again)):
+        assert sorted(_values(block, "_pdbx_entity_nonpoly", ["entity_id", "comp_id"])) == ligands
+        entities = [row[0] for row in _values(block, "_atom_site", ["label_entity_id"])]
+        assert set(entities) >= {ligand[0] for ligand in ligands}
+        # Each water is one atom, and the entity counts those of every copy.
+        counts = dict(_values(block, "_entity", ["id", "pdbx_number_of_molecules"]))
+        assert counts["4"] == str(entities.count("4"))

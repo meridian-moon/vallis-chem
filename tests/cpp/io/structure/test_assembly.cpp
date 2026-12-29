@@ -1382,4 +1382,195 @@ TEST(ListAssemblies, FileOrder) {
     }
 }
 
+// --- rows that name no chain, whatever the order of the generators
+// --------------------------------
+
+/// \p text with \p from, which it has once, replaced by \p to.
+std::string with_replaced(const std::string& text, const std::string& from, const std::string& to) {
+    const std::size_t at = text.find(from);
+    EXPECT_NE(at, std::string::npos) << from;
+    if (at == std::string::npos) return text;
+    std::string out = text;
+    out.replace(at, from.size(), to);
+    return out;
+}
+
+/// The rows of \p category as a set, nulls as "?".
+std::set<std::map<std::string, std::string>> cif_row_set(gemmi::cif::Block& block,
+                                                         const std::string& category) {
+    const auto rows = cif_maps(block, category);
+    return {rows.begin(), rows.end()};
+}
+
+/// Reads \p text with OEChem's reader ("oechem") or with this library's.
+void load_cif_with(const std::string& reader, const std::string& text, OEChem::OEMolBase& mol) {
+    if (reader == "oechem") {
+        read_with_oechem(text, OEChem::OEFormat::MMCIF, mol);
+    } else {
+        load_cif(text, mol);
+    }
+}
+
+const std::vector<std::string>& entity_categories() {
+    static const std::vector<std::string> categories = {
+        "_pdbx_entity_nonpoly", "_pdbx_entity_branch", "_pdbx_entity_branch_descriptor",
+        "_pdbx_entity_branch_list", "_pdbx_entity_branch_link"};
+    return categories;
+}
+
+TEST(ExpandAssembly, ChainlessRowsOfEveryCopy) {
+    // 1a14 with its assembly as two generators: operator 1 on the Fab (author H and L) and
+    // operator 2 on the neuraminidase with its sugars and its calcium (author N and A). The rows
+    // of the sugar and the ligand entities name no chain; they are written whichever generator
+    // comes first, though the header of the Fab's copies has lost them.
+    const std::string source_text = structure::read_text_file(fixture_path("1a14.cif.gz"));
+    const std::string one =
+        "_pdbx_struct_assembly_gen.assembly_id       1 \n"
+        "_pdbx_struct_assembly_gen.oper_expression   1,2,3,4 \n"
+        "_pdbx_struct_assembly_gen.asym_id_list      A,B,C,D,E,F,G,H \n";
+    const std::string loop =
+        "loop_\n_pdbx_struct_assembly_gen.assembly_id\n"
+        "_pdbx_struct_assembly_gen.oper_expression\n"
+        "_pdbx_struct_assembly_gen.asym_id_list\n";
+    const std::string fab = "1 1 B,C\n";
+    const std::string rest = "1 2 A,D,E,F,G,H\n";
+    gemmi::cif::Document source_doc = parse_cif(source_text);
+    for (const std::string& category : entity_categories())
+        ASSERT_FALSE(cif_row_set(source_doc.blocks.at(0), category).empty()) << category;
+    for (const std::string reader : {"cif", "oechem"}) {
+        SCOPED_TRACE(reader);
+        for (const std::string& gens : {fab + rest, rest + fab}) {
+            SCOPED_TRACE(gens);
+            OEChem::OEGraphMol mol;
+            load_cif_with(reader, with_replaced(source_text, one, loop + gens), mol);
+            OEChem::OEGraphMol result;
+            ASSERT_EQ(io::expand_assembly(mol, result, "1").size(), 4u);
+            gemmi::cif::Document doc = parse_cif(written_cif(result));
+            for (const std::string& category : entity_categories()) {
+                EXPECT_EQ(cif_row_set(doc.blocks.at(0), category),
+                          cif_row_set(source_doc.blocks.at(0), category))
+                    << category;
+                EXPECT_EQ(cif_maps(doc.blocks.at(0), category).size(),
+                          cif_maps(source_doc.blocks.at(0), category).size())
+                    << category;
+            }
+        }
+    }
+}
+
+TEST(ExpandAssembly, ChainlessRowsOfTheCopiesOnly) {
+    // Insulin's chain A with its water by the identity and chain B with its zinc and water by a
+    // crystal operator: the zinc's entity row, which only the moved copy has, is written, in
+    // either order of the generators. With chain A alone no copy has the zinc, and its row is
+    // left out, as remove_chains leaves it out.
+    const std::string source_text = structure::read_text_file(fixture_path("4INS.cif"));
+    const std::string one = "1 1     A,B,E,G,H           \n";
+    const std::string a = "1 1 A,G\n";
+    const std::string b = "1 2 B,E,H\n";
+    using Rows = std::set<std::vector<std::string>>;
+    for (const std::string reader : {"cif", "oechem"}) {
+        SCOPED_TRACE(reader);
+        for (const std::string& gens : {a + b, b + a, a}) {
+            SCOPED_TRACE(gens);
+            OEChem::OEGraphMol mol;
+            load_cif_with(reader, with_replaced(source_text, one, gens), mol);
+            OEChem::OEGraphMol result;
+            const std::vector<io::ChainCopy> copies = io::expand_assembly(mol, result, "1");
+            ASSERT_EQ(copies.size(), gens == a ? 1u : 2u);
+            gemmi::cif::Document doc = parse_cif(written_cif(result));
+            const auto rows =
+                cif_rows(doc.blocks.at(0), "_pdbx_entity_nonpoly", {"entity_id", "comp_id"});
+            EXPECT_EQ(rows.size(), gens == a ? 1u : 2u);
+            EXPECT_EQ(Rows(rows.begin(), rows.end()),
+                      gens == a ? (Rows{{"4", "HOH"}}) : (Rows{{"3", "ZN"}, {"4", "HOH"}}));
+        }
+    }
+}
+
+TEST(ExpandAssembly, ChainlessRowsAreThereOnce) {
+    // A row that names no chain is there once also when every generator's copies keep it, and a
+    // row without an entity is kept whichever copies there are.
+    const std::string opers = oper_row("1", 0, {0, 0, 0}) + oper_row("2", 0, {30, 0, 0});
+    const std::string kept =
+        "loop_\n_pdbx_entity_nonpoly.entity_id\n_pdbx_entity_nonpoly.name\n"
+        "_pdbx_entity_nonpoly.comp_id\n1 glycine GLY\n1 glycine GLY\n#\n"
+        "loop_\n_struct_site_keywords.site_id\n_struct_site_keywords.text\nAC1 'no chain'\n#\n";
+    using Gens = std::vector<std::pair<std::string, std::string>>;
+    for (const Gens& gens : {Gens{{"1", "L1"}, {"2", "L2"}}, Gens{{"2", "L2"}, {"1", "L1"}},
+                             Gens{{"1,2", "L1,L2"}}, Gens{{"2,1", "L1"}, {"2", "L1,L2"}}}) {
+        SCOPED_TRACE(gens.front().first + " " + gens.front().second);
+        OEChem::OEGraphMol mol;
+        load_cif(assembly_cif({"A", "B"}, opers, gens) + kept, mol);
+        OEChem::OEGraphMol result;
+        io::expand_assembly(mol, result, "1");
+        gemmi::cif::Document doc = parse_cif(written_cif(result));
+        // The two rows of the input are the same; both stay, and no copy adds a third.
+        EXPECT_EQ(cif_maps(doc.blocks.at(0), "_pdbx_entity_nonpoly").size(), 2u);
+        EXPECT_EQ(cif_maps(doc.blocks.at(0), "_struct_site_keywords").size(), 1u);
+    }
+}
+
+TEST(ExpandAssembly, MovedCopyBeforeTheUnmovedOne) {
+    // 1aho has a disulfide with two alternate locations, which SSBOND lists once. With the moved
+    // copy first, the records of the unmoved one are still numbered as the result's mmCIF rows
+    // count them, so the header is read from the result as it was made: the links of both copies
+    // and the authors as the file spells them.
+    const std::string source_text = structure::read_text_file(fixture_path("1aho.cif.gz"));
+    gemmi::cif::Document source_doc = parse_cif(source_text);
+    const auto authors = cif_row_set(source_doc.blocks.at(0), "_audit_author");
+    const std::size_t links = cif_maps(source_doc.blocks.at(0), "_struct_conn").size();
+    ASSERT_EQ(links, 5u);
+    for (const std::string expression : {"'1,2'", "'2,1'"}) {
+        SCOPED_TRACE(expression);
+        OEChem::OEGraphMol mol;
+        load_cif(with_replaced(with_second_operator(source_text), "'1,2'", expression), mol);
+        OEChem::OEGraphMol result;
+        const std::vector<io::ChainCopy> copies = io::expand_assembly(mol, result, "1");
+        ASSERT_EQ(copies.size(), 2u);
+        EXPECT_EQ(copies[0].chain, expression == "'1,2'" ? "A" : "A-2");
+        gemmi::cif::Document doc = parse_cif(written_cif(result));
+        gemmi::cif::Block& block = doc.blocks.at(0);
+        std::map<std::string, std::size_t> by_chain;
+        for (const auto& link : cif_maps(block, "_struct_conn")) {
+            EXPECT_EQ(link.at("ptnr2_auth_asym_id"), link.at("ptnr1_auth_asym_id"));
+            ++by_chain[link.at("ptnr1_auth_asym_id")];
+        }
+        EXPECT_EQ(by_chain, (std::map<std::string, std::size_t>{{"A", links}, {"A-2", links}}));
+        EXPECT_EQ(cif_row_set(block, "_audit_author"), authors);
+    }
+}
+
+TEST(ExpandAssembly, MoleculeCountsOfEveryCopy) {
+    // The number of molecules of an entity counts those of every copy, also when the first
+    // generator copies only some of the entity's chains: insulin's chain A with its 31 waters and
+    // chain B with its zinc and its 49 waters, by one operator each or with a second copy of A.
+    const std::string source_text = structure::read_text_file(fixture_path("4INS.cif"));
+    const std::string one = "1 1     A,B,E,G,H           \n";
+    const std::string a = "1 1 A,G\n";
+    const std::string b = "1 2 B,E,H\n";
+    const std::string both = "1 2 A,B,E,G,H\n";
+    using Counts = std::map<std::string, std::string>;
+    const std::vector<std::pair<std::string, Counts>> cases = {
+        {a + b, {{"1", "1"}, {"2", "1"}, {"3", "1"}, {"4", "80"}}},
+        {b + a, {{"1", "1"}, {"2", "1"}, {"3", "1"}, {"4", "80"}}},
+        {a + both, {{"1", "2"}, {"2", "1"}, {"3", "1"}, {"4", "111"}}},
+        {both + a, {{"1", "2"}, {"2", "1"}, {"3", "1"}, {"4", "111"}}},
+    };
+    for (const std::string reader : {"cif", "oechem"}) {
+        SCOPED_TRACE(reader);
+        for (const auto& [gens, expected] : cases) {
+            SCOPED_TRACE(gens);
+            OEChem::OEGraphMol mol;
+            load_cif_with(reader, with_replaced(source_text, one, gens), mol);
+            OEChem::OEGraphMol result;
+            io::expand_assembly(mol, result, "1");
+            gemmi::cif::Document doc = parse_cif(written_cif(result));
+            Counts counts;
+            for (const auto& entity : cif_maps(doc.blocks.at(0), "_entity"))
+                counts[entity.at("id")] = entity.at("pdbx_number_of_molecules");
+            EXPECT_EQ(counts, expected);
+        }
+    }
+}
+
 } // namespace

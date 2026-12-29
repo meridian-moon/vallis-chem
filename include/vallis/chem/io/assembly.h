@@ -88,6 +88,8 @@ std::vector<AssemblyInfo> list_assemblies(const OEChem::OEMolBase& mol);
 /// a row id of its own where the category has one. Rows that name a symmetry mate are left out.
 /// Anisotropic displacements kept in such rows hold for the frame of \p mol, so only copies that
 /// do not move have them. Rows that name no chain, or chains in text only, are there once.
+/// Those that name an entity are there when a copied chain has that entity, whichever operation
+/// copied it.
 ///
 /// With CopyNames::NUMBERED the result has chain ids longer than one character, which PDB records
 /// cannot hold. Its header has an MMCIF block then, and an mmCIF file keeps every record. The PDB
