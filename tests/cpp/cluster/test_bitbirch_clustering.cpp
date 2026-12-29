@@ -386,7 +386,7 @@ TEST(BitBirchFastTest, BitBirchClusterFastQualityEquivalentToStrict) {
 
     // Fast must be quality-equivalent: tighter-or-equal intra distance and
     // not-much-lower silhouette, cluster count within 15%. Tolerances mirror
-    // the Python FAST_QUALITY_TOL constants (Task 6); keep the two in sync.
+    // the Python FAST_QUALITY_TOL constants; keep the two in sync.
     EXPECT_LE(rf.mean_intra_distance, rs.mean_intra_distance + 0.05);
     EXPECT_GE(rf.silhouette, rs.silhouette - 0.05);
     EXPECT_LE(std::abs(static_cast<double>(rf.num_clusters) - static_cast<double>(rs.num_clusters)),
@@ -458,6 +458,8 @@ TEST(BitBirchFastTest, RefineIgnoresFastModeAndStaysStrict) {
     EXPECT_EQ(strict.Members(), fast.Members());
 }
 
+// BitBirch is fingerprint-native, so its arm of the cluster_report test lives
+// here, where the batch helpers are.
 TEST(BitBirchClusteringTest, ReportAcceptsBitBirchOutput) {
     const auto batch = make_random_batch(64, 128);
     const auto storage = tanimoto_storage(batch);

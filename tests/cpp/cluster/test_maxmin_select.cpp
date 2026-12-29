@@ -462,7 +462,7 @@ TEST(MaxMinSelectComparisonTest, AcceptsAnExtremeChunkSize) {
 // reserves its clone free list to the pool's thread count. Uncapped, 2^61
 // exceeds that vector's max_size, so the reserve throws std::length_error and
 // this row fails at any chunk_size. chunk_size 1 also sends every fold through
-// ThreadPool, where detail::launch_workers starts at most one worker per
+// ParallelFor, which starts at most one worker per
 // chunk; a chunk at least as large as the item count would run each fold
 // inline instead.
 TEST(MaxMinSelectComparisonTest, CapsAnAbsurdThreadCount) {

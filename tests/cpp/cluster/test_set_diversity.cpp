@@ -291,7 +291,7 @@ TEST(SetDiversityComparisonTest, IsBitIdenticalAtEveryThreadCountAndChunkSize) {
     }
 }
 
-// chunk_size 1 keeps the comparisons on the ThreadPool path, as in
+// chunk_size 1 keeps the comparisons on the ParallelFor path, as in
 // CirclesComparisonTest.CapsAnAbsurdThreadCount.
 TEST(SetDiversityComparisonTest, CapsAnAbsurdThreadCount) {
     const std::size_t n = 9;

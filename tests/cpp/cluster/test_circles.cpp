@@ -262,7 +262,7 @@ TEST(CirclesComparisonTest, MatchesTheMatrixAtEveryThreadCountAndChunkSize) {
     }
 }
 
-// chunk_size 1 keeps the comparisons on the ThreadPool path, as in
+// chunk_size 1 keeps the comparisons on the ParallelFor path, as in
 // MaxMinSelectComparisonTest.CapsAnAbsurdThreadCount.
 TEST(CirclesComparisonTest, CapsAnAbsurdThreadCount) {
     const std::size_t n = 9;
