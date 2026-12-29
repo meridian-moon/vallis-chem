@@ -161,6 +161,77 @@ PyObject* vallis_cluster_members_out(const vallis::chem::cluster::Clusters& clus
     }
     return outer;
 }
+
+// Reads any iterable of iterables of non-negative ints into clusters.
+bool vallis_cluster_members_in(PyObject* input, const char* symname, int argnum,
+                               vallis::chem::cluster::Clusters& out) {
+    return vallis_sequence_in(input, symname, argnum, "iterable of int", [&](PyObject* cluster) {
+        if (!vallis_is_sequence_argument(cluster)) {
+            return false;
+        }
+        vallis::chem::cluster::Cluster members;
+        if (!vallis_sequence_in(cluster, symname, argnum, "int", [&](PyObject* item) {
+                std::size_t value = 0;
+                if (!vallis_cluster_index_from(item, value)) {
+                    return false;
+                }
+                members.push_back(value);
+                return true;
+            })) {
+            return false;
+        }
+        out.push_back(std::move(members));
+        return true;
+    });
+}
+
+// Builds the native result a C++ function reads from a result proxy's Python
+// labels and clusters, never from the C++ object behind the proxy: that object
+// is empty for a result built by hand or unpickled, and does not follow an
+// edit to `labels`. The proxy must be one of this module's result classes
+// (DESCRIPTOR is Result's, which every derived proxy converts to). A label
+// outside int and a negative member are OverflowError, as oecluster's
+// IntVector and SizeTVector made them; whether the members agree with the
+// labels and the samples is left to the consumers that read members, which
+// name themselves in the refusal, as in oecluster.
+bool vallis_cluster_result_in(PyObject* input, swig_type_info* descriptor, const char* symname,
+                              int argnum, vallis::chem::cluster::Result& out) {
+    void* pointer = nullptr;
+    if (!SWIG_IsOK(SWIG_ConvertPtr(input, &pointer, descriptor, SWIG_POINTER_NO_NULL))) {
+        PyErr_Format(PyExc_TypeError, "argument %d of %s must be a clustering result, not %R",
+                     argnum, symname, reinterpret_cast<PyObject*>(Py_TYPE(input)));
+        return false;
+    }
+    PyObject* labels = PyObject_GetAttrString(input, "labels");
+    if (!labels) {
+        return false;
+    }
+    std::vector<vallis::chem::cluster::Label> label_values;
+    const bool labels_read = vallis_sequence_in(labels, symname, argnum, "int", [&](PyObject* item) {
+        int value = 0;
+        if (!vallis_cluster_label_from(item, value)) {
+            return false;
+        }
+        label_values.push_back(value);
+        return true;
+    });
+    Py_DECREF(labels);
+    if (!labels_read) {
+        return false;
+    }
+    PyObject* clusters = PyObject_GetAttrString(input, "clusters");
+    if (!clusters) {
+        return false;
+    }
+    vallis::chem::cluster::Clusters members;
+    const bool clusters_read = vallis_cluster_members_in(clusters, symname, argnum, members);
+    Py_DECREF(clusters);
+    if (!clusters_read) {
+        return false;
+    }
+    out = vallis::chem::cluster::Result(std::move(label_values), std::move(members));
+    return true;
+}
 }  // namespace
 %}
 
@@ -171,24 +242,7 @@ VALLIS_VALUE_VECTOR(double, "float", vallis_double_from(item, value), PyFloat_Fr
 // Clusters come in from any iterable of iterables of non-negative ints.
 %typemap(in) std::vector< std::vector< std::size_t > > {
     std::vector< std::vector< std::size_t > > clusters;
-    if (!vallis_sequence_in($input, "$symname", $argnum, "iterable of int", [&](PyObject* cluster) {
-            if (!vallis_is_sequence_argument(cluster)) {
-                return false;
-            }
-            std::vector< std::size_t > members;
-            if (!vallis_sequence_in(cluster, "$symname", $argnum, "int", [&](PyObject* item) {
-                    std::size_t value = 0;
-                    if (!vallis_cluster_index_from(item, value)) {
-                        return false;
-                    }
-                    members.push_back(value);
-                    return true;
-                })) {
-                return false;
-            }
-            clusters.push_back(std::move(members));
-            return true;
-        })) {
+    if (!vallis_cluster_members_in($input, "$symname", $argnum, clusters)) {
         SWIG_fail;
     }
     $1 = std::move(clusters);
@@ -204,6 +258,26 @@ VALLIS_VALUE_VECTOR(double, "float", vallis_double_from(item, value), PyFloat_Fr
     }
 }
 
+// Every C++ function that takes a result (the reports, agreement and SAR
+// scores) receives one built for the call from the proxy's Python labels and
+// clusters, so an edited label counts and a hand-built or unpickled result is
+// read as Python holds it. A typemap matches its type exactly: a parameter of
+// a derived result type by const reference does not come through here, and
+// only _at_positions below has one, which _algorithms calls on a result the
+// algorithm has just returned.
+%typemap(in) const vallis::chem::cluster::Result& (vallis::chem::cluster::Result temp) {
+    if (!vallis_cluster_result_in($input, $descriptor(vallis::chem::cluster::Result*), "$symname",
+                                  $argnum, temp)) {
+        SWIG_fail;
+    }
+    $1 = &temp;
+}
+%typemap(typecheck, precedence=SWIG_TYPECHECK_POINTER) const vallis::chem::cluster::Result& {
+    void* pointer = nullptr;
+    $1 = SWIG_IsOK(SWIG_ConvertPtr($input, &pointer, $descriptor(vallis::chem::cluster::Result*),
+                                   SWIG_POINTER_NO_NULL));
+}
+
 // ============================================================================
 // Results
 // ============================================================================
@@ -212,8 +286,12 @@ VALLIS_VALUE_VECTOR(double, "float", vallis_double_from(item, value), PyFloat_Fr
 // first access and then kept, so `labels` is one writable numpy array that
 // every reader sees, edits included. A result built by hand in Python keeps
 // only its Python values and a default-constructed C++ object: oecluster
-// accepted any int as a member (2**70 included), which no C++ field holds, so
-// the C++ fields of such a result are never read.
+// accepted any int as a member (2**70 included), which no C++ field holds.
+// So the C++ object behind a proxy is never input: the private accessors fill
+// the cache of a result an algorithm has just returned, once, and a C++
+// function that takes a result gets one built from the Python values (the
+// `const Result&` typemap above). The counts are not wrapped, so nothing can
+// read them off an object that may be stale.
 %pythoncode %{
 import numpy as _numpy
 
@@ -236,8 +314,8 @@ def _rebuilt(cls, args, keywords):
 
 %rename(_labels) vallis::chem::cluster::Result::Labels;
 %rename(_members) vallis::chem::cluster::Result::Members;
-%rename(_num_clusters) vallis::chem::cluster::Result::NumClusters;
-%rename(_num_samples) vallis::chem::cluster::Result::NumSamples;
+%ignore vallis::chem::cluster::Result::NumClusters;
+%ignore vallis::chem::cluster::Result::NumSamples;
 %rename(_method) vallis::chem::cluster::Result::Method;
 %rename(_method) vallis::chem::cluster::ButinaResult::Method;
 %rename(_method) vallis::chem::cluster::DBSCANResult::Method;
@@ -626,6 +704,31 @@ def __repr__(self):
     return f"KNNGraph(num_rows={len(self)}, k={self.k})"
 %}
 }
+
+// For tests only: what a C++ function that takes a result receives.
+%rename(_native_partition) vallis_cluster_native_partition;
+%feature("docstring") vallis_cluster_native_partition
+"For tests only. Returns (labels, clusters), a list of ints and a tuple of
+member tuples, as the C++ side reads a result passed to a function that takes
+one.";
+%inline %{
+PyObject* vallis_cluster_native_partition(const vallis::chem::cluster::Result& result) {
+    PyObject* labels =
+        vallis_list_from(result.Labels(), [](const int label) { return PyLong_FromLong(label); });
+    if (!labels) {
+        return nullptr;
+    }
+    PyObject* members = vallis_cluster_members_out(result.Members());
+    if (!members) {
+        Py_DECREF(labels);
+        return nullptr;
+    }
+    PyObject* partition = PyTuple_Pack(2, labels, members);
+    Py_DECREF(labels);
+    Py_DECREF(members);
+    return partition;
+}
+%}
 
 // ============================================================================
 // Caller positions

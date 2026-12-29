@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from openeye import oechem
 
-from vallis.chem import cluster, distance
+from vallis.chem import _cluster, cluster, distance
 
 FP_SMILES = ["CCO", "CCCO", "CCCCO", "c1ccccc1", "Cc1ccccc1", "CCc1ccccc1",
              "CC(=O)O", "CC(=O)OC", "CCN", "CCCN", "C1CCCCC1", "c1ccncc1"]
@@ -213,3 +213,81 @@ def test_the_constructor_signature_is_oeclusters(name):
     actual = [[p.name, p.kind.name, None if p.default is p.empty else repr(p.default)]
               for p in parameters]
     assert actual == _SIGNATURES[f"oecluster.{_OLD_NAMES.get(name, name)}"]
+
+
+# _cluster._native_partition takes a `const Result&` through the conversion
+# every such parameter uses, and returns (labels, clusters) as C++ received
+# them, so these tests see what a native consumer such as report() reads.
+def _native(result):
+    return _cluster._native_partition(result)
+
+
+def _python(result):
+    return result.labels.tolist(), result.clusters
+
+
+@pytest.mark.parametrize("name", list(_RESULTS))
+def test_the_native_side_reads_the_python_partition(name):
+    result = _RESULTS[name]()
+    assert _native(result) == _python(result)
+
+
+def test_the_native_side_reads_a_hand_built_result():
+    result = cluster.Result([0, 0], [[0, 1]])
+    assert _native(result) == ([0, 0], ((0, 1),))
+
+
+def test_the_native_side_reads_an_edited_label(matrix):
+    result = cluster.butina(matrix, 0.3)
+    _native(result)
+    result.labels[0] = 7
+    labels, clusters = _native(result)
+    assert labels[0] == 7
+    assert (labels, clusters) == _python(result)
+
+
+def test_the_native_side_reads_an_unpickled_result(matrix):
+    original = cluster.butina(matrix, 0.3)
+    original.labels[0] = 7
+    for copied in (pickle.loads(pickle.dumps(original)), copy.deepcopy(original)):
+        assert _native(copied) == _python(original)
+
+
+def test_a_label_beyond_int_is_an_overflow_error():
+    # oecluster's IntVector refused it with OverflowError.
+    with pytest.raises(OverflowError, match="label does not fit a C int"):
+        _native(cluster.Result([2**40], [[0]]))
+    result = cluster.butina(distance.pdist(_mols(FP_SMILES), "fingerprint"), 0.3)
+    result.labels[0] = -(2**40)
+    with pytest.raises(OverflowError, match="label does not fit a C int"):
+        _native(result)
+
+
+def test_a_negative_member_is_an_overflow_error():
+    # oecluster's SizeTVector refused it with OverflowError.
+    with pytest.raises(OverflowError):
+        _native(cluster.Result([0, 0], [[0, -1]]))
+
+
+def test_a_member_past_the_labels_is_left_to_the_consumer():
+    # oecluster's conversion passed it on, and the consumers that read members
+    # refuse it with their own name in the message.
+    assert _native(cluster.Result([0], [[0, 5]])) == ([0], ((0, 5),))
+
+
+class _LooksLikeAResult:
+    labels = np.array([0], dtype=np.intp)
+    clusters = ((0,),)
+
+
+@pytest.mark.parametrize("value", [None, object(), [0, 0], _LooksLikeAResult()],
+                         ids=["None", "object", "list", "lookalike"])
+def test_a_non_result_is_a_type_error(value):
+    with pytest.raises(TypeError, match="argument 1 of _native_partition must be a clustering "
+                                        "result"):
+        _native(value)
+
+
+def test_a_knn_graph_is_not_a_result(matrix):
+    with pytest.raises(TypeError, match="must be a clustering result"):
+        _native(cluster.knn_graph(matrix, 2))
