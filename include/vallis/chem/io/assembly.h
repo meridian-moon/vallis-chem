@@ -76,10 +76,12 @@ std::vector<AssemblyInfo> list_assemblies(const OEChem::OEMolBase& mol);
 /// HELIX, SHEET, SSBOND, LINK, CISPEP, SITE, REMARK 465 and 470, and the mmCIF items kept beside
 /// them. The copies of a chain belong to its entity. Helices get new serials, and helices, sheets
 /// and sites of copies get new ids where the ones they had are taken. Label ids of copies follow
-/// the rule of CopyNames::NUMBERED: ``E``, ``E-2``, ``E-3``. Left out are a link to a symmetry
-/// mate, the crystal cell, the space group, ORIGX, SCALE, MTRIX, REMARK 290 and every assembly,
-/// which are true of \p mol only: a second call would copy the copies. An annotation set attached
-/// to \p mol is not carried.
+/// the rule of CopyNames::NUMBERED: ``E``, ``E-2``, ``E-3``. The atoms of a molecule read from a
+/// PDB file carry no label ids, and readers derive them from the order of the chains; where that
+/// order would not give the label ids of the header, the atoms of \p result carry them. Left out
+/// are a link to a symmetry mate, the crystal cell, the space group, ORIGX, SCALE, MTRIX, REMARK
+/// 290 and every assembly, which are true of \p mol only: a second call would copy the copies. An
+/// annotation set attached to \p mol is not carried.
 ///
 /// The rows of mmCIF categories that the library keeps whole, such as
 /// ``_pdbx_refine_tls_group``, ``_pdbx_validate_close_contact`` or ``_geom_bond``, follow the same

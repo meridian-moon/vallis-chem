@@ -1615,6 +1615,12 @@ bool derives_label_ids(const OEChem::OEMolBase& mol, const std::string& fingerpr
     return rederive_label_ids(parsed, molecule_pairs(mol), fingerprint, built, s);
 }
 
+std::unordered_map<const OEChem::OEAtomBase*, AtomRef> atom_refs(const OEChem::OEMolBase& mol) {
+    // from_oemol makes the chains and residues here and only fills them in afterwards.
+    Model model;
+    return build_first_model(mol, model).ref_of;
+}
+
 Structure from_oemol(const OEChem::OEMolBase& mol) {
     Structure s;
     s.models.emplace_back();

@@ -678,3 +678,97 @@ def test_ligand_entity_of_a_moved_chain(reader, gens, ligands):
         # Each water is one atom, and the entity counts those of every copy.
         counts = dict(_values(block, "_entity", ["id", "pdbx_number_of_molecules"]))
         assert counts["4"] == str(entities.count("4"))
+
+
+def _with_translation(text, before):
+    """A PDB file with a translation along x as operator 9 of biomolecule 1, before the operators
+    of its first group of chains or after them."""
+    added = [
+        f"REMARK 350   BIOMT{k}   9  {'1.000000' if k == 1 else '0.000000'}  "
+        f"{'1.000000' if k == 2 else '0.000000'}  {'1.000000' if k == 3 else '0.000000'}"
+        f"       {'60.00000' if k == 1 else ' 0.00000'}            \n"
+        for k in (1, 2, 3)
+    ]
+    lines = text.splitlines(keepends=True)
+    start = next(i for i, x in enumerate(lines) if x.startswith("REMARK 350 BIOMOLECULE: 1"))
+    at = next(i for i in range(start, len(lines)) if lines[i].startswith("REMARK 350   BIOMT1"))
+    if not before:
+        while lines[at].startswith("REMARK 350   BIOMT"):
+            at += 1
+    return "".join(lines[:at] + added + lines[at:])
+
+
+def _read_pdb_text(text, reader):
+    """PDB text through this library's reader ("pdb") or OEChem's ("oechem")."""
+    if reader == "pdb":
+        return io.from_string(text, "pdb")
+    ifs = oechem.oemolistream()
+    ifs.SetFormat(oechem.OEFormat_PDB)
+    assert ifs.openstring(text)
+    mol = oechem.OEGraphMol()
+    assert oechem.OEReadMolecule(ifs, mol)
+    return mol
+
+
+_SCHEMES = (
+    ("_pdbx_poly_seq_scheme.", "pdb_strand_id"),
+    ("_pdbx_nonpoly_scheme.", "pdb_strand_id"),
+    ("_pdbx_branch_scheme.", "pdb_asym_id"),
+)
+
+
+def _strand_problems(text):
+    """The scheme rows of mmCIF text whose strand is not the author chain of the atoms that have
+    the row's label id, and the number of sequence scheme rows of copies."""
+    gemmi = pytest.importorskip("gemmi")
+    block = gemmi.cif.read_string(text).sole_block()
+    chains = {}
+    for row in block.find("_atom_site.", ["label_asym_id", "auth_asym_id"]):
+        chains.setdefault(row.str(0), set()).add(row.str(1))
+    problems = []
+    of_copies = 0
+    for category, strand in _SCHEMES:
+        for row in block.find(category, ["asym_id", strand]):
+            if gemmi.cif.is_null(row[1]):
+                continue
+            if chains.get(row.str(0)) != {row.str(1)}:
+                problems.append((category, row.str(0), row.str(1)))
+            elif category == "_pdbx_poly_seq_scheme." and "-" in row.str(1):
+                of_copies += 1
+    return problems, of_copies
+
+
+def _assert_strands(result, copy_rows):
+    written = io.to_string(result, "cif")
+    assert _strand_problems(written) == ([], copy_rows)
+    # The file read again says the same.
+    again = io.to_string(io.from_string(written, "cif"), "cif")
+    assert _strand_problems(again) == ([], copy_rows)
+
+
+@pytest.mark.parametrize("reader", ["pdb", "oechem"])
+@pytest.mark.parametrize("before", [False, True], ids=["identity-first", "moved-first"])
+@pytest.mark.parametrize(("path", "copy_rows"), [("mmcif/1crn.pdb.gz", 46), ("4INS.pdb", 51)])
+def test_strands_of_copies_of_a_pdb_molecule(path, copy_rows, before, reader):
+    # A PDB molecule has no label ids on its atoms; with the moved copy first, those of the
+    # result's header are not the ones its chain order gives, so the scheme rows must still name
+    # the chain of their own atoms.
+    source = DATA / path
+    text = gzip.open(source, "rt").read() if source.suffix == ".gz" else source.read_text()
+    mol = _read_pdb_text(_with_translation(text, before), reader)
+    expansion = io.expand_assembly(mol, "1")
+    assert expansion.copies[0].operation == ("9" if before else "1")
+    assert expansion.copies[0].chain == ("A-2" if before else "A")
+    _assert_strands(expansion.molecule, copy_rows)
+
+
+@pytest.mark.parametrize("reader", ["cif", "oechem"])
+@pytest.mark.parametrize("expression", ["'1,2'", "'2,1'"])
+@pytest.mark.parametrize(("path", "copy_rows"), [("mmcif/1crn.cif.gz", 46), ("mmcif/4INS.cif", 51)])
+def test_strands_of_copies_of_an_mmcif_molecule(path, copy_rows, expression, reader):
+    source = DATA / path
+    text = gzip.open(source, "rt").read() if source.suffix == ".gz" else source.read_text()
+    text = _with_second_operator(text).replace("'1,2'", expression)
+    expansion = io.expand_assembly(_read_cif_text(text, reader), "1")
+    assert expansion.copies[0].operation == expression.strip("'").split(",")[0]
+    _assert_strands(expansion.molecule, copy_rows)

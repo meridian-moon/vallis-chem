@@ -17,11 +17,13 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "structure/mmcif_carriers.h"
 #include "structure/mmcif_write_internal.h"
+#include "structure/oemol_internal.h"
 #include "structure/pdb_format.h"
 #include "structure/residue_edit.h"
 #include "structure/structure_chains.h"
@@ -1205,9 +1207,58 @@ void copy_stereo(
     }
 }
 
-/// Copies the atoms of one plan from \p mol into \p result.
+/// The label ids of a residue, as the header has them.
+struct LabelIds {
+    std::string asym_id;
+    std::string entity_id;
+    int seq_id = 0; ///< 0 for none, as OEResidue has it
+};
+
+/// True when the residue of \p atom carries label ids, by the rule of from_oemol: OEChem's PDB
+/// reader gives an atom its chain as the subchain, with a blank entity.
+bool has_label_ids(const OEChem::OEAtomBase& atom) {
+    const OEChem::OEResidue& residue = OEChem::OEAtomGetResidue(&atom);
+    return !trimmed(residue.GetEntityID()).empty() && !trimmed(residue.GetSubChainID()).empty();
+}
+
+/// The label ids that \p source, which from_oemol read from \p mol, has for the atoms of \p mol
+/// that carry none: those it derived.
+std::unordered_map<const OEChem::OEAtomBase*, LabelIds> derived_label_ids(
+    const OEChem::OEMolBase& mol, const st::Structure& source) {
+    std::unordered_map<const OEChem::OEAtomBase*, LabelIds> out;
+    const std::unordered_map<const OEChem::OEAtomBase*, st::AtomRef> refs = st::atom_refs(mol);
+    const std::vector<st::Chain>& chains = source.models.front().chains;
+    for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        if (has_label_ids(*a)) continue;
+        const st::AtomRef& ref = refs.at(a);
+        const st::Residue& residue = chains.at(ref.chain).residues.at(ref.residue);
+        if (residue.label_asym_id.empty()) continue;
+        out.emplace(a, LabelIds{residue.label_asym_id, residue.entity_id,
+                                residue.label_seq_id.value_or(0)});
+    }
+    return out;
+}
+
+/// The atoms of the result that carry no label ids, each with those its residue has in the header.
+using UnlabelledAtoms = std::vector<std::pair<OEChem::OEAtomBase*, LabelIds>>;
+
+/// Gives the atoms their label ids, as to_oemol does for a molecule that would not derive them.
+void set_label_ids(const UnlabelledAtoms& atoms) {
+    for (const auto& [atom, ids] : atoms) {
+        OEChem::OEResidue residue = OEChem::OEAtomGetResidue(atom);
+        residue.SetSubChainID(ids.asym_id.c_str());
+        residue.SetEntityID(ids.entity_id.c_str());
+        residue.SetSequenceID(ids.seq_id);
+        OEChem::OEAtomSetResidue(atom, residue);
+    }
+}
+
+/// Copies the atoms of one plan from \p mol into \p result. \p derived has the label ids of the
+/// atoms of \p mol that carry none; \p unlabelled gets their copies, with the label ids that the
+/// header of the plan has for them.
 void copy_atoms(const OEChem::OEMolBase& mol, const Plan& plan, const Names& labels,
-                OEChem::OEMolBase& result) {
+                const std::unordered_map<const OEChem::OEAtomBase*, LabelIds>& derived,
+                OEChem::OEMolBase& result, UnlabelledAtoms& unlabelled) {
     Names names;
     for (std::size_t i = 0; i < plan.sources.size(); ++i)
         names.emplace(plan.sources[i], plan.names[i]);
@@ -1229,6 +1280,12 @@ void copy_atoms(const OEChem::OEMolBase& mol, const Plan& plan, const Names& lab
                       .data());
         OEChem::OEAnisoUij u;
         if (OEChem::OEGetAnisou(u, a)) OEChem::OESetAnisou(atom, rotated(u, transform));
+        if (const auto ids = derived.find(a); ids != derived.end()) {
+            LabelIds of_copy = ids->second;
+            const auto label = labels.find(of_copy.asym_id);
+            if (label != labels.end()) of_copy.asym_id = label->second;
+            unlabelled.emplace_back(atom, std::move(of_copy));
+        }
         if (name->second == chain && labels.empty()) continue;
         OEChem::OEResidue residue = OEChem::OEAtomGetResidue(atom);
         // OEChem's PDB reader has no label ids and gives an atom its chain as the subchain, with
@@ -1364,14 +1421,21 @@ std::vector<ChainCopy> copy_chains(const OEChem::OEMolBase& mol, OEChem::OEMolBa
     }
     finish_header(source, header);
     name_own_alignments(header, alignments);
+    // The fingerprint says which label ids the reader derived, and those of the header are now the
+    // ones of the copies.
+    if (!source.meta.labels_derived.empty())
+        header.meta.labels_derived = st::label_fingerprint(header.models.front());
+    const std::unordered_map<const OEChem::OEAtomBase*, LabelIds> derived =
+        derived_label_ids(single, source);
 
     // The checks are done; result changes from here on.
     result.Clear();
     result.SetDimension(3);
     result.SetTitle(single.GetTitle());
     std::vector<ChainCopy> out;
+    UnlabelledAtoms unlabelled;
     for (std::size_t p = 0; p < plans.size(); ++p) {
-        copy_atoms(single, plans[p], labels[p], result);
+        copy_atoms(single, plans[p], labels[p], derived, result, unlabelled);
         for (std::size_t i = 0; i < plans[p].sources.size(); ++i) {
             out.push_back({plans[p].names[i], plans[p].sources[i], plans[p].application->operation,
                            plans[p].application->transform});
@@ -1383,6 +1447,13 @@ std::vector<ChainCopy> copy_chains(const OEChem::OEMolBase& mol, OEChem::OEMolBa
     OEChem::OECopyPDBData(result, single);
     if (OEChem::OEHasMMCIFData(single)) OEChem::OECopyMMCIFData(result, single);
     st::write_header(header, result);
+    // A molecule read from a PDB file has no label ids on its atoms: the reader derives them from
+    // the order of the chains, and the header names residues by them. The copies have the label
+    // ids of the header, which that order gives only by chance (not when a moved copy comes
+    // first). Where it does not, the atoms carry them, or a reader would derive others and take
+    // the rows of one chain for those of another.
+    if (!unlabelled.empty() && !st::derives_label_ids(result, header.meta.labels_derived))
+        set_label_ids(unlabelled);
     return out;
 }
 

@@ -1573,4 +1573,132 @@ TEST(ExpandAssembly, MoleculeCountsOfEveryCopy) {
     }
 }
 
+// --- the schemes of copies of a molecule read from a PDB file
+// --------------------------------------
+
+/// \p text, a PDB file, with a translation by 60 along x as operator 9 of its biomolecule 1,
+/// before the operators of the first group of chains or after them.
+std::string with_translation(const std::string& text, bool before) {
+    std::string added;
+    for (int k = 1; k <= 3; ++k) {
+        const auto one = [k](int axis) { return k == axis ? "1.000000" : "0.000000"; };
+        added += "REMARK 350   BIOMT" + std::to_string(k) + "   9  " + one(1) + "  " + one(2) +
+                 "  " + one(3) + (k == 1 ? "       60.00000" : "        0.00000") +
+                 "            \n";
+    }
+    const std::size_t biomolecule = text.find("REMARK 350 BIOMOLECULE: 1");
+    std::size_t at = text.find("REMARK 350   BIOMT1", biomolecule);
+    EXPECT_NE(at, std::string::npos);
+    if (at == std::string::npos) return text;
+    const std::string biomt = "REMARK 350   BIOMT";
+    while (!before && text.compare(at, biomt.size(), biomt) == 0) at = text.find('\n', at) + 1;
+    return text.substr(0, at) + added + text.substr(at);
+}
+
+/// Checks that each row of a scheme names, as its strand, the author chain of the atoms that have
+/// the row's label id. Returns how many rows of the sequence scheme are of copies (author chains
+/// with a "-").
+std::size_t expect_strands_of_atoms(gemmi::cif::Block& block) {
+    std::map<std::string, Chains> chains; // label id -> author chains of its atoms
+    for (const auto& row : cif_rows(block, "_atom_site", {"label_asym_id", "auth_asym_id"}))
+        chains[row[0]].insert(row[1]);
+    std::size_t of_copies = 0;
+    const std::vector<std::array<std::string, 2>> schemes = {
+        {"_pdbx_poly_seq_scheme", "pdb_strand_id"},
+        {"_pdbx_nonpoly_scheme", "pdb_strand_id"},
+        {"_pdbx_branch_scheme", "pdb_asym_id"},
+    };
+    for (const auto& [category, strand] : schemes) {
+        std::size_t wrong = 0;
+        std::string first;
+        for (const auto& row : cif_rows(block, category, {"asym_id", strand})) {
+            if (row[1] == "?") continue;
+            const auto atoms = chains.find(row[0]);
+            if (atoms == chains.end() || atoms->second != Chains{row[1]}) {
+                if (wrong++ == 0) first = row[0] + " with strand " + row[1];
+                continue;
+            }
+            if (category == "_pdbx_poly_seq_scheme" && row[1].find('-') != std::string::npos)
+                ++of_copies;
+        }
+        EXPECT_EQ(wrong, 0u) << category << ": the first is " << first;
+    }
+    return of_copies;
+}
+
+/// Expects the schemes of \p result to name the chains of its atoms, as written and after the
+/// text is read and written again. \p copy_rows is the number of rows of the sequence scheme
+/// that copies have.
+void expect_strands_written_and_read_again(const OEChem::OEMolBase& result, std::size_t copy_rows) {
+    const std::string written = written_cif(result);
+    gemmi::cif::Document doc = parse_cif(written);
+    {
+        SCOPED_TRACE("written");
+        EXPECT_EQ(expect_strands_of_atoms(doc.blocks.at(0)), copy_rows);
+    }
+    std::ostringstream again;
+    structure::write_mmcif_block(read_cif_text(written), again);
+    gemmi::cif::Document read = parse_cif(again.str());
+    SCOPED_TRACE("read and written again");
+    EXPECT_EQ(expect_strands_of_atoms(read.blocks.at(0)), copy_rows);
+    // Through a molecule too, which is how a caller reads the file.
+    OEChem::OEGraphMol mol;
+    structure::to_oemol(read_cif_text(written), 0, mol);
+    gemmi::cif::Document converted = parse_cif(written_cif(mol));
+    EXPECT_EQ(expect_strands_of_atoms(converted.blocks.at(0)), copy_rows);
+}
+
+TEST(ExpandAssembly, StrandsOfCopiesOfPdbMolecule) {
+    // A molecule read from a PDB file has no label ids on its atoms; the reader derives them from
+    // the order of the chains. With the moved copy first, the label ids of the result's header
+    // are not those of that order, so the atoms carry them: every row of a scheme then names the
+    // chain of its own atoms, whichever operator comes first.
+    const std::vector<std::pair<std::string, std::size_t>> files = {
+        {fixture_path("1crn.pdb.gz"), 46}, // residues of the one moved copy
+        {std::string(VALLIS_IO_TEST_DATA_DIR) + "/4INS.pdb", 51},
+    };
+    for (const auto& [path, copy_rows] : files) {
+        SCOPED_TRACE(path);
+        const std::string text = structure::read_text_file(path);
+        for (const bool before : {false, true}) {
+            SCOPED_TRACE(before ? "moved copy first" : "unmoved copy first");
+            OEChem::OEGraphMol mol;
+            read_with_oechem(with_translation(text, before), OEChem::OEFormat::PDB, mol);
+            OEChem::OEGraphMol result;
+            const std::vector<io::ChainCopy> copies = io::expand_assembly(mol, result, "1");
+            ASSERT_FALSE(copies.empty());
+            EXPECT_EQ(copies.front().operation, before ? "9" : "1");
+            EXPECT_EQ(copies.front().chain, before ? "A-2" : "A");
+            expect_strands_written_and_read_again(result, copy_rows);
+        }
+    }
+}
+
+TEST(ExpandAssembly, StrandsOfCopiesOfMmcifMolecule) {
+    // The same for mmCIF input, whose atoms have label ids: 1crn by '1,2' and '2,1', and insulin's
+    // assembly 5 with the identity first and second.
+    const std::string crambin =
+        with_second_operator(structure::read_text_file(fixture_path("1crn.cif.gz")));
+    const std::string insulin = structure::read_text_file(fixture_path("4INS.cif"));
+    const std::string five = "5 1,2,3 A,B,E,G,H";
+    const std::vector<std::array<std::string, 3>> cases = {
+        {crambin, "1", "46"},
+        {with_replaced(crambin, "'1,2'", "'2,1'"), "1", "46"},
+        {insulin, "5", "102"},
+        {with_replaced(insulin, five, "5 2,1,3 A,B,E,G,H"), "5", "102"},
+    };
+    for (const std::string reader : {"cif", "oechem"}) {
+        SCOPED_TRACE(reader);
+        for (std::size_t i = 0; i < cases.size(); ++i) {
+            SCOPED_TRACE(i);
+            OEChem::OEGraphMol mol;
+            load_cif_with(reader, cases[i][0], mol);
+            OEChem::OEGraphMol result;
+            io::expand_assembly(mol, result, cases[i][1]);
+            expect_strands_written_and_read_again(
+                result, static_cast<std::size_t>(std::stoul(cases[i][2])));
+        }
+    }
+}
+
 } // namespace
