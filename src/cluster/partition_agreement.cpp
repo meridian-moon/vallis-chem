@@ -1,9 +1,9 @@
 /**
- * @file PartitionAgreement.cpp
+ * @file partition_agreement.cpp
  * @brief Agreement metrics between two labelings of the same samples.
  */
 
-#include "oecluster/clustering/PartitionAgreement.h"
+#include "vallis/chem/cluster/partition_agreement.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,9 +14,9 @@
 #include <tuple>
 #include <vector>
 
-#include "ContingencyTable.h"
+#include "contingency_table.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 namespace {
 
@@ -52,11 +52,10 @@ bool partitions_identical(const detail::ContingencyTable& table) {
 PartitionAgreement score(const detail::ContingencyTable& table,
                          const PartitionAgreementOptions& options) {
     PartitionAgreement agreement;
-    agreement.num_samples = static_cast<size_t>(table.num_samples);
+    agreement.num_samples = static_cast<std::size_t>(table.num_samples);
     agreement.num_clusters_a = table.marginals_a.size();
     agreement.num_clusters_b = table.marginals_b.size();
-    agreement.requested.adjusted_mutual_information =
-        options.compute_adjusted_mutual_information;
+    agreement.requested.adjusted_mutual_information = options.compute_adjusted_mutual_information;
 
     // Rule 1. Agreement between two labelings of one sample is not a
     // measurement, and C(1, 2) == 0 makes every pair denominator vanish.
@@ -96,11 +95,9 @@ PartitionAgreement score(const detail::ContingencyTable& table,
     }
     const uint64_t total = choose_two(table.num_samples);
 
-    const double expected = static_cast<double>(sum_a) *
-                            static_cast<double>(sum_b) /
-                            static_cast<double>(total);
-    const double maximum =
-        0.5 * (static_cast<double>(sum_a) + static_cast<double>(sum_b));
+    const double expected =
+        static_cast<double>(sum_a) * static_cast<double>(sum_b) / static_cast<double>(total);
+    const double maximum = 0.5 * (static_cast<double>(sum_a) + static_cast<double>(sum_b));
     agreement.adjusted_rand_index =
         (static_cast<double>(sum_cells) - expected) / (maximum - expected);
 
@@ -110,8 +107,7 @@ PartitionAgreement score(const detail::ContingencyTable& table,
         (sum_a == 0 || sum_b == 0)
             ? UNDEFINED
             : static_cast<double>(sum_cells) /
-                  std::sqrt(static_cast<double>(sum_a) *
-                            static_cast<double>(sum_b));
+                  std::sqrt(static_cast<double>(sum_a) * static_cast<double>(sum_b));
 
     // Natural log throughout. Both sums accumulate in an order determined by
     // the values being added, never by the interned ids: ids follow first
@@ -150,12 +146,10 @@ PartitionAgreement score(const detail::ContingencyTable& table,
     terms.reserve(table.cells.size());
     for (const detail::ContingencyTable::Cell& cell : table.cells) {
         terms.push_back(MutualInformationTerm{table.marginals_a[cell.row],
-                                              table.marginals_b[cell.col],
-                                              cell.count});
+                                              table.marginals_b[cell.col], cell.count});
     }
     std::sort(terms.begin(), terms.end(),
-              [](const MutualInformationTerm& lhs,
-                 const MutualInformationTerm& rhs) {
+              [](const MutualInformationTerm& lhs, const MutualInformationTerm& rhs) {
                   const uint64_t lhs_min = std::min(lhs.row_size, lhs.col_size);
                   const uint64_t lhs_max = std::max(lhs.row_size, lhs.col_size);
                   const uint64_t rhs_min = std::min(rhs.row_size, rhs.col_size);
@@ -192,14 +186,11 @@ PartitionAgreement score(const detail::ContingencyTable& table,
     const double shared = 2.0 * mutual_information / (entropy_a + entropy_b);
     agreement.normalized_mutual_information = shared;
     agreement.v_measure = shared;
-    agreement.homogeneity =
-        entropy_a > 0.0 ? mutual_information / entropy_a : UNDEFINED;
-    agreement.completeness =
-        entropy_b > 0.0 ? mutual_information / entropy_b : UNDEFINED;
+    agreement.homogeneity = entropy_a > 0.0 ? mutual_information / entropy_a : UNDEFINED;
+    agreement.completeness = entropy_b > 0.0 ? mutual_information / entropy_b : UNDEFINED;
 
     if (options.compute_adjusted_mutual_information) {
-        const std::vector<double> logfact =
-            detail::log_factorials(table.num_samples);
+        const std::vector<double> logfact = detail::log_factorials(table.num_samples);
         const double chance = detail::expected_mutual_information(table, logfact);
         double denominator = 0.5 * (entropy_a + entropy_b) - chance;
 
@@ -211,72 +202,61 @@ PartitionAgreement score(const detail::ContingencyTable& table,
         // does not already intercept, the denominator bottoms out at log(2)/N
         // -- about 3e15 samples short of epsilon.
         const double eps = std::numeric_limits<double>::epsilon();
-        denominator = denominator < 0.0 ? std::min(denominator, -eps)
-                                        : std::max(denominator, eps);
-        agreement.adjusted_mutual_information =
-            (mutual_information - chance) / denominator;
+        denominator = denominator < 0.0 ? std::min(denominator, -eps) : std::max(denominator, eps);
+        agreement.adjusted_mutual_information = (mutual_information - chance) / denominator;
     }
 
     return agreement;
 }
 
-void validate_labelings(size_t size_a, size_t size_b) {
+void validate_labelings(std::size_t size_a, std::size_t size_b) {
     if (size_a == 0 || size_b == 0) {
-        throw std::invalid_argument(
-            "partition_agreement requires non-empty labelings");
+        throw std::invalid_argument("partition_agreement requires non-empty labelings");
     }
     if (size_a != size_b) {
-        throw std::invalid_argument(
-            "b has " + std::to_string(size_b) + " entries but a has " +
-            std::to_string(size_a) + " samples");
+        throw std::invalid_argument("b has " + std::to_string(size_b) + " entries but a has " +
+                                    std::to_string(size_a) + " samples");
     }
 }
 
-void validate_scaffolds(size_t num_samples, size_t num_scaffolds) {
+void validate_scaffolds(std::size_t num_samples, std::size_t num_scaffolds) {
     if (num_samples == 0 || num_scaffolds == 0) {
         throw std::invalid_argument(
             "scaffold_agreement requires a non-empty clustering and a "
             "non-empty scaffold annotation");
     }
     if (num_samples != num_scaffolds) {
-        throw std::invalid_argument(
-            "scaffold_labels has " + std::to_string(num_scaffolds) +
-            " entries but the clustering has " + std::to_string(num_samples) +
-            " samples");
+        throw std::invalid_argument("scaffold_labels has " + std::to_string(num_scaffolds) +
+                                    " entries but the clustering has " +
+                                    std::to_string(num_samples) + " samples");
     }
 }
 
-}  // namespace
+} // namespace
 
-PartitionAgreement partition_agreement(
-    const std::vector<ClusterLabel>& a, const std::vector<ClusterLabel>& b,
-    const PartitionAgreementOptions& options) {
+PartitionAgreement partition_agreement(const std::vector<Label>& a, const std::vector<Label>& b,
+                                       const PartitionAgreementOptions& options) {
     validate_labelings(a.size(), b.size());
-    return score(detail::build_contingency(a, b, options.noise_handling),
-                 options);
+    return score(detail::build_contingency(a, b, options.noise_handling), options);
 }
 
-PartitionAgreement partition_agreement(
-    const ClusteringResult& a, const ClusteringResult& b,
-    const PartitionAgreementOptions& options) {
+PartitionAgreement partition_agreement(const Result& a, const Result& b,
+                                       const PartitionAgreementOptions& options) {
     return partition_agreement(a.Labels(), b.Labels(), options);
 }
 
-PartitionAgreement scaffold_agreement(
-    const std::vector<ClusterLabel>& labels,
-    const std::vector<std::string>& scaffold_labels,
-    const PartitionAgreementOptions& options) {
+PartitionAgreement scaffold_agreement(const std::vector<Label>& labels,
+                                      const std::vector<std::string>& scaffold_labels,
+                                      const PartitionAgreementOptions& options) {
     validate_scaffolds(labels.size(), scaffold_labels.size());
-    return score(
-        detail::build_contingency(labels, scaffold_labels, options.noise_handling),
-        options);
+    return score(detail::build_contingency(labels, scaffold_labels, options.noise_handling),
+                 options);
 }
 
-PartitionAgreement scaffold_agreement(
-    const ClusteringResult& result,
-    const std::vector<std::string>& scaffold_labels,
-    const PartitionAgreementOptions& options) {
+PartitionAgreement scaffold_agreement(const Result& result,
+                                      const std::vector<std::string>& scaffold_labels,
+                                      const PartitionAgreementOptions& options) {
     return scaffold_agreement(result.Labels(), scaffold_labels, options);
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster

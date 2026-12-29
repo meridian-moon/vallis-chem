@@ -1,5 +1,5 @@
 /**
- * @file SetDiversity.h
+ * @file set_diversity.h
  * @brief The Vendi score and log-determinant diversity of a set.
  *
  * Both read the set's similarity kernel, built from distances through a
@@ -9,21 +9,21 @@
  * order-2 Vendi needs no spectrum and runs at any size.
  */
 
-#ifndef OECLUSTER_CLUSTERING_SETDIVERSITY_H
-#define OECLUSTER_CLUSTERING_SETDIVERSITY_H
+#ifndef VALLIS_CLUSTER_SET_DIVERSITY_H
+#define VALLIS_CLUSTER_SET_DIVERSITY_H
 
 #include <cstddef>
 #include <limits>
 
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/StorageBackend.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /** @brief How a distance d becomes a kernel entry. */
 enum class DiversityKernel {
-    Complement,  ///< 1 - d; distances must lie in [0, 1].
-    Laplacian,   ///< exp(-d / bandwidth); distances must be non-negative.
+    COMPLEMENT, ///< 1 - d; distances must lie in [0, 1].
+    LAPLACIAN,  ///< exp(-d / bandwidth); distances must be non-negative.
 };
 
 /** @brief Options for vendi_score. */
@@ -31,16 +31,16 @@ struct VendiOptions {
     /// 1 (Shannon, from the spectrum) or 2 (from the Frobenius norm).
     unsigned order = 1;
     /// Distance-to-kernel transform.
-    DiversityKernel kernel = DiversityKernel::Complement;
+    DiversityKernel kernel = DiversityKernel::COMPLEMENT;
     /// Laplacian bandwidth, finite and positive; NaN (unset) for Complement.
     double bandwidth = std::numeric_limits<double>::quiet_NaN();
     /// Largest input order 1 decomposes; at least one. Order 2 ignores it.
-    size_t max_exact = 2048;
+    std::size_t max_exact = 2048;
     /// Worker threads for the comparison overload; 0 auto-detects hardware
     /// concurrency. An explicit value is capped at the item count.
-    size_t num_threads = 0;
+    std::size_t num_threads = 0;
     /// Rows per work unit, with the same scope as num_threads; at least one.
-    size_t chunk_size = 256;
+    std::size_t chunk_size = 256;
 };
 
 /** @brief The result of vendi_score. */
@@ -50,9 +50,9 @@ struct VendiResult {
     /// The order it was computed at.
     unsigned order = 1;
     /// Number of items scored.
-    size_t size = 0;
+    std::size_t size = 0;
     /// The kernel it was computed with.
-    DiversityKernel kernel = DiversityKernel::Complement;
+    DiversityKernel kernel = DiversityKernel::COMPLEMENT;
     /// The smallest kernel eigenvalue, on the scale of K; NaN for order 2.
     double min_eigenvalue = std::numeric_limits<double>::quiet_NaN();
     /// Sum of |lambda| / n over the eigenvalues below -tol, the mass order 1
@@ -65,16 +65,16 @@ struct LogDetOptions {
     /// Added to every eigenvalue; finite and non-negative.
     double ridge = 0.0;
     /// Distance-to-kernel transform.
-    DiversityKernel kernel = DiversityKernel::Complement;
+    DiversityKernel kernel = DiversityKernel::COMPLEMENT;
     /// Laplacian bandwidth, finite and positive; NaN (unset) for Complement.
     double bandwidth = std::numeric_limits<double>::quiet_NaN();
     /// Largest input decomposed; at least one.
-    size_t max_exact = 2048;
+    std::size_t max_exact = 2048;
     /// Worker threads for the comparison overload; 0 auto-detects hardware
     /// concurrency. An explicit value is capped at the item count.
-    size_t num_threads = 0;
+    std::size_t num_threads = 0;
     /// Rows per work unit, with the same scope as num_threads; at least one.
-    size_t chunk_size = 256;
+    std::size_t chunk_size = 256;
 };
 
 /** @brief The result of logdet_diversity. */
@@ -85,13 +85,13 @@ struct LogDetResult {
     /// The ridge it was computed with.
     double ridge = 0.0;
     /// Number of items scored.
-    size_t size = 0;
+    std::size_t size = 0;
     /// The kernel it was computed with.
-    DiversityKernel kernel = DiversityKernel::Complement;
+    DiversityKernel kernel = DiversityKernel::COMPLEMENT;
     /// The smallest kernel eigenvalue, before the ridge.
     double min_eigenvalue = std::numeric_limits<double>::quiet_NaN();
     /// Number of ridged eigenvalues at or below the tolerance.
-    size_t nonpositive_count = 0;
+    std::size_t nonpositive_count = 0;
 };
 
 /**
@@ -112,8 +112,7 @@ struct LogDetResult {
  *     outside [0, 1] for Complement, negative for Laplacian).
  * :raises std::runtime_error: If the eigenvalue solver does not converge.
  */
-VendiResult vendi_score(const StorageBackend& storage,
-                        const VendiOptions& options);
+VendiResult vendi_score(const distance::StorageBackend& storage, const VendiOptions& options);
 
 /**
  * @brief The Vendi score of a lazily evaluated comparison.
@@ -131,8 +130,7 @@ VendiResult vendi_score(const StorageBackend& storage,
  * :raises std::invalid_argument: As the matrix overload.
  * :raises std::runtime_error: As the matrix overload.
  */
-VendiResult vendi_score(PairwiseComparison& comparison,
-                        const VendiOptions& options);
+VendiResult vendi_score(distance::Comparison& comparison, const VendiOptions& options);
 
 /**
  * @brief Positive-definite log-determinant diversity of a precomputed
@@ -149,7 +147,7 @@ VendiResult vendi_score(PairwiseComparison& comparison,
  *     negative or non-finite ridge.
  * :raises std::runtime_error: If the eigenvalue solver does not converge.
  */
-LogDetResult logdet_diversity(const StorageBackend& storage,
+LogDetResult logdet_diversity(const distance::StorageBackend& storage,
                               const LogDetOptions& options);
 
 /**
@@ -163,9 +161,8 @@ LogDetResult logdet_diversity(const StorageBackend& storage,
  * :raises std::invalid_argument: As the matrix overload.
  * :raises std::runtime_error: As the matrix overload.
  */
-LogDetResult logdet_diversity(PairwiseComparison& comparison,
-                              const LogDetOptions& options);
+LogDetResult logdet_diversity(distance::Comparison& comparison, const LogDetOptions& options);
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_SETDIVERSITY_H
+#endif // VALLIS_CLUSTER_SET_DIVERSITY_H

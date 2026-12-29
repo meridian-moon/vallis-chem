@@ -1,37 +1,37 @@
 /**
- * @file PartitionAgreement.h
+ * @file partition_agreement.h
  * @brief Agreement between two labelings of the same samples.
  *
  * The input is labels and nothing else -- no distance matrix and no storage
- * backend, unlike ClusterReport.h. That is deliberate: a caller comparing two
+ * backend, unlike report.h. That is deliberate: a caller comparing two
  * clustering methods should not have to own a distance matrix to learn whether
  * the two found the same structure.
  */
 
-#ifndef OECLUSTER_CLUSTERING_PARTITIONAGREEMENT_H
-#define OECLUSTER_CLUSTERING_PARTITIONAGREEMENT_H
+#ifndef VALLIS_CLUSTER_PARTITION_AGREEMENT_H
+#define VALLIS_CLUSTER_PARTITION_AGREEMENT_H
 
 #include <cstddef>
 #include <limits>
 #include <string>
 #include <vector>
 
-#include "oecluster/clustering/ClusterTypes.h"
+#include "vallis/chem/cluster/types.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /**
  * @brief How noise samples enter the contingency table.
  *
  * A sample is noise on a side when its label there is negative -- not only
- * NOISE_LABEL, matching how ClusterReport and labels_to_clusters already read
+ * NOISE_LABEL, matching how Report and labels_to_clusters already read
  * labels. In ``scaffold_agreement`` an empty scaffold string is noise on the
  * string side and follows the same three readings.
  */
 enum class NoiseHandling {
-    Singletons,  ///< Each noise sample becomes its own cluster. The default.
-    Grouped,     ///< All of one side's noise samples form one cluster.
-    Excluded     ///< Noise samples are dropped from both partitions.
+    SINGLETONS, ///< Each noise sample becomes its own cluster. The default.
+    GROUPED,    ///< All of one side's noise samples form one cluster.
+    EXCLUDED    ///< Noise samples are dropped from both partitions.
 };
 
 /**
@@ -48,7 +48,7 @@ struct PartitionAgreementRequested {
 /// Options for partition_agreement and scaffold_agreement.
 struct PartitionAgreementOptions {
     /// How negatively-labelled samples enter the table. See NoiseHandling.
-    NoiseHandling noise_handling = NoiseHandling::Singletons;
+    NoiseHandling noise_handling = NoiseHandling::SINGLETONS;
 
     /// Adjusted mutual information. Off by default: the other six metrics are
     /// essentially free once the contingency table is built, while the
@@ -70,12 +70,12 @@ struct PartitionAgreementOptions {
  */
 struct PartitionAgreement {
     /// Samples entering the table. Equals the input length except under
-    /// NoiseHandling::Excluded, which can shrink it.
-    size_t num_samples = 0;
+    /// NoiseHandling::EXCLUDED, which can shrink it.
+    std::size_t num_samples = 0;
     /// Distinct clusters on each side after noise handling. Under Singletons
     /// these include one entry per noise sample.
-    size_t num_clusters_a = 0;
-    size_t num_clusters_b = 0;
+    std::size_t num_clusters_a = 0;
+    std::size_t num_clusters_b = 0;
 
     /// Hubert-Arabie adjusted Rand index. 1.0 is exact agreement, 0.0 is the
     /// value expected by chance, and negative values are worse than chance.
@@ -90,8 +90,7 @@ struct PartitionAgreement {
     /// Mutual information over the arithmetic mean of the two entropies.
     /// Range [0, 1]. Assigned from the same computed value as v_measure, so
     /// the two are bitwise equal. Never NaN once two or more samples survive.
-    double normalized_mutual_information =
-        std::numeric_limits<double>::quiet_NaN();
+    double normalized_mutual_information = std::numeric_limits<double>::quiet_NaN();
     /// MI / H(a), the fraction of side A's information that side B explains.
     /// Asymmetric: swapping the arguments exchanges this with completeness,
     /// and num_clusters_a with num_clusters_b; every other metric is
@@ -129,8 +128,7 @@ struct PartitionAgreement {
     /// Partitions whose denominator is order one are unaffected. The limit is
     /// inherent to computing the correction in double precision -- scikit-learn
     /// shares it -- rather than a property of this implementation.
-    double adjusted_mutual_information =
-        std::numeric_limits<double>::quiet_NaN();
+    double adjusted_mutual_information = std::numeric_limits<double>::quiet_NaN();
 
     PartitionAgreementRequested requested;
 };
@@ -138,7 +136,7 @@ struct PartitionAgreement {
 /**
  * @brief Agreement between two labelings of the same samples.
  *
- * Reads Labels() only. Unlike cluster_report this never cross-checks Labels()
+ * Reads Labels() only. Unlike report this never cross-checks Labels()
  * against Members(), so a result whose two views disagree is not rejected here.
  *
  * :param a: The reference labeling. Drives homogeneity.
@@ -149,13 +147,13 @@ struct PartitionAgreement {
  *     empty.
  */
 PartitionAgreement partition_agreement(
-    const ClusteringResult& a, const ClusteringResult& b,
+    const Result& a, const Result& b,
     const PartitionAgreementOptions& options = PartitionAgreementOptions());
 
 /// Overload taking raw label vectors, for callers holding labels that never
-/// came from a ClusteringResult.
+/// came from a Result.
 PartitionAgreement partition_agreement(
-    const std::vector<ClusterLabel>& a, const std::vector<ClusterLabel>& b,
+    const std::vector<Label>& a, const std::vector<Label>& b,
     const PartitionAgreementOptions& options = PartitionAgreementOptions());
 
 /**
@@ -178,18 +176,16 @@ PartitionAgreement partition_agreement(
  *     result.NumSamples(), or either is empty.
  */
 PartitionAgreement scaffold_agreement(
-    const ClusteringResult& result,
-    const std::vector<std::string>& scaffold_labels,
+    const Result& result, const std::vector<std::string>& scaffold_labels,
     const PartitionAgreementOptions& options = PartitionAgreementOptions());
 
 /// Overload taking a raw label vector, the scaffold counterpart of the
 /// raw-label partition_agreement. Side A is `labels`, side B is
 /// `scaffold_labels`.
 PartitionAgreement scaffold_agreement(
-    const std::vector<ClusterLabel>& labels,
-    const std::vector<std::string>& scaffold_labels,
+    const std::vector<Label>& labels, const std::vector<std::string>& scaffold_labels,
     const PartitionAgreementOptions& options = PartitionAgreementOptions());
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_PARTITIONAGREEMENT_H
+#endif // VALLIS_CLUSTER_PARTITION_AGREEMENT_H

@@ -1,42 +1,42 @@
 /**
- * @file ReportCommon.h
+ * @file report_common.h
  * @brief Profile, partition validation and helpers shared by the cluster reports.
  *
- * cluster_report and isim_report must agree on the exact profile, on which
+ * report and isim_report must agree on the exact profile, on which
  * partitions they refuse and on how they refuse them. One definition keeps the
  * two from drifting; the caller and noun parameters keep each message naming
  * the entry point the caller actually called.
  */
 
-#ifndef OECLUSTER_CLUSTERING_REPORTCOMMON_H
-#define OECLUSTER_CLUSTERING_REPORTCOMMON_H
+#ifndef VALLIS_CLUSTER_SRC_REPORT_COMMON_H
+#define VALLIS_CLUSTER_SRC_REPORT_COMMON_H
 
 #include <cstddef>
 #include <limits>
 #include <string>
 #include <vector>
 
-#include "oecluster/clustering/ClusterReport.h"
-#include "oecluster/clustering/ClusterTypes.h"
+#include "vallis/chem/cluster/report.h"
+#include "vallis/chem/cluster/types.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /// The coverage thresholds a preset seeds.
-std::vector<double> preset_coverage_thresholds(ClusterThreshold preset);
+std::vector<double> preset_coverage_thresholds(Threshold preset);
 
 /// Fractional-rank percentile (NumPy/Pandas default interpolation); NaN on empty.
 double percentile(std::vector<double> values, double q);
 
 /// Rousseeuw's s(i): 0 for a member of a singleton cluster and 0 when
 /// max(a, b) == 0.
-double silhouette_term(double a_term, double b_term, size_t cluster_size);
+double silhouette_term(double a_term, double b_term, std::size_t cluster_size);
 
 /// The exact size profile both reports publish.
 struct ReportProfile {
-    size_t num_samples = 0;
-    size_t num_clusters = 0;
-    size_t num_noise = 0;
-    size_t num_singletons = 0;
+    std::size_t num_samples = 0;
+    std::size_t num_clusters = 0;
+    std::size_t num_noise = 0;
+    std::size_t num_singletons = 0;
     double noise_fraction = 0.0;
     double singleton_fraction = 0.0;
     double largest_cluster_fraction = 0.0;
@@ -46,7 +46,7 @@ struct ReportProfile {
     double size_entropy = 0.0;
 };
 
-ReportProfile report_profile(const ClusteringResult& result, bool treat_noise_as_singletons);
+ReportProfile report_profile(const Result& result, bool treat_noise_as_singletons);
 
 /// Copies a profile into any report carrying the eleven profile fields.
 template <class Report>
@@ -65,7 +65,7 @@ void assign_profile(Report& report, const ReportProfile& profile) {
 }
 
 /// Owner entry of a sample no cluster lists (noise).
-constexpr size_t NO_OWNER = std::numeric_limits<size_t>::max();
+constexpr std::size_t NO_OWNER = std::numeric_limits<std::size_t>::max();
 
 /**
  * @brief Refuses a result whose labels and members are not one partition of
@@ -77,11 +77,10 @@ constexpr size_t NO_OWNER = std::numeric_limits<size_t>::max();
  * @throws std::invalid_argument for a malformed cluster or a partition that
  *         disagrees with the labels.
  */
-std::vector<size_t> validate_report_partition(const ClusteringResult& result,
-                                              size_t num_items,
-                                              const std::string& caller,
-                                              const std::string& noun);
+std::vector<std::size_t> validate_report_partition(const Result& result, std::size_t num_items,
+                                                   const std::string& caller,
+                                                   const std::string& noun);
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_CLUSTERING_REPORTCOMMON_H
+#endif // VALLIS_CLUSTER_SRC_REPORT_COMMON_H

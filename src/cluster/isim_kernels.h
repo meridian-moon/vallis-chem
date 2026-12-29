@@ -1,5 +1,5 @@
 /**
- * @file ISimKernels.h
+ * @file isim_kernels.h
  * @brief Integer iSIM kernels shared by isim() and isim_report().
  *
  * Every count and sum is an integer, so a result never depends on the thread
@@ -10,14 +10,14 @@
  * count vectors and union sums need the 128-bit type.
  */
 
-#ifndef OECLUSTER_CLUSTERING_ISIM_KERNELS_H
-#define OECLUSTER_CLUSTERING_ISIM_KERNELS_H
+#ifndef VALLIS_CLUSTER_SRC_ISIM_KERNELS_H
+#define VALLIS_CLUSTER_SRC_ISIM_KERNELS_H
 
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /**
  * @brief Portable unsigned 128-bit integer.
@@ -96,7 +96,7 @@ bool isim_ratio_greater(const UInt128& lhs_intersections, const UInt128& lhs_uni
 /// Refuses 2^32 or more fingerprints, where a uint32_t per-bit count could
 /// wrap. A count rather than a batch so the boundary is testable without
 /// materialising billions of rows.
-void check_isim_batch_size(size_t num_fingerprints);
+void check_isim_batch_size(std::size_t num_fingerprints);
 
 /// Refuses widths of 2^31 or more bits. A medoid-score union is below
 /// 2 * set_size * bits, which fits uint64_t only under this bound and the
@@ -104,26 +104,25 @@ void check_isim_batch_size(size_t num_fingerprints);
 void check_isim_width(uint64_t size_bits);
 
 /// Adds one row's set bits to counts; padding bits past size_bits are masked.
-void add_row_to_counts(BitCounts& counts, const uint64_t* words, size_t size_bits);
+void add_row_to_counts(BitCounts& counts, const uint64_t* words, std::size_t size_bits);
 
 /// x . c for one row against a count vector.
-uint64_t row_dot_counts(const uint64_t* words, size_t size_bits, const BitCounts& counts);
+uint64_t row_dot_counts(const uint64_t* words, std::size_t size_bits, const BitCounts& counts);
 
 /// x . c_l for every cluster l at once. columns holds the K count vectors
 /// column-major (columns[bit * cluster_count + l] = c_l[bit]), so each set bit
 /// reads one contiguous K-run. dots is resized to cluster_count.
-void row_dot_columns(const uint64_t* words, size_t size_bits,
-                     const std::vector<uint32_t>& columns, size_t cluster_count,
+void row_dot_columns(const uint64_t* words, std::size_t size_bits,
+                     const std::vector<uint32_t>& columns, std::size_t cluster_count,
                      std::vector<uint64_t>& dots);
 
 /// |x AND y| over the declared width.
-uint32_t row_intersection(const uint64_t* lhs, const uint64_t* rhs, size_t size_bits);
+uint32_t row_intersection(const uint64_t* lhs, const uint64_t* rhs, std::size_t size_bits);
 
 /// Exact Tanimoto distance; 0.0 for two all-zero rows rather than the 0/0
-/// that TanimotoWords in BitBirchKernels.cpp would divide.
-double row_tanimoto_distance(const uint64_t* lhs, uint32_t lhs_popcount,
-                             const uint64_t* rhs, uint32_t rhs_popcount,
-                             size_t size_bits);
+/// that TanimotoWords in bitbirch_kernels.cpp would divide.
+double row_tanimoto_distance(const uint64_t* lhs, uint32_t lhs_popcount, const uint64_t* rhs,
+                             uint32_t rhs_popcount, std::size_t size_bits);
 
 /// An iSIM score held as an exact fraction. A zero denominator scores 1.
 struct ISimScore {
@@ -139,8 +138,7 @@ struct ISimScore {
  * with the other members and (set_size - 1) * popcount + (set_sum - popcount)
  * - I its summed union with them.
  */
-ISimScore isim_member_score(uint64_t dot, uint32_t popcount, uint64_t set_size,
-                            uint64_t set_sum);
+ISimScore isim_member_score(uint64_t dot, uint32_t popcount, uint64_t set_size, uint64_t set_sum);
 
 /// lhs > rhs, decided by exact cross-multiplication.
 bool score_greater(const ISimScore& lhs, const ISimScore& rhs);
@@ -148,6 +146,6 @@ bool score_greater(const ISimScore& lhs, const ISimScore& rhs);
 /// The score as a double, 1.0 for a zero denominator.
 double score_ratio(const ISimScore& score);
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_CLUSTERING_ISIM_KERNELS_H
+#endif // VALLIS_CLUSTER_SRC_ISIM_KERNELS_H

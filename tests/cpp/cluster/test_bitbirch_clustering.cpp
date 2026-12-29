@@ -1,4 +1,6 @@
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <initializer_list>
 #include <stdexcept>
 #include <vector>
@@ -7,6 +9,9 @@
 
 #include "cluster/bitbirch_tree.h"
 #include "vallis/chem/cluster/bitbirch.h"
+#include "vallis/chem/cluster/isim_report.h"
+#include "vallis/chem/cluster/report.h"
+#include "vallis/chem/distance/storage.h"
 #include "vallis/chem/fingerprint/batch.h"
 #include "vallis/chem/fingerprint/fingerprint.h"
 
@@ -15,6 +20,7 @@ std::size_t partition_count(std::size_t n);
 } // namespace vallis::chem::cluster::detail
 
 namespace cluster = vallis::chem::cluster;
+namespace distance = vallis::chem::distance;
 namespace fingerprint = vallis::chem::fingerprint;
 
 namespace {
@@ -59,6 +65,28 @@ fingerprint::Batch make_random_batch(const std::size_t rows, const std::size_t b
         fps.push_back(fp);
     }
     return fingerprint::Batch::FromFingerprints(fps);
+}
+
+distance::DenseStorage tanimoto_storage(const fingerprint::Batch& batch) {
+    const std::size_t n = batch.Size();
+    const std::size_t words = batch.WordsPerFingerprint();
+    distance::DenseStorage storage(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const uint64_t* wi = batch.RowWords(i);
+        const uint32_t pi = batch.PopCount(i);
+        for (std::size_t j = i + 1; j < n; ++j) {
+            const uint64_t* wj = batch.RowWords(j);
+            uint32_t inter = 0;
+            for (std::size_t w = 0; w < words; ++w) {
+                inter += static_cast<uint32_t>(std::popcount(wi[w] & wj[w]));
+            }
+            const uint32_t uni = pi + batch.PopCount(j) - inter;
+            const double sim =
+                uni == 0u ? 1.0 : static_cast<double>(inter) / static_cast<double>(uni);
+            storage.Set(i, j, 1.0 - sim);
+        }
+    }
+    return storage;
 }
 
 } // namespace
@@ -333,6 +361,38 @@ TEST(BitBirchFastTest, BitBirchClusterFastRoutesThroughEngine) {
     EXPECT_EQ(via_api.Members(), via_engine.Members());
 }
 
+TEST(BitBirchFastTest, BitBirchClusterFastQualityEquivalentToStrict) {
+    const auto batch = make_random_batch(3000, 64); // > chunk target -> P >= 2
+    const auto storage = tanimoto_storage(batch);
+
+    cluster::BitBirchOptions strict_opts;
+    strict_opts.threshold = 0.5;
+    strict_opts.branching_factor = 50;
+    strict_opts.merge_criterion = cluster::BitBirchMergeCriterion::DIAMETER;
+    cluster::BitBirchOptions fast_opts = strict_opts;
+    fast_opts.mode = cluster::BitBirchMode::FAST;
+
+    const auto strict = cluster::bitbirch(batch, strict_opts);
+    const auto fast = cluster::bitbirch(batch, fast_opts);
+
+    const auto rs = cluster::report(strict, storage, cluster::ReportOptions());
+    const auto rf = cluster::report(fast, storage, cluster::ReportOptions());
+
+    // Non-degenerate in both modes.
+    ASSERT_GE(rs.num_clusters, 2u);
+    ASSERT_GE(rf.num_clusters, 2u);
+    ASSERT_FALSE(std::isnan(rs.silhouette));
+    ASSERT_FALSE(std::isnan(rf.silhouette));
+
+    // Fast must be quality-equivalent: tighter-or-equal intra distance and
+    // not-much-lower silhouette, cluster count within 15%. Tolerances mirror
+    // the Python FAST_QUALITY_TOL constants (Task 6); keep the two in sync.
+    EXPECT_LE(rf.mean_intra_distance, rs.mean_intra_distance + 0.05);
+    EXPECT_GE(rf.silhouette, rs.silhouette - 0.05);
+    EXPECT_LE(std::abs(static_cast<double>(rf.num_clusters) - static_cast<double>(rs.num_clusters)),
+              0.15 * static_cast<double>(rs.num_clusters));
+}
+
 TEST(BitBirchFastTest, ReclusterFastSmallNMatchesStrict) {
     const auto batch = make_batch({
         make_fp(4, {0, 1}),
@@ -396,4 +456,51 @@ TEST(BitBirchFastTest, RefineIgnoresFastModeAndStaysStrict) {
 
     EXPECT_EQ(strict.Labels(), fast.Labels());
     EXPECT_EQ(strict.Members(), fast.Members());
+}
+
+TEST(BitBirchClusteringTest, ReportAcceptsBitBirchOutput) {
+    const auto batch = make_random_batch(64, 128);
+    const auto storage = tanimoto_storage(batch);
+
+    cluster::BitBirchOptions options;
+    options.threshold = 0.5;
+    options.branching_factor = 50;
+    options.merge_criterion = cluster::BitBirchMergeCriterion::DIAMETER;
+
+    const auto result = cluster::bitbirch(batch, options);
+    ASSERT_GE(result.NumClusters(), 2u);
+    EXPECT_NO_THROW(cluster::report(result, storage, cluster::ReportOptions()));
+}
+
+// The disagreement this used to pin: cluster::report's long-standing
+// validate_cluster_members refuses an empty member list, and refinement could
+// hand it one, so a supported pipeline raised. BitBirch now drops the
+// subclusters refinement empties -- see RefinePruneDropsTheSubclusterItEmptied
+// above -- so both scorecards accept the result. Their empty-cluster refusals
+// are unchanged and still fire on a hand-built result; test_cluster_report.cpp
+// and test_isim_report.cpp cover them.
+TEST(BitBirchClusteringTest, BothScorecardsAcceptARefinementThatEmptiedASubcluster) {
+    const auto batch = make_batch({
+        make_fp(3, {0, 1, 2}),
+        make_fp(3, {1, 2}),
+        make_fp(3, {0}),
+        make_fp(3, {0, 1}),
+    });
+    const auto storage = tanimoto_storage(batch);
+
+    cluster::BitBirchRefinementOptions options;
+    options.fit_options.threshold = 0.8;
+    options.fit_options.branching_factor = 2;
+    options.fit_options.merge_criterion = cluster::BitBirchMergeCriterion::DIAMETER;
+    options.fit_options.singly = false;
+    options.redistribute_largest_cluster = true;
+
+    const auto result = cluster::bitbirch_refine(batch, options);
+    ASSERT_EQ(result.Members().size(), 4u);
+    for (const auto& cluster : result.Members()) {
+        EXPECT_FALSE(cluster.empty());
+    }
+
+    EXPECT_NO_THROW(cluster::report(result, storage, cluster::ReportOptions()));
+    EXPECT_NO_THROW(cluster::isim_report(result, batch, cluster::ISimReportOptions()));
 }

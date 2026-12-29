@@ -1,21 +1,21 @@
 /**
- * @file ClusterReportTuned.h
- * @brief cluster_report with its memory budgets exposed for tests.
+ * @file cluster_report_tuned.h
+ * @brief report with its memory budgets exposed for tests.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_CLUSTERREPORTTUNED_H
-#define OECLUSTER_SRC_CLUSTERING_CLUSTERREPORTTUNED_H
+#ifndef VALLIS_CLUSTER_SRC_CLUSTER_REPORT_TUNED_H
+#define VALLIS_CLUSTER_SRC_CLUSTER_REPORT_TUNED_H
 
 #include <cstddef>
 #include <functional>
 
-#include "ExactMedian.h"
-#include "ReportDistanceSource.h"
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterReport.h"
+#include "exact_median.h"
+#include "report_distance_source.h"
+#include "vallis/chem/cluster/report.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /**
  * @brief Budgets the report engine normally fixes at 2^20.
@@ -25,23 +25,17 @@ namespace OECluster::detail {
  * block cap on small inputs. The public entry points pass the defaults.
  */
 struct ReportTuning {
-    size_t median_direct_budget = MEDIAN_DIRECT_BUDGET;
-    size_t fill_block_distances = FILL_BLOCK_DISTANCES;
-    std::function<void(size_t, size_t)> on_block;
+    std::size_t median_direct_budget = MEDIAN_DIRECT_BUDGET;
+    std::size_t fill_block_distances = FILL_BLOCK_DISTANCES;
+    std::function<void(std::size_t, std::size_t)> on_block;
 };
 
-ClusterReport cluster_report_tuned(
-    const ClusteringResult& result,
-    const StorageBackend& storage,
-    const ClusterReportOptions& options,
-    const ReportTuning& tuning);
+Report cluster_report_tuned(const Result& result, const distance::StorageBackend& storage,
+                            const ReportOptions& options, const ReportTuning& tuning);
 
-ClusterReport cluster_report_tuned(
-    const ClusteringResult& result,
-    PairwiseComparison& comparison,
-    const ClusterReportOptions& options,
-    const ReportTuning& tuning);
+Report cluster_report_tuned(const Result& result, distance::Comparison& comparison,
+                            const ReportOptions& options, const ReportTuning& tuning);
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_CLUSTERREPORTTUNED_H
+#endif // VALLIS_CLUSTER_SRC_CLUSTER_REPORT_TUNED_H

@@ -1,9 +1,9 @@
 /**
- * @file ReportCommon.cpp
+ * @file report_common.cpp
  * @brief Profile, partition validation and helpers shared by the cluster reports.
  */
 
-#include "ReportCommon.h"
+#include "report_common.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,16 +12,16 @@
 #include <string>
 #include <vector>
 
-#include "DistanceAccess.h"
+#include "distance_access.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 namespace {
 
 // Gini coefficient via weighted sum (Lorenz curve area) not pairwise differences
 // for O(n log n) not O(n²).
 double size_gini(const std::vector<double>& sizes) {
-    const size_t n = sizes.size();
+    const std::size_t n = sizes.size();
     if (n <= 1) {
         return 0.0;
     }
@@ -29,7 +29,7 @@ double size_gini(const std::vector<double>& sizes) {
     std::sort(sorted.begin(), sorted.end());
     double total = 0.0;
     double weighted = 0.0;
-    for (size_t i = 0; i < n; ++i) {
+    for (std::size_t i = 0; i < n; ++i) {
         total += sorted[i];
         weighted += static_cast<double>(i + 1) * sorted[i];
     }
@@ -61,15 +61,15 @@ double size_entropy(const std::vector<double>& sizes) {
     return entropy;
 }
 
-}  // namespace
+} // namespace
 
-std::vector<double> preset_coverage_thresholds(const ClusterThreshold preset) {
+std::vector<double> preset_coverage_thresholds(const Threshold preset) {
     switch (preset) {
-        case ClusterThreshold::Tight:
+        case Threshold::TIGHT:
             return {0.20, 0.30, 0.40};
-        case ClusterThreshold::Diversity:
+        case Threshold::DIVERSITY:
             return {0.40, 0.50, 0.60};
-        case ClusterThreshold::Default:
+        case Threshold::DEFAULT:
         default:
             return {0.25, 0.35, 0.45};
     }
@@ -85,8 +85,8 @@ double percentile(std::vector<double> values, const double q) {
         return values.front();
     }
     const double rank = q * static_cast<double>(values.size() - 1);
-    const size_t lo = static_cast<size_t>(std::floor(rank));
-    const size_t hi = static_cast<size_t>(std::ceil(rank));
+    const std::size_t lo = static_cast<std::size_t>(std::floor(rank));
+    const std::size_t hi = static_cast<std::size_t>(std::ceil(rank));
     const double frac = rank - static_cast<double>(lo);
     return values[lo] + frac * (values[hi] - values[lo]);
 }
@@ -103,7 +103,7 @@ double percentile(std::vector<double> values, const double q) {
 // would read that as the perfect score 1.0. Awarding the maximum to a cluster
 // of one inflates the mean on exactly the fragmented clusterings this
 // scorecard exists to discriminate.
-double silhouette_term(const double a_term, const double b_term, const size_t cluster_size) {
+double silhouette_term(const double a_term, const double b_term, const std::size_t cluster_size) {
     if (cluster_size < 2) {
         return 0.0;
     }
@@ -111,17 +111,16 @@ double silhouette_term(const double a_term, const double b_term, const size_t cl
     return denominator == 0.0 ? 0.0 : (b_term - a_term) / denominator;
 }
 
-ReportProfile report_profile(const ClusteringResult& result,
-                             const bool treat_noise_as_singletons) {
-    const std::vector<ClusterLabel>& labels = result.Labels();
+ReportProfile report_profile(const Result& result, const bool treat_noise_as_singletons) {
+    const std::vector<Label>& labels = result.Labels();
     const Clusters& members = result.Members();
 
     ReportProfile profile;
     profile.num_samples = labels.size();
     profile.num_clusters = members.size();
 
-    size_t num_noise = 0;
-    for (const ClusterLabel label : labels) {
+    std::size_t num_noise = 0;
+    for (const Label label : labels) {
         if (label < 0) {
             ++num_noise;
         }
@@ -130,8 +129,8 @@ ReportProfile report_profile(const ClusteringResult& result,
 
     std::vector<double> sizes;
     sizes.reserve(members.size());
-    size_t largest = 0;
-    size_t num_singletons = 0;
+    std::size_t largest = 0;
+    std::size_t num_singletons = 0;
     for (const Cluster& cluster : members) {
         sizes.push_back(static_cast<double>(cluster.size()));
         largest = std::max(largest, cluster.size());
@@ -169,11 +168,11 @@ ReportProfile report_profile(const ClusteringResult& result,
     return profile;
 }
 
-std::vector<size_t> validate_report_partition(const ClusteringResult& result,
-                                              const size_t num_items,
-                                              const std::string& caller,
-                                              const std::string& noun) {
-    const std::vector<ClusterLabel>& labels = result.Labels();
+std::vector<std::size_t> validate_report_partition(const Result& result,
+                                                   const std::size_t num_items,
+                                                   const std::string& caller,
+                                                   const std::string& noun) {
+    const std::vector<Label>& labels = result.Labels();
     const Clusters& members = result.Members();
 
     // The label vector and the storage must describe the same sample set before
@@ -183,10 +182,9 @@ std::vector<size_t> validate_report_partition(const ClusteringResult& result,
     // result with the wrong storage. The members-non-empty conjunct preserves
     // the documented acceptance of a long all-noise label vector.
     if (!members.empty() && labels.size() > num_items) {
-        throw std::out_of_range(
-            caller + ": label count " + std::to_string(labels.size()) +
-            " exceeds the " + noun + " sample count " +
-            std::to_string(num_items));
+        throw std::out_of_range(caller + ": label count " + std::to_string(labels.size()) +
+                                " exceeds the " + noun + " sample count " +
+                                std::to_string(num_items));
     }
 
     // Every cluster is validated before the first distance read. Otherwise a
@@ -206,7 +204,7 @@ std::vector<size_t> validate_report_partition(const ClusteringResult& result,
     // and coverage_at, absent from every pair statistic. The owner array is
     // also the sample-to-ordinal lookup the silhouette and the record table
     // need later, so the check pays for itself.
-    std::vector<size_t> owner(labels.size(), NO_OWNER);
+    std::vector<std::size_t> owner(labels.size(), NO_OWNER);
 
     // Three staged passes rather than one interleaved loop, so that the layer a
     // refusal comes from does not depend on which cluster holds which error: a
@@ -220,7 +218,7 @@ std::vector<size_t> validate_report_partition(const ClusteringResult& result,
     // answers can differ in exception type as well as in message. That is
     // deliberate: all three tell the caller the same thing -- this cluster list
     // is malformed -- and ordering them here would mean reimplementing checks
-    // that belong in DistanceAccess.h. The guarantee is between layers, not
+    // that belong in distance_access.h. The guarantee is between layers, not
     // inside one.
     for (const Cluster& cluster : members) {
         validate_cluster_members(cluster, num_items);
@@ -232,49 +230,44 @@ std::vector<size_t> validate_report_partition(const ClusteringResult& result,
     // symptom of a result paired with the wrong labels -- is never masked by a
     // duplicate found in an earlier cluster.
     for (const Cluster& cluster : members) {
-        for (const size_t member : cluster) {
+        for (const std::size_t member : cluster) {
             if (member >= labels.size()) {
-                throw std::out_of_range(
-                    caller + ": cluster member " + std::to_string(member) +
-                    " is at or beyond the label count " +
-                    std::to_string(labels.size()));
+                throw std::out_of_range(caller + ": cluster member " + std::to_string(member) +
+                                        " is at or beyond the label count " +
+                                        std::to_string(labels.size()));
             }
         }
     }
 
-    for (size_t k = 0; k < members.size(); ++k) {
-        for (const size_t member : members[k]) {
+    for (std::size_t k = 0; k < members.size(); ++k) {
+        for (const std::size_t member : members[k]) {
             if (owner[member] != NO_OWNER) {
                 throw std::invalid_argument(
-                    caller + ": sample " + std::to_string(member) +
-                    " appears in clusters " + std::to_string(owner[member]) +
-                    " and " + std::to_string(k));
+                    caller + ": sample " + std::to_string(member) + " appears in clusters " +
+                    std::to_string(owner[member]) + " and " + std::to_string(k));
             }
             owner[member] = k;
         }
     }
 
-    for (size_t i = 0; i < labels.size(); ++i) {
+    for (std::size_t i = 0; i < labels.size(); ++i) {
         if (labels[i] >= 0) {
-            if (owner[i] != static_cast<size_t>(labels[i])) {
+            if (owner[i] != static_cast<std::size_t>(labels[i])) {
                 throw std::invalid_argument(
                     owner[i] == NO_OWNER
-                        ? caller + ": sample " + std::to_string(i) +
-                              " has label " + std::to_string(labels[i]) +
-                              " but appears in no cluster"
-                        : caller + ": sample " + std::to_string(i) +
-                              " has label " + std::to_string(labels[i]) +
-                              " but appears in cluster " +
+                        ? caller + ": sample " + std::to_string(i) + " has label " +
+                              std::to_string(labels[i]) + " but appears in no cluster"
+                        : caller + ": sample " + std::to_string(i) + " has label " +
+                              std::to_string(labels[i]) + " but appears in cluster " +
                               std::to_string(owner[i]));
             }
         } else if (owner[i] != NO_OWNER) {
-            throw std::invalid_argument(
-                caller + ": sample " + std::to_string(i) +
-                " is labelled noise but appears in cluster " +
-                std::to_string(owner[i]));
+            throw std::invalid_argument(caller + ": sample " + std::to_string(i) +
+                                        " is labelled noise but appears in cluster " +
+                                        std::to_string(owner[i]));
         }
     }
     return owner;
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail

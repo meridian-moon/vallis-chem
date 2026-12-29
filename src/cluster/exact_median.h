@@ -1,15 +1,15 @@
 /**
- * @file ExactMedian.h
+ * @file exact_median.h
  * @brief Exact median of a value stream in fixed-size state.
  *
- * Used by cluster_report for the two medians taken over pairs. Up to the
+ * Used by report for the two medians taken over pairs. Up to the
  * budget the values are stored and sorted, as before; above it the median is
  * selected by four 16-bit radix passes over a re-walkable stream, so memory
  * stays fixed however many pairs there are.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_EXACTMEDIAN_H
-#define OECLUSTER_SRC_CLUSTERING_EXACTMEDIAN_H
+#ifndef VALLIS_CLUSTER_SRC_EXACT_MEDIAN_H
+#define VALLIS_CLUSTER_SRC_EXACT_MEDIAN_H
 
 #include <algorithm>
 #include <cstddef>
@@ -20,15 +20,15 @@
 #include <string>
 #include <vector>
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
-constexpr size_t MEDIAN_DIRECT_BUDGET = size_t{1} << 20;
+constexpr std::size_t MEDIAN_DIRECT_BUDGET = std::size_t{1} << 20;
 
 namespace median_bits {
 constexpr uint64_t SIGN = uint64_t{1} << 63;
-constexpr size_t DIGITS = size_t{1} << 16;
+constexpr std::size_t DIGITS = std::size_t{1} << 16;
 constexpr int NUM_DIGITS = 4;
-}  // namespace median_bits
+} // namespace median_bits
 
 /// The signed total-order transform: keys compare as unsigned integers
 /// exactly as the doubles compare, negatives included.
@@ -39,8 +39,7 @@ inline uint64_t median_key(double value) {
 }
 
 inline double median_value(uint64_t key) {
-    const uint64_t bits =
-        (key & median_bits::SIGN) != 0 ? key ^ median_bits::SIGN : ~key;
+    const uint64_t bits = (key & median_bits::SIGN) != 0 ? key ^ median_bits::SIGN : ~key;
     double value = 0.0;
     std::memcpy(&value, &bits, sizeof(value));
     return value;
@@ -56,7 +55,7 @@ inline double median_value(uint64_t key) {
  */
 class ExactMedian {
 public:
-    explicit ExactMedian(size_t count, size_t budget = MEDIAN_DIRECT_BUDGET)
+    explicit ExactMedian(std::size_t count, std::size_t budget = MEDIAN_DIRECT_BUDGET)
         : count_(count),
           direct_(count <= budget),
           done_(count == 0),
@@ -88,13 +87,13 @@ public:
         }
         const uint64_t key = median_key(value);
         const int shift = 48 - 16 * digit_;
-        const size_t bucket = static_cast<size_t>((key >> shift) & 0xFFFF);
+        const std::size_t bucket = static_cast<std::size_t>((key >> shift) & 0xFFFF);
         // A key counts toward rank t's histogram only while it still shares
         // the digits already fixed for that rank.
         const int tracks = same_ ? 1 : 2;
         for (int t = 0; t < tracks; ++t) {
             if (digit_ == 0 || (key >> (shift + 16)) == prefix_[t]) {
-                ++hist_[static_cast<size_t>(t) * median_bits::DIGITS + bucket];
+                ++hist_[static_cast<std::size_t>(t) * median_bits::DIGITS + bucket];
             }
         }
     }
@@ -104,9 +103,8 @@ public:
             throw std::logic_error("ExactMedian: EndPass after the median is known");
         }
         if (visited_ != count_) {
-            throw std::logic_error(
-                "ExactMedian pass visited " + std::to_string(visited_) +
-                " values, expected " + std::to_string(count_));
+            throw std::logic_error("ExactMedian pass visited " + std::to_string(visited_) +
+                                   " values, expected " + std::to_string(count_));
         }
         visited_ = 0;
         if (direct_) {
@@ -120,9 +118,10 @@ public:
         }
         uint64_t next[2] = {0, 0};
         for (int t = 0; t < 2; ++t) {
-            const size_t* h = &hist_[static_cast<size_t>(same_ ? 0 : t) * median_bits::DIGITS];
-            size_t r = rank_[t];
-            size_t d = 0;
+            const std::size_t* h =
+                &hist_[static_cast<std::size_t>(same_ ? 0 : t) * median_bits::DIGITS];
+            std::size_t r = rank_[t];
+            std::size_t d = 0;
             while (d < median_bits::DIGITS && r >= h[d]) {
                 r -= h[d];
                 ++d;
@@ -136,7 +135,7 @@ public:
         prefix_[0] = next[0];
         prefix_[1] = next[1];
         same_ = prefix_[0] == prefix_[1];
-        std::fill(hist_.begin(), hist_.end(), size_t{0});
+        std::fill(hist_.begin(), hist_.end(), std::size_t{0});
         ++digit_;
         if (digit_ == median_bits::NUM_DIGITS) {
             low_ = median_value(prefix_[0]);
@@ -172,10 +171,9 @@ public:
             return std::numeric_limits<double>::quiet_NaN();
         }
         std::sort(values.begin(), values.end());
-        const size_t middle = values.size() / 2;
-        double median = values.size() % 2 == 1
-            ? values[middle]
-            : (values[middle - 1] + values[middle]) / 2.0;
+        const std::size_t middle = values.size() / 2;
+        double median =
+            values.size() % 2 == 1 ? values[middle] : (values[middle - 1] + values[middle]) / 2.0;
         if (median == 0.0) {
             median = 0.0;
         }
@@ -183,22 +181,22 @@ public:
     }
 
 private:
-    size_t count_;
+    std::size_t count_;
     bool direct_;
     bool done_;
-    size_t visited_ = 0;
+    std::size_t visited_ = 0;
     // The two target ranks, low and high; equal for an odd count. Within a
     // radix pass each is the rank remaining inside its current prefix.
-    size_t rank_[2];
+    std::size_t rank_[2];
     uint64_t prefix_[2] = {0, 0};
     bool same_ = true;
     int digit_ = 0;
     double low_ = 0.0;
     double high_ = 0.0;
     std::vector<double> values_;
-    std::vector<size_t> hist_;
+    std::vector<std::size_t> hist_;
 };
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_EXACTMEDIAN_H
+#endif // VALLIS_CLUSTER_SRC_EXACT_MEDIAN_H

@@ -8,17 +8,19 @@
 #include <vector>
 
 #include "isim_test_support.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterReport.h"
-#include "oecluster/clustering/ISimReport.h"
+#include "vallis/chem/cluster/isim_report.h"
+#include "vallis/chem/cluster/report.h"
+#include "vallis/chem/distance/storage.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
+using namespace vallis::chem::cluster;
+namespace cluster = vallis::chem::cluster;
 
 namespace {
 
-ClusteringResult make_result(std::vector<ClusterLabel> labels) {
+Result make_result(std::vector<Label> labels) {
     Clusters members = labels_to_clusters(labels);
-    return ClusteringResult(std::move(labels), std::move(members));
+    return Result(std::move(labels), std::move(members));
 }
 
 // 40 rows over 70 bits (a tail word), six clusters plus noise and a singleton.
@@ -36,10 +38,11 @@ ISimReportOptions records_options(bool centroid) {
     return options;
 }
 
-OECluster::DenseStorage tanimoto_storage(const OEFP::OEFPBatch& batch) {
-    OECluster::DenseStorage storage(batch.Size());
-    for (size_t i = 0; i < batch.Size(); ++i)
-        for (size_t j = i + 1; j < batch.Size(); ++j)
+vallis::chem::distance::DenseStorage tanimoto_storage(
+    const vallis::chem::fingerprint::Batch& batch) {
+    vallis::chem::distance::DenseStorage storage(batch.Size());
+    for (std::size_t i = 0; i < batch.Size(); ++i)
+        for (std::size_t j = i + 1; j < batch.Size(); ++j)
             storage.Set(i, j, isim_test::distance(batch, i, j));
     return storage;
 }
@@ -69,19 +72,21 @@ void expect_same_report(const ISimReport& a, const ISimReport& b) {
     EXPECT_TRUE(same_double(a.dunn_medoid_separation_medoid_spread,
                             b.dunn_medoid_separation_medoid_spread));
     ASSERT_EQ(a.coverage_at.size(), b.coverage_at.size());
-    for (size_t t = 0; t < a.coverage_at.size(); ++t) {
+    for (std::size_t t = 0; t < a.coverage_at.size(); ++t) {
         EXPECT_TRUE(same_double(a.coverage_at[t], b.coverage_at[t]));
         EXPECT_TRUE(same_double(a.noise_coverage_at[t], b.noise_coverage_at[t]));
     }
     ASSERT_EQ(a.records.size(), b.records.size());
-    for (size_t k = 0; k < a.records.size(); ++k) {
+    for (std::size_t k = 0; k < a.records.size(); ++k) {
         EXPECT_EQ(a.records[k].label, b.records[k].label);
         EXPECT_EQ(a.records[k].size, b.records[k].size);
         EXPECT_EQ(a.records[k].medoid, b.records[k].medoid);
-        EXPECT_TRUE(same_double(a.records[k].isim_intra_distance, b.records[k].isim_intra_distance));
+        EXPECT_TRUE(
+            same_double(a.records[k].isim_intra_distance, b.records[k].isim_intra_distance));
         EXPECT_TRUE(same_double(a.records[k].isim_separation, b.records[k].isim_separation));
         EXPECT_TRUE(same_double(a.records[k].radius, b.records[k].radius));
-        EXPECT_TRUE(same_double(a.records[k].mean_medoid_distance, b.records[k].mean_medoid_distance));
+        EXPECT_TRUE(
+            same_double(a.records[k].mean_medoid_distance, b.records[k].mean_medoid_distance));
         EXPECT_TRUE(same_double(a.records[k].isim_silhouette, b.records[k].isim_silhouette));
         EXPECT_EQ(a.records[k].nearest_cluster, b.records[k].nearest_cluster);
         EXPECT_TRUE(same_double(a.records[k].nearest_cluster_similarity,
@@ -89,13 +94,13 @@ void expect_same_report(const ISimReport& a, const ISimReport& b) {
     }
 }
 
-}  // namespace
+} // namespace
 
 TEST(ISimReportOptionsTest, PresetsSeedTheReportThresholds) {
     EXPECT_EQ(ISimReportOptions().coverage_thresholds, (std::vector<double>{0.25, 0.35, 0.45}));
-    EXPECT_EQ(ISimReportOptions(ClusterThreshold::Tight).coverage_thresholds,
+    EXPECT_EQ(ISimReportOptions(Threshold::TIGHT).coverage_thresholds,
               (std::vector<double>{0.20, 0.30, 0.40}));
-    EXPECT_EQ(ISimReportOptions(ClusterThreshold::Diversity).coverage_thresholds,
+    EXPECT_EQ(ISimReportOptions(Threshold::DIVERSITY).coverage_thresholds,
               (std::vector<double>{0.40, 0.50, 0.60}));
 }
 
@@ -112,23 +117,25 @@ TEST(ISimReportTest, CoreMatchesTheOracleWithNoise) {
                           oracle.median_medoid_member_distance, "median_medoid_member");
     isim_test::expect_rel(report.calinski_harabasz_medoid, oracle.calinski_harabasz_medoid, "ch");
     ASSERT_EQ(report.records.size(), oracle.medoids.size());
-    for (size_t k = 0; k < report.records.size(); ++k) {
+    for (std::size_t k = 0; k < report.records.size(); ++k) {
         const auto& record = report.records[k];
         const std::string at = " k=" + std::to_string(k);
-        EXPECT_EQ(record.label, static_cast<ClusterLabel>(k));
+        EXPECT_EQ(record.label, static_cast<Label>(k));
         EXPECT_EQ(record.medoid, oracle.medoids[k]) << at;
-        isim_test::expect_rel(record.isim_intra_distance, oracle.record_intra[k], "record intra" + at);
+        isim_test::expect_rel(record.isim_intra_distance, oracle.record_intra[k],
+                              "record intra" + at);
         isim_test::expect_rel(record.isim_separation, oracle.separation[k], "separation" + at);
         isim_test::expect_rel(record.radius, oracle.radius[k], "radius" + at);
-        isim_test::expect_rel(record.mean_medoid_distance, oracle.mean_medoid_distance[k], "mean" + at);
+        isim_test::expect_rel(record.mean_medoid_distance, oracle.mean_medoid_distance[k],
+                              "mean" + at);
     }
     EXPECT_EQ(report.num_noise, 6u);
 }
 
-TEST(ISimReportTest, ProfileMatchesClusterReport) {
+TEST(ISimReportTest, ProfileMatchesReport) {
     const auto labels = mixed_labels();
     const auto batch = isim_test::make_random_batch(40, 70, 2024u);
-    const auto exact = cluster_report(make_result(labels), tanimoto_storage(batch));
+    const auto exact = cluster::report(make_result(labels), tanimoto_storage(batch));
     const auto approx = isim_report(make_result(labels), batch);
     EXPECT_EQ(approx.num_samples, exact.num_samples);
     EXPECT_EQ(approx.num_clusters, exact.num_clusters);
@@ -146,15 +153,16 @@ TEST(ISimReportTest, ProfileMatchesClusterReport) {
 TEST(ISimReportTest, MeanMedoidDistanceIsAtLeastTheTrueMedoids) {
     const auto labels = mixed_labels();
     const auto batch = isim_test::make_random_batch(40, 70, 77u);
-    ClusterReportOptions exact_options;
+    ReportOptions exact_options;
     exact_options.compute_per_cluster_records = true;
-    exact_options.representative_method = RepresentativeMethod::Medoid;
-    const auto exact = cluster_report(make_result(labels), tanimoto_storage(batch), exact_options);
+    exact_options.representative_method = RepresentativeMethod::MEDOID;
+    const auto exact = cluster::report(make_result(labels), tanimoto_storage(batch), exact_options);
     const auto approx = isim_report(make_result(labels), batch, records_options(false));
     ASSERT_EQ(exact.records.size(), approx.records.size());
-    for (size_t k = 0; k < approx.records.size(); ++k) {
+    for (std::size_t k = 0; k < approx.records.size(); ++k) {
         EXPECT_GE(approx.records[k].mean_medoid_distance,
-                  exact.records[k].mean_representative_distance - 1e-12) << "k=" << k;
+                  exact.records[k].mean_representative_distance - 1e-12)
+            << "k=" << k;
     }
 }
 
@@ -176,7 +184,7 @@ TEST(ISimReportTest, ThreadCountDoesNotChangeTheCore) {
     ISimReportOptions options = records_options(false);
     options.num_threads = 1;
     const auto one = isim_report(make_result(labels), batch, options);
-    for (const size_t threads : {2u, 8u}) {
+    for (const std::size_t threads : {2u, 8u}) {
         options.num_threads = threads;
         expect_same_report(one, isim_report(make_result(labels), batch, options));
     }
@@ -184,18 +192,18 @@ TEST(ISimReportTest, ThreadCountDoesNotChangeTheCore) {
 
 TEST(ISimReportTest, WellSeparatedBeatsShuffledLabels) {
     // Three blocks of near-duplicates on disjoint bit ranges.
-    std::vector<OEFP::OEFP> fps;
+    std::vector<vallis::chem::fingerprint::Fingerprint> fps;
     std::vector<int> labels;
     for (int block = 0; block < 3; ++block)
         for (int i = 0; i < 6; ++i) {
-            const size_t base = static_cast<size_t>(block) * 40u;
-            fps.push_back(isim_test::make_fp(128, {base, base + 1, base + 2, base + 3,
-                                                   base + 4 + static_cast<size_t>(i)}));
+            const std::size_t base = static_cast<std::size_t>(block) * 40u;
+            fps.push_back(isim_test::make_fp(
+                128, {base, base + 1, base + 2, base + 3, base + 4 + static_cast<std::size_t>(i)}));
             labels.push_back(block);
         }
     const auto batch = isim_test::make_batch(fps);
     std::vector<int> shuffled;
-    for (size_t i = 0; i < labels.size(); ++i) shuffled.push_back(static_cast<int>(i % 3));
+    for (std::size_t i = 0; i < labels.size(); ++i) shuffled.push_back(static_cast<int>(i % 3));
     ISimReportOptions options;
     options.compute_centroid_indices = true;
     const auto good = isim_report(make_result(labels), batch, options);
@@ -250,13 +258,13 @@ TEST(ISimReportTest, AllSingletonsCoreDegenerates) {
 }
 
 TEST(ISimReportTest, AllZeroClusterIsAtDistanceZero) {
-    const auto batch = isim_test::make_batch({
-        isim_test::make_fp(16, {}), isim_test::make_fp(16, {}), isim_test::make_fp(16, {}),
-        isim_test::make_fp(16, {1, 2}), isim_test::make_fp(16, {1, 3})});
+    const auto batch = isim_test::make_batch(
+        {isim_test::make_fp(16, {}), isim_test::make_fp(16, {}), isim_test::make_fp(16, {}),
+         isim_test::make_fp(16, {1, 2}), isim_test::make_fp(16, {1, 3})});
     const auto report = isim_report(make_result({0, 0, 0, 1, 1}), batch, records_options(false));
     ASSERT_EQ(report.records.size(), 2u);
     EXPECT_EQ(report.records[0].isim_intra_distance, 0.0);
-    EXPECT_EQ(report.records[0].medoid, 0u);  // tie to the lowest sample index
+    EXPECT_EQ(report.records[0].medoid, 0u); // tie to the lowest sample index
     EXPECT_EQ(report.records[0].radius, 0.0);
     EXPECT_EQ(report.records[0].mean_medoid_distance, 0.0);
 }
@@ -320,19 +328,19 @@ TEST(ISimReportValidationTest, LabelCountBeyondTheBatchIsOutOfRange) {
 
 TEST(ISimReportValidationTest, MalformedPartitionIsRefused) {
     const auto batch = isim_test::make_random_batch(2, 16, 1u);
-    const ClusteringResult duplicated({0, 0}, Clusters{{0, 1}, {1}});
+    const Result duplicated({0, 0}, Clusters{{0, 1}, {1}});
     EXPECT_THROW(isim_report(duplicated, batch), std::invalid_argument);
 }
 
-TEST(ISimReportValidationTest, AnEmptyClusterIsRefusedWithClusterReportsMessage) {
+TEST(ISimReportValidationTest, AnEmptyClusterIsRefusedWithReportsMessage) {
     const auto batch = isim_test::make_random_batch(2, 16, 1u);
-    const ClusteringResult empty_member({0, 0}, Clusters{{0, 1}, {}});
+    const Result empty_member({0, 0}, Clusters{{0, 1}, {}});
     try {
         isim_report(empty_member, batch);
         FAIL() << "expected invalid_argument";
     } catch (const std::invalid_argument& error) {
         // Unprefixed, unlike isim_report's own refusals: this one comes from
-        // the partition checks it shares with cluster_report, which is what
+        // the partition checks it shares with report, which is what
         // lets the documentation give the two the same message.
         EXPECT_EQ(std::string(error.what()), "Cluster must contain at least one member");
     }
@@ -360,11 +368,11 @@ TEST(ISimReportTest, CentroidStageMatchesTheOracleWithNoise) {
         isim_test::expect_rel(report.dunn_medoid_separation_medoid_spread,
                               oracle.dunn_medoid_separation_medoid_spread, "dunn");
         ASSERT_EQ(report.coverage_at.size(), thresholds.size());
-        for (size_t t = 0; t < thresholds.size(); ++t) {
+        for (std::size_t t = 0; t < thresholds.size(); ++t) {
             EXPECT_EQ(report.coverage_at[t], oracle.coverage_at[t]) << "t=" << t;
             EXPECT_EQ(report.noise_coverage_at[t], oracle.noise_coverage_at[t]) << "t=" << t;
         }
-        for (size_t k = 0; k < report.records.size(); ++k) {
+        for (std::size_t k = 0; k < report.records.size(); ++k) {
             const std::string at = " k=" + std::to_string(k);
             isim_test::expect_rel(report.records[k].isim_silhouette, oracle.record_silhouette[k],
                                   "record silhouette" + at);
@@ -381,25 +389,25 @@ TEST(ISimReportTest, ThreadCountDoesNotChangeTheStage) {
     ISimReportOptions options = records_options(true);
     options.num_threads = 1;
     const auto one = isim_report(make_result(labels), batch, options);
-    for (const size_t threads : {2u, 8u}) {
+    for (const std::size_t threads : {2u, 8u}) {
         options.num_threads = threads;
         expect_same_report(one, isim_report(make_result(labels), batch, options));
     }
 }
 
 TEST(ISimReportTest, WellSeparatedHasTheHigherSilhouette) {
-    std::vector<OEFP::OEFP> fps;
+    std::vector<vallis::chem::fingerprint::Fingerprint> fps;
     std::vector<int> labels;
     for (int block = 0; block < 3; ++block)
         for (int i = 0; i < 6; ++i) {
-            const size_t base = static_cast<size_t>(block) * 40u;
-            fps.push_back(isim_test::make_fp(128, {base, base + 1, base + 2, base + 3,
-                                                   base + 4 + static_cast<size_t>(i)}));
+            const std::size_t base = static_cast<std::size_t>(block) * 40u;
+            fps.push_back(isim_test::make_fp(
+                128, {base, base + 1, base + 2, base + 3, base + 4 + static_cast<std::size_t>(i)}));
             labels.push_back(block);
         }
     const auto batch = isim_test::make_batch(fps);
     std::vector<int> shuffled;
-    for (size_t i = 0; i < labels.size(); ++i) shuffled.push_back(static_cast<int>(i % 3));
+    for (std::size_t i = 0; i < labels.size(); ++i) shuffled.push_back(static_cast<int>(i % 3));
     ISimReportOptions options;
     options.compute_centroid_indices = true;
     EXPECT_GT(isim_report(make_result(labels), batch, options).isim_silhouette,
@@ -421,8 +429,8 @@ TEST(ISimReportTest, OneClusterStageDegenerates) {
 }
 
 TEST(ISimReportTest, AllSingletonsStageDegenerates) {
-    const auto batch = isim_test::make_batch({
-        isim_test::make_fp(16, {1}), isim_test::make_fp(16, {2}), isim_test::make_fp(16, {3})});
+    const auto batch = isim_test::make_batch(
+        {isim_test::make_fp(16, {1}), isim_test::make_fp(16, {2}), isim_test::make_fp(16, {3})});
     const auto report = isim_report(make_result({0, 1, 2}), batch, records_options(true));
     EXPECT_EQ(report.isim_silhouette, 0.0);
     EXPECT_EQ(report.davies_bouldin_medoid, 0.0);
@@ -431,14 +439,14 @@ TEST(ISimReportTest, AllSingletonsStageDegenerates) {
     // Disjoint singletons: every c_k . c_l is 0 over a union of 2, so all
     // three cluster pairs tie at similarity 0 and the lowest other ordinal wins.
     ASSERT_EQ(report.records.size(), 3u);
-    const std::vector<ClusterLabel> expected_nearest{1, 0, 0};
-    for (size_t k = 0; k < report.records.size(); ++k) {
+    const std::vector<Label> expected_nearest{1, 0, 0};
+    for (std::size_t k = 0; k < report.records.size(); ++k) {
         EXPECT_EQ(report.records[k].nearest_cluster, expected_nearest[k]) << "k=" << k;
         EXPECT_EQ(report.records[k].nearest_cluster_similarity, 0.0) << "k=" << k;
     }
 
-    const auto coincident = isim_test::make_batch({
-        isim_test::make_fp(16, {1}), isim_test::make_fp(16, {1}), isim_test::make_fp(16, {3})});
+    const auto coincident = isim_test::make_batch(
+        {isim_test::make_fp(16, {1}), isim_test::make_fp(16, {1}), isim_test::make_fp(16, {3})});
     EXPECT_TRUE(std::isinf(isim_report(make_result({0, 1, 2}), coincident, records_options(true))
                                .davies_bouldin_medoid));
 }
@@ -472,15 +480,15 @@ TEST(ISimReportTest, AllZeroClustersFollowTheZeroUnionRuleInTheStage) {
     // cluster-to-cluster ratio has a zero union, so each reads as similarity
     // 1. Then a = b = 0, max(a, b) == 0 gives silhouette 0, and each cluster's
     // only neighbour is the other at similarity 1.
-    const auto zeros = isim_test::make_batch({
-        isim_test::make_fp(16, {}), isim_test::make_fp(16, {}), isim_test::make_fp(16, {}),
-        isim_test::make_fp(16, {})});
+    const auto zeros =
+        isim_test::make_batch({isim_test::make_fp(16, {}), isim_test::make_fp(16, {}),
+                               isim_test::make_fp(16, {}), isim_test::make_fp(16, {})});
     const auto all_zero = isim_report(make_result({0, 0, 1, 1}), zeros, records_options(true));
     EXPECT_EQ(all_zero.isim_silhouette, 0.0);
     ASSERT_EQ(all_zero.records.size(), 2u);
-    for (size_t k = 0; k < 2u; ++k) {
+    for (std::size_t k = 0; k < 2u; ++k) {
         EXPECT_EQ(all_zero.records[k].isim_silhouette, 0.0) << "k=" << k;
-        EXPECT_EQ(all_zero.records[k].nearest_cluster, static_cast<ClusterLabel>(1u - k)) << "k=" << k;
+        EXPECT_EQ(all_zero.records[k].nearest_cluster, static_cast<Label>(1u - k)) << "k=" << k;
         EXPECT_EQ(all_zero.records[k].nearest_cluster_similarity, 1.0) << "k=" << k;
     }
 
@@ -489,9 +497,9 @@ TEST(ISimReportTest, AllZeroClustersFollowTheZeroUnionRuleInTheStage) {
     // Other members: r_own = 1 / (1*2 + 2 - 1) = 1/3 so a = 2/3, and
     // r(i, 0) = 0 / (2*2 + 0 - 0) = 0 so b = 1, s = 1/3. Cluster-to-cluster:
     // c_0 . c_1 = 0 over 2*4 + 2*0 - 0 = 8, similarity 0.
-    const auto mixed = isim_test::make_batch({
-        isim_test::make_fp(16, {}), isim_test::make_fp(16, {}),
-        isim_test::make_fp(16, {1, 2}), isim_test::make_fp(16, {1, 3})});
+    const auto mixed =
+        isim_test::make_batch({isim_test::make_fp(16, {}), isim_test::make_fp(16, {}),
+                               isim_test::make_fp(16, {1, 2}), isim_test::make_fp(16, {1, 3})});
     const auto report = isim_report(make_result({0, 0, 1, 1}), mixed, records_options(true));
     EXPECT_NEAR(report.isim_silhouette, 2.0 / 3.0, 1e-12);
     ASSERT_EQ(report.records.size(), 2u);

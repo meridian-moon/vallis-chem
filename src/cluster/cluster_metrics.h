@@ -1,19 +1,19 @@
 /**
- * @file ClusterMetrics.h
+ * @file cluster_metrics.h
  * @brief Shared per-cluster distance statistics used by representative
  *        selection and clustering-quality reporting.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_CLUSTERMETRICS_H
-#define OECLUSTER_SRC_CLUSTERING_CLUSTERMETRICS_H
+#ifndef VALLIS_CLUSTER_SRC_CLUSTER_METRICS_H
+#define VALLIS_CLUSTER_SRC_CLUSTER_METRICS_H
 
 #include <cstddef>
 #include <vector>
 
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterTypes.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /** @brief Arithmetic mean of a distance list; 0.0 when empty. */
 double mean_distance(const std::vector<double>& distances);
@@ -25,8 +25,8 @@ double max_distance(const std::vector<double>& distances);
 double median_distance(std::vector<double> distances);
 
 /** @brief Maximum pairwise distance within a cluster; 0.0 for size < 2. */
-double cluster_diameter(const Cluster& cluster, const StorageBackend& storage);
+double cluster_diameter(const Cluster& cluster, const distance::StorageBackend& storage);
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_CLUSTERMETRICS_H
+#endif // VALLIS_CLUSTER_SRC_CLUSTER_METRICS_H

@@ -6,17 +6,19 @@
 #include <stdexcept>
 #include <vector>
 
+#include "cluster/bitbirch_kernels.h"
+#include "cluster/isim_kernels.h"
 #include "isim_test_support.h"
-#include "oecluster/clustering/ISimReport.h"
-#include "../../src/clustering/BitBirchKernels.h"
-#include "../../src/clustering/ISimKernels.h"
+#include "vallis/chem/cluster/isim_report.h"
 
-using namespace OECluster;
-using namespace OECluster::detail;
+using namespace vallis::chem::distance;
+using namespace vallis::chem::cluster;
+namespace cluster = vallis::chem::cluster;
+using namespace vallis::chem::cluster::detail;
 
 namespace {
 constexpr uint64_t MAX64 = std::numeric_limits<uint64_t>::max();
-}  // namespace
+} // namespace
 
 TEST(ISimKernelsTest, AddCarriesAcrossTheLowWord) {
     UInt128 value = UInt128::FromU64(MAX64);
@@ -82,8 +84,8 @@ TEST(ISimKernelsTest, ToDoubleAvoidsDoubleRounding) {
 }
 
 TEST(ISimKernelsTest, BatchSizeLimitIsTwoToThe32) {
-    EXPECT_NO_THROW(check_isim_batch_size(static_cast<size_t>(4294967295ull)));
-    EXPECT_THROW(check_isim_batch_size(static_cast<size_t>(4294967296ull)),
+    EXPECT_NO_THROW(check_isim_batch_size(static_cast<std::size_t>(4294967295ull)));
+    EXPECT_THROW(check_isim_batch_size(static_cast<std::size_t>(4294967296ull)),
                  std::invalid_argument);
 }
 
@@ -138,19 +140,20 @@ TEST(ISimKernelsTest, RowHelpersMaskTheTailWord) {
 }
 
 TEST(ISimKernelsTest, TwoAllZeroRowsAreAtDistanceZero) {
-    const auto batch = isim_test::make_batch({
-        isim_test::make_fp(16, {}), isim_test::make_fp(16, {})});
+    const auto batch =
+        isim_test::make_batch({isim_test::make_fp(16, {}), isim_test::make_fp(16, {})});
     EXPECT_EQ(row_tanimoto_distance(batch.RowWords(0), 0, batch.RowWords(1), 0, 16), 0.0);
 }
 
 TEST(ISimKernelsTest, SumsMatchBruteForcePairSums) {
     const auto batch = isim_test::make_random_batch(25, 130, 12345u);
     BitCounts counts(130, 0u);
-    for (size_t i = 0; i < batch.Size(); ++i) add_row_to_counts(counts, batch.RowWords(i), 130);
+    for (std::size_t i = 0; i < batch.Size(); ++i)
+        add_row_to_counts(counts, batch.RowWords(i), 130);
     const ISimSums sums = isim_sums(batch.Size(), count_moments(counts));
     uint64_t inter = 0, uni = 0;
-    for (size_t i = 0; i < batch.Size(); ++i)
-        for (size_t j = i + 1; j < batch.Size(); ++j) {
+    for (std::size_t i = 0; i < batch.Size(); ++i)
+        for (std::size_t j = i + 1; j < batch.Size(); ++j) {
             inter += isim_test::intersection(batch, i, j);
             uni += isim_test::union_count(batch, i, j);
         }
@@ -162,8 +165,8 @@ TEST(ISimTest, MatchesTheOracleAndTheLegacyKernel) {
     for (const uint64_t seed : {1u, 7u, 99u}) {
         const auto batch = isim_test::make_random_batch(30, 200, seed);
         uint64_t inter = 0, uni = 0;
-        for (size_t i = 0; i < batch.Size(); ++i)
-            for (size_t j = i + 1; j < batch.Size(); ++j) {
+        for (std::size_t i = 0; i < batch.Size(); ++i)
+            for (std::size_t j = i + 1; j < batch.Size(); ++j) {
                 inter += isim_test::intersection(batch, i, j);
                 uni += isim_test::union_count(batch, i, j);
             }
@@ -172,7 +175,7 @@ TEST(ISimTest, MatchesTheOracleAndTheLegacyKernel) {
         isim_test::expect_rel(value, isim_test::ratio(inter, uni), "isim");
 
         BitBirchLinearSum linear(200, 0u);
-        for (size_t i = 0; i < batch.Size(); ++i) {
+        for (std::size_t i = 0; i < batch.Size(); ++i) {
             UpdateLinearSumFromWords(linear, batch.RowWords(i), 200);
         }
         EXPECT_NEAR(value, JaccardTanimotoISim(linear, batch.Size()), 1e-12);
@@ -184,14 +187,14 @@ TEST(ISimTest, NaNBelowTwoFingerprints) {
 }
 
 TEST(ISimTest, AllZeroBatchIsSimilarityOne) {
-    const auto batch = isim_test::make_batch({
-        isim_test::make_fp(8, {}), isim_test::make_fp(8, {}), isim_test::make_fp(8, {})});
+    const auto batch = isim_test::make_batch(
+        {isim_test::make_fp(8, {}), isim_test::make_fp(8, {}), isim_test::make_fp(8, {})});
     EXPECT_EQ(isim(batch), 1.0);
 }
 
 TEST(ISimTest, RefusesAnyMetricButTanimoto) {
-    const auto batch = isim_test::make_batch({
-        isim_test::make_fp(8, {1}), isim_test::make_fp(8, {2})});
+    const auto batch =
+        isim_test::make_batch({isim_test::make_fp(8, {1}), isim_test::make_fp(8, {2})});
     ISimOptions options;
     options.metric = "dice";
     EXPECT_THROW(isim(batch, options), std::invalid_argument);

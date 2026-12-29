@@ -10,16 +10,18 @@
 #include <utility>
 #include <vector>
 
-#include "oecluster/Error.h"
-#include "oecluster/GateFacts.h"
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/SARCoherence.h"
-#include "oecluster/comparisons/FingerprintComparison.h"
 #include "diversity_test_support.h"
 #include "report_test_support.h"
+#include "vallis/chem/cluster/sar_coherence.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/error.h"
+#include "vallis/chem/distance/facts.h"
+#include "vallis/chem/distance/fingerprint_comparison.h"
+#include "vallis/chem/distance/storage.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
+using namespace vallis::chem::cluster;
+namespace cluster = vallis::chem::cluster;
 using diversity_test::CountingComparison;
 using diversity_test::Hashed;
 using diversity_test::IsolationComparison;
@@ -30,42 +32,42 @@ using report_test::SameDouble;
 
 namespace {
 
-constexpr size_t UNBOUNDED = std::numeric_limits<size_t>::max();
+constexpr std::size_t UNBOUNDED = std::numeric_limits<std::size_t>::max();
 constexpr double NOT_A_NUMBER = std::numeric_limits<double>::quiet_NaN();
 
 // 150 rows is enough for activity_landscape's 64-row floor to leave several
 // units; 20000 is the one chunk_size here that lifts a unit above the floor.
-constexpr size_t N = 150;
-const size_t CHUNKS[] = {1, 7, 4096, 20000, UNBOUNDED};
-const size_t THREADS[] = {1, 2, 4, 0};
+constexpr std::size_t N = 150;
+const std::size_t CHUNKS[] = {1, 7, 4096, 20000, UNBOUNDED};
+const std::size_t THREADS[] = {1, 2, 4, 0};
 
-size_t CondensedIndex(size_t n, size_t i, size_t j) {
+std::size_t CondensedIndex(std::size_t n, std::size_t i, std::size_t j) {
     return n * i - i * (i + 1) / 2 + j - i - 1;
 }
 
 // Missing at 5, 18, 31, ...: those rows and their pairs are never read.
-std::vector<double> Activity(size_t n) {
+std::vector<double> Activity(std::size_t n) {
     std::vector<double> activity(n);
-    for (size_t i = 0; i < n; ++i) {
+    for (std::size_t i = 0; i < n; ++i) {
         activity[i] = i % 13 == 5 ? NOT_A_NUMBER : static_cast<double>((i * 7) % 11) * 0.5;
     }
     return activity;
 }
 
 // Three classes, missing at 4, 13, 22, ...
-std::vector<std::string> Classes(size_t n) {
+std::vector<std::string> Classes(std::size_t n) {
     const char* names[] = {"a", "b", "c"};
     std::vector<std::string> classes(n);
-    for (size_t i = 0; i < n; ++i) {
+    for (std::size_t i = 0; i < n; ++i) {
         classes[i] = i % 9 == 4 ? "" : names[(i * 7 + i / 5) % 3];
     }
     return classes;
 }
 
 // One class, so modelability takes its serial validation scan.
-std::vector<std::string> OneClass(size_t n) {
+std::vector<std::string> OneClass(std::size_t n) {
     std::vector<std::string> classes(n);
-    for (size_t i = 0; i < n; ++i) {
+    for (std::size_t i = 0; i < n; ++i) {
         classes[i] = i % 9 == 4 ? "" : "a";
     }
     return classes;
@@ -73,12 +75,9 @@ std::vector<std::string> OneClass(size_t n) {
 
 // Hashed has no zero distances; Quantized on three levels has zeros and
 // heavy ties, which drive num_zero_distance_pairs and the tie rules.
-std::vector<std::vector<double>> Fixtures(size_t n) {
-    return {Hashed(n), Quantized(n, 2, 3)};
-}
+std::vector<std::vector<double>> Fixtures(std::size_t n) { return {Hashed(n), Quantized(n, 2, 3)}; }
 
-::testing::AssertionResult SameLandscape(const ActivityLandscape& a,
-                                         const ActivityLandscape& b) {
+::testing::AssertionResult SameLandscape(const ActivityLandscape& a, const ActivityLandscape& b) {
     if (a.num_samples != b.num_samples || a.num_scored != b.num_scored ||
         a.num_pairs_scored != b.num_pairs_scored || a.num_cliffs != b.num_cliffs ||
         a.num_zero_distance_pairs != b.num_zero_distance_pairs) {
@@ -110,7 +109,7 @@ std::vector<std::vector<double>> Fixtures(size_t n) {
         return ::testing::AssertionFailure()
                << "modi: " << report_test::Hex(a.modi) << " vs " << report_test::Hex(b.modi);
     }
-    for (size_t k = 0; k < a.classes.size(); ++k) {
+    for (std::size_t k = 0; k < a.classes.size(); ++k) {
         if (a.classes[k].label != b.classes[k].label ||
             a.classes[k].num_members != b.classes[k].num_members ||
             !SameDouble(a.classes[k].fraction_same_class, b.classes[k].fraction_same_class)) {
@@ -129,7 +128,7 @@ std::string MessageOf(const std::function<void()>& call) {
     return "<no exception>";
 }
 
-}  // namespace
+} // namespace
 
 // TableComparison throws on a reversed pair or a self-pair, so every parity
 // test below also proves the engines read only Compare(min, max).
@@ -140,13 +139,13 @@ TEST(SARComparisonTest, LandscapeMatchesTheMatrixForEveryThreadAndChunk) {
         ActivityLandscapeOptions options;
         const ActivityLandscape expected = activity_landscape(storage, activity, options);
         ASSERT_GT(expected.num_cliffs, 0u);
-        for (const size_t threads : THREADS) {
-            for (const size_t chunk : CHUNKS) {
+        for (const std::size_t threads : THREADS) {
+            for (const std::size_t chunk : CHUNKS) {
                 TableComparison comparison(N, condensed);
                 options.num_threads = threads;
                 options.chunk_size = chunk;
-                EXPECT_TRUE(SameLandscape(expected,
-                                          activity_landscape(comparison, activity, options)))
+                EXPECT_TRUE(
+                    SameLandscape(expected, activity_landscape(comparison, activity, options)))
                     << "threads " << threads << " chunk " << chunk;
             }
         }
@@ -159,15 +158,15 @@ TEST(SARComparisonTest, ModelabilityMatchesTheMatrixForEveryThreadAndChunk) {
             const DenseStorage storage = MakeStorage(N, condensed);
             ModelabilityOptions options;
             const Modelability expected = modelability(storage, classes, options);
-            for (const size_t threads : THREADS) {
-                for (const size_t chunk : CHUNKS) {
+            for (const std::size_t threads : THREADS) {
+                for (const std::size_t chunk : CHUNKS) {
                     TableComparison comparison(N, condensed);
                     options.num_threads = threads;
                     options.chunk_size = chunk;
-                    EXPECT_TRUE(SameModelability(expected,
-                                                 modelability(comparison, classes, options)))
-                        << "classes " << expected.num_classes << " threads " << threads
-                        << " chunk " << chunk;
+                    EXPECT_TRUE(
+                        SameModelability(expected, modelability(comparison, classes, options)))
+                        << "classes " << expected.num_classes << " threads " << threads << " chunk "
+                        << chunk;
                 }
             }
         }
@@ -177,20 +176,20 @@ TEST(SARComparisonTest, ModelabilityMatchesTheMatrixForEveryThreadAndChunk) {
 TEST(SARComparisonTest, MatchesAMatrixFilledFromAFingerprintComparison) {
     const std::vector<const char*> smiles = {
         "c1ccccc1", "c1ccc(O)cc1", "c1ccc(N)cc1", "c1ccc(Cl)cc1",
-        "CCCCCCCC", "CCCCCCO", "CCCCCCN", "CC(C)CCO",
-        "C1CCCCC1", "C1CCCCC1O", "c1ccncc1", "CC(=O)Oc1ccccc1C(=O)O",
+        "CCCCCCCC", "CCCCCCO",     "CCCCCCN",     "CC(C)CCO",
+        "C1CCCCC1", "C1CCCCC1O",   "c1ccncc1",    "CC(=O)Oc1ccccc1C(=O)O",
     };
     std::vector<OEChem::OEGraphMol> graph_mols(smiles.size());
     std::vector<OEChem::OEMolBase*> mols;
-    for (size_t i = 0; i < smiles.size(); ++i) {
+    for (std::size_t i = 0; i < smiles.size(); ++i) {
         ASSERT_TRUE(OEChem::OESmilesToMol(graph_mols[i], smiles[i]));
         mols.push_back(&static_cast<OEChem::OEMolBase&>(graph_mols[i]));
     }
     FingerprintComparison comparison(mols);
-    const size_t n = mols.size();
+    const std::size_t n = mols.size();
     DenseStorage storage(n);
-    for (size_t i = 0; i < n; ++i) {
-        for (size_t j = i + 1; j < n; ++j) {
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = i + 1; j < n; ++j) {
             storage.Set(i, j, comparison.Compare(i, j));
         }
     }
@@ -198,7 +197,7 @@ TEST(SARComparisonTest, MatchesAMatrixFilledFromAFingerprintComparison) {
                                           6.9, 4.1, 5.5, 5.6, 8.0, NOT_A_NUMBER};
     const std::vector<std::string> classes = {"a", "a", "b", "a", "c", "c",
                                               "b", "c", "a", "a", "b", ""};
-    for (const size_t threads : {size_t{1}, size_t{4}}) {
+    for (const std::size_t threads : {std::size_t{1}, std::size_t{4}}) {
         ActivityLandscapeOptions landscape_options;
         landscape_options.num_threads = threads;
         EXPECT_TRUE(SameLandscape(activity_landscape(storage, activity, landscape_options),
@@ -225,8 +224,8 @@ TEST(SARComparisonTest, LandscapeReportsTheMatrixMessageForASingleBadPair) {
         EXPECT_EQ(expected,
                   "activity_landscape: the distance between samples 3 and 16 must be "
                   "finite and non-negative");
-        for (const size_t threads : {size_t{1}, size_t{4}}) {
-            for (const size_t chunk : {size_t{1}, size_t{20000}}) {
+        for (const std::size_t threads : {std::size_t{1}, std::size_t{4}}) {
+            for (const std::size_t chunk : {std::size_t{1}, std::size_t{20000}}) {
                 TableComparison comparison(N, condensed);
                 options.num_threads = threads;
                 options.chunk_size = chunk;
@@ -250,8 +249,8 @@ TEST(SARComparisonTest, ModelabilityReportsTheMatrixMessageForASingleBadPair) {
             EXPECT_EQ(expected,
                       "modelability: the distance between samples 3 and 16 must be finite "
                       "and non-negative");
-            for (const size_t threads : {size_t{1}, size_t{4}}) {
-                for (const size_t chunk : {size_t{1}, size_t{4096}}) {
+            for (const std::size_t threads : {std::size_t{1}, std::size_t{4}}) {
+                for (const std::size_t chunk : {std::size_t{1}, std::size_t{4096}}) {
                     TableComparison comparison(N, condensed);
                     options.num_threads = threads;
                     options.chunk_size = chunk;
@@ -314,9 +313,9 @@ TEST(SARComparisonTest, ClonesAreIsolatedAndBoundedByTheItems) {
 
     // More workers requested than items, the largest count, and the automatic
     // count: whatever is asked for, no more clones than items are made.
-    const size_t n = 10;
+    const std::size_t n = 10;
     const std::vector<double> small = Hashed(n);
-    for (const size_t threads : {size_t{64}, UNBOUNDED, size_t{0}}) {
+    for (const std::size_t threads : {std::size_t{64}, UNBOUNDED, std::size_t{0}}) {
         TableComparison landscape_table(n, small);
         ActivityLandscapeOptions landscape_options;
         landscape_options.num_threads = threads;
@@ -338,9 +337,9 @@ TEST(SARComparisonTest, ClonesAreIsolatedAndBoundedByTheItems) {
 TEST(SARComparisonTest, CountsTheDocumentedComparisons) {
     // 24 samples: Activity leaves 22 scored (5 and 18 missing), Classes and
     // OneClass leave 21 (4, 13 and 22 missing). Only scored pairs are read.
-    const size_t n = 24;
-    for (const size_t threads : {size_t{1}, size_t{4}}) {
-        CountingComparison landscape_counter(n, GateFacts());
+    const std::size_t n = 24;
+    for (const std::size_t threads : {std::size_t{1}, std::size_t{4}}) {
+        CountingComparison landscape_counter(n, Facts());
         ActivityLandscapeOptions landscape_options;
         landscape_options.num_threads = threads;
         activity_landscape(landscape_counter, Activity(n), landscape_options);
@@ -348,29 +347,29 @@ TEST(SARComparisonTest, CountsTheDocumentedComparisons) {
 
         // Two or more classes: every row visits every other scored sample,
         // so each pair is compared twice.
-        CountingComparison classes_counter(n, GateFacts());
+        CountingComparison classes_counter(n, Facts());
         ModelabilityOptions model_options;
         model_options.num_threads = threads;
         modelability(classes_counter, Classes(n), model_options);
         EXPECT_EQ(classes_counter.Count(), 21u * 20u) << "threads " << threads;
 
         // One class: nothing to score, so each pair is only validated once.
-        CountingComparison one_class_counter(n, GateFacts());
+        CountingComparison one_class_counter(n, Facts());
         modelability(one_class_counter, OneClass(n), model_options);
         EXPECT_EQ(one_class_counter.Count(), 21u * 20u / 2u) << "threads " << threads;
     }
 }
 
 TEST(SARComparisonTest, RefusesFactsBeforeAnyComparison) {
-    GateFacts similarity;
-    similarity.is_distance = Capability::No;
-    GateFacts nonzero_self;
-    nonzero_self.zero_self = Capability::No;
-    GateFacts nan_present;
-    nan_present.data_integrity = DataIntegrity::NaNPresent;
-    GateFacts subset;
-    subset.data_integrity = DataIntegrity::SubsetScored;
-    for (const GateFacts& facts : {similarity, nonzero_self, nan_present, subset}) {
+    Facts similarity;
+    similarity.is_distance = Capability::NO;
+    Facts nonzero_self;
+    nonzero_self.zero_self = Capability::NO;
+    Facts nan_present;
+    nan_present.data_integrity = DataIntegrity::NAN_PRESENT;
+    Facts subset;
+    subset.data_integrity = DataIntegrity::SUBSET_SCORED;
+    for (const Facts& facts : {similarity, nonzero_self, nan_present, subset}) {
         CountingComparison comparison(24, facts);
         // A mismatched length is checked after the facts, so the facts win.
         EXPECT_THROW(activity_landscape(comparison, Activity(20)), ComparisonError);
@@ -380,14 +379,12 @@ TEST(SARComparisonTest, RefusesFactsBeforeAnyComparison) {
 }
 
 TEST(SARComparisonTest, RefusesAZeroChunkFirst) {
-    GateFacts similarity;
-    similarity.is_distance = Capability::No;
+    Facts similarity;
+    similarity.is_distance = Capability::NO;
     CountingComparison comparison(24, similarity);
     ActivityLandscapeOptions landscape_options;
     landscape_options.chunk_size = 0;
-    EXPECT_EQ(MessageOf([&] {
-                  activity_landscape(comparison, Activity(24), landscape_options);
-              }),
+    EXPECT_EQ(MessageOf([&] { activity_landscape(comparison, Activity(24), landscape_options); }),
               "activity_landscape chunk_size must be at least one");
     ModelabilityOptions model_options;
     model_options.chunk_size = 0;
@@ -409,7 +406,7 @@ TEST(SARComparisonTest, NamesTheComparisonInTheLengthRefusals) {
 }
 
 TEST(SARComparisonTest, RefusesBadOptionsBeforeAnyComparison) {
-    CountingComparison comparison(24, GateFacts());
+    CountingComparison comparison(24, Facts());
     ActivityLandscapeOptions options;
     options.rmodi_delta = -1.0;
     EXPECT_EQ(MessageOf([&] { activity_landscape(comparison, Activity(24), options); }),

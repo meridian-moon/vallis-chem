@@ -1,9 +1,9 @@
 /**
- * @file ISimReport.cpp
+ * @file isim_report.cpp
  * @brief iSIM set similarity and the approximate fingerprint-native cluster report.
  */
 
-#include "oecluster/clustering/ISimReport.h"
+#include "vallis/chem/cluster/isim_report.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,37 +11,33 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <vector>
 
-#include "ClusterMetrics.h"
-#include "ISimKernels.h"
-#include "ReportCommon.h"
-#include "oecluster/ThreadPool.h"
+#include "../detail/thread_pool.h"
+#include "cluster_metrics.h"
+#include "isim_kernels.h"
+#include "report_common.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
-ISimReportOptions::ISimReportOptions(const ClusterThreshold preset)
+ISimReportOptions::ISimReportOptions(const Threshold preset)
     : coverage_thresholds(detail::preset_coverage_thresholds(preset)) {}
 
 namespace {
 
-double nan_value() {
-    return std::numeric_limits<double>::quiet_NaN();
-}
+double nan_value() { return std::numeric_limits<double>::quiet_NaN(); }
 
 // Shared by both entry points so they refuse the same inputs in the same
 // order: metric, then zero width (as bitbirch refuses it), then width, then
 // batch size.
-void validate_isim_input(const std::string& metric, const OEFP::OEFPBatch& fingerprints,
+void validate_isim_input(const std::string& metric, const fingerprint::Batch& fingerprints,
                          const char* caller) {
     if (metric != "tanimoto") {
-        throw std::invalid_argument(std::string(caller) +
-                                    ": metric must be \"tanimoto\", got \"" + metric + "\"");
+        throw std::invalid_argument(std::string(caller) + ": metric must be \"tanimoto\", got \"" +
+                                    metric + "\"");
     }
     if (fingerprints.Size() > 0 && fingerprints.SizeBits() == 0) {
-        throw std::invalid_argument(std::string(caller) +
-                                    " requires non-zero-width fingerprints");
+        throw std::invalid_argument(std::string(caller) + " requires non-zero-width fingerprints");
     }
     detail::check_isim_width(fingerprints.SizeBits());
     detail::check_isim_batch_size(fingerprints.Size());
@@ -53,27 +49,28 @@ void validate_isim_input(const std::string& metric, const OEFP::OEFPBatch& finge
 struct ClusterCore {
     uint64_t size = 0;
     detail::CountMoments moments;
-    detail::UInt128 dot_global;  ///< c_k . g, summed member by member.
-    size_t medoid = 0;
-    size_t global_candidate = 0;  ///< This cluster's best global-medoid candidate.
+    detail::UInt128 dot_global; ///< c_k . g, summed member by member.
+    std::size_t medoid = 0;
+    std::size_t global_candidate = 0; ///< This cluster's best global-medoid candidate.
     detail::ISimScore global_score;
     double radius = 0.0;
     double mean_medoid_distance = 0.0;
-    double medoid_scatter = 0.0;     ///< n_k denominator, for Davies-Bouldin and medoid Dunn.
-    double medoid_square_sum = 0.0;  ///< For Calinski-Harabasz.
+    double medoid_scatter = 0.0;    ///< n_k denominator, for Davies-Bouldin and medoid Dunn.
+    double medoid_square_sum = 0.0; ///< For Calinski-Harabasz.
 };
 
 // A strictly better score, or an equal one at a lower sample index. Exact
 // comparison, so the choice never rides on rounding.
-bool better_candidate(const detail::ISimScore& score, const size_t index,
-                      const detail::ISimScore& best_score, const size_t best_index) {
+bool better_candidate(const detail::ISimScore& score, const std::size_t index,
+                      const detail::ISimScore& best_score, const std::size_t best_index) {
     if (detail::score_greater(score, best_score)) {
         return true;
     }
     return !detail::score_greater(best_score, score) && index < best_index;
 }
 
-double row_distance(const OEFP::OEFPBatch& fingerprints, const size_t lhs, const size_t rhs) {
+double row_distance(const fingerprint::Batch& fingerprints, const std::size_t lhs,
+                    const std::size_t rhs) {
     return detail::row_tanimoto_distance(fingerprints.RowWords(lhs), fingerprints.PopCount(lhs),
                                          fingerprints.RowWords(rhs), fingerprints.PopCount(rhs),
                                          fingerprints.SizeBits());
@@ -83,21 +80,21 @@ double row_distance(const OEFP::OEFPBatch& fingerprints, const size_t lhs, const
 // cluster k and reduced serially afterwards.
 struct ClusterStage {
     double silhouette_sum = 0.0;
-    ClusterLabel nearest = NO_NEAREST_CLUSTER;
+    Label nearest = NO_NEAREST_CLUSTER;
     double nearest_similarity = std::numeric_limits<double>::quiet_NaN();
 };
 
-}  // namespace
+} // namespace
 
-double isim(const OEFP::OEFPBatch& fingerprints, const ISimOptions& options) {
+double isim(const fingerprint::Batch& fingerprints, const ISimOptions& options) {
     validate_isim_input(options.metric, fingerprints, "isim");
-    const size_t num_fingerprints = fingerprints.Size();
+    const std::size_t num_fingerprints = fingerprints.Size();
     if (num_fingerprints < 2) {
         return nan_value();
     }
-    const size_t size_bits = fingerprints.SizeBits();
+    const std::size_t size_bits = fingerprints.SizeBits();
     detail::BitCounts counts(size_bits, 0u);
-    for (size_t row = 0; row < num_fingerprints; ++row) {
+    for (std::size_t row = 0; row < num_fingerprints; ++row) {
         detail::add_row_to_counts(counts, fingerprints.RowWords(row), size_bits);
     }
     const detail::ISimSums sums =
@@ -105,12 +102,12 @@ double isim(const OEFP::OEFPBatch& fingerprints, const ISimOptions& options) {
     return detail::isim_ratio(sums.intersections, sums.unions);
 }
 
-ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fingerprints,
+ISimReport isim_report(const Result& result, const fingerprint::Batch& fingerprints,
                        const ISimReportOptions& options) {
     validate_isim_input(options.metric, fingerprints, "isim_report");
-    // Unlike cluster_report, refused at K == 0 as well: the native order puts
+    // Unlike report, refused at K == 0 as well: the native order puts
     // it ahead of every partition check, so one rule covers every call.
-    for (size_t t = 0; t < options.coverage_thresholds.size(); ++t) {
+    for (std::size_t t = 0; t < options.coverage_thresholds.size(); ++t) {
         if (std::isnan(options.coverage_thresholds[t])) {
             throw std::invalid_argument("isim_report: coverage threshold " + std::to_string(t) +
                                         " must not be NaN");
@@ -124,22 +121,22 @@ ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fi
     detail::assign_profile(report,
                            detail::report_profile(result, options.treat_noise_as_singletons));
 
-    const std::vector<size_t> owner = detail::validate_report_partition(
+    const std::vector<std::size_t> owner = detail::validate_report_partition(
         result, fingerprints.Size(), "isim_report", "fingerprint batch");
 
     const Clusters& members = result.Members();
-    const size_t cluster_count = members.size();
+    const std::size_t cluster_count = members.size();
     if (cluster_count == 0) {
         return report;
     }
-    const size_t size_bits = fingerprints.SizeBits();
+    const std::size_t size_bits = fingerprints.SizeBits();
 
     // g and S over clustered points only; noise never enters a quality field.
     // Serial: O(sum of popcounts), and integer, so order is immaterial.
     detail::BitCounts global_counts(size_bits, 0u);
     uint64_t clustered_count = 0;
     for (const Cluster& cluster : members) {
-        for (const size_t member : cluster) {
+        for (const std::size_t member : cluster) {
             detail::add_row_to_counts(global_counts, fingerprints.RowWords(member), size_bits);
         }
         clustered_count += cluster.size();
@@ -154,81 +151,81 @@ ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fi
 
     std::vector<ClusterCore> core(cluster_count);
     // 0 is resolved to hardware concurrency before the cap, not left for
-    // ThreadPool to expand: capping 0 first would leave it uncapped, and the
+    // ParallelFor to expand: capping 0 first would leave it uncapped, and the
     // coverage scan's chunk count tracks N rather than K.
-    const size_t requested_threads =
-        options.num_threads > 0 ? options.num_threads
-                                : std::max<size_t>(1, std::thread::hardware_concurrency());
-    ThreadPool pool(std::min(requested_threads, cluster_count));
-    pool.ParallelFor(0, cluster_count, 1, [&](const size_t begin, const size_t end) {
-        detail::BitCounts counts(size_bits, 0u);
-        for (size_t k = begin; k < end; ++k) {
-            const Cluster& cluster = members[k];
-            ClusterCore& out = core[k];
-            std::fill(counts.begin(), counts.end(), 0u);
-            for (const size_t member : cluster) {
-                detail::add_row_to_counts(counts, fingerprints.RowWords(member), size_bits);
-            }
-            out.size = cluster.size();
-            out.moments = detail::count_moments(counts);
-            if (!columns.empty()) {
-                // Each k belongs to exactly one task, so the strided writes
-                // never collide.
-                for (size_t bit = 0; bit < size_bits; ++bit) {
-                    columns[bit * cluster_count + k] = counts[bit];
+    const std::size_t num_threads =
+        std::min(chem::detail::resolve_worker_count(options.num_threads, 0), cluster_count);
+    chem::detail::ParallelFor(
+        0, cluster_count, 1, num_threads, [&](const std::size_t begin, const std::size_t end) {
+            detail::BitCounts counts(size_bits, 0u);
+            for (std::size_t k = begin; k < end; ++k) {
+                const Cluster& cluster = members[k];
+                ClusterCore& out = core[k];
+                std::fill(counts.begin(), counts.end(), 0u);
+                for (const std::size_t member : cluster) {
+                    detail::add_row_to_counts(counts, fingerprints.RowWords(member), size_bits);
                 }
-            }
+                out.size = cluster.size();
+                out.moments = detail::count_moments(counts);
+                if (!columns.empty()) {
+                    // Each k belongs to exactly one task, so the strided writes
+                    // never collide.
+                    for (std::size_t bit = 0; bit < size_bits; ++bit) {
+                        columns[bit * cluster_count + k] = counts[bit];
+                    }
+                }
 
-            detail::ISimScore best_score;
-            bool first = true;
-            for (const size_t member : cluster) {
-                const uint64_t* row = fingerprints.RowWords(member);
-                const uint32_t popcount = fingerprints.PopCount(member);
-                const detail::ISimScore score = detail::isim_member_score(
-                    detail::row_dot_counts(row, size_bits, counts), popcount, out.size,
-                    out.moments.sum);
-                const uint64_t dot_global = detail::row_dot_counts(row, size_bits, global_counts);
-                out.dot_global += detail::UInt128::FromU64(dot_global);
-                const detail::ISimScore global_score = detail::isim_member_score(
-                    dot_global, popcount, clustered_count, global_moments.sum);
-                if (first || better_candidate(score, member, best_score, out.medoid)) {
-                    best_score = score;
-                    out.medoid = member;
+                detail::ISimScore best_score;
+                bool first = true;
+                for (const std::size_t member : cluster) {
+                    const uint64_t* row = fingerprints.RowWords(member);
+                    const uint32_t popcount = fingerprints.PopCount(member);
+                    const detail::ISimScore score =
+                        detail::isim_member_score(detail::row_dot_counts(row, size_bits, counts),
+                                                  popcount, out.size, out.moments.sum);
+                    const uint64_t dot_global =
+                        detail::row_dot_counts(row, size_bits, global_counts);
+                    out.dot_global += detail::UInt128::FromU64(dot_global);
+                    const detail::ISimScore global_score = detail::isim_member_score(
+                        dot_global, popcount, clustered_count, global_moments.sum);
+                    if (first || better_candidate(score, member, best_score, out.medoid)) {
+                        best_score = score;
+                        out.medoid = member;
+                    }
+                    if (first || better_candidate(global_score, member, out.global_score,
+                                                  out.global_candidate)) {
+                        out.global_score = global_score;
+                        out.global_candidate = member;
+                    }
+                    first = false;
                 }
-                if (first || better_candidate(global_score, member, out.global_score,
-                                              out.global_candidate)) {
-                    out.global_score = global_score;
-                    out.global_candidate = member;
-                }
-                first = false;
-            }
 
-            double radius = 0.0;
-            double medoid_total = 0.0;
-            double scatter_total = 0.0;
-            double square_total = 0.0;
-            for (const size_t member : cluster) {
-                const double distance = row_distance(fingerprints, out.medoid, member);
-                radius = std::max(radius, distance);
-                if (member != out.medoid) {
-                    medoid_total += distance;
+                double radius = 0.0;
+                double medoid_total = 0.0;
+                double scatter_total = 0.0;
+                double square_total = 0.0;
+                for (const std::size_t member : cluster) {
+                    const double distance = row_distance(fingerprints, out.medoid, member);
+                    radius = std::max(radius, distance);
+                    if (member != out.medoid) {
+                        medoid_total += distance;
+                    }
+                    scatter_total += distance;
+                    square_total += distance * distance;
                 }
-                scatter_total += distance;
-                square_total += distance * distance;
+                out.radius = radius;
+                out.mean_medoid_distance =
+                    out.size < 2 ? 0.0 : medoid_total / static_cast<double>(out.size - 1);
+                // n_k, counting the medoid's own zero, as report's scatter does.
+                out.medoid_scatter = scatter_total / static_cast<double>(out.size);
+                out.medoid_square_sum = square_total;
             }
-            out.radius = radius;
-            out.mean_medoid_distance =
-                out.size < 2 ? 0.0 : medoid_total / static_cast<double>(out.size - 1);
-            // n_k, counting the medoid's own zero, as cluster_report's scatter does.
-            out.medoid_scatter = scatter_total / static_cast<double>(out.size);
-            out.medoid_square_sum = square_total;
-        }
-    });
+        });
 
     detail::UInt128 intra_intersections;
     detail::UInt128 intra_unions;
-    detail::UInt128 square_sum_total;  // sum_k Q_k
-    detail::UInt128 size_sum_total;    // sum_k n_k S_k
+    detail::UInt128 square_sum_total; // sum_k Q_k
+    detail::UInt128 size_sum_total;   // sum_k n_k S_k
     bool has_intra_pair = false;
     std::vector<double> radii;
     std::vector<double> medoid_means;
@@ -251,7 +248,7 @@ ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fi
 
     std::vector<double> separation(cluster_count, nan_value());
     if (cluster_count >= 2) {
-        detail::UInt128 global_square;  // g . g
+        detail::UInt128 global_square; // g . g
         for (const uint32_t count : global_counts) {
             global_square += detail::multiply_u64(count, count);
         }
@@ -262,7 +259,7 @@ ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fi
             cross_intersections;
         report.isim_inter_distance = 1.0 - detail::isim_ratio(cross_intersections, cross_unions);
 
-        for (size_t k = 0; k < cluster_count; ++k) {
+        for (std::size_t k = 0; k < cluster_count; ++k) {
             const ClusterCore& cluster = core[k];
             const detail::UInt128 outside_intersections =
                 cluster.dot_global - cluster.moments.square_sum;
@@ -273,9 +270,9 @@ ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fi
             separation[k] = 1.0 - detail::isim_ratio(outside_intersections, outside_unions);
         }
 
-        size_t global_medoid = core[0].global_candidate;
+        std::size_t global_medoid = core[0].global_candidate;
         detail::ISimScore global_best = core[0].global_score;
-        for (size_t k = 1; k < cluster_count; ++k) {
+        for (std::size_t k = 1; k < cluster_count; ++k) {
             if (better_candidate(core[k].global_score, core[k].global_candidate, global_best,
                                  global_medoid)) {
                 global_best = core[k].global_score;
@@ -302,63 +299,65 @@ ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fi
     std::vector<ClusterStage> stage(cluster_count);
     if (options.compute_centroid_indices) {
         if (cluster_count >= 2) {
-            pool.ParallelFor(0, cluster_count, 1, [&](const size_t begin, const size_t end) {
-                std::vector<uint64_t> dots;
-                std::vector<detail::UInt128> cross(cluster_count);
-                for (size_t k = begin; k < end; ++k) {
-                    const ClusterCore& own = core[k];
-                    std::fill(cross.begin(), cross.end(), detail::UInt128{});
-                    double silhouette_sum = 0.0;
-                    for (const size_t member : members[k]) {
-                        const uint32_t popcount = fingerprints.PopCount(member);
-                        detail::row_dot_columns(fingerprints.RowWords(member), size_bits,
-                                                columns, cluster_count, dots);
-                        double a_term = 0.0;
-                        if (own.size >= 2) {
-                            a_term = 1.0 - detail::score_ratio(detail::isim_member_score(
-                                               dots[k], popcount, own.size, own.moments.sum));
+            chem::detail::ParallelFor(
+                0, cluster_count, 1, num_threads,
+                [&](const std::size_t begin, const std::size_t end) {
+                    std::vector<uint64_t> dots;
+                    std::vector<detail::UInt128> cross(cluster_count);
+                    for (std::size_t k = begin; k < end; ++k) {
+                        const ClusterCore& own = core[k];
+                        std::fill(cross.begin(), cross.end(), detail::UInt128{});
+                        double silhouette_sum = 0.0;
+                        for (const std::size_t member : members[k]) {
+                            const uint32_t popcount = fingerprints.PopCount(member);
+                            detail::row_dot_columns(fingerprints.RowWords(member), size_bits,
+                                                    columns, cluster_count, dots);
+                            double a_term = 0.0;
+                            if (own.size >= 2) {
+                                a_term = 1.0 - detail::score_ratio(detail::isim_member_score(
+                                                   dots[k], popcount, own.size, own.moments.sum));
+                            }
+                            double b_term = std::numeric_limits<double>::infinity();
+                            for (std::size_t l = 0; l < cluster_count; ++l) {
+                                if (l == k) {
+                                    continue;
+                                }
+                                const detail::UInt128 shared = detail::UInt128::FromU64(dots[l]);
+                                const detail::UInt128 unions =
+                                    detail::multiply_u64(core[l].size, popcount) +
+                                    detail::UInt128::FromU64(core[l].moments.sum) - shared;
+                                b_term = std::min(b_term, 1.0 - detail::isim_ratio(shared, unions));
+                            }
+                            silhouette_sum += detail::silhouette_term(a_term, b_term, own.size);
+                            for (std::size_t l = 0; l < cluster_count; ++l) {
+                                cross[l] += detail::UInt128::FromU64(dots[l]);
+                            }
                         }
-                        double b_term = std::numeric_limits<double>::infinity();
-                        for (size_t l = 0; l < cluster_count; ++l) {
+                        stage[k].silhouette_sum = silhouette_sum;
+
+                        // cross[l] is now c_k . c_l. Ratios are compared exactly, and
+                        // only the winner is converted, so equal ratios tie and the
+                        // strict comparison keeps the lowest ordinal.
+                        detail::UInt128 best_shared;
+                        detail::UInt128 best_unions;
+                        for (std::size_t l = 0; l < cluster_count; ++l) {
                             if (l == k) {
                                 continue;
                             }
-                            const detail::UInt128 shared = detail::UInt128::FromU64(dots[l]);
                             const detail::UInt128 unions =
-                                detail::multiply_u64(core[l].size, popcount) +
-                                detail::UInt128::FromU64(core[l].moments.sum) - shared;
-                            b_term = std::min(b_term, 1.0 - detail::isim_ratio(shared, unions));
+                                detail::multiply_u64(own.size, core[l].moments.sum) +
+                                detail::multiply_u64(core[l].size, own.moments.sum) - cross[l];
+                            if (stage[k].nearest == NO_NEAREST_CLUSTER ||
+                                detail::isim_ratio_greater(cross[l], unions, best_shared,
+                                                           best_unions)) {
+                                best_shared = cross[l];
+                                best_unions = unions;
+                                stage[k].nearest = static_cast<Label>(l);
+                            }
                         }
-                        silhouette_sum += detail::silhouette_term(a_term, b_term, own.size);
-                        for (size_t l = 0; l < cluster_count; ++l) {
-                            cross[l] += detail::UInt128::FromU64(dots[l]);
-                        }
+                        stage[k].nearest_similarity = detail::isim_ratio(best_shared, best_unions);
                     }
-                    stage[k].silhouette_sum = silhouette_sum;
-
-                    // cross[l] is now c_k . c_l. Ratios are compared exactly, and
-                    // only the winner is converted, so equal ratios tie and the
-                    // strict comparison keeps the lowest ordinal.
-                    detail::UInt128 best_shared;
-                    detail::UInt128 best_unions;
-                    for (size_t l = 0; l < cluster_count; ++l) {
-                        if (l == k) {
-                            continue;
-                        }
-                        const detail::UInt128 unions =
-                            detail::multiply_u64(own.size, core[l].moments.sum) +
-                            detail::multiply_u64(core[l].size, own.moments.sum) - cross[l];
-                        if (stage[k].nearest == NO_NEAREST_CLUSTER ||
-                            detail::isim_ratio_greater(cross[l], unions, best_shared,
-                                                       best_unions)) {
-                            best_shared = cross[l];
-                            best_unions = unions;
-                            stage[k].nearest = static_cast<ClusterLabel>(l);
-                        }
-                    }
-                    stage[k].nearest_similarity = detail::isim_ratio(best_shared, best_unions);
-                }
-            });
+                });
 
             double silhouette_total = 0.0;
             for (const ClusterStage& entry : stage) {
@@ -371,29 +370,32 @@ ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fi
             std::vector<double> worst_ratio(cluster_count, 0.0);
             std::vector<double> nearest_medoid(cluster_count,
                                                std::numeric_limits<double>::infinity());
-            pool.ParallelFor(0, cluster_count, 1, [&](const size_t begin, const size_t end) {
-                for (size_t a = begin; a < end; ++a) {
-                    for (size_t b = 0; b < cluster_count; ++b) {
-                        if (a == b) {
-                            continue;
+            chem::detail::ParallelFor(
+                0, cluster_count, 1, num_threads,
+                [&](const std::size_t begin, const std::size_t end) {
+                    for (std::size_t a = begin; a < end; ++a) {
+                        for (std::size_t b = 0; b < cluster_count; ++b) {
+                            if (a == b) {
+                                continue;
+                            }
+                            const double separation_ab =
+                                row_distance(fingerprints, core[a].medoid, core[b].medoid);
+                            nearest_medoid[a] = std::min(nearest_medoid[a], separation_ab);
+                            // Coincident medoids score inf, branched on rather than
+                            // divided, as report does: 0/0 would be NaN and
+                            // std::max(0.0, NaN) silently returns 0.
+                            const double ratio =
+                                separation_ab == 0.0
+                                    ? std::numeric_limits<double>::infinity()
+                                    : (core[a].medoid_scatter + core[b].medoid_scatter) /
+                                          separation_ab;
+                            worst_ratio[a] = std::max(worst_ratio[a], ratio);
                         }
-                        const double separation_ab =
-                            row_distance(fingerprints, core[a].medoid, core[b].medoid);
-                        nearest_medoid[a] = std::min(nearest_medoid[a], separation_ab);
-                        // Coincident medoids score inf, branched on rather than
-                        // divided, as cluster_report does: 0/0 would be NaN and
-                        // std::max(0.0, NaN) silently returns 0.
-                        const double ratio =
-                            separation_ab == 0.0
-                                ? std::numeric_limits<double>::infinity()
-                                : (core[a].medoid_scatter + core[b].medoid_scatter) / separation_ab;
-                        worst_ratio[a] = std::max(worst_ratio[a], ratio);
                     }
-                }
-            });
+                });
             double davies_bouldin_total = 0.0;
             double max_medoid_spread = 0.0;
-            for (size_t k = 0; k < cluster_count; ++k) {
+            for (std::size_t k = 0; k < cluster_count; ++k) {
                 davies_bouldin_total += worst_ratio[k];
                 max_medoid_spread = std::max(max_medoid_spread, 2.0 * core[k].medoid_scatter);
             }
@@ -402,31 +404,31 @@ ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fi
             const double min_medoid_separation =
                 *std::min_element(nearest_medoid.begin(), nearest_medoid.end());
             report.dunn_medoid_separation_medoid_spread =
-                max_medoid_spread == 0.0 ? nan_value()
-                                         : min_medoid_separation / max_medoid_spread;
+                max_medoid_spread == 0.0 ? nan_value() : min_medoid_separation / max_medoid_spread;
         }
 
         // Every sample, noise included, against its nearest medoid: O(N K) exact reads.
         if (report.num_samples > 0 && !options.coverage_thresholds.empty()) {
             std::vector<double> nearest(report.num_samples,
                                         std::numeric_limits<double>::infinity());
-            pool.ParallelFor(0, report.num_samples, 256,
-                             [&](const size_t begin, const size_t end) {
-                for (size_t point = begin; point < end; ++point) {
-                    for (const ClusterCore& cluster : core) {
-                        nearest[point] = std::min(nearest[point],
-                                                  row_distance(fingerprints, point, cluster.medoid));
+            chem::detail::ParallelFor(
+                0, report.num_samples, 256, num_threads,
+                [&](const std::size_t begin, const std::size_t end) {
+                    for (std::size_t point = begin; point < end; ++point) {
+                        for (const ClusterCore& cluster : core) {
+                            nearest[point] = std::min(
+                                nearest[point], row_distance(fingerprints, point, cluster.medoid));
+                        }
                     }
-                }
-            });
-            const size_t threshold_count = options.coverage_thresholds.size();
+                });
+            const std::size_t threshold_count = options.coverage_thresholds.size();
             report.coverage_at.assign(threshold_count, 0.0);
             report.noise_coverage_at.assign(threshold_count, nan_value());
-            for (size_t t = 0; t < threshold_count; ++t) {
+            for (std::size_t t = 0; t < threshold_count; ++t) {
                 const double threshold = options.coverage_thresholds[t];
-                size_t covered = 0;
-                size_t covered_noise = 0;
-                for (size_t point = 0; point < report.num_samples; ++point) {
+                std::size_t covered = 0;
+                std::size_t covered_noise = 0;
+                for (std::size_t point = 0; point < report.num_samples; ++point) {
                     if (nearest[point] <= threshold) {
                         ++covered;
                         if (owner[point] == detail::NO_OWNER) {
@@ -448,11 +450,11 @@ ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fi
 
     if (options.compute_per_cluster_records) {
         report.records.reserve(cluster_count);
-        for (size_t k = 0; k < cluster_count; ++k) {
+        for (std::size_t k = 0; k < cluster_count; ++k) {
             const ClusterCore& cluster = core[k];
             ISimClusterRecord record;
-            record.label = static_cast<ClusterLabel>(k);
-            record.size = static_cast<size_t>(cluster.size);
+            record.label = static_cast<Label>(k);
+            record.size = static_cast<std::size_t>(cluster.size);
             record.medoid = cluster.medoid;
             if (cluster.size >= 2) {
                 const detail::ISimSums sums = detail::isim_sums(cluster.size, cluster.moments);
@@ -474,4 +476,4 @@ ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fi
     return report;
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster

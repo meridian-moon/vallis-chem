@@ -14,14 +14,16 @@
 #include <string>
 #include <vector>
 
-#include "oecluster/Error.h"
-#include "oecluster/GateFacts.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/SetDiversity.h"
+#include "vallis/chem/cluster/set_diversity.h"
+#include "vallis/chem/distance/error.h"
+#include "vallis/chem/distance/facts.h"
+#include "vallis/chem/distance/storage.h"
 
 #include "diversity_test_support.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
+using namespace vallis::chem::cluster;
+namespace cluster = vallis::chem::cluster;
 using namespace diversity_test;
 
 namespace {
@@ -43,22 +45,21 @@ LogDetOptions Ridge(double ridge) {
 
 // Distances in [0, 1) from a fixed formula, varied enough that the kernel has
 // no special structure.
-std::vector<double> UnitDistances(size_t n) {
-    return Condensed(n, [](size_t i, size_t j) {
+std::vector<double> UnitDistances(std::size_t n) {
+    return Condensed(n, [](std::size_t i, std::size_t j) {
         return static_cast<double>((i * 7919 + j * 104729) % 1000) / 1000.0;
     });
 }
 
-std::vector<double> Constant(size_t n, double distance) {
-    return Condensed(n, [=](size_t, size_t) { return distance; });
+std::vector<double> Constant(std::size_t n, double distance) {
+    return Condensed(n, [=](std::size_t, std::size_t) { return distance; });
 }
 
 // d(0, 1) = d(0, 2) = 0 and d(1, 2) = 1: the complement kernel is
 // [[1, 1, 1], [1, 1, 0], [1, 0, 1]], with eigenvalues 1 - sqrt 2, 1, 1 + sqrt 2.
 std::vector<double> IndefiniteDistances() { return {0.0, 0.0, 1.0}; }
 
-void ExpectInvalidArgument(const std::function<void()>& call,
-                           const std::string& message) {
+void ExpectInvalidArgument(const std::function<void()>& call, const std::string& message) {
     try {
         call();
         FAIL() << "expected std::invalid_argument: " << message;
@@ -76,7 +77,7 @@ void ExpectSameScore(double actual, double expected, double tolerance) {
     }
 }
 
-}  // namespace
+} // namespace
 
 TEST(SetDiversityTest, AnIdentityKernelScoresTheItemCount) {
     const DenseStorage storage = MakeStorage(5, Constant(5, 1.0));
@@ -85,7 +86,7 @@ TEST(SetDiversityTest, AnIdentityKernelScoresTheItemCount) {
     EXPECT_NEAR(one.score, 5.0, 1e-12);
     EXPECT_EQ(one.order, 1u);
     EXPECT_EQ(one.size, 5u);
-    EXPECT_EQ(one.kernel, DiversityKernel::Complement);
+    EXPECT_EQ(one.kernel, DiversityKernel::COMPLEMENT);
     EXPECT_NEAR(one.min_eigenvalue, 1.0, 1e-12);
     EXPECT_EQ(one.negative_mass, 0.0);
     EXPECT_DOUBLE_EQ(vendi_score(storage, Order(2)).score, 5.0);
@@ -94,8 +95,7 @@ TEST(SetDiversityTest, AnIdentityKernelScoresTheItemCount) {
     EXPECT_NEAR(plain.score, 0.0, 1e-12);
     EXPECT_EQ(plain.nonpositive_count, 0u);
     EXPECT_EQ(plain.size, 5u);
-    EXPECT_NEAR(logdet_diversity(storage, Ridge(0.5)).score,
-                5.0 * std::log(1.5), 1e-12);
+    EXPECT_NEAR(logdet_diversity(storage, Ridge(0.5)).score, 5.0 * std::log(1.5), 1e-12);
 }
 
 TEST(SetDiversityTest, IdenticalItemsScoreOne) {
@@ -128,24 +128,21 @@ TEST(SetDiversityTest, ManyIdenticalItemsScoreOne) {
 
 TEST(SetDiversityTest, EqualBlocksScoreTheBlockCount) {
     // Three blocks of four identical items, the blocks at distance 1.
-    const DenseStorage storage = MakeStorage(12, Condensed(12, [](size_t i, size_t j) {
-        return i / 4 == j / 4 ? 0.0 : 1.0;
-    }));
+    const DenseStorage storage = MakeStorage(
+        12, Condensed(12, [](std::size_t i, std::size_t j) { return i / 4 == j / 4 ? 0.0 : 1.0; }));
     EXPECT_NEAR(vendi_score(storage, Order(1)).score, 3.0, 1e-12);
     EXPECT_DOUBLE_EQ(vendi_score(storage, Order(2)).score, 3.0);
 }
 
 TEST(SetDiversityTest, AnIndefiniteKernelDropsWithoutRenormalizing) {
-    const VendiResult result =
-        vendi_score(MakeStorage(3, IndefiniteDistances()), Order(1));
+    const VendiResult result = vendi_score(MakeStorage(3, IndefiniteDistances()), Order(1));
     const double root2 = std::sqrt(2.0);
     EXPECT_NEAR(result.min_eigenvalue, 1.0 - root2, 1e-12);
     EXPECT_NEAR(result.negative_mass, (root2 - 1.0) / 3.0, 1e-12);
 
     const double p1 = 1.0 / 3.0;
     const double p2 = (1.0 + root2) / 3.0;
-    EXPECT_NEAR(result.score, std::exp(-(p1 * std::log(p1) + p2 * std::log(p2))),
-                1e-12);
+    EXPECT_NEAR(result.score, std::exp(-(p1 * std::log(p1) + p2 * std::log(p2))), 1e-12);
     EXPECT_NEAR(result.score, 1.7177654733746037, 1e-12);
 
     // Renormalizing the kept mass would give about 1.83 instead.
@@ -157,8 +154,7 @@ TEST(SetDiversityTest, AnIndefiniteKernelDropsWithoutRenormalizing) {
 }
 
 TEST(SetDiversityTest, OrderTwoIsTheFrobeniusForm) {
-    const VendiResult result =
-        vendi_score(MakeStorage(3, IndefiniteDistances()), Order(2));
+    const VendiResult result = vendi_score(MakeStorage(3, IndefiniteDistances()), Order(2));
     // n^2 / (n + 2 * sum_{i<j} K_ij^2) = 9 / (3 + 2 * 2).
     EXPECT_DOUBLE_EQ(result.score, 9.0 / 7.0);
     EXPECT_EQ(result.order, 2u);
@@ -174,11 +170,10 @@ TEST(SetDiversityTest, TheLaplacianKernelMatchesTheHandComputedCase) {
     const double a = std::exp(-0.5);
     const double b = std::exp(-1.0);
     const double root = std::sqrt(b * b + 8.0 * a * a);
-    const std::vector<double> lambdas = {(2.0 + b - root) / 2.0, 1.0 - b,
-                                         (2.0 + b + root) / 2.0};
+    const std::vector<double> lambdas = {(2.0 + b - root) / 2.0, 1.0 - b, (2.0 + b + root) / 2.0};
 
     VendiOptions vendi = Order(1);
-    vendi.kernel = DiversityKernel::Laplacian;
+    vendi.kernel = DiversityKernel::LAPLACIAN;
     vendi.bandwidth = 2.0;
     double entropy = 0.0;
     double log_det = 0.0;
@@ -189,14 +184,14 @@ TEST(SetDiversityTest, TheLaplacianKernelMatchesTheHandComputedCase) {
     const VendiResult one = vendi_score(storage, vendi);
     EXPECT_NEAR(one.score, std::exp(entropy), 1e-12);
     EXPECT_NEAR(one.min_eigenvalue, lambdas[0], 1e-12);
-    EXPECT_EQ(one.kernel, DiversityKernel::Laplacian);
+    EXPECT_EQ(one.kernel, DiversityKernel::LAPLACIAN);
 
     vendi.order = 2;
-    EXPECT_NEAR(vendi_score(storage, vendi).score,
-                9.0 / (3.0 + 2.0 * (2.0 * a * a + b * b)), 1e-14);
+    EXPECT_NEAR(vendi_score(storage, vendi).score, 9.0 / (3.0 + 2.0 * (2.0 * a * a + b * b)),
+                1e-14);
 
     LogDetOptions logdet;
-    logdet.kernel = DiversityKernel::Laplacian;
+    logdet.kernel = DiversityKernel::LAPLACIAN;
     logdet.bandwidth = 2.0;
     EXPECT_NEAR(logdet_diversity(storage, logdet).score, log_det, 1e-12);
 }
@@ -206,12 +201,12 @@ TEST(SetDiversityTest, ANonsingularIndefiniteKernelScoresMinusInfinity) {
     // kernel is block-diagonal with eigenvalues (1 - sqrt 2) twice, 1 twice
     // and (1 + sqrt 2) twice, so its determinant is (-1)^2 = 1 > 0. The
     // positive-definite rule still refuses it.
-    const DenseStorage storage = MakeStorage(6, Condensed(6, [](size_t i, size_t j) {
-        if (i / 3 != j / 3) {
-            return 1.0;
-        }
-        return (i % 3 == 1 && j % 3 == 2) ? 1.0 : 0.0;
-    }));
+    const DenseStorage storage = MakeStorage(6, Condensed(6, [](std::size_t i, std::size_t j) {
+                                                 if (i / 3 != j / 3) {
+                                                     return 1.0;
+                                                 }
+                                                 return (i % 3 == 1 && j % 3 == 2) ? 1.0 : 0.0;
+                                             }));
     const LogDetResult result = logdet_diversity(storage, Ridge(0.0));
     EXPECT_EQ(result.score, -INF);
     EXPECT_EQ(result.nonpositive_count, 2u);
@@ -234,12 +229,11 @@ TEST(SetDiversityTest, TheRidgeToleranceIsTheBoundary) {
 }
 
 TEST(SetDiversityComparisonTest, MatchesTheMatrix) {
-    const size_t n = 12;
+    const std::size_t n = 12;
     const std::vector<double> distances = UnitDistances(n);
     const DenseStorage storage = MakeStorage(n, distances);
-    for (const DiversityKernel kernel :
-         {DiversityKernel::Complement, DiversityKernel::Laplacian}) {
-        const double bandwidth = kernel == DiversityKernel::Laplacian ? 0.5 : NaN;
+    for (const DiversityKernel kernel : {DiversityKernel::COMPLEMENT, DiversityKernel::LAPLACIAN}) {
+        const double bandwidth = kernel == DiversityKernel::LAPLACIAN ? 0.5 : NaN;
         for (const unsigned order : {1u, 2u}) {
             VendiOptions options = Order(order);
             options.kernel = kernel;
@@ -263,7 +257,7 @@ TEST(SetDiversityComparisonTest, MatchesTheMatrix) {
 }
 
 TEST(SetDiversityComparisonTest, IsBitIdenticalAtEveryThreadCountAndChunkSize) {
-    const size_t n = 23;
+    const std::size_t n = 23;
     const std::vector<double> distances = UnitDistances(n);
     const double order_two = vendi_score(MakeStorage(n, distances), Order(2)).score;
     TableComparison baseline_table(n, distances);
@@ -273,20 +267,17 @@ TEST(SetDiversityComparisonTest, IsBitIdenticalAtEveryThreadCountAndChunkSize) {
     LogDetOptions baseline_logdet = Ridge(0.1);
     baseline_logdet.num_threads = 1;
     TableComparison baseline_logdet_table(n, distances);
-    const double logdet =
-        logdet_diversity(baseline_logdet_table, baseline_logdet).score;
+    const double logdet = logdet_diversity(baseline_logdet_table, baseline_logdet).score;
 
-    for (const size_t threads : {size_t{1}, size_t{2}, size_t{7}}) {
-        for (const size_t chunk : {size_t{1}, size_t{3}, size_t{256}}) {
-            SCOPED_TRACE("threads " + std::to_string(threads) + ", chunk " +
-                         std::to_string(chunk));
+    for (const std::size_t threads : {std::size_t{1}, std::size_t{2}, std::size_t{7}}) {
+        for (const std::size_t chunk : {std::size_t{1}, std::size_t{3}, std::size_t{256}}) {
+            SCOPED_TRACE("threads " + std::to_string(threads) + ", chunk " + std::to_string(chunk));
             for (const unsigned order : {1u, 2u}) {
                 VendiOptions options = Order(order);
                 options.num_threads = threads;
                 options.chunk_size = chunk;
                 TableComparison table(n, distances);
-                EXPECT_EQ(vendi_score(table, options).score,
-                          order == 2 ? order_two : order_one);
+                EXPECT_EQ(vendi_score(table, options).score, order == 2 ? order_two : order_one);
                 EXPECT_LE(table.NumClones(), threads);
             }
             LogDetOptions options = Ridge(0.1);
@@ -302,7 +293,7 @@ TEST(SetDiversityComparisonTest, IsBitIdenticalAtEveryThreadCountAndChunkSize) {
 // chunk_size 1 keeps the comparisons on the ThreadPool path, as in
 // CirclesComparisonTest.CapsAnAbsurdThreadCount.
 TEST(SetDiversityComparisonTest, CapsAnAbsurdThreadCount) {
-    const size_t n = 9;
+    const std::size_t n = 9;
     const std::vector<double> distances = UnitDistances(n);
     VendiOptions options = Order(2);
     options.num_threads = std::size_t{1} << 61;
@@ -313,7 +304,7 @@ TEST(SetDiversityComparisonTest, CapsAnAbsurdThreadCount) {
 }
 
 TEST(SetDiversityComparisonTest, ProvesCloneIsolation) {
-    const size_t n = 40;
+    const std::size_t n = 40;
     const std::vector<double> distances = UnitDistances(n);
     const DenseStorage storage = MakeStorage(n, distances);
     for (const unsigned order : {1u, 2u}) {
@@ -333,18 +324,17 @@ TEST(SetDiversityComparisonTest, ProvesCloneIsolation) {
 }
 
 TEST(SetDiversityComparisonTest, AMaximalChunkSizeRunsAsOneChunk) {
-    const size_t n = 10;
+    const std::size_t n = 10;
     const std::vector<double> distances = UnitDistances(n);
     const DenseStorage storage = MakeStorage(n, distances);
     for (const unsigned order : {1u, 2u}) {
         VendiOptions options = Order(order);
-        options.chunk_size = std::numeric_limits<size_t>::max();
+        options.chunk_size = std::numeric_limits<std::size_t>::max();
         TableComparison table(n, distances);
-        EXPECT_EQ(vendi_score(table, options).score,
-                  vendi_score(storage, Order(order)).score);
+        EXPECT_EQ(vendi_score(table, options).score, vendi_score(storage, Order(order)).score);
     }
     LogDetOptions logdet = Ridge(0.1);
-    logdet.chunk_size = std::numeric_limits<size_t>::max();
+    logdet.chunk_size = std::numeric_limits<std::size_t>::max();
     TableComparison table(n, distances);
     ExpectSameScore(logdet_diversity(table, logdet).score,
                     logdet_diversity(storage, Ridge(0.1)).score, 0.0);
@@ -365,18 +355,16 @@ TEST(SetDiversityValidationTest, RefusesEachInvalidOption) {
 
     for (const double bandwidth : {NaN, INF, 0.0, -1.0}) {
         VendiOptions laplacian;
-        laplacian.kernel = DiversityKernel::Laplacian;
+        laplacian.kernel = DiversityKernel::LAPLACIAN;
         laplacian.bandwidth = bandwidth;
-        ExpectInvalidArgument(
-            [&] { vendi_score(storage, laplacian); },
-            "Vendi score Laplacian kernel requires a finite, positive bandwidth");
+        ExpectInvalidArgument([&] { vendi_score(storage, laplacian); },
+                              "Vendi score Laplacian kernel requires a finite, positive bandwidth");
     }
 
     VendiOptions stray_bandwidth;
     stray_bandwidth.bandwidth = 1.0;
-    ExpectInvalidArgument(
-        [&] { vendi_score(storage, stray_bandwidth); },
-        "Vendi score bandwidth applies only to the Laplacian kernel");
+    ExpectInvalidArgument([&] { vendi_score(storage, stray_bandwidth); },
+                          "Vendi score bandwidth applies only to the Laplacian kernel");
 
     VendiOptions zero_ceiling;
     zero_ceiling.max_exact = 0;
@@ -390,43 +378,35 @@ TEST(SetDiversityValidationTest, RefusesEachInvalidOption) {
 
     LogDetOptions logdet_kernel;
     logdet_kernel.kernel = static_cast<DiversityKernel>(7);
-    ExpectInvalidArgument(
-        [&] { logdet_diversity(storage, logdet_kernel); },
-        "Log-determinant diversity kernel is not a known DiversityKernel");
+    ExpectInvalidArgument([&] { logdet_diversity(storage, logdet_kernel); },
+                          "Log-determinant diversity kernel is not a known DiversityKernel");
 
     for (const double ridge : {-1.0, INF, NaN}) {
-        ExpectInvalidArgument(
-            [&] { logdet_diversity(storage, Ridge(ridge)); },
-            "Log-determinant diversity ridge must be finite and non-negative");
+        ExpectInvalidArgument([&] { logdet_diversity(storage, Ridge(ridge)); },
+                              "Log-determinant diversity ridge must be finite and non-negative");
     }
 
     LogDetOptions logdet_ceiling;
     logdet_ceiling.max_exact = 0;
-    ExpectInvalidArgument(
-        [&] { logdet_diversity(storage, logdet_ceiling); },
-        "Log-determinant diversity max_exact must be at least one");
+    ExpectInvalidArgument([&] { logdet_diversity(storage, logdet_ceiling); },
+                          "Log-determinant diversity max_exact must be at least one");
 
     LogDetOptions logdet_chunk;
     logdet_chunk.chunk_size = 0;
-    ExpectInvalidArgument(
-        [&] { logdet_diversity(storage, logdet_chunk); },
-        "Log-determinant diversity chunk_size must be at least one");
+    ExpectInvalidArgument([&] { logdet_diversity(storage, logdet_chunk); },
+                          "Log-determinant diversity chunk_size must be at least one");
 }
 
 TEST(SetDiversityValidationTest, RefusesStorageItCannotRead) {
-    ExpectInvalidArgument(
-        [] { vendi_score(SparseStorage(4, 0.5), VendiOptions()); },
-        "Vendi score requires complete pairwise distances; SparseStorage is "
-        "not supported");
-    ExpectInvalidArgument(
-        [] { vendi_score(NullDataStorage(4), VendiOptions()); },
-        "Vendi score requires contiguous dense or memory-mapped storage");
-    ExpectInvalidArgument(
-        [] { vendi_score(DenseStorage(0), VendiOptions()); },
-        "Vendi score requires at least one item");
-    ExpectInvalidArgument(
-        [] { logdet_diversity(DenseStorage(0), LogDetOptions()); },
-        "Log-determinant diversity requires at least one item");
+    ExpectInvalidArgument([] { vendi_score(SparseStorage(4, 0.5), VendiOptions()); },
+                          "Vendi score requires complete pairwise distances; SparseStorage is "
+                          "not supported");
+    ExpectInvalidArgument([] { vendi_score(NullDataStorage(4), VendiOptions()); },
+                          "Vendi score requires contiguous dense or memory-mapped storage");
+    ExpectInvalidArgument([] { vendi_score(DenseStorage(0), VendiOptions()); },
+                          "Vendi score requires at least one item");
+    ExpectInvalidArgument([] { logdet_diversity(DenseStorage(0), LogDetOptions()); },
+                          "Log-determinant diversity requires at least one item");
 }
 
 TEST(SetDiversityValidationTest, ValidatesOptionsBeforeTheInput) {
@@ -444,23 +424,21 @@ TEST(SetDiversityValidationTest, ValidatesOptionsBeforeTheInput) {
 }
 
 TEST(SetDiversityValidationTest, RefusesAnInputAboveTheExactCeiling) {
-    CountingComparison counter(5, GateFacts());
+    CountingComparison counter(5, Facts());
     VendiOptions vendi;
     vendi.max_exact = 4;
-    ExpectInvalidArgument(
-        [&] { vendi_score(counter, vendi); },
-        "Vendi score computes an exact spectrum of at most max_exact (4) items, "
-        "but the input has 5; raise max_exact (memory grows as 8n^2 bytes and "
-        "time as n^3) or use the Vendi score with order=2, which needs no "
-        "spectrum");
+    ExpectInvalidArgument([&] { vendi_score(counter, vendi); },
+                          "Vendi score computes an exact spectrum of at most max_exact (4) items, "
+                          "but the input has 5; raise max_exact (memory grows as 8n^2 bytes and "
+                          "time as n^3) or use the Vendi score with order=2, which needs no "
+                          "spectrum");
     LogDetOptions logdet;
     logdet.max_exact = 4;
-    ExpectInvalidArgument(
-        [&] { logdet_diversity(counter, logdet); },
-        "Log-determinant diversity computes an exact spectrum of at most "
-        "max_exact (4) items, but the input has 5; raise max_exact (memory "
-        "grows as 8n^2 bytes and time as n^3) or use the Vendi score with "
-        "order=2, which needs no spectrum");
+    ExpectInvalidArgument([&] { logdet_diversity(counter, logdet); },
+                          "Log-determinant diversity computes an exact spectrum of at most "
+                          "max_exact (4) items, but the input has 5; raise max_exact (memory "
+                          "grows as 8n^2 bytes and time as n^3) or use the Vendi score with "
+                          "order=2, which needs no spectrum");
     EXPECT_EQ(counter.Count(), 0u) << "Compare called before the ceiling";
 
     // Order 2 needs no spectrum, so the ceiling does not apply to it.
@@ -470,17 +448,15 @@ TEST(SetDiversityValidationTest, RefusesAnInputAboveTheExactCeiling) {
 }
 
 TEST(SetDiversityValidationTest, RefusesADenseKernelTooLargeToAllocate) {
-    CountingComparison huge(size_t{1} << 33, GateFacts());
+    CountingComparison huge(std::size_t{1} << 33, Facts());
     VendiOptions vendi;
-    vendi.max_exact = std::numeric_limits<size_t>::max();
-    ExpectInvalidArgument(
-        [&] { vendi_score(huge, vendi); },
-        "A dense 8589934592 x 8589934592 kernel is too large to allocate");
+    vendi.max_exact = std::numeric_limits<std::size_t>::max();
+    ExpectInvalidArgument([&] { vendi_score(huge, vendi); },
+                          "A dense 8589934592 x 8589934592 kernel is too large to allocate");
     LogDetOptions logdet;
-    logdet.max_exact = std::numeric_limits<size_t>::max();
-    ExpectInvalidArgument(
-        [&] { logdet_diversity(huge, logdet); },
-        "A dense 8589934592 x 8589934592 kernel is too large to allocate");
+    logdet.max_exact = std::numeric_limits<std::size_t>::max();
+    ExpectInvalidArgument([&] { logdet_diversity(huge, logdet); },
+                          "A dense 8589934592 x 8589934592 kernel is too large to allocate");
     EXPECT_EQ(huge.Count(), 0u);
 }
 
@@ -497,44 +473,36 @@ TEST(SetDiversityValidationTest, RefusesDistancesTheKernelCannotUse) {
 
     for (const unsigned order : {1u, 2u}) {
         SCOPED_TRACE("order " + std::to_string(order));
-        ExpectInvalidArgument(
-            [&] { vendi_score(MakeStorage(3, too_far), Order(order)); },
-            "Vendi score " + above);
-        TableComparison table(3, too_far);
-        ExpectInvalidArgument([&] { vendi_score(table, Order(order)); },
+        ExpectInvalidArgument([&] { vendi_score(MakeStorage(3, too_far), Order(order)); },
                               "Vendi score " + above);
+        TableComparison table(3, too_far);
+        ExpectInvalidArgument([&] { vendi_score(table, Order(order)); }, "Vendi score " + above);
     }
-    ExpectInvalidArgument(
-        [&] { vendi_score(MakeStorage(3, negative), Order(1)); },
-        "Vendi score " + below);
-    ExpectInvalidArgument(
-        [&] { logdet_diversity(MakeStorage(3, too_far), LogDetOptions()); },
-        "Log-determinant diversity " + above);
+    ExpectInvalidArgument([&] { vendi_score(MakeStorage(3, negative), Order(1)); },
+                          "Vendi score " + below);
+    ExpectInvalidArgument([&] { logdet_diversity(MakeStorage(3, too_far), LogDetOptions()); },
+                          "Log-determinant diversity " + above);
 
     VendiOptions laplacian;
-    laplacian.kernel = DiversityKernel::Laplacian;
+    laplacian.kernel = DiversityKernel::LAPLACIAN;
     laplacian.bandwidth = 1.0;
-    ExpectInvalidArgument(
-        [&] { vendi_score(MakeStorage(3, negative), laplacian); },
-        "Vendi score Laplacian kernel requires non-negative distances, but "
-        "d(0, 2) = -0.25");
+    ExpectInvalidArgument([&] { vendi_score(MakeStorage(3, negative), laplacian); },
+                          "Vendi score Laplacian kernel requires non-negative distances, but "
+                          "d(0, 2) = -0.25");
     TableComparison negative_table(3, negative);
-    ExpectInvalidArgument(
-        [&] { vendi_score(negative_table, laplacian); },
-        "Vendi score Laplacian kernel requires non-negative distances, but "
-        "d(0, 2) = -0.25");
+    ExpectInvalidArgument([&] { vendi_score(negative_table, laplacian); },
+                          "Vendi score Laplacian kernel requires non-negative distances, but "
+                          "d(0, 2) = -0.25");
 
-    ExpectInvalidArgument(
-        [&] { vendi_score(MakeStorage(3, missing), Order(1)); },
-        "Vendi score read a non-finite distance between items 0 and 2");
+    ExpectInvalidArgument([&] { vendi_score(MakeStorage(3, missing), Order(1)); },
+                          "Vendi score read a non-finite distance between items 0 and 2");
     TableComparison missing_table(3, missing);
-    ExpectInvalidArgument(
-        [&] { vendi_score(missing_table, Order(2)); },
-        "Vendi score read a non-finite distance between items 0 and 2");
+    ExpectInvalidArgument([&] { vendi_score(missing_table, Order(2)); },
+                          "Vendi score read a non-finite distance between items 0 and 2");
 }
 
 TEST(SetDiversityComparisonTest, RefusesComparisonsItsFactsRuleOut) {
-    const auto expect = [](GateFacts facts, const std::string& message) {
+    const auto expect = [](Facts facts, const std::string& message) {
         SCOPED_TRACE(message);
         CountingComparison counter(6, facts);
         try {
@@ -547,36 +515,34 @@ TEST(SetDiversityComparisonTest, RefusesComparisonsItsFactsRuleOut) {
             logdet_diversity(counter, LogDetOptions());
             FAIL() << "expected ComparisonError: " << message;
         } catch (const ComparisonError& error) {
-            EXPECT_EQ(std::string(error.what()),
-                      "Log-determinant diversity " + message);
+            EXPECT_EQ(std::string(error.what()), "Log-determinant diversity " + message);
         }
         EXPECT_EQ(counter.Count(), 0u) << "Compare called before facts refusal";
     };
 
-    GateFacts similarity;
-    similarity.is_distance = Capability::No;
-    expect(similarity,
-           "requires distances, but the comparison reports similarities");
+    Facts similarity;
+    similarity.is_distance = Capability::NO;
+    expect(similarity, "requires distances, but the comparison reports similarities");
 
-    GateFacts nonzero_self;
-    nonzero_self.is_distance = Capability::Yes;
-    nonzero_self.zero_self = Capability::No;
+    Facts nonzero_self;
+    nonzero_self.is_distance = Capability::YES;
+    nonzero_self.zero_self = Capability::NO;
     expect(nonzero_self,
            "requires a zero self-distance, but the comparison reports that "
            "d(x, x) is not zero");
 
-    GateFacts nan_present;
-    nan_present.is_distance = Capability::Yes;
-    nan_present.zero_self = Capability::Yes;
-    nan_present.data_integrity = DataIntegrity::NaNPresent;
+    Facts nan_present;
+    nan_present.is_distance = Capability::YES;
+    nan_present.zero_self = Capability::YES;
+    nan_present.data_integrity = DataIntegrity::NAN_PRESENT;
     expect(nan_present,
            "cannot rank distances the comparison declares may be non-finite "
            "(missing='propagate')");
 
-    GateFacts subset_scored;
-    subset_scored.is_distance = Capability::Yes;
-    subset_scored.zero_self = Capability::Yes;
-    subset_scored.data_integrity = DataIntegrity::SubsetScored;
+    Facts subset_scored;
+    subset_scored.is_distance = Capability::YES;
+    subset_scored.zero_self = Capability::YES;
+    subset_scored.data_integrity = DataIntegrity::SUBSET_SCORED;
     expect(subset_scored,
            "cannot rank distances scored on per-pair feature subsets "
            "(missing='ignore'); they are not mutually comparable");
@@ -590,6 +556,5 @@ TEST(SetDiversityTest, OneItemScoresOne) {
     const DenseStorage storage = MakeStorage(1, {});
     EXPECT_EQ(vendi_score(storage, Order(1)).score, 1.0);
     EXPECT_EQ(vendi_score(storage, Order(2)).score, 1.0);
-    EXPECT_NEAR(logdet_diversity(storage, Ridge(0.5)).score, std::log(1.5),
-                1e-15);
+    EXPECT_NEAR(logdet_diversity(storage, Ridge(0.5)).score, std::log(1.5), 1e-15);
 }

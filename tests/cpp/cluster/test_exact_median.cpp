@@ -8,12 +8,12 @@
 #include <stdexcept>
 #include <vector>
 
-#include "../../src/clustering/ClusterMetrics.h"
-#include "../../src/clustering/ExactMedian.h"
+#include "cluster/cluster_metrics.h"
+#include "cluster/exact_median.h"
 
-using OECluster::detail::ExactMedian;
-using OECluster::detail::median_key;
-using OECluster::detail::median_value;
+using vallis::chem::cluster::detail::ExactMedian;
+using vallis::chem::cluster::detail::median_key;
+using vallis::chem::cluster::detail::median_value;
 
 namespace {
 
@@ -28,14 +28,14 @@ double Oracle(std::vector<double> values) {
             v = 0.0;
         }
     }
-    const double median = OECluster::detail::median_distance(values);
+    const double median = vallis::chem::cluster::detail::median_distance(values);
     return median == 0.0 ? 0.0 : median;
 }
 
-double RunMedian(const std::vector<double>& values, size_t budget,
-                 size_t* passes = nullptr) {
+double RunMedian(const std::vector<double>& values, std::size_t budget,
+                 std::size_t* passes = nullptr) {
     ExactMedian median(values.size(), budget);
-    size_t count = 0;
+    std::size_t count = 0;
     while (!median.Done()) {
         for (const double v : values) {
             median.Visit(v);
@@ -57,25 +57,31 @@ bool SameBits(double a, double b) {
 }
 
 void ExpectAllBudgets(const std::vector<double>& values) {
-    const size_t n = values.size();
+    const std::size_t n = values.size();
     const double expected = Oracle(values);
-    const size_t budgets[] = {0, n == 0 ? 0 : n - 1, n, n + 1, SIZE_MAX};
-    for (const size_t budget : budgets) {
+    const std::size_t budgets[] = {0, n == 0 ? 0 : n - 1, n, n + 1, SIZE_MAX};
+    for (const std::size_t budget : budgets) {
         const double got = RunMedian(values, budget);
         EXPECT_TRUE(SameBits(got, expected))
             << "budget " << budget << ": got " << got << ", expected " << expected;
     }
 }
 
-}  // namespace
+} // namespace
 
 TEST(ExactMedianTest, KeysOrderLikeValuesAndRoundTrip) {
-    const std::vector<double> ascending = {
-        -std::numeric_limits<double>::infinity(), -DBL_MAX, -1.5, -DBL_MIN,
-        -std::numeric_limits<double>::denorm_min(), 0.0,
-        std::numeric_limits<double>::denorm_min(), DBL_MIN, 1.5, DBL_MAX,
-        std::numeric_limits<double>::infinity()};
-    for (size_t i = 0; i < ascending.size(); ++i) {
+    const std::vector<double> ascending = {-std::numeric_limits<double>::infinity(),
+                                           -DBL_MAX,
+                                           -1.5,
+                                           -DBL_MIN,
+                                           -std::numeric_limits<double>::denorm_min(),
+                                           0.0,
+                                           std::numeric_limits<double>::denorm_min(),
+                                           DBL_MIN,
+                                           1.5,
+                                           DBL_MAX,
+                                           std::numeric_limits<double>::infinity()};
+    for (std::size_t i = 0; i < ascending.size(); ++i) {
         EXPECT_EQ(median_value(median_key(ascending[i])), ascending[i]);
         if (i > 0) {
             EXPECT_LT(median_key(ascending[i - 1]), median_key(ascending[i]));
@@ -92,7 +98,7 @@ TEST(ExactMedianTest, OddAndEvenCounts) {
 TEST(ExactMedianTest, RandomSetsMatchTheOracle) {
     std::mt19937 generator(20261001);
     std::uniform_real_distribution<double> uniform(-1.0, 1.0);
-    for (const size_t n : {size_t{1000}, size_t{1001}}) {
+    for (const std::size_t n : {std::size_t{1000}, std::size_t{1001}}) {
         std::vector<double> values(n);
         for (double& v : values) {
             v = uniform(generator);
@@ -128,7 +134,7 @@ TEST(ExactMedianTest, NegativesAndMixedSigns) {
 
 TEST(ExactMedianTest, NegativeZeroBecomesPositiveZero) {
     const std::vector<double> values = {-0.0, -0.0, 1.0};
-    for (const size_t budget : {size_t{0}, SIZE_MAX}) {
+    for (const std::size_t budget : {std::size_t{0}, SIZE_MAX}) {
         const double got = RunMedian(values, budget);
         EXPECT_EQ(got, 0.0);
         EXPECT_FALSE(std::signbit(got));
@@ -140,7 +146,7 @@ TEST(ExactMedianTest, AnAverageThatUnderflowsToZeroIsPositive) {
     // (-denorm_min + 0.0) / 2 rounds to -0.0, so normalizing the inputs alone
     // would not keep the promise.
     const double tiny = std::numeric_limits<double>::denorm_min();
-    for (const size_t budget : {size_t{0}, SIZE_MAX}) {
+    for (const std::size_t budget : {std::size_t{0}, SIZE_MAX}) {
         const double got = RunMedian({-tiny, 0.0}, budget);
         EXPECT_EQ(got, 0.0);
         EXPECT_FALSE(std::signbit(got)) << "budget " << budget;
@@ -164,7 +170,7 @@ TEST(ExactMedianTest, EmptyIsNaNAndAlreadyDone) {
 
 TEST(ExactMedianTest, PassCounts) {
     const std::vector<double> values = {0.1, 0.4, 0.2, 0.3, 0.5};
-    size_t passes = 0;
+    std::size_t passes = 0;
     RunMedian(values, values.size(), &passes);
     EXPECT_EQ(passes, 1u);
     RunMedian(values, values.size() - 1, &passes);
@@ -172,7 +178,7 @@ TEST(ExactMedianTest, PassCounts) {
 }
 
 TEST(ExactMedianTest, ProtocolViolationsAreLogicErrors) {
-    for (const size_t budget : {size_t{0}, SIZE_MAX}) {
+    for (const std::size_t budget : {std::size_t{0}, SIZE_MAX}) {
         ExactMedian short_pass(3, budget);
         short_pass.Visit(1.0);
         EXPECT_THROW(short_pass.EndPass(), std::logic_error);

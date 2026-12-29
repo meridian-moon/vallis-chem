@@ -6,6 +6,7 @@
 
 #include "cluster/threshold_graph.h"
 #include "vallis/chem/cluster/butina.h"
+#include "vallis/chem/cluster/representative.h"
 #include "vallis/chem/distance/storage.h"
 
 using namespace vallis::chem::distance;
@@ -221,4 +222,164 @@ TEST(ButinaClusteringTest, NegativeThresholdThrows) {
     options.distance_threshold = -0.1;
 
     EXPECT_THROW(cluster::butina(storage, options), std::invalid_argument);
+}
+
+TEST(RepresentativeTest, MedoidMinimizesMeanDistanceWithClusterOrderTieBreak) {
+    DenseStorage storage(3);
+    storage.Set(0, 1, 1.0);
+    storage.Set(0, 2, 1.0);
+    storage.Set(1, 2, 0.1);
+    const Cluster cluster{0, 1, 2};
+
+    EXPECT_EQ(cluster::representative(cluster, storage, RepresentativeMethod::MEDOID), 1);
+}
+
+TEST(RepresentativeTest, MinimaxMinimizesWorstNeighborDistance) {
+    DenseStorage storage(4);
+    storage.Set(0, 1, 0.1);
+    storage.Set(0, 2, 0.1);
+    storage.Set(0, 3, 1.0);
+    storage.Set(1, 2, 0.6);
+    storage.Set(1, 3, 0.6);
+    storage.Set(2, 3, 0.6);
+    const Cluster cluster{0, 1, 2, 3};
+
+    EXPECT_EQ(cluster::representative(cluster, storage, RepresentativeMethod::MEDOID), 0);
+    EXPECT_EQ(cluster::representative(cluster, storage, RepresentativeMethod::MINIMAX), 1);
+}
+
+TEST(RepresentativeTest, HighestNeighborhoodUsesThresholdNeighborCounts) {
+    DenseStorage storage(4);
+    storage.Set(0, 1, 0.1);
+    storage.Set(0, 2, 0.1);
+    storage.Set(0, 3, 1.0);
+    storage.Set(1, 2, 0.6);
+    storage.Set(1, 3, 0.6);
+    storage.Set(2, 3, 0.6);
+    const Cluster cluster{0, 1, 2, 3};
+
+    RepresentativeOptions options;
+    options.method = RepresentativeMethod::HIGHEST_NEIGHBORHOOD;
+    options.neighbor_threshold = 0.2;
+
+    EXPECT_EQ(cluster::representative(cluster, storage, options), 0);
+}
+
+TEST(RepresentativeTest, RankRepresentativesReportsQualityMetrics) {
+    DenseStorage storage(5);
+    storage.Set(0, 1, 0.1);
+    storage.Set(0, 2, 0.1);
+    storage.Set(0, 3, 1.0);
+    storage.Set(0, 4, 0.9);
+    storage.Set(1, 2, 0.6);
+    storage.Set(1, 3, 0.6);
+    storage.Set(1, 4, 0.7);
+    storage.Set(2, 3, 0.6);
+    storage.Set(2, 4, 0.8);
+    storage.Set(3, 4, 0.2);
+    const Cluster cluster{0, 1, 2, 3};
+
+    RepresentativeOptions options;
+    options.method = RepresentativeMethod::MEDOID;
+    options.neighbor_threshold = 0.2;
+    options.scaffold_labels = {"A", "A", "B", "B", "external"};
+
+    const std::vector<Representative> ranked = rank_representatives(cluster, storage, options);
+
+    ASSERT_EQ(ranked.size(), 4u);
+    EXPECT_EQ(ranked[0].member, 0u);
+    EXPECT_DOUBLE_EQ(ranked[0].score, 0.4);
+    EXPECT_DOUBLE_EQ(ranked[0].metrics.mean_distance_to_cluster, 0.4);
+    EXPECT_DOUBLE_EQ(ranked[0].metrics.max_distance_to_cluster, 1.0);
+    EXPECT_DOUBLE_EQ(ranked[0].metrics.median_distance_to_cluster, 0.1);
+    EXPECT_DOUBLE_EQ(ranked[0].metrics.neighbor_fraction_at_threshold, 0.75);
+    EXPECT_DOUBLE_EQ(ranked[0].metrics.nearest_external_distance, 0.9);
+    EXPECT_DOUBLE_EQ(ranked[0].metrics.cluster_radius, 1.0);
+    EXPECT_DOUBLE_EQ(ranked[0].metrics.cluster_diameter, 1.0);
+    EXPECT_NEAR(ranked[0].metrics.silhouette_like_score, (0.9 - 0.4) / 0.9, 1e-12);
+    EXPECT_DOUBLE_EQ(ranked[0].metrics.scaffold_purity, 0.5);
+    EXPECT_EQ(ranked[0].metrics.representative_rank, 1u);
+}
+
+TEST(RepresentativeTest, WeightedMedoidUsesPenaltyAndPriorityVectors) {
+    DenseStorage storage(4);
+    storage.Set(0, 1, 0.1);
+    storage.Set(0, 2, 0.1);
+    storage.Set(0, 3, 1.0);
+    storage.Set(1, 2, 0.6);
+    storage.Set(1, 3, 0.6);
+    storage.Set(2, 3, 0.6);
+    const Cluster cluster{0, 1, 2, 3};
+
+    RepresentativeOptions options;
+    options.method = RepresentativeMethod::WEIGHTED_MEDOID;
+    options.weights.alpha = 1.0;
+    options.weights.beta = 1.0;
+    options.weights.gamma = 1.0;
+    options.liability_penalties = {0.0, 0.0, 0.0, 0.0};
+    options.priority_scores = {0.0, 0.4, 0.0, 0.0};
+
+    const std::vector<Representative> ranked = rank_representatives(cluster, storage, options);
+
+    ASSERT_EQ(ranked.size(), 4u);
+    EXPECT_EQ(ranked[0].member, 1u);
+    EXPECT_NEAR(ranked[0].score, ((0.1 + 0.6 + 0.6) / 3.0) - 0.4, 1e-12);
+}
+
+TEST(RepresentativeTest, SelectRepresentativesSupportsScoreAndDiversityModes) {
+    DenseStorage storage(4);
+    storage.Set(0, 1, 0.1);
+    storage.Set(0, 2, 0.8);
+    storage.Set(0, 3, 0.8);
+    storage.Set(1, 2, 0.8);
+    storage.Set(1, 3, 0.8);
+    storage.Set(2, 3, 0.2);
+    const Cluster cluster{0, 1, 2, 3};
+
+    RepresentativeOptions score_options;
+    score_options.method = RepresentativeMethod::MEDOID;
+    score_options.selection = RepresentativeSelection::SCORE;
+
+    RepresentativeOptions diversity_options = score_options;
+    diversity_options.selection = RepresentativeSelection::DIVERSITY;
+
+    const std::vector<Representative> score_selected =
+        select_representatives(cluster, storage, 2, score_options);
+    const std::vector<Representative> diversity_selected =
+        select_representatives(cluster, storage, 2, diversity_options);
+
+    ASSERT_EQ(score_selected.size(), 2u);
+    ASSERT_EQ(diversity_selected.size(), 2u);
+    EXPECT_EQ(score_selected[0].member, 0u);
+    EXPECT_EQ(score_selected[1].member, 1u);
+    EXPECT_EQ(diversity_selected[0].member, 0u);
+    EXPECT_EQ(diversity_selected[1].member, 2u);
+    EXPECT_EQ(diversity_selected[1].metrics.representative_rank, 3u);
+}
+
+TEST(RepresentativeTest, EmptyClusterThrows) {
+    DenseStorage storage(1);
+
+    EXPECT_THROW(cluster::representative(Cluster{}, storage, RepresentativeMethod::MEDOID),
+                 std::invalid_argument);
+}
+
+TEST(RepresentativeTest, InvalidMemberThrows) {
+    DenseStorage storage(2);
+
+    EXPECT_THROW(cluster::representative(Cluster({0, 2}), storage, RepresentativeMethod::MEDOID),
+                 std::out_of_range);
+}
+
+TEST(RepresentativeTest, SparseStorageRejectsDistanceBasedMethods) {
+    SparseStorage storage(3, 0.2);
+    storage.Set(0, 1, 0.1);
+    storage.Set(0, 2, 0.3);
+    storage.Set(1, 2, 0.3);
+    storage.Finalize();
+    const Cluster cluster{1, 0, 2};
+
+    EXPECT_EQ(cluster::representative(Cluster({2}), storage, RepresentativeMethod::MEDOID), 2);
+    EXPECT_THROW(cluster::representative(cluster, storage, RepresentativeMethod::MEDOID),
+                 std::invalid_argument);
 }

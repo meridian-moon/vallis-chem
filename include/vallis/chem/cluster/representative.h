@@ -1,36 +1,36 @@
 /**
- * @file Representative.h
+ * @file representative.h
  * @brief Representative member selection and ranking for clusters.
  */
 
-#ifndef OECLUSTER_CLUSTERING_REPRESENTATIVE_H
-#define OECLUSTER_CLUSTERING_REPRESENTATIVE_H
+#ifndef VALLIS_CLUSTER_REPRESENTATIVE_H
+#define VALLIS_CLUSTER_REPRESENTATIVE_H
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterTypes.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /**
  * @brief Algorithms for scoring cluster-member representatives.
  */
 enum class RepresentativeMethod {
-    Medoid,               ///< Minimize mean in-cluster distance.
-    Minimax,              ///< Minimize maximum in-cluster distance.
-    HighestNeighborhood,  ///< Maximize threshold-neighbor fraction.
-    WeightedMedoid        ///< Combine centrality with penalty and priority metadata.
+    MEDOID,               ///< Minimize mean in-cluster distance.
+    MINIMAX,              ///< Minimize maximum in-cluster distance.
+    HIGHEST_NEIGHBORHOOD, ///< Maximize threshold-neighbor fraction.
+    WEIGHTED_MEDOID       ///< Combine centrality with penalty and priority metadata.
 };
 
 /**
  * @brief Strategy for selecting k representatives from a ranked cluster.
  */
 enum class RepresentativeSelection {
-    Score,    ///< Return the top k representatives by score.
-    Diversity ///< Greedily spread representatives across the cluster.
+    SCORE,    ///< Return the top k representatives by score.
+    DIVERSITY ///< Greedily spread representatives across the cluster.
 };
 
 /**
@@ -55,14 +55,14 @@ struct RepresentativeMetrics {
     double cluster_diameter = 0.0;
     double silhouette_like_score = 0.0;
     double scaffold_purity = 0.0;
-    size_t representative_rank = 0;
+    std::size_t representative_rank = 0;
 };
 
 /**
  * @brief A scored representative member and its quality metrics.
  */
-struct ClusterRepresentative {
-    size_t member = 0;
+struct Representative {
+    std::size_t member = 0;
     double score = 0.0;
     RepresentativeMetrics metrics;
 };
@@ -71,8 +71,8 @@ struct ClusterRepresentative {
  * @brief Options for ranking and selecting representative members.
  */
 struct RepresentativeOptions {
-    RepresentativeMethod method = RepresentativeMethod::Medoid;
-    RepresentativeSelection selection = RepresentativeSelection::Score;
+    RepresentativeMethod method = RepresentativeMethod::MEDOID;
+    RepresentativeSelection selection = RepresentativeSelection::SCORE;
     double neighbor_threshold = -1.0;
     RepresentativeWeights weights;
     std::vector<double> liability_penalties;
@@ -90,9 +90,8 @@ struct RepresentativeOptions {
  * :raises std::invalid_argument: If inputs are invalid or sparse distances are incomplete.
  * :raises std::out_of_range: If a cluster member is outside the storage range.
  */
-std::vector<ClusterRepresentative> rank_representatives(
-    const Cluster& cluster,
-    const StorageBackend& storage,
+std::vector<Representative> rank_representatives(
+    const Cluster& cluster, const distance::StorageBackend& storage,
     const RepresentativeOptions& options = RepresentativeOptions());
 
 /**
@@ -104,10 +103,8 @@ std::vector<ClusterRepresentative> rank_representatives(
  * :param options: Representative scoring and selection options.
  * :returns: Selected representatives in selection order.
  */
-std::vector<ClusterRepresentative> select_representatives(
-    const Cluster& cluster,
-    const StorageBackend& storage,
-    size_t k,
+std::vector<Representative> select_representatives(
+    const Cluster& cluster, const distance::StorageBackend& storage, std::size_t k,
     const RepresentativeOptions& options = RepresentativeOptions());
 
 /**
@@ -118,10 +115,8 @@ std::vector<ClusterRepresentative> select_representatives(
  * :param options: Representative scoring options.
  * :returns: Member index selected as the cluster representative.
  */
-size_t cluster_representative(
-    const Cluster& cluster,
-    const StorageBackend& storage,
-    const RepresentativeOptions& options = RepresentativeOptions());
+std::size_t representative(const Cluster& cluster, const distance::StorageBackend& storage,
+                           const RepresentativeOptions& options = RepresentativeOptions());
 
 /**
  * @brief Select the best representative member index with a scoring method.
@@ -131,11 +126,9 @@ size_t cluster_representative(
  * :param method: Representative scoring method.
  * :returns: Member index selected as the cluster representative.
  */
-size_t cluster_representative(
-    const Cluster& cluster,
-    const StorageBackend& storage,
-    RepresentativeMethod method);
+std::size_t representative(const Cluster& cluster, const distance::StorageBackend& storage,
+                           RepresentativeMethod method);
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_REPRESENTATIVE_H
+#endif // VALLIS_CLUSTER_REPRESENTATIVE_H

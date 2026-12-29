@@ -1,6 +1,6 @@
 /**
- * @file ReportDistanceSource.h
- * @brief Distance sources for the cluster_report engine.
+ * @file report_distance_source.h
+ * @brief Distance sources for the report engine.
  *
  * The engine states each pass as an ordered stream of rows -- one anchor
  * against a run of targets -- and reads the values back in that order. The
@@ -10,8 +10,8 @@
  * values in the same order on both paths.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_REPORTDISTANCESOURCE_H
-#define OECLUSTER_SRC_CLUSTERING_REPORTDISTANCESOURCE_H
+#ifndef VALLIS_CLUSTER_SRC_REPORT_DISTANCE_SOURCE_H
+#define VALLIS_CLUSTER_SRC_REPORT_DISTANCE_SOURCE_H
 
 #include <algorithm>
 #include <cstddef>
@@ -21,33 +21,33 @@
 #include <memory>
 #include <mutex>
 #include <stdexcept>
-#include <thread>
 #include <utility>
 #include <vector>
 
-#include "../CompareUnordered.h"
-#include "ChunkedComparisons.h"
-#include "InternalIndices.h"
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterTypes.h"
+#include "../detail/thread_pool.h"
+#include "../distance/compare_unordered.h"
+#include "chunked_comparisons.h"
+#include "internal_indices.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /// The fill block cap, in distances: 8 MB of doubles. A row longer than this
 /// is a block of its own.
-constexpr size_t FILL_BLOCK_DISTANCES = size_t{1} << 20;
+constexpr std::size_t FILL_BLOCK_DISTANCES = std::size_t{1} << 20;
 
 struct ReportRow {
-    size_t anchor;
-    const size_t* targets;
-    size_t count;
+    std::size_t anchor;
+    const std::size_t* targets;
+    std::size_t count;
 };
 
 /// Pairs (members[k][i], members[k][j > i]) for k in [first, last).
 class IntraRows {
 public:
-    IntraRows(const Clusters& members, size_t first, size_t last)
+    IntraRows(const Clusters& members, std::size_t first, std::size_t last)
         : members_(&members), k_(first), last_(last) {}
 
     bool Next(ReportRow& row) {
@@ -66,9 +66,9 @@ public:
 
 private:
     const Clusters* members_;
-    size_t k_;
-    size_t last_;
-    size_t i_ = 0;
+    std::size_t k_;
+    std::size_t last_;
+    std::size_t i_ = 0;
 };
 
 /// Pairs (i in members[a], j in members[b]) for a < b.
@@ -77,7 +77,7 @@ public:
     explicit CrossRows(const Clusters& members) : members_(&members) {}
 
     bool Next(ReportRow& row) {
-        const size_t k = members_->size();
+        const std::size_t k = members_->size();
         while (a_ + 1 < k) {
             if (b_ >= k) {
                 ++a_;
@@ -100,17 +100,17 @@ public:
 
 private:
     const Clusters* members_;
-    size_t a_ = 0;
-    size_t b_ = 1;
-    size_t i_ = 0;
+    std::size_t a_ = 0;
+    std::size_t b_ = 1;
+    std::size_t i_ = 0;
 };
 
 /// Per cluster: first[k] against every member, then second[k] against every
 /// member when second is given.
 class MemberRows {
 public:
-    MemberRows(const Clusters& members, const std::vector<size_t>& first,
-               const std::vector<size_t>* second)
+    MemberRows(const Clusters& members, const std::vector<std::size_t>& first,
+               const std::vector<std::size_t>* second)
         : members_(&members), first_(&first), second_(second) {}
 
     bool Next(ReportRow& row) {
@@ -135,9 +135,9 @@ public:
 
 private:
     const Clusters* members_;
-    const std::vector<size_t>* first_;
-    const std::vector<size_t>* second_;
-    size_t k_ = 0;
+    const std::vector<std::size_t>* first_;
+    const std::vector<std::size_t>* second_;
+    std::size_t k_ = 0;
     bool on_second_ = false;
 };
 
@@ -145,7 +145,7 @@ private:
 /// reads and discards the self entry, which both sources answer as 0.
 class PeerRows {
 public:
-    explicit PeerRows(const std::vector<size_t>& points) : points_(&points) {}
+    explicit PeerRows(const std::vector<std::size_t>& points) : points_(&points) {}
 
     bool Next(ReportRow& row) {
         if (a_ >= points_->size()) {
@@ -157,14 +157,14 @@ public:
     }
 
 private:
-    const std::vector<size_t>* points_;
-    size_t a_ = 0;
+    const std::vector<std::size_t>* points_;
+    std::size_t a_ = 0;
 };
 
 /// Each anchor against one fixed target.
 class FixedTargetRows {
 public:
-    FixedTargetRows(const std::vector<size_t>& anchors, const size_t* target)
+    FixedTargetRows(const std::vector<std::size_t>& anchors, const std::size_t* target)
         : anchors_(&anchors), target_(target) {}
 
     bool Next(ReportRow& row) {
@@ -177,15 +177,15 @@ public:
     }
 
 private:
-    const std::vector<size_t>* anchors_;
-    const size_t* target_;
-    size_t a_ = 0;
+    const std::vector<std::size_t>* anchors_;
+    const std::size_t* target_;
+    std::size_t a_ = 0;
 };
 
 /// Every point in [0, num_points) against the target list.
 class AllPointsRows {
 public:
-    AllPointsRows(size_t num_points, const std::vector<size_t>& targets)
+    AllPointsRows(std::size_t num_points, const std::vector<std::size_t>& targets)
         : num_points_(targets.empty() ? 0 : num_points), targets_(&targets) {}
 
     bool Next(ReportRow& row) {
@@ -198,9 +198,9 @@ public:
     }
 
 private:
-    size_t num_points_;
-    const std::vector<size_t>* targets_;
-    size_t p_ = 0;
+    std::size_t num_points_;
+    const std::vector<std::size_t>* targets_;
+    std::size_t p_ = 0;
 };
 
 /// Reads storage exactly as the engine always has.
@@ -208,19 +208,19 @@ class MatrixSource {
 public:
     class Reader {
     public:
-        explicit Reader(const StorageBackend& storage) : storage_(&storage) {}
-        double Next(size_t anchor, size_t target) {
+        explicit Reader(const distance::StorageBackend& storage) : storage_(&storage) {}
+        double Next(std::size_t anchor, std::size_t target) {
             return checked_distance(*storage_, anchor, target);
         }
         void Finish() {}
 
     private:
-        const StorageBackend* storage_;
+        const distance::StorageBackend* storage_;
     };
 
-    explicit MatrixSource(const StorageBackend& storage) : storage_(storage) {}
+    explicit MatrixSource(const distance::StorageBackend& storage) : storage_(storage) {}
 
-    size_t NumItems() const { return storage_.NumSamples(); }
+    std::size_t NumItems() const { return storage_.NumSamples(); }
 
     template <class Plan>
     Reader Open(Plan) {
@@ -228,7 +228,7 @@ public:
     }
 
 private:
-    const StorageBackend& storage_;
+    const distance::StorageBackend& storage_;
 };
 
 template <class Plan>
@@ -236,50 +236,48 @@ class ComparisonReader;
 
 class ComparisonSource {
 public:
-    ComparisonSource(PairwiseComparison& comparison, size_t num_threads,
-                     size_t chunk_size, size_t fill_block = FILL_BLOCK_DISTANCES,
-                     std::function<void(size_t, size_t)> on_block = {})
+    ComparisonSource(distance::Comparison& comparison, std::size_t num_threads,
+                     std::size_t chunk_size, std::size_t fill_block = FILL_BLOCK_DISTANCES,
+                     std::function<void(std::size_t, std::size_t)> on_block = {})
         : comparison_(comparison),
           num_threads_(num_threads),
           chunk_size_(chunk_size),
           fill_block_(fill_block),
           on_block_(std::move(on_block)) {}
 
-    size_t NumItems() const { return comparison_.Size(); }
+    std::size_t NumItems() const { return comparison_.Size(); }
 
     template <class Plan>
     ComparisonReader<Plan> Open(Plan plan);
 
-    size_t ChunkSize() const { return chunk_size_; }
-    size_t FillBlock() const { return fill_block_; }
-    const std::function<void(size_t, size_t)>& OnBlock() const { return on_block_; }
+    std::size_t ChunkSize() const { return chunk_size_; }
+    std::size_t FillBlock() const { return fill_block_; }
+    const std::function<void(std::size_t, std::size_t)>& OnBlock() const { return on_block_; }
 
     // One pool for the whole report: clones are made on first use and reused
     // by every later pass. A unit is one ParallelFor chunk. Zero is resolved
-    // here rather than in the pool so the item cap applies to it too: units
+    // here rather than in ChunkedComparisons so the item cap applies to it too: units
     // can outnumber items, and an unresolved zero would let the hardware
     // concurrency, not n, bound the workers and clones.
     ChunkedComparisons& Pool() {
         if (!pool_) {
-            const size_t threads = num_threads_ > 0
-                ? num_threads_
-                : std::max<size_t>(1, std::thread::hardware_concurrency());
-            pool_ = std::make_unique<ChunkedComparisons>(
-                comparison_, comparison_.Size(), threads, 1);
+            const std::size_t threads = chem::detail::resolve_worker_count(num_threads_, 0);
+            pool_ =
+                std::make_unique<ChunkedComparisons>(comparison_, comparison_.Size(), threads, 1);
         }
         return *pool_;
     }
 
     /// Fills one row. Returns how many entries were written before Compare
     /// threw; on a throw the exception is stored and the rest is skipped.
-    static size_t FillRow(PairwiseComparison& comparison, const ReportRow& row,
-                          double* out, std::exception_ptr& error) {
-        for (size_t k = 0; k < row.count; ++k) {
-            const size_t t = row.targets[k];
+    static std::size_t FillRow(distance::Comparison& comparison, const ReportRow& row, double* out,
+                               std::exception_ptr& error) {
+        for (std::size_t k = 0; k < row.count; ++k) {
+            const std::size_t t = row.targets[k];
             try {
                 out[k] = row.anchor == t
-                    ? 0.0
-                    : compare_unordered(comparison, row.anchor, t);
+                             ? 0.0
+                             : distance::detail::compare_unordered(comparison, row.anchor, t);
             } catch (...) {
                 error = std::current_exception();
                 return k;
@@ -289,11 +287,11 @@ public:
     }
 
 private:
-    PairwiseComparison& comparison_;
-    size_t num_threads_;
-    size_t chunk_size_;
-    size_t fill_block_;
-    std::function<void(size_t, size_t)> on_block_;
+    distance::Comparison& comparison_;
+    std::size_t num_threads_;
+    std::size_t chunk_size_;
+    std::size_t fill_block_;
+    std::function<void(std::size_t, std::size_t)> on_block_;
     std::unique_ptr<ChunkedComparisons> pool_;
 };
 
@@ -303,18 +301,18 @@ public:
     ComparisonReader(ComparisonSource& source, Plan plan)
         : source_(&source), plan_(std::move(plan)) {}
 
-    double Next(size_t anchor, size_t target) {
+    double Next(std::size_t anchor, std::size_t target) {
         if (row_index_ == rows_.size()) {
             Fill();
             if (rows_.empty()) {
-                throw std::logic_error("cluster_report: read past the end of a row plan");
+                throw std::logic_error("report: read past the end of a row plan");
             }
         }
         const ReportRow& row = rows_[row_index_];
         if (row.anchor != anchor || row.targets[column_] != target) {
-            throw std::logic_error("cluster_report: read out of plan order");
+            throw std::logic_error("report: read out of plan order");
         }
-        const size_t position = offsets_[row_index_] + column_;
+        const std::size_t position = offsets_[row_index_] + column_;
         if (error_ && position == error_position_) {
             std::rethrow_exception(error_);
         }
@@ -328,11 +326,11 @@ public:
 
     void Finish() {
         if (row_index_ != rows_.size() || has_pending_) {
-            throw std::logic_error("cluster_report: a row plan was not read to the end");
+            throw std::logic_error("report: a row plan was not read to the end");
         }
         ReportRow row{};
         if (plan_.Next(row)) {
-            throw std::logic_error("cluster_report: a row plan was not read to the end");
+            throw std::logic_error("report: a row plan was not read to the end");
         }
     }
 
@@ -347,8 +345,8 @@ private:
         row_index_ = 0;
         column_ = 0;
         error_ = nullptr;
-        size_t total = 0;
-        const size_t cap = source_->FillBlock();
+        std::size_t total = 0;
+        const std::size_t cap = source_->FillBlock();
         while (true) {
             ReportRow row{};
             if (has_pending_) {
@@ -375,11 +373,11 @@ private:
         }
         block_.resize(total);
 
-        const size_t chunk = source_->ChunkSize();
-        std::vector<size_t> unit_starts;
-        size_t in_unit = 0;
-        for (size_t r = 0; r < rows_.size(); ++r) {
-            const size_t count = rows_[r].count;
+        const std::size_t chunk = source_->ChunkSize();
+        std::vector<std::size_t> unit_starts;
+        std::size_t in_unit = 0;
+        for (std::size_t r = 0; r < rows_.size(); ++r) {
+            const std::size_t count = rows_[r].count;
             if (unit_starts.empty() || in_unit >= chunk || count > chunk - in_unit) {
                 unit_starts.push_back(r);
                 in_unit = 0;
@@ -389,18 +387,18 @@ private:
         unit_starts.push_back(rows_.size());
 
         std::mutex error_mutex;
-        size_t earliest = std::numeric_limits<size_t>::max();
+        std::size_t earliest = std::numeric_limits<std::size_t>::max();
         std::exception_ptr earliest_error;
-        source_->Pool().Run(unit_starts.size() - 1, [&](PairwiseComparison& clone,
-                                                        size_t begin, size_t end) {
-            for (size_t u = begin; u < end; ++u) {
-                for (size_t r = unit_starts[u]; r < unit_starts[u + 1]; ++r) {
+        source_->Pool().Run(unit_starts.size() - 1, [&](distance::Comparison& clone,
+                                                        std::size_t begin, std::size_t end) {
+            for (std::size_t u = begin; u < end; ++u) {
+                for (std::size_t r = unit_starts[u]; r < unit_starts[u + 1]; ++r) {
                     std::exception_ptr error;
-                    const size_t filled = ComparisonSource::FillRow(
+                    const std::size_t filled = ComparisonSource::FillRow(
                         clone, rows_[r], block_.data() + offsets_[r], error);
                     if (error) {
                         const std::lock_guard<std::mutex> lock(error_mutex);
-                        const size_t position = offsets_[r] + filled;
+                        const std::size_t position = offsets_[r] + filled;
                         if (position < earliest) {
                             earliest = position;
                             earliest_error = error;
@@ -420,14 +418,14 @@ private:
     ComparisonSource* source_;
     Plan plan_;
     std::vector<ReportRow> rows_;
-    std::vector<size_t> offsets_;
+    std::vector<std::size_t> offsets_;
     std::vector<double> block_;
-    size_t row_index_ = 0;
-    size_t column_ = 0;
+    std::size_t row_index_ = 0;
+    std::size_t column_ = 0;
     ReportRow pending_{};
     bool has_pending_ = false;
     std::exception_ptr error_;
-    size_t error_position_ = 0;
+    std::size_t error_position_ = 0;
 };
 
 template <class Plan>
@@ -435,6 +433,6 @@ ComparisonReader<Plan> ComparisonSource::Open(Plan plan) {
     return ComparisonReader<Plan>(*this, std::move(plan));
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_REPORTDISTANCESOURCE_H
+#endif // VALLIS_CLUSTER_SRC_REPORT_DISTANCE_SOURCE_H

@@ -7,17 +7,19 @@
 #include <string>
 #include <vector>
 
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/Agglomerative.h"
-#include "oecluster/clustering/Butina.h"
-#include "oecluster/clustering/ClusterReport.h"
-#include "oecluster/clustering/ClusterTypes.h"
-#include "oecluster/clustering/DBSCAN.h"
-#include "oecluster/clustering/HDBSCAN.h"
-#include "../../src/clustering/ClusterMetrics.h"
-#include "../../src/clustering/InternalIndices.h"
+#include "cluster/cluster_metrics.h"
+#include "cluster/internal_indices.h"
+#include "vallis/chem/cluster/agglomerative.h"
+#include "vallis/chem/cluster/butina.h"
+#include "vallis/chem/cluster/dbscan.h"
+#include "vallis/chem/cluster/hdbscan.h"
+#include "vallis/chem/cluster/report.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/storage.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
+using namespace vallis::chem::cluster;
+namespace cluster = vallis::chem::cluster;
 
 namespace {
 
@@ -33,10 +35,10 @@ DenseStorage MakeTwoClusterStorage() {
     return storage;
 }
 
-// A ClusteringResult with explicit labels/members for testing.
-ClusteringResult MakeResult(std::vector<ClusterLabel> labels) {
+// A Result with explicit labels/members for testing.
+Result MakeResult(std::vector<Label> labels) {
     Clusters members = labels_to_clusters(labels);
-    return ClusteringResult(std::move(labels), std::move(members));
+    return Result(std::move(labels), std::move(members));
 }
 
 // Six points, clusters {0,1,2} and {3,4,5}. Every cross pair is 0.8, so each
@@ -54,8 +56,8 @@ DenseStorage MakeSixPointStorage() {
     storage.Set(3, 4, 0.2);
     storage.Set(3, 5, 0.2);
     storage.Set(4, 5, 0.4);
-    for (size_t i = 0; i < 3; ++i) {
-        for (size_t j = 3; j < 6; ++j) {
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 3; j < 6; ++j) {
             storage.Set(i, j, 0.8);
         }
     }
@@ -93,8 +95,8 @@ DenseStorage MakeDivergentRepresentativeStorage() {
     storage.Set(5, 6, 0.5);
     storage.Set(5, 7, 0.5);
     storage.Set(6, 7, 0.5);
-    for (size_t i = 0; i < 4; ++i) {
-        for (size_t j = 4; j < 8; ++j) {
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = 4; j < 8; ++j) {
             storage.Set(i, j, 0.95);
         }
     }
@@ -154,16 +156,16 @@ DenseStorage MakeThreeClusterStorage() {
     storage.Set(6, 7, 0.08);
     storage.Set(6, 8, 0.42);
     storage.Set(7, 8, 0.76);
-    for (size_t i = 0; i < 2; ++i) {
-        for (size_t j = 2; j < 5; ++j) {
+    for (std::size_t i = 0; i < 2; ++i) {
+        for (std::size_t j = 2; j < 5; ++j) {
             storage.Set(i, j, 0.80);
         }
-        for (size_t j = 5; j < 9; ++j) {
+        for (std::size_t j = 5; j < 9; ++j) {
             storage.Set(i, j, 0.90);
         }
     }
-    for (size_t i = 2; i < 5; ++i) {
-        for (size_t j = 5; j < 9; ++j) {
+    for (std::size_t i = 2; i < 5; ++i) {
+        for (std::size_t j = 5; j < 9; ++j) {
             storage.Set(i, j, 0.60);
         }
     }
@@ -275,76 +277,73 @@ DenseStorage MakeFourSingletonStorage() {
     return storage;
 }
 
-}  // namespace
+} // namespace
 
-TEST(ClusterReportOptionsTest, PresetsSeedDocumentedThresholds) {
-    const ClusterReportOptions def(ClusterThreshold::Default);
+TEST(ReportOptionsTest, PresetsSeedDocumentedThresholds) {
+    const ReportOptions def(Threshold::DEFAULT);
     EXPECT_EQ(def.coverage_thresholds, std::vector<double>({0.25, 0.35, 0.45}));
     EXPECT_DOUBLE_EQ(def.boundary_threshold, 0.30);
 
-    const ClusterReportOptions tight(ClusterThreshold::Tight);
+    const ReportOptions tight(Threshold::TIGHT);
     EXPECT_EQ(tight.coverage_thresholds, std::vector<double>({0.20, 0.30, 0.40}));
     EXPECT_DOUBLE_EQ(tight.boundary_threshold, 0.25);
 
-    const ClusterReportOptions diversity(ClusterThreshold::Diversity);
+    const ReportOptions diversity(Threshold::DIVERSITY);
     EXPECT_EQ(diversity.coverage_thresholds, std::vector<double>({0.40, 0.50, 0.60}));
     EXPECT_DOUBLE_EQ(diversity.boundary_threshold, 0.40);
 
     // Default-constructed equals the Default preset.
-    const ClusterReportOptions implicit;
+    const ReportOptions implicit;
     EXPECT_EQ(implicit.coverage_thresholds, def.coverage_thresholds);
     EXPECT_DOUBLE_EQ(implicit.boundary_threshold, def.boundary_threshold);
 }
 
-TEST(ClusterReportTest, SparseStorageThrows) {
+TEST(ReportTest, SparseStorageThrows) {
     SparseStorage storage(3, 0.5);
     storage.Set(0, 1, 0.1);
     storage.Finalize();
-    const ClusteringResult result = MakeResult({0, 0, -1});
-    EXPECT_THROW(cluster_report(result, storage, ClusterReportOptions()),
-                 std::invalid_argument);
+    const Result result = MakeResult({0, 0, -1});
+    EXPECT_THROW(cluster::report(result, storage, ReportOptions()), std::invalid_argument);
 }
 
 // The bounds check on Get would otherwise answer first, naming the storage
 // class rather than the cluster member the caller has to fix. Both messages
 // contain "outside the storage range", so the assertion is on the part that
 // distinguishes them.
-TEST(ClusterReportTest, OutOfRangeClusterMemberNamesTheMemberNotTheBackend) {
+TEST(ReportTest, OutOfRangeClusterMemberNamesTheMemberNotTheBackend) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result(
-        std::vector<ClusterLabel>{0, 0, 0, 0}, Clusters{{0, 1, 99}});
+    const Result result(std::vector<Label>{0, 0, 0, 0}, Clusters{{0, 1, 99}});
 
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected an out-of-range refusal";
     } catch (const std::out_of_range& e) {
         EXPECT_STREQ(e.what(), "Cluster member index is outside the storage range");
     }
 }
 
-// validate_cluster_members is cluster_report's first *cluster* diagnostic: the
+// validate_cluster_members is report's first *cluster* diagnostic: the
 // completeness check exercised by SparseStorageThrows above answers earlier. So
 // its wording has to describe the cluster. It used to say "Cluster
 // representative requires at least one member", naming an operation -- the same
 // misdirection as naming the storage class above.
-TEST(ClusterReportTest, EmptyClusterNamesTheClusterNotARepresentative) {
+TEST(ReportTest, EmptyClusterNamesTheClusterNotARepresentative) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result(
-        std::vector<ClusterLabel>{0, 0, 0, 0}, Clusters{{0, 1}, {}});
+    const Result result(std::vector<Label>{0, 0, 0, 0}, Clusters{{0, 1}, {}});
 
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected an empty-cluster refusal";
     } catch (const std::invalid_argument& e) {
         EXPECT_STREQ(e.what(), "Cluster must contain at least one member");
     }
 }
 
-TEST(ClusterReportTest, BasicProfileTwoEqualClusters) {
+TEST(ReportTest, BasicProfileTwoEqualClusters) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1});
+    const Result result = MakeResult({0, 0, 1, 1});
 
-    const ClusterReport r = cluster_report(result, storage, ClusterReportOptions());
+    const Report r = cluster::report(result, storage, ReportOptions());
 
     EXPECT_EQ(r.num_samples, 4u);
     EXPECT_EQ(r.num_clusters, 2u);
@@ -359,17 +358,17 @@ TEST(ClusterReportTest, BasicProfileTwoEqualClusters) {
     EXPECT_DOUBLE_EQ(r.size_entropy, 1.0);
 }
 
-TEST(ClusterReportTest, BasicProfileSkewedSizesGiniEntropy) {
+TEST(ReportTest, BasicProfileSkewedSizesGiniEntropy) {
     // Cluster 0 = {0,1,2}, cluster 1 = {3}. sizes [3,1].
     DenseStorage storage(4);
-    for (size_t i = 0; i < 4; ++i) {
-        for (size_t j = i + 1; j < 4; ++j) {
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = i + 1; j < 4; ++j) {
             storage.Set(i, j, 0.5);
         }
     }
-    const ClusteringResult result = MakeResult({0, 0, 0, 1});
+    const Result result = MakeResult({0, 0, 0, 1});
 
-    const ClusterReport r = cluster_report(result, storage, ClusterReportOptions());
+    const Report r = cluster::report(result, storage, ReportOptions());
 
     EXPECT_EQ(r.num_clusters, 2u);
     EXPECT_EQ(r.num_singletons, 1u);
@@ -381,13 +380,13 @@ TEST(ClusterReportTest, BasicProfileSkewedSizesGiniEntropy) {
     EXPECT_NEAR(r.size_entropy, expected_h, 1e-12);
 }
 
-TEST(ClusterReportTest, NoiseTreatedAsSingletonsToggle) {
+TEST(ReportTest, NoiseTreatedAsSingletonsToggle) {
     // One real cluster {0,1}; points 2,3 are noise.
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, -1, -1});
+    const Result result = MakeResult({0, 0, -1, -1});
 
-    ClusterReportOptions fold;            // default treat_noise_as_singletons = true
-    const ClusterReport rf = cluster_report(result, storage, fold);
+    ReportOptions fold; // default treat_noise_as_singletons = true
+    const Report rf = cluster::report(result, storage, fold);
     EXPECT_EQ(rf.num_clusters, 1u);
     EXPECT_EQ(rf.num_noise, 2u);
     EXPECT_EQ(rf.num_singletons, 0u);
@@ -395,19 +394,19 @@ TEST(ClusterReportTest, NoiseTreatedAsSingletonsToggle) {
     // folded: (0 + 2) / (1 + 2) = 2/3
     EXPECT_NEAR(rf.singleton_fraction, 2.0 / 3.0, 1e-12);
 
-    ClusterReportOptions split(ClusterThreshold::Default);
+    ReportOptions split(Threshold::DEFAULT);
     split.treat_noise_as_singletons = false;
-    const ClusterReport rs = cluster_report(result, storage, split);
+    const Report rs = cluster::report(result, storage, split);
     // not folded: 0 / 1 = 0
     EXPECT_DOUBLE_EQ(rs.singleton_fraction, 0.0);
-    EXPECT_EQ(rs.num_noise, 2u);  // still reported
+    EXPECT_EQ(rs.num_noise, 2u); // still reported
 }
 
-TEST(ClusterReportTest, CompactnessTwoClusters) {
+TEST(ReportTest, CompactnessTwoClusters) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1});
+    const Result result = MakeResult({0, 0, 1, 1});
 
-    const ClusterReport r = cluster_report(result, storage, ClusterReportOptions());
+    const Report r = cluster::report(result, storage, ReportOptions());
 
     EXPECT_DOUBLE_EQ(r.mean_intra_distance, 0.2);
     EXPECT_DOUBLE_EQ(r.median_intra_distance, 0.2);
@@ -430,28 +429,28 @@ TEST(ClusterReportTest, CompactnessTwoClusters) {
 // scored. EXPECT_NEAR rather than an exact literal because the value is
 // hand-derived and each per-point term is a division: the accumulated rounding
 // is around 1e-16, while the defect this pins is 0.067 away.
-TEST(ClusterReportTest, SilhouetteBTermDividesByTheOtherClusterSize) {
+TEST(ReportTest, SilhouetteBTermDividesByTheOtherClusterSize) {
     const DenseStorage storage = MakeSixPointStorage();
-    const ClusteringResult result = MakeResult({0, 0, 0, 1, 1, -1});
+    const Result result = MakeResult({0, 0, 0, 1, 1, -1});
 
-    const ClusterReport r = cluster_report(result, storage, ClusterReportOptions());
+    const Report r = cluster::report(result, storage, ReportOptions());
 
     EXPECT_EQ(r.num_clusters, 2u);
     EXPECT_EQ(r.num_noise, 1u);
     EXPECT_NEAR(r.silhouette, 0.7, 1e-12);
 }
 
-TEST(ClusterReportTest, BoundaryViolationsThreshold) {
+TEST(ReportTest, BoundaryViolationsThreshold) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1});
+    const Result result = MakeResult({0, 0, 1, 1});
 
-    ClusterReportOptions strict;
-    strict.boundary_threshold = 0.3;  // cross pairs are 0.8 > 0.3
-    EXPECT_EQ(cluster_report(result, storage, strict).boundary_violations, 0u);
+    ReportOptions strict;
+    strict.boundary_threshold = 0.3; // cross pairs are 0.8 > 0.3
+    EXPECT_EQ(cluster::report(result, storage, strict).boundary_violations, 0u);
 
-    ClusterReportOptions loose;
-    loose.boundary_threshold = 0.9;  // all 4 cross pairs <= 0.9
-    EXPECT_EQ(cluster_report(result, storage, loose).boundary_violations, 4u);
+    ReportOptions loose;
+    loose.boundary_threshold = 0.9; // all 4 cross pairs <= 0.9
+    EXPECT_EQ(cluster::report(result, storage, loose).boundary_violations, 4u);
 
     // The two cases above bracket 0.8 without ever landing on it, so neither
     // can tell `distance <= threshold` from `distance <`. Every threshold
@@ -460,7 +459,7 @@ TEST(ClusterReportTest, BoundaryViolationsThreshold) {
     // two, and it is exact: storage.Set writes the literal 0.8 and this reads
     // the same literal, so both sides are bit-identical doubles regardless of
     // 0.8 being inexact in binary.
-    ClusterReportOptions exact;
+    ReportOptions exact;
     exact.boundary_threshold = 0.8;
     exact.compute_per_cluster_records = true;
 
@@ -471,14 +470,14 @@ TEST(ClusterReportTest, BoundaryViolationsThreshold) {
     // bracketing one, and nothing would say so. Exact equality, not
     // EXPECT_DOUBLE_EQ: four ULPs of slack readmits the near miss this exists
     // to exclude.
-    for (size_t i = 0; i < 2; ++i) {
-        for (size_t j = 2; j < 4; ++j) {
+    for (std::size_t i = 0; i < 2; ++i) {
+        for (std::size_t j = 2; j < 4; ++j) {
             ASSERT_EQ(storage.Get(i, j), exact.boundary_threshold)
                 << "cross pair (" << i << ", " << j << ")";
         }
     }
 
-    const ClusterReport on_boundary = cluster_report(result, storage, exact);
+    const Report on_boundary = cluster::report(result, storage, exact);
     EXPECT_EQ(on_boundary.boundary_violations, 4u);
 
     // The per-record counts too: the single cluster pair contributes all four
@@ -488,11 +487,11 @@ TEST(ClusterReportTest, BoundaryViolationsThreshold) {
     EXPECT_EQ(on_boundary.records[1].boundary_violations, 4u);
 }
 
-TEST(ClusterReportTest, SeparationMetricsNaNForSingleCluster) {
+TEST(ReportTest, SeparationMetricsNaNForSingleCluster) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 0, 0});
+    const Result result = MakeResult({0, 0, 0, 0});
 
-    const ClusterReport r = cluster_report(result, storage, ClusterReportOptions());
+    const Report r = cluster::report(result, storage, ReportOptions());
 
     EXPECT_TRUE(std::isnan(r.silhouette));
     EXPECT_TRUE(std::isnan(r.dunn_index));
@@ -500,12 +499,12 @@ TEST(ClusterReportTest, SeparationMetricsNaNForSingleCluster) {
     EXPECT_FALSE(std::isnan(r.median_radius));
 }
 
-TEST(ClusterReportTest, RepresentativeAndCoverage) {
+TEST(ReportTest, RepresentativeAndCoverage) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1});
+    const Result result = MakeResult({0, 0, 1, 1});
 
-    ClusterReportOptions options;  // coverage {0.25,0.35,0.45}
-    const ClusterReport r = cluster_report(result, storage, options);
+    ReportOptions options; // coverage {0.25,0.35,0.45}
+    const Report r = cluster::report(result, storage, options);
 
     EXPECT_DOUBLE_EQ(r.median_medoid_member_distance, 0.2);
     EXPECT_DOUBLE_EQ(r.representative_redundancy, 0.8);
@@ -518,14 +517,14 @@ TEST(ClusterReportTest, RepresentativeAndCoverage) {
     }
 }
 
-TEST(ClusterReportTest, CoverageCountsNoiseInDenominator) {
+TEST(ReportTest, CoverageCountsNoiseInDenominator) {
     // Cluster {0,1}; points 2,3 noise and far (0.8) from medoid.
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, -1, -1});
+    const Result result = MakeResult({0, 0, -1, -1});
 
-    ClusterReportOptions options;
+    ReportOptions options;
     options.coverage_thresholds = {0.3};
-    const ClusterReport r = cluster_report(result, storage, options);
+    const Report r = cluster::report(result, storage, options);
 
     ASSERT_EQ(r.coverage_at.size(), 1u);
     // Only points 0,1 are within 0.3 of the single medoid; 2,3 (0.8) are not.
@@ -537,15 +536,15 @@ TEST(ClusterReportTest, CoverageCountsNoiseInDenominator) {
 // that can tell whole-partition aggregation apart from first-cluster-only
 // aggregation, or a complete cross pass apart from one that stops after the
 // first cluster pair.
-TEST(ClusterReportTest, HandComputedThreeClusterReport) {
+TEST(ReportTest, HandComputedThreeClusterReport) {
     const DenseStorage storage = MakeThreeClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
+    const Result result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
 
-    ClusterReportOptions options;
+    ReportOptions options;
     // 0.80 and 0.60 fall inside, 0.90 does not, so the count spans two of the
     // three cluster pairs rather than resting on a single one.
     options.boundary_threshold = 0.85;
-    const ClusterReport r = cluster_report(result, storage, options);
+    const Report r = cluster::report(result, storage, options);
 
     // The ten intra pairs are 0.32 | 0.12 0.24 0.36 | 0.04 0.06 0.08 0.08 0.42
     // 0.76, summing to 2.48.
@@ -588,13 +587,13 @@ TEST(ClusterReportTest, HandComputedThreeClusterReport) {
 
 // The same fixture at a threshold wide enough to admit every cross pair, which
 // is the only assertion here that can see the A-C iteration at all.
-TEST(ClusterReportTest, BoundaryCountIncludesTheWidestClusterPair) {
+TEST(ReportTest, BoundaryCountIncludesTheWidestClusterPair) {
     const DenseStorage storage = MakeThreeClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
+    const Result result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
 
-    ClusterReportOptions options;
+    ReportOptions options;
     options.boundary_threshold = 0.95;
-    const ClusterReport r = cluster_report(result, storage, options);
+    const Report r = cluster::report(result, storage, options);
 
     // All 26 cross-cluster pairs: A-B 6 at 0.80, A-C 8 at 0.90, B-C 12 at 0.60.
     // HandComputedThreeClusterReport's 0.85 threshold excludes A-C's eight pairs
@@ -617,13 +616,13 @@ TEST(ClusterReportTest, BoundaryCountIncludesTheWidestClusterPair) {
 // A coverage curve that actually rises. Every other multi-threshold coverage
 // assertion in this file is flat, which cannot distinguish indexing
 // coverage_thresholds[t] from reading the same entry on every iteration.
-TEST(ClusterReportTest, CoverageCurveRisesWithEachThreshold) {
+TEST(ReportTest, CoverageCurveRisesWithEachThreshold) {
     const DenseStorage storage = MakeThreeClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
+    const Result result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
 
-    ClusterReportOptions options;
+    ReportOptions options;
     options.coverage_thresholds = {0.05, 0.10, 0.15};
-    const ClusterReport r = cluster_report(result, storage, options);
+    const Report r = cluster::report(result, storage, options);
 
     // Distance from each sample to its nearest representative (0, 2 or 5), in
     // sample order: 0, 0.32, 0, 0.12, 0.24, 0, 0.04, 0.06, 0.08. Sorted that is
@@ -635,18 +634,18 @@ TEST(ClusterReportTest, CoverageCurveRisesWithEachThreshold) {
     EXPECT_DOUBLE_EQ(r.coverage_at[2], 7.0 / 9.0);
 }
 
-TEST(ClusterReportTest, CompareReportsHoldsBothScorecards) {
+TEST(ReportTest, CompareReportsHoldsBothScorecards) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusterReport a = cluster_report(MakeResult({0, 0, 1, 1}), storage, ClusterReportOptions());
-    const ClusterReport b = cluster_report(MakeResult({0, 0, 0, 0}), storage, ClusterReportOptions());
+    const Report a = cluster::report(MakeResult({0, 0, 1, 1}), storage, ReportOptions());
+    const Report b = cluster::report(MakeResult({0, 0, 0, 0}), storage, ReportOptions());
 
-    const ClusterReportComparison cmp = compare_reports(a, b);
+    const ReportComparison cmp = compare_reports(a, b);
     EXPECT_EQ(cmp.a.num_clusters, 2u);
     EXPECT_EQ(cmp.b.num_clusters, 1u);
 }
 
-TEST(ClusterReportTest, ResultMethodNames) {
-    EXPECT_EQ(ClusteringResult().Method(), "");
+TEST(ReportTest, ResultMethodNames) {
+    EXPECT_EQ(Result().Method(), "");
     EXPECT_EQ(ButinaResult().Method(), "butina");
     EXPECT_EQ(DBSCANResult().Method(), "dbscan");
     EXPECT_EQ(HDBSCANResult().Method(), "hdbscan");
@@ -660,12 +659,12 @@ TEST(ClusterReportTest, ResultMethodNames) {
 //
 // EXPECT_EQ on doubles is intentional: EXPECT_DOUBLE_EQ tolerates four ULPs,
 // which is exactly the drift a reassociating fusion would introduce.
-TEST(ClusterReportTest, FusionEquivalenceMedoidBaseline) {
+TEST(ReportTest, FusionEquivalenceMedoidBaseline) {
     const DenseStorage storage = MakeSixPointStorage();
-    const ClusteringResult result = MakeResult({0, 0, 0, 1, 1, 1});
-    ClusterReportOptions options;
-    options.representative_method = RepresentativeMethod::Medoid;
-    const ClusterReport r = cluster_report(result, storage, options);
+    const Result result = MakeResult({0, 0, 0, 1, 1, 1});
+    ReportOptions options;
+    options.representative_method = RepresentativeMethod::MEDOID;
+    const Report r = cluster::report(result, storage, options);
 
     EXPECT_EQ(r.num_samples, 6u);
     EXPECT_EQ(r.num_clusters, 2u);
@@ -702,12 +701,12 @@ TEST(ClusterReportTest, FusionEquivalenceMedoidBaseline) {
 //
 // EXPECT_EQ on doubles is intentional: EXPECT_DOUBLE_EQ tolerates four ULPs,
 // which is exactly the drift a reassociating fusion would introduce.
-TEST(ClusterReportTest, FusionEquivalenceMinimaxBaseline) {
+TEST(ReportTest, FusionEquivalenceMinimaxBaseline) {
     const DenseStorage storage = MakeDivergentRepresentativeStorage();
-    const ClusteringResult result = MakeResult({0, 0, 0, 0, 1, 1, 1, 1});
-    ClusterReportOptions options;
-    options.representative_method = RepresentativeMethod::Minimax;
-    const ClusterReport r = cluster_report(result, storage, options);
+    const Result result = MakeResult({0, 0, 0, 0, 1, 1, 1, 1});
+    ReportOptions options;
+    options.representative_method = RepresentativeMethod::MINIMAX;
+    const Report r = cluster::report(result, storage, options);
 
     EXPECT_EQ(r.num_samples, 8u);
     EXPECT_EQ(r.num_clusters, 2u);
@@ -739,14 +738,14 @@ TEST(ClusterReportTest, FusionEquivalenceMinimaxBaseline) {
 // caller who never mentions the flags gets an empty table and a requested
 // struct that says so. Section 4.3: the struct records the request, not the
 // outcome.
-TEST(ClusterReportTest, NewSurfaceDefaultsToUnrequested) {
-    const ClusterReportOptions options;
+TEST(ReportTest, NewSurfaceDefaultsToUnrequested) {
+    const ReportOptions options;
     EXPECT_FALSE(options.compute_pair_rank_indices);
     EXPECT_FALSE(options.compute_per_cluster_records);
 
     const DenseStorage storage = MakeSixPointStorage();
-    const ClusteringResult result = MakeResult({0, 0, 0, 1, 1, 1});
-    const ClusterReport r = cluster_report(result, storage, options);
+    const Result result = MakeResult({0, 0, 0, 1, 1, 1});
+    const Report r = cluster::report(result, storage, options);
 
     EXPECT_TRUE(r.records.empty());
     EXPECT_FALSE(r.requested.pair_rank_indices);
@@ -754,14 +753,14 @@ TEST(ClusterReportTest, NewSurfaceDefaultsToUnrequested) {
     EXPECT_EQ(NO_NEAREST_CLUSTER, -1);
 
     // A default-constructed record carries the section 4.4 initialisers.
-    const ClusterRecord record;
+    const Record record;
     EXPECT_EQ(record.label, 0);
     EXPECT_EQ(record.size, 0u);
     EXPECT_EQ(record.nearest_cluster, NO_NEAREST_CLUSTER);
-    EXPECT_EQ(record.radius, 0.0);    // 0.0 IS the singleton value here
-    EXPECT_EQ(record.diameter, 0.0);  // likewise
+    EXPECT_EQ(record.radius, 0.0);   // 0.0 IS the singleton value here
+    EXPECT_EQ(record.diameter, 0.0); // likewise
     // The four undefined-valued fields default to NaN. The SWIG surface
-    // exports ClusterRecord's default constructor, so these defaults are
+    // exports Record's default constructor, so these defaults are
     // reachable from Python and must not read as measurements.
     EXPECT_TRUE(std::isnan(record.mean_intra_distance));
     EXPECT_TRUE(std::isnan(record.median_intra_distance));
@@ -770,7 +769,7 @@ TEST(ClusterReportTest, NewSurfaceDefaultsToUnrequested) {
 
     // A default-constructed report likewise: the seven new scalars are NaN
     // before anything populates them.
-    const ClusterReport blank;
+    const Report blank;
     EXPECT_TRUE(std::isnan(blank.calinski_harabasz_medoid));
     EXPECT_TRUE(std::isnan(blank.davies_bouldin_medoid));
     EXPECT_TRUE(std::isnan(blank.dunn_mean_separation_mean_diameter));
@@ -787,10 +786,10 @@ TEST(ClusterReportTest, NewSurfaceDefaultsToUnrequested) {
 // Section 7.1 item 1. Every value below is worked out by hand on
 // MakeSixPointStorage; see the plan's Task 6 for the derivations.
 // Medoids are samples 0 and 3; the global medoid M is sample 0.
-TEST(ClusterReportTest, HandComputedInternalIndices) {
+TEST(ReportTest, HandComputedInternalIndices) {
     const DenseStorage storage = MakeSixPointStorage();
-    const ClusteringResult result = MakeResult({0, 0, 0, 1, 1, 1});
-    const ClusterReport r = cluster_report(result, storage, ClusterReportOptions());
+    const Result result = MakeResult({0, 0, 0, 1, 1, 1});
+    const Report r = cluster::report(result, storage, ReportOptions());
 
     // CH = [3*0 + 3*0.8^2] / 1  /  [(0.2^2 + 0.2^2)*2 / (6 - 2)] = 1.92 / 0.04.
     EXPECT_NEAR(r.calinski_harabasz_medoid, 48.0, 1e-9);
@@ -832,7 +831,7 @@ TEST(ClusterReportTest, HandComputedInternalIndices) {
 //
 // Every distance is a dyadic multiple of 1/16, so all 21 pairs, both scatters
 // and every quotient below are exact in binary.
-TEST(ClusterReportTest, HandComputedInternalIndicesOnUnequalClusterSizes) {
+TEST(ReportTest, HandComputedInternalIndicesOnUnequalClusterSizes) {
     DenseStorage storage(7);
     // A = {0,1}, B = {2,3,4}, C = {5,6}.
     storage.Set(0, 1, 0.625);
@@ -840,23 +839,23 @@ TEST(ClusterReportTest, HandComputedInternalIndicesOnUnequalClusterSizes) {
     storage.Set(2, 4, 0.75);
     storage.Set(3, 4, 0.3125);
     storage.Set(5, 6, 0.25);
-    for (size_t i = 0; i < 2; ++i) {
-        for (size_t j = 2; j < 5; ++j) {
+    for (std::size_t i = 0; i < 2; ++i) {
+        for (std::size_t j = 2; j < 5; ++j) {
             storage.Set(i, j, 0.875);
         }
-        for (size_t j = 5; j < 7; ++j) {
+        for (std::size_t j = 5; j < 7; ++j) {
             storage.Set(i, j, 0.9375);
         }
     }
-    storage.Set(0, 3, 0.75);  // The one asymmetry; see the note above.
-    for (size_t i = 2; i < 5; ++i) {
-        for (size_t j = 5; j < 7; ++j) {
+    storage.Set(0, 3, 0.75); // The one asymmetry; see the note above.
+    for (std::size_t i = 2; i < 5; ++i) {
+        for (std::size_t j = 5; j < 7; ++j) {
             storage.Set(i, j, 0.9375);
         }
     }
 
-    const ClusteringResult result = MakeResult({0, 0, 1, 1, 1, 2, 2});
-    const ClusterReport r = cluster_report(result, storage, ClusterReportOptions());
+    const Result result = MakeResult({0, 0, 1, 1, 1, 2, 2});
+    const Report r = cluster::report(result, storage, ReportOptions());
 
     // True medoids 0, 3 and 5. Totals to all clustered points are 5, 41/8,
     // 81/16, 9/2, 75/16, 79/16, 79/16, so M = 3 is the unique minimum and no
@@ -895,10 +894,8 @@ TEST(ClusterReportTest, HandComputedInternalIndicesOnUnequalClusterSizes) {
     // reads 0.984 instead. EXPECT_NEAR rather than EXPECT_DOUBLE_EQ because
     // the implementation reaches this through Welford plus merge_moments and
     // lands two ULP off the closed form.
-    EXPECT_NEAR(
-        r.point_biserial,
-        (61.0 / 160.0) / std::sqrt(269.0 / 7056.0) * std::sqrt(80.0) / 21.0,
-        1e-12);
+    EXPECT_NEAR(r.point_biserial,
+                (61.0 / 160.0) / std::sqrt(269.0 / 7056.0) * std::sqrt(80.0) / 21.0, 1e-12);
 
     // The silhouette b term is looked up per sample, and this is the one place
     // in the file that asserts a per-record silhouette over a cluster whose
@@ -929,9 +926,9 @@ TEST(ClusterReportTest, HandComputedInternalIndicesOnUnequalClusterSizes) {
     // EXPECT_NEAR rather than EXPECT_DOUBLE_EQ because the division by
     // cluster B's three members is the one quotient on this fixture that
     // leaves the dyadic rationals.
-    ClusterReportOptions with_records;
+    ReportOptions with_records;
     with_records.compute_per_cluster_records = true;
-    const ClusterReport detailed = cluster_report(result, storage, with_records);
+    const Report detailed = cluster::report(result, storage, with_records);
     ASSERT_EQ(detailed.records.size(), 3u);
     EXPECT_NEAR(detailed.records[0].silhouette, 15.0 / 56.0, 1e-12);
 }
@@ -940,7 +937,7 @@ TEST(ClusterReportTest, HandComputedInternalIndicesOnUnequalClusterSizes) {
 // otherwise produce entirely plausible numbers: S_k divides by n_k, while
 // medoid_member_means divides by n_k - 1, and the two are a factor of two apart
 // at n_k == 2.
-TEST(ClusterReportTest, MedoidScatterUsesTheClusterSizeDenominator) {
+TEST(ReportTest, MedoidScatterUsesTheClusterSizeDenominator) {
     DenseStorage storage(4);
     storage.Set(0, 1, 0.4);
     storage.Set(2, 3, 0.4);
@@ -948,8 +945,8 @@ TEST(ClusterReportTest, MedoidScatterUsesTheClusterSizeDenominator) {
     storage.Set(0, 3, 0.8);
     storage.Set(1, 2, 0.8);
     storage.Set(1, 3, 0.8);
-    const ClusteringResult result = MakeResult({0, 0, 1, 1});
-    const ClusterReport r = cluster_report(result, storage, ClusterReportOptions());
+    const Result result = MakeResult({0, 0, 1, 1});
+    const Report r = cluster::report(result, storage, ReportOptions());
 
     // S_k = (0 + 0.4)/2 = 0.2 for both clusters; DB = (0.2 + 0.2)/0.8 = 0.5.
     // With the n_k - 1 denominator it would be (0.4 + 0.4)/0.8 = 1.0.
@@ -962,17 +959,17 @@ TEST(ClusterReportTest, MedoidScatterUsesTheClusterSizeDenominator) {
 // pass whatever the implementation did, so MakeDivergentRepresentativeStorage
 // (Task 1) is built to make them differ, and the test asserts that they differ
 // before asserting anything else.
-TEST(ClusterReportTest, MedoidNamedIndicesIgnoreRepresentativeMethod) {
+TEST(ReportTest, MedoidNamedIndicesIgnoreRepresentativeMethod) {
     const DenseStorage storage = MakeDivergentRepresentativeStorage();
-    const ClusteringResult result = MakeResult({0, 0, 0, 0, 1, 1, 1, 1});
+    const Result result = MakeResult({0, 0, 0, 0, 1, 1, 1, 1});
 
-    ClusterReportOptions medoid_options;
-    medoid_options.representative_method = RepresentativeMethod::Medoid;
-    ClusterReportOptions minimax_options;
-    minimax_options.representative_method = RepresentativeMethod::Minimax;
+    ReportOptions medoid_options;
+    medoid_options.representative_method = RepresentativeMethod::MEDOID;
+    ReportOptions minimax_options;
+    minimax_options.representative_method = RepresentativeMethod::MINIMAX;
 
-    const ClusterReport by_medoid = cluster_report(result, storage, medoid_options);
-    const ClusterReport by_minimax = cluster_report(result, storage, minimax_options);
+    const Report by_medoid = cluster::report(result, storage, medoid_options);
+    const Report by_minimax = cluster::report(result, storage, minimax_options);
 
     // The guard that the fixture actually diverged. Radius is measured from the
     // configured representative, so 0.7 against 0.5 is the two runs naming
@@ -981,10 +978,8 @@ TEST(ClusterReportTest, MedoidNamedIndicesIgnoreRepresentativeMethod) {
     ASSERT_DOUBLE_EQ(by_medoid.median_radius, 0.7);
     ASSERT_DOUBLE_EQ(by_minimax.median_radius, 0.5);
 
-    EXPECT_DOUBLE_EQ(by_medoid.calinski_harabasz_medoid,
-                     by_minimax.calinski_harabasz_medoid);
-    EXPECT_DOUBLE_EQ(by_medoid.davies_bouldin_medoid,
-                     by_minimax.davies_bouldin_medoid);
+    EXPECT_DOUBLE_EQ(by_medoid.calinski_harabasz_medoid, by_minimax.calinski_harabasz_medoid);
+    EXPECT_DOUBLE_EQ(by_medoid.davies_bouldin_medoid, by_minimax.davies_bouldin_medoid);
     EXPECT_DOUBLE_EQ(by_medoid.dunn_medoid_separation_medoid_spread,
                      by_minimax.dunn_medoid_separation_medoid_spread);
 
@@ -1021,12 +1016,12 @@ TEST(ClusterReportTest, MedoidNamedIndicesIgnoreRepresentativeMethod) {
 // median is 0.2, the mean is 0.4, dropping either the first or the last row
 // gives 0.5, dropping the first or the last partner column gives 0.9 and 0.8,
 // and folding to the largest partner distance or to the last one gives 0.9.
-TEST(ClusterReportTest, NonMedoidRepresentativeRedundancyIsTheMedianOfThreeRowMinima) {
+TEST(ReportTest, NonMedoidRepresentativeRedundancyIsTheMedianOfThreeRowMinima) {
     const DenseStorage storage = MakeThreeSingletonStorage();
-    const ClusteringResult result = MakeResult({2, 0, 1});
-    ClusterReportOptions options;
-    options.representative_method = RepresentativeMethod::Minimax;
-    const ClusterReport r = cluster_report(result, storage, options);
+    const Result result = MakeResult({2, 0, 1});
+    ReportOptions options;
+    options.representative_method = RepresentativeMethod::MINIMAX;
+    const Report r = cluster::report(result, storage, options);
 
     // The guard that the reduction really saw three rows. If the partition
     // collapsed to two clusters the assertion below would hold for the wrong
@@ -1073,12 +1068,12 @@ TEST(ClusterReportTest, NonMedoidRepresentativeRedundancyIsTheMedianOfThreeRowMi
 // into the Davies-Bouldin walk over the true medoids -- so a mutation of either
 // is invisible to the other's test. Singletons make the two loops read the same
 // points, which is what lets one fixture pin both.
-TEST(ClusterReportTest, NonMedoidRepresentativeRedundancyIsTheMedianOfFourRowMinima) {
+TEST(ReportTest, NonMedoidRepresentativeRedundancyIsTheMedianOfFourRowMinima) {
     const DenseStorage storage = MakeFourSingletonStorage();
-    const ClusteringResult result = MakeResult({0, 1, 2, 3});
-    ClusterReportOptions options;
-    options.representative_method = RepresentativeMethod::Minimax;
-    const ClusterReport r = cluster_report(result, storage, options);
+    const Result result = MakeResult({0, 1, 2, 3});
+    ReportOptions options;
+    options.representative_method = RepresentativeMethod::MINIMAX;
+    const Report r = cluster::report(result, storage, options);
 
     // The guard that the reduction really saw four rows.
     ASSERT_EQ(r.num_clusters, 4u);
@@ -1087,12 +1082,12 @@ TEST(ClusterReportTest, NonMedoidRepresentativeRedundancyIsTheMedianOfFourRowMin
     EXPECT_DOUBLE_EQ(r.representative_redundancy, 0.35);
 }
 
-TEST(ClusterReportTest, MedoidRepresentativeRedundancyIsTheMedianOfFourRowMinima) {
+TEST(ReportTest, MedoidRepresentativeRedundancyIsTheMedianOfFourRowMinima) {
     const DenseStorage storage = MakeFourSingletonStorage();
-    const ClusteringResult result = MakeResult({0, 1, 2, 3});
-    ClusterReportOptions options;
-    options.representative_method = RepresentativeMethod::Medoid;
-    const ClusterReport r = cluster_report(result, storage, options);
+    const Result result = MakeResult({0, 1, 2, 3});
+    ReportOptions options;
+    options.representative_method = RepresentativeMethod::MEDOID;
+    const Report r = cluster::report(result, storage, options);
 
     ASSERT_EQ(r.num_clusters, 4u);
     ASSERT_EQ(r.num_singletons, 4u);
@@ -1117,13 +1112,13 @@ TEST(ClusterReportTest, MedoidRepresentativeRedundancyIsTheMedianOfFourRowMinima
 // over {4,3}; 3 sums one intra then three cross), and with values like 0.2 the
 // two sums land two ULPs apart, so the tie the test depends on would not be a
 // tie at all and the strict < would pick a winner for the wrong reason.
-TEST(ClusterReportTest, GlobalMedoidTieResolvesToTheLowestSampleIndex) {
+TEST(ReportTest, GlobalMedoidTieResolvesToTheLowestSampleIndex) {
     DenseStorage storage(5);
     storage.Set(0, 1, 0.25);
     storage.Set(0, 2, 0.25);
     storage.Set(1, 2, 0.5);
     storage.Set(3, 4, 0.25);
-    for (size_t i = 0; i < 3; ++i) {
+    for (std::size_t i = 0; i < 3; ++i) {
         storage.Set(i, 3, 0.5);
         storage.Set(i, 4, 0.75);
     }
@@ -1131,9 +1126,8 @@ TEST(ClusterReportTest, GlobalMedoidTieResolvesToTheLowestSampleIndex) {
     // Members {4,3} for the second cluster, the order Butina would emit if 4
     // were its representative. The earliest-member tie-break therefore makes
     // m_b = 4, not 3.
-    const ClusteringResult result(
-        std::vector<ClusterLabel>{0, 0, 0, 1, 1}, Clusters{{0, 1, 2}, {4, 3}});
-    const ClusterReport r = cluster_report(result, storage, ClusterReportOptions());
+    const Result result(std::vector<Label>{0, 0, 0, 1, 1}, Clusters{{0, 1, 2}, {4, 3}});
+    const Report r = cluster::report(result, storage, ReportOptions());
 
     // Totals to all clustered points: 0 -> 1.75, 1 -> 2.0, 2 -> 2.0,
     // 3 -> 1.75, 4 -> 2.5. Samples 0 and 3 tie at the minimum, so M = 0.
@@ -1166,22 +1160,22 @@ TEST(ClusterReportTest, GlobalMedoidTieResolvesToTheLowestSampleIndex) {
 // Those same two properties make this the only fixture here that can pin
 // point-biserial's pair count to clustered pairs, so the test carries a second
 // assertion on that field; both pin the one contract its name states.
-TEST(ClusterReportTest, GlobalMedoidIsChosenAmongClusteredPointsOnly) {
+TEST(ReportTest, GlobalMedoidIsChosenAmongClusteredPointsOnly) {
     DenseStorage storage(6);
     storage.Set(0, 1, 0.25);
     storage.Set(0, 2, 0.25);
     storage.Set(1, 2, 0.5);
     storage.Set(3, 4, 0.25);
-    for (size_t i = 0; i < 3; ++i) {
+    for (std::size_t i = 0; i < 3; ++i) {
         storage.Set(i, 3, 0.5);
         storage.Set(i, 4, 0.5);
     }
-    for (size_t i = 0; i < 5; ++i) {
+    for (std::size_t i = 0; i < 5; ++i) {
         storage.Set(i, 5, 0.5);
     }
 
-    const ClusteringResult result = MakeResult({0, 0, 0, 1, 1, -1});
-    const ClusterReport r = cluster_report(result, storage, ClusterReportOptions());
+    const Result result = MakeResult({0, 0, 0, 1, 1, -1});
+    const Report r = cluster::report(result, storage, ReportOptions());
 
     // Totals over clustered points: 0 -> 1.5, 1 -> 1.75, 2 -> 1.75,
     // 3 -> 1.75, 4 -> 1.75, and noise sample 5 -> 0.0. So M = 0.
@@ -1212,10 +1206,9 @@ TEST(ClusterReportTest, GlobalMedoidIsChosenAmongClusteredPointsOnly) {
 // medoids. Restricting it to true_medoids reads as a cheap optimisation and no
 // other fixture here refutes it, because on each of them the winner happens to
 // be somebody's medoid as well.
-TEST(ClusterReportTest, GlobalMedoidIsNotRestrictedToClusterMedoids) {
+TEST(ReportTest, GlobalMedoidIsNotRestrictedToClusterMedoids) {
     const DenseStorage storage = MakeOffMedoidGlobalStorage();
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1}), storage, ClusterReportOptions());
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1}), storage, ReportOptions());
 
     // Medoids 0 and 2, by the earliest-member rule on two internal ties.
     // Totals over the clustered set are 0 -> 9/4, 1 -> 3/4, 2 -> 3/2 and
@@ -1238,10 +1231,9 @@ TEST(ClusterReportTest, GlobalMedoidIsNotRestrictedToClusterMedoids) {
 // the other Dunn variant, so substituting it is a one-token slip that a flat
 // cross block cannot detect, since there every member distance is also the
 // medoid distance.
-TEST(ClusterReportTest, MedoidDunnUsesMedoidSeparationNotMemberSeparation) {
+TEST(ReportTest, MedoidDunnUsesMedoidSeparationNotMemberSeparation) {
     const DenseStorage storage = MakeOffMedoidGlobalStorage();
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1}), storage, ClusterReportOptions());
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1}), storage, ReportOptions());
 
     // Both medoid scatters are (0 + 1/2)/2 = 1/4, so the spread denominator is
     // 2 * 1/4 = 1/2. The only medoid separation is d(0,2) = 7/8, giving
@@ -1262,10 +1254,10 @@ TEST(ClusterReportTest, MedoidDunnUsesMedoidSeparationNotMemberSeparation) {
 // std::min_element from reading the vector's front element -- the mutation a
 // symmetric matrix makes look harmless, because the front element is a real
 // medoid-pair distance and the quotient stays a plausible Dunn score.
-TEST(ClusterReportTest, MedoidDunnNumeratorIsTheSmallestRowMinimumNotTheFirst) {
+TEST(ReportTest, MedoidDunnNumeratorIsTheSmallestRowMinimumNotTheFirst) {
     const DenseStorage storage = MakeThreeClusterStorage();
-    const ClusterReport r = cluster_report(
-        MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2}), storage, ClusterReportOptions());
+    const Report r =
+        cluster::report(MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2}), storage, ReportOptions());
 
     // Medoids 0, 2 and 5, separated by d(0,2) = 0.80, d(0,5) = 0.90 and
     // d(2,5) = 0.60. The row minima are therefore [0.80, 0.60, 0.60]: the
@@ -1284,7 +1276,7 @@ TEST(ClusterReportTest, MedoidDunnNumeratorIsTheSmallestRowMinimumNotTheFirst) {
 // score negative. Every other fixture in this file separates its clusters in
 // the expected direction, so none of them would notice the mean difference
 // being wrapped in std::fabs.
-TEST(ClusterReportTest, PointBiserialKeepsTheSignOfTheSeparation) {
+TEST(ReportTest, PointBiserialKeepsTheSignOfTheSeparation) {
     // The separation inverted: the two within-cluster pairs are the far ones
     // and all four cross pairs are the near ones.
     DenseStorage storage(4);
@@ -1294,8 +1286,7 @@ TEST(ClusterReportTest, PointBiserialKeepsTheSignOfTheSeparation) {
     storage.Set(0, 3, 0.25);
     storage.Set(1, 2, 0.25);
     storage.Set(1, 3, 0.25);
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1}), storage, ClusterReportOptions());
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1}), storage, ReportOptions());
 
     // Two within-pairs at 3/4 against four between-pairs at 1/4 pool to a mean
     // of 5/12 and a population variance of 1/18 over the six clustered pairs,
@@ -1312,11 +1303,11 @@ TEST(ClusterReportTest, PointBiserialKeepsTheSignOfTheSeparation) {
 }
 
 // Section 7.1 item 11 and the section 5.5 table.
-TEST(ClusterReportTest, InternalIndicesUndefinedCases) {
+TEST(ReportTest, InternalIndicesUndefinedCases) {
     const DenseStorage storage = MakeSixPointStorage();
 
-    const ClusterReport single =
-        cluster_report(MakeResult({0, 0, 0, -1, -1, -1}), storage, ClusterReportOptions());
+    const Report single =
+        cluster::report(MakeResult({0, 0, 0, -1, -1, -1}), storage, ReportOptions());
     EXPECT_TRUE(std::isnan(single.calinski_harabasz_medoid));
     EXPECT_TRUE(std::isnan(single.davies_bouldin_medoid));
     EXPECT_TRUE(std::isnan(single.dunn_mean_separation_mean_diameter));
@@ -1331,10 +1322,8 @@ TEST(ClusterReportTest, InternalIndicesUndefinedCases) {
     // answer for a clustering that cannot have one.
     EXPECT_TRUE(std::isnan(single.point_biserial));
 
-    const ClusterReport none = cluster_report(
-        ClusteringResult(std::vector<ClusterLabel>{-1, -1, -1, -1, -1, -1}, Clusters{}),
-        storage,
-        ClusterReportOptions());
+    const Report none = cluster::report(
+        Result(std::vector<Label>{-1, -1, -1, -1, -1, -1}, Clusters{}), storage, ReportOptions());
     EXPECT_TRUE(std::isnan(none.calinski_harabasz_medoid));
     EXPECT_TRUE(std::isnan(none.davies_bouldin_medoid));
     EXPECT_TRUE(std::isnan(none.dunn_mean_separation_mean_diameter));
@@ -1343,20 +1332,19 @@ TEST(ClusterReportTest, InternalIndicesUndefinedCases) {
 
     // All singletons: Nc == K, so CH's denominator has no degrees of freedom,
     // and there are no within-pairs for point-biserial.
-    const ClusterReport singletons =
-        cluster_report(MakeResult({0, 1, 2, 3, 4, 5}), storage, ClusterReportOptions());
+    const Report singletons =
+        cluster::report(MakeResult({0, 1, 2, 3, 4, 5}), storage, ReportOptions());
     EXPECT_TRUE(std::isnan(singletons.calinski_harabasz_medoid));
     EXPECT_TRUE(std::isnan(singletons.point_biserial));
 
     // Constant distances leave point-biserial's s_d at zero.
     DenseStorage flat(4);
-    for (size_t i = 0; i < 4; ++i) {
-        for (size_t j = i + 1; j < 4; ++j) {
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = i + 1; j < 4; ++j) {
             flat.Set(i, j, 0.5);
         }
     }
-    const ClusterReport constant =
-        cluster_report(MakeResult({0, 0, 1, 1}), flat, ClusterReportOptions());
+    const Report constant = cluster::report(MakeResult({0, 0, 1, 1}), flat, ReportOptions());
     EXPECT_TRUE(std::isnan(constant.point_biserial));
 }
 
@@ -1377,7 +1365,7 @@ TEST(ClusterReportTest, InternalIndicesUndefinedCases) {
 // show this is a well-formed input the report answers rather than a
 // degenerate one it gives up on, which is what makes the NaNs a deliberate
 // "undefined" rather than a side effect of arithmetic falling over.
-TEST(ClusterReportTest, ZeroWithinScatterLeavesCalinskiHarabaszAndDunnUndefined) {
+TEST(ReportTest, ZeroWithinScatterLeavesCalinskiHarabaszAndDunnUndefined) {
     DenseStorage storage(4);
     storage.Set(0, 1, 0.0);
     storage.Set(2, 3, 0.0);
@@ -1385,8 +1373,7 @@ TEST(ClusterReportTest, ZeroWithinScatterLeavesCalinskiHarabaszAndDunnUndefined)
     storage.Set(0, 3, 0.5);
     storage.Set(1, 2, 0.5);
     storage.Set(1, 3, 0.5);
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1}), storage, ClusterReportOptions());
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1}), storage, ReportOptions());
 
     // Medoids 0 and 2; every point total is 1.0, so M = 0 by the tiebreak.
     // Between-scatter = 2 * 0.5^2 = 0.5 and within-scatter = 0, and
@@ -1413,7 +1400,7 @@ TEST(ClusterReportTest, ZeroWithinScatterLeavesCalinskiHarabaszAndDunnUndefined)
 
 // Coincident medoids give inf, not NaN: "two clusters share a representative"
 // is a real answer, and NaN would hide it.
-TEST(ClusterReportTest, CoincidentMedoidsGiveInfiniteDaviesBouldin) {
+TEST(ReportTest, CoincidentMedoidsGiveInfiniteDaviesBouldin) {
     DenseStorage storage(4);
     storage.Set(0, 1, 0.4);
     storage.Set(2, 3, 0.4);
@@ -1421,8 +1408,7 @@ TEST(ClusterReportTest, CoincidentMedoidsGiveInfiniteDaviesBouldin) {
     storage.Set(0, 3, 0.8);
     storage.Set(1, 2, 0.8);
     storage.Set(1, 3, 0.8);
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1}), storage, ClusterReportOptions());
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1}), storage, ReportOptions());
     EXPECT_TRUE(std::isinf(r.davies_bouldin_medoid));
     EXPECT_FALSE(std::isnan(r.davies_bouldin_medoid));
 }
@@ -1432,11 +1418,10 @@ TEST(ClusterReportTest, CoincidentMedoidsGiveInfiniteDaviesBouldin) {
 // keeps the 0.0 -- the most degenerate clustering possible would otherwise
 // report a perfect Davies-Bouldin. The test above cannot catch this: its
 // scatters are 0.2, so the division already yields inf.
-TEST(ClusterReportTest, CoincidentZeroScatterSingletonsGiveInfiniteDaviesBouldin) {
+TEST(ReportTest, CoincidentZeroScatterSingletonsGiveInfiniteDaviesBouldin) {
     DenseStorage storage(2);
     storage.Set(0, 1, 0.0);
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 1}), storage, ClusterReportOptions());
+    const Report r = cluster::report(MakeResult({0, 1}), storage, ReportOptions());
     ASSERT_FALSE(std::isnan(r.davies_bouldin_medoid));
     EXPECT_TRUE(std::isinf(r.davies_bouldin_medoid));
     EXPECT_NE(r.davies_bouldin_medoid, 0.0);
@@ -1445,12 +1430,11 @@ TEST(ClusterReportTest, CoincidentZeroScatterSingletonsGiveInfiniteDaviesBouldin
 // Section 5.2 precondition 1, new invalid_argument refusals. Each message must
 // name the offending index: a caller with a hand-built result needs to know
 // which sample to fix, not that "something is wrong".
-TEST(ClusterReportTest, SampleInTwoClustersIsRefused) {
+TEST(ReportTest, SampleInTwoClustersIsRefused) {
     const DenseStorage storage = MakeSixPointStorage();
-    const ClusteringResult result(
-        std::vector<ClusterLabel>{0, 0, 0, 1, 1, 1}, Clusters{{0, 1, 2}, {2, 3, 4}});
+    const Result result(std::vector<Label>{0, 0, 0, 1, 1, 1}, Clusters{{0, 1, 2}, {2, 3, 4}});
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
@@ -1465,31 +1449,28 @@ TEST(ClusterReportTest, SampleInTwoClustersIsRefused) {
     // the ordinal prints the same sentence. Three clusters pull them apart --
     // sample 1 is the duplicate and belongs to cluster 0, while sample 2, the
     // index the scanning ordinal would supply, belongs to cluster 1.
-    const ClusteringResult across_three(
-        std::vector<ClusterLabel>{0, 0, 1, 1, 2, 2}, Clusters{{0, 1}, {2, 3}, {1, 4}});
+    const Result across_three(std::vector<Label>{0, 0, 1, 1, 2, 2},
+                              Clusters{{0, 1}, {2, 3}, {1, 4}});
     try {
-        cluster_report(across_three, storage, ClusterReportOptions());
+        cluster::report(across_three, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
-        EXPECT_NE(message.find("sample 1 appears in clusters 0 and 2"),
-                  std::string::npos)
+        EXPECT_NE(message.find("sample 1 appears in clusters 0 and 2"), std::string::npos)
             << message;
     }
 }
 
-TEST(ClusterReportTest, LabelDisagreeingWithClusterOrdinalIsRefused) {
+TEST(ReportTest, LabelDisagreeingWithClusterOrdinalIsRefused) {
     const DenseStorage storage = MakeSixPointStorage();
-    const ClusteringResult result(
-        std::vector<ClusterLabel>{0, 0, 1, 1, 1, 1}, Clusters{{0, 1, 2}, {3, 4, 5}});
+    const Result result(std::vector<Label>{0, 0, 1, 1, 1, 1}, Clusters{{0, 1, 2}, {3, 4, 5}});
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
         EXPECT_NE(message.find("sample 2"), std::string::npos) << message;
-        EXPECT_NE(message.find("has label 1 but appears in cluster 0"),
-                  std::string::npos)
+        EXPECT_NE(message.find("has label 1 but appears in cluster 0"), std::string::npos)
             << message;
     }
 
@@ -1500,25 +1481,23 @@ TEST(ClusterReportTest, LabelDisagreeingWithClusterOrdinalIsRefused) {
     // mismatch has to sit on a sample whose label does not point back at its
     // own cluster for the reads to diverge -- sample 3 is in cluster 1 and
     // carries label 0, and owner[0] is 0 rather than 1.
-    const ClusteringResult label_points_elsewhere(
-        std::vector<ClusterLabel>{0, 0, 0, 0, 1, 1}, Clusters{{0, 1, 2}, {3, 4, 5}});
+    const Result label_points_elsewhere(std::vector<Label>{0, 0, 0, 0, 1, 1},
+                                        Clusters{{0, 1, 2}, {3, 4, 5}});
     try {
-        cluster_report(label_points_elsewhere, storage, ClusterReportOptions());
+        cluster::report(label_points_elsewhere, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
-        EXPECT_NE(message.find("sample 3 has label 0 but appears in cluster 1"),
-                  std::string::npos)
+        EXPECT_NE(message.find("sample 3 has label 0 but appears in cluster 1"), std::string::npos)
             << message;
     }
 }
 
-TEST(ClusterReportTest, ClusteredSampleOmittedFromEveryMemberListIsRefused) {
+TEST(ReportTest, ClusteredSampleOmittedFromEveryMemberListIsRefused) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result(
-        std::vector<ClusterLabel>{0, 0, -1, -1}, Clusters{{0}});
+    const Result result(std::vector<Label>{0, 0, -1, -1}, Clusters{{0}});
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
@@ -1530,12 +1509,11 @@ TEST(ClusterReportTest, ClusteredSampleOmittedFromEveryMemberListIsRefused) {
 // The partition pre-pass used to be skipped entirely when members was empty,
 // so this shape took the empty-clustering branch and returned an all-NaN
 // report instead of refusing.
-TEST(ClusterReportTest, NonNoiseLabelNamingNoClusterIsRefused) {
+TEST(ReportTest, NonNoiseLabelNamingNoClusterIsRefused) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result(
-        std::vector<ClusterLabel>{0, -1, -1, -1}, Clusters{});
+    const Result result(std::vector<Label>{0, -1, -1, -1}, Clusters{});
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
@@ -1544,12 +1522,11 @@ TEST(ClusterReportTest, NonNoiseLabelNamingNoClusterIsRefused) {
     }
 }
 
-TEST(ClusterReportTest, NoiseLabelledSampleInsideAClusterIsRefused) {
+TEST(ReportTest, NoiseLabelledSampleInsideAClusterIsRefused) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result(
-        std::vector<ClusterLabel>{0, -1, 1, 1}, Clusters{{0, 1}, {2, 3}});
+    const Result result(std::vector<Label>{0, -1, 1, 1}, Clusters{{0, 1}, {2, 3}});
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
@@ -1561,12 +1538,11 @@ TEST(ClusterReportTest, NoiseLabelledSampleInsideAClusterIsRefused) {
 // A member index can sit inside storage.NumSamples() and past the end of a
 // shorter label vector. Without this check the label pass reads out of bounds,
 // so the test is the difference between a diagnosis and undefined behaviour.
-TEST(ClusterReportTest, MemberBeyondLabelCountIsOutOfRange) {
+TEST(ReportTest, MemberBeyondLabelCountIsOutOfRange) {
     const DenseStorage storage = MakeSixPointStorage();
-    const ClusteringResult result(
-        std::vector<ClusterLabel>{0, 0}, Clusters{{0, 1, 4}});
+    const Result result(std::vector<Label>{0, 0}, Clusters{{0, 1, 4}});
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected std::out_of_range";
     } catch (const std::out_of_range& e) {
         const std::string message(e.what());
@@ -1580,10 +1556,9 @@ TEST(ClusterReportTest, MemberBeyondLabelCountIsOutOfRange) {
     // reads past the end, so `>=` rather than `>` is the whole guard; without
     // this arm a weakened comparison stays green while owner[2] runs off a
     // two-element vector.
-    const ClusteringResult at_boundary(
-        std::vector<ClusterLabel>{0, 0}, Clusters{{0, 1, 2}});
+    const Result at_boundary(std::vector<Label>{0, 0}, Clusters{{0, 1, 2}});
     try {
-        cluster_report(at_boundary, storage, ClusterReportOptions());
+        cluster::report(at_boundary, storage, ReportOptions());
         FAIL() << "expected std::out_of_range";
     } catch (const std::out_of_range& e) {
         const std::string message(e.what());
@@ -1598,72 +1573,64 @@ TEST(ClusterReportTest, MemberBeyondLabelCountIsOutOfRange) {
 // the pre-pass now reaches the surplus sample first, so without an explicit
 // check the caller is told to fix a cluster list when the real error is a
 // mismatched storage. INVARIANT 1.
-TEST(ClusterReportTest, LabelsLongerThanStorageIsOutOfRange) {
-    const DenseStorage storage = MakeTwoClusterStorage();  // four samples
+TEST(ReportTest, LabelsLongerThanStorageIsOutOfRange) {
+    const DenseStorage storage = MakeTwoClusterStorage(); // four samples
 
-    const ClusteringResult surplus_clustered(
-        std::vector<ClusterLabel>{0, 0, 1, 1, 0, 1}, Clusters{{0, 1}, {2, 3}});
+    const Result surplus_clustered(std::vector<Label>{0, 0, 1, 1, 0, 1}, Clusters{{0, 1}, {2, 3}});
     try {
-        cluster_report(surplus_clustered, storage, ClusterReportOptions());
+        cluster::report(surplus_clustered, storage, ReportOptions());
         FAIL() << "expected std::out_of_range";
     } catch (const std::out_of_range& e) {
         const std::string message(e.what());
         EXPECT_NE(message.find("label count 6"), std::string::npos) << message;
-        EXPECT_NE(message.find("storage sample count 4"), std::string::npos)
-            << message;
+        EXPECT_NE(message.find("storage sample count 4"), std::string::npos) << message;
     }
 
     // Surplus labelled noise: the one subset for which the documented type
     // survived on its own. Asserting the type alone would also pass on the old
     // downstream DenseStorage refusal, so assert the message that only the new
     // check can produce.
-    const ClusteringResult surplus_noise(
-        std::vector<ClusterLabel>{0, 0, 1, 1, -1, -1}, Clusters{{0, 1}, {2, 3}});
+    const Result surplus_noise(std::vector<Label>{0, 0, 1, 1, -1, -1}, Clusters{{0, 1}, {2, 3}});
     try {
-        cluster_report(surplus_noise, storage, ClusterReportOptions());
+        cluster::report(surplus_noise, storage, ReportOptions());
         FAIL() << "expected std::out_of_range";
     } catch (const std::out_of_range& e) {
         const std::string message(e.what());
         EXPECT_NE(message.find("label count 6"), std::string::npos) << message;
-        EXPECT_NE(message.find("storage sample count 4"), std::string::npos)
-            << message;
+        EXPECT_NE(message.find("storage sample count 4"), std::string::npos) << message;
     }
 
     // With no clusters the header's clause does not apply, and a long all-noise
     // label vector stays accepted. INVARIANT 3: this half is the over-refusal
     // guard on the new check.
-    const ClusteringResult no_clusters(
-        std::vector<ClusterLabel>{-1, -1, -1, -1, -1, -1}, Clusters{});
-    EXPECT_NO_THROW(cluster_report(no_clusters, storage, ClusterReportOptions()));
+    const Result no_clusters(std::vector<Label>{-1, -1, -1, -1, -1, -1}, Clusters{});
+    EXPECT_NO_THROW(cluster::report(no_clusters, storage, ReportOptions()));
 
     // Both invalid at once. INVARIANT 1: the caller paired a result with the
     // wrong storage, and the out-of-range member is a symptom of that, so the
     // mismatch has to be named first. This arm is what makes the ordering of
     // the guard against validate_cluster_members a tested property rather than
     // a comment.
-    const ClusteringResult mismatched_and_bad_member(
-        std::vector<ClusterLabel>{0, 0, 1, 1, 0, 1},
-        Clusters{{0, 1}, {2, 99}});
+    const Result mismatched_and_bad_member(std::vector<Label>{0, 0, 1, 1, 0, 1},
+                                           Clusters{{0, 1}, {2, 99}});
     try {
-        cluster_report(mismatched_and_bad_member, storage, ClusterReportOptions());
+        cluster::report(mismatched_and_bad_member, storage, ReportOptions());
         FAIL() << "expected std::out_of_range";
     } catch (const std::out_of_range& e) {
         const std::string message(e.what());
         EXPECT_NE(message.find("label count 6"), std::string::npos) << message;
-        EXPECT_NE(message.find("storage sample count 4"), std::string::npos)
-            << message;
+        EXPECT_NE(message.find("storage sample count 4"), std::string::npos) << message;
     }
 }
 
 // The extended pre-pass must not reclassify the three refusals
 // validate_cluster_members already owns.
-TEST(ClusterReportTest, ExistingRefusalsKeepTheirTypes) {
+TEST(ReportTest, ExistingRefusalsKeepTheirTypes) {
     const DenseStorage storage = MakeTwoClusterStorage();
 
-    const ClusteringResult empty_cluster(
-        std::vector<ClusterLabel>{-1, -1, -1, -1}, Clusters{{}});
+    const Result empty_cluster(std::vector<Label>{-1, -1, -1, -1}, Clusters{{}});
     try {
-        cluster_report(empty_cluster, storage, ClusterReportOptions());
+        cluster::report(empty_cluster, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         EXPECT_NE(std::string(e.what()).find("Cluster must contain at least one member"),
@@ -1671,26 +1638,22 @@ TEST(ClusterReportTest, ExistingRefusalsKeepTheirTypes) {
             << e.what();
     }
 
-    const ClusteringResult duplicate(
-        std::vector<ClusterLabel>{0, -1, -1, -1}, Clusters{{0, 0}});
+    const Result duplicate(std::vector<Label>{0, -1, -1, -1}, Clusters{{0, 0}});
     try {
-        cluster_report(duplicate, storage, ClusterReportOptions());
+        cluster::report(duplicate, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
-        EXPECT_NE(std::string(e.what()).find("Cluster members must be unique"),
-                  std::string::npos)
+        EXPECT_NE(std::string(e.what()).find("Cluster members must be unique"), std::string::npos)
             << e.what();
     }
 
-    const ClusteringResult beyond_storage(
-        std::vector<ClusterLabel>{0, 0, 0, 0}, Clusters{{0, 1, 99}});
+    const Result beyond_storage(std::vector<Label>{0, 0, 0, 0}, Clusters{{0, 1, 99}});
     try {
-        cluster_report(beyond_storage, storage, ClusterReportOptions());
+        cluster::report(beyond_storage, storage, ReportOptions());
         FAIL() << "expected std::out_of_range";
     } catch (const std::out_of_range& e) {
-        EXPECT_NE(
-            std::string(e.what()).find("Cluster member index is outside the storage range"),
-            std::string::npos)
+        EXPECT_NE(std::string(e.what()).find("Cluster member index is outside the storage range"),
+                  std::string::npos)
             << e.what();
     }
 }
@@ -1702,16 +1665,16 @@ TEST(ClusterReportTest, ExistingRefusalsKeepTheirTypes) {
 // whichever order the clusters arrive in. Within a single layer the selection is
 // deliberately not canonicalised; see
 // StructuralErrorSelectionIsNotCanonicalised below.
-TEST(ClusterReportTest, CompoundInvalidResultsRefuseInAStableOrder) {
-    const DenseStorage storage = MakeTwoClusterStorage();  // four samples
+TEST(ReportTest, CompoundInvalidResultsRefuseInAStableOrder) {
+    const DenseStorage storage = MakeTwoClusterStorage(); // four samples
 
     // A malformed cluster outranks a partition that double-counts a sample, and
     // it does so whichever cluster holds which. Each pair below is the same two
     // errors with the cluster order swapped; both halves must answer the same
     // way. This is the boundary the staged passes exist to guarantee -- see the
-    // comment in ClusterReport.cpp for what is deliberately NOT guaranteed
+    // comment in cluster_report.cpp for what is deliberately NOT guaranteed
     // inside a single cluster.
-    const std::vector<ClusterLabel> one_clustered{0, -1, -1, -1};
+    const std::vector<Label> one_clustered{0, -1, -1, -1};
     const struct {
         const char* what;
         Clusters clusters;
@@ -1722,28 +1685,26 @@ TEST(ClusterReportTest, CompoundInvalidResultsRefuseInAStableOrder) {
         {"Cluster members must be unique", Clusters{{2, 2}, {0}, {0}}},
     };
     for (const auto& arm : structural_beats_ownership) {
-        const ClusteringResult result(one_clustered, arm.clusters);
+        const Result result(one_clustered, arm.clusters);
         try {
-            cluster_report(result, storage, ClusterReportOptions());
+            cluster::report(result, storage, ReportOptions());
             FAIL() << "expected std::invalid_argument for " << arm.what;
         } catch (const std::invalid_argument& e) {
-            EXPECT_NE(std::string(e.what()).find(arm.what), std::string::npos)
-                << e.what();
+            EXPECT_NE(std::string(e.what()).find(arm.what), std::string::npos) << e.what();
         }
     }
 
     // The storage-range half of the same boundary. Its type is out_of_range, so
     // it cannot share the loop above.
-    for (const Clusters& clusters :
-         {Clusters{{0}, {0}, {99}}, Clusters{{99}, {0}, {0}}}) {
-        const ClusteringResult result(one_clustered, clusters);
+    for (const Clusters& clusters : {Clusters{{0}, {0}, {99}}, Clusters{{99}, {0}, {0}}}) {
+        const Result result(one_clustered, clusters);
         try {
-            cluster_report(result, storage, ClusterReportOptions());
+            cluster::report(result, storage, ReportOptions());
             FAIL() << "expected std::out_of_range";
         } catch (const std::out_of_range& e) {
-            EXPECT_NE(std::string(e.what())
-                          .find("Cluster member index is outside the storage range"),
-                      std::string::npos)
+            EXPECT_NE(
+                std::string(e.what()).find("Cluster member index is outside the storage range"),
+                std::string::npos)
                 << e.what();
         }
     }
@@ -1751,15 +1712,11 @@ TEST(ClusterReportTest, CompoundInvalidResultsRefuseInAStableOrder) {
     // A member past the label vector beats a duplicate regardless of which
     // cluster holds which. Before the passes were staged these two shapes
     // disagreed with each other.
-    const ClusteringResult bad_index_first(
-        std::vector<ClusterLabel>{0, 0}, Clusters{{0, 3}, {0}});
-    EXPECT_THROW(cluster_report(bad_index_first, storage, ClusterReportOptions()),
-                 std::out_of_range);
+    const Result bad_index_first(std::vector<Label>{0, 0}, Clusters{{0, 3}, {0}});
+    EXPECT_THROW(cluster::report(bad_index_first, storage, ReportOptions()), std::out_of_range);
 
-    const ClusteringResult duplicate_first(
-        std::vector<ClusterLabel>{0, 0}, Clusters{{0}, {0, 3}});
-    EXPECT_THROW(cluster_report(duplicate_first, storage, ClusterReportOptions()),
-                 std::out_of_range);
+    const Result duplicate_first(std::vector<Label>{0, 0}, Clusters{{0}, {0, 3}});
+    EXPECT_THROW(cluster::report(duplicate_first, storage, ReportOptions()), std::out_of_range);
 }
 
 // The other half of the round-3 decision, kept visible. The structural pass
@@ -1767,8 +1724,8 @@ TEST(ClusterReportTest, CompoundInvalidResultsRefuseInAStableOrder) {
 // shared validator stops at the first bad member inside that cluster. So both
 // the order of the clusters and the order of the members within one change
 // which refusal a caller sees, and the intra-cluster pair changes the exception
-// type too. Declined rather than fixed: ordering these from cluster_report
-// would mean duplicating checks that belong in DistanceAccess.h, and no message
+// type too. Declined rather than fixed: ordering these from report
+// would mean duplicating checks that belong in distance_access.h, and no message
 // misleads the caller, who has a malformed cluster list either way. This test
 // exists so the asymmetry is a recorded decision rather than a surprise.
 //
@@ -1781,9 +1738,9 @@ TEST(ClusterReportTest, CompoundInvalidResultsRefuseInAStableOrder) {
 // canonicalisation and changes no answer: the first member to fault has by
 // definition no earlier occurrence, so no member reaches either check both out
 // of range and already seen.
-TEST(ClusterReportTest, StructuralErrorSelectionIsNotCanonicalised) {
-    const DenseStorage storage = MakeTwoClusterStorage();  // four samples
-    const std::vector<ClusterLabel> one_clustered{0, -1, -1, -1};
+TEST(ReportTest, StructuralErrorSelectionIsNotCanonicalised) {
+    const DenseStorage storage = MakeTwoClusterStorage(); // four samples
+    const std::vector<Label> one_clustered{0, -1, -1, -1};
 
     // Same two errors, one per cluster, clusters swapped.
     const struct {
@@ -1794,38 +1751,33 @@ TEST(ClusterReportTest, StructuralErrorSelectionIsNotCanonicalised) {
         {"Cluster must contain at least one member", Clusters{{}, {0, 0}}},
     };
     for (const auto& arm : across_clusters) {
-        const ClusteringResult result(one_clustered, arm.clusters);
+        const Result result(one_clustered, arm.clusters);
         try {
-            cluster_report(result, storage, ClusterReportOptions());
+            cluster::report(result, storage, ReportOptions());
             FAIL() << "expected std::invalid_argument for " << arm.what;
         } catch (const std::invalid_argument& e) {
-            EXPECT_NE(std::string(e.what()).find(arm.what), std::string::npos)
-                << e.what();
+            EXPECT_NE(std::string(e.what()).find(arm.what), std::string::npos) << e.what();
         }
     }
 
     // Same two errors inside ONE cluster, members swapped. This is the pair the
     // across-cluster arms above cannot see: it turns on the validator's own
     // loop order, and it crosses exception types.
-    const ClusteringResult duplicate_before_out_of_range(
-        one_clustered, Clusters{{0, 0, 99}});
+    const Result duplicate_before_out_of_range(one_clustered, Clusters{{0, 0, 99}});
     try {
-        cluster_report(duplicate_before_out_of_range, storage, ClusterReportOptions());
+        cluster::report(duplicate_before_out_of_range, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
-        EXPECT_NE(std::string(e.what()).find("Cluster members must be unique"),
-                  std::string::npos)
+        EXPECT_NE(std::string(e.what()).find("Cluster members must be unique"), std::string::npos)
             << e.what();
     }
 
-    const ClusteringResult out_of_range_before_duplicate(
-        one_clustered, Clusters{{99, 0, 0}});
+    const Result out_of_range_before_duplicate(one_clustered, Clusters{{99, 0, 0}});
     try {
-        cluster_report(out_of_range_before_duplicate, storage, ClusterReportOptions());
+        cluster::report(out_of_range_before_duplicate, storage, ReportOptions());
         FAIL() << "expected std::out_of_range";
     } catch (const std::out_of_range& e) {
-        EXPECT_NE(std::string(e.what())
-                      .find("Cluster member index is outside the storage range"),
+        EXPECT_NE(std::string(e.what()).find("Cluster member index is outside the storage range"),
                   std::string::npos)
             << e.what();
     }
@@ -1834,16 +1786,14 @@ TEST(ClusterReportTest, StructuralErrorSelectionIsNotCanonicalised) {
 // Section 5.5 defines both of these as answerable, so the bijection check must
 // not turn them into refusals. INVARIANT 3: over-refusal is as severe as the
 // wrong number it was meant to prevent.
-TEST(ClusterReportTest, DegenerateShapesAreStillAccepted) {
+TEST(ReportTest, DegenerateShapesAreStillAccepted) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult all_noise(
-        std::vector<ClusterLabel>{-1, -1, -1, -1}, Clusters{});
-    EXPECT_NO_THROW(cluster_report(all_noise, storage, ClusterReportOptions()));
+    const Result all_noise(std::vector<Label>{-1, -1, -1, -1}, Clusters{});
+    EXPECT_NO_THROW(cluster::report(all_noise, storage, ReportOptions()));
 
     const DenseStorage empty_storage(0);
-    const ClusteringResult zero_samples(std::vector<ClusterLabel>{}, Clusters{});
-    EXPECT_NO_THROW(
-        cluster_report(zero_samples, empty_storage, ClusterReportOptions()));
+    const Result zero_samples(std::vector<Label>{}, Clusters{});
+    EXPECT_NO_THROW(cluster::report(zero_samples, empty_storage, ReportOptions()));
 }
 
 // Section 7.1 item 9. A new refusal that rejects the library's own output is a
@@ -1851,41 +1801,41 @@ TEST(ClusterReportTest, DegenerateShapesAreStillAccepted) {
 // defaulted: on six points the default min_samples of 5 and Butina's default
 // threshold of 0.0 both degenerate, and a shape with no clusters would not
 // exercise the check.
-TEST(ClusterReportTest, PreconditionsAcceptEveryShippedAlgorithm) {
+TEST(ReportTest, PreconditionsAcceptEveryShippedAlgorithm) {
     const DenseStorage storage = MakeSixPointStorage();
-    const ClusterReportOptions options;
+    const ReportOptions options;
 
     ButinaOptions butina_options;
     butina_options.distance_threshold = 0.5;
-    const auto butina = butina_cluster(storage, butina_options);
+    const auto butina = cluster::butina(storage, butina_options);
     ASSERT_GE(butina.NumClusters(), 2u);
-    EXPECT_NO_THROW(cluster_report(butina, storage, options));
+    EXPECT_NO_THROW(cluster::report(butina, storage, options));
 
     AgglomerativeOptions agglomerative_options;
     agglomerative_options.n_clusters = 2;
-    const auto agglomerative = agglomerative_cluster(storage, agglomerative_options);
+    const auto agglomerative = cluster::agglomerative(storage, agglomerative_options);
     ASSERT_GE(agglomerative.NumClusters(), 2u);
-    EXPECT_NO_THROW(cluster_report(agglomerative, storage, options));
+    EXPECT_NO_THROW(cluster::report(agglomerative, storage, options));
 
     DBSCANOptions dbscan_options;
     dbscan_options.eps = 0.5;
     dbscan_options.min_samples = 2;
-    const auto dbscan = dbscan_cluster(storage, dbscan_options);
+    const auto dbscan = cluster::dbscan(storage, dbscan_options);
     ASSERT_GE(dbscan.NumClusters(), 2u);
-    EXPECT_NO_THROW(cluster_report(dbscan, storage, options));
+    EXPECT_NO_THROW(cluster::report(dbscan, storage, options));
 
     HDBSCANOptions hdbscan_options;
     hdbscan_options.min_cluster_size = 2;
-    const auto hdbscan = hdbscan_cluster(storage, hdbscan_options);
+    const auto hdbscan = cluster::hdbscan(storage, hdbscan_options);
     ASSERT_GE(hdbscan.NumClusters(), 2u);
-    EXPECT_NO_THROW(cluster_report(hdbscan, storage, options));
+    EXPECT_NO_THROW(cluster::report(hdbscan, storage, options));
 }
 
 // Section 5.2 precondition 2. Previously a NaN reached std::sort through
 // median_distance(intra_pairs), which is undefined behaviour, so this removes a
 // hazard rather than a defined result.
-TEST(ClusterReportTest, NonFiniteDistanceIsRefused) {
-    const ClusteringResult result = MakeResult({0, 0, 0, 1, 1, 1});
+TEST(ReportTest, NonFiniteDistanceIsRefused) {
+    const Result result = MakeResult({0, 0, 0, 1, 1, 1});
 
     // Both cases assert the offending pair, not just "not finite". A refusal
     // that names the wrong pair, or names none, is the failure this precondition
@@ -1894,7 +1844,7 @@ TEST(ClusterReportTest, NonFiniteDistanceIsRefused) {
     DenseStorage nan_storage = MakeSixPointStorage();
     nan_storage.Set(1, 2, std::numeric_limits<double>::quiet_NaN());
     try {
-        cluster_report(result, nan_storage, ClusterReportOptions());
+        cluster::report(result, nan_storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
@@ -1908,7 +1858,7 @@ TEST(ClusterReportTest, NonFiniteDistanceIsRefused) {
     DenseStorage inf_storage = MakeSixPointStorage();
     inf_storage.Set(0, 4, std::numeric_limits<double>::infinity());
     try {
-        cluster_report(result, inf_storage, ClusterReportOptions());
+        cluster::report(result, inf_storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
@@ -1921,12 +1871,12 @@ TEST(ClusterReportTest, NonFiniteDistanceIsRefused) {
 // cross pair, but the coverage scan below reads it, so it is covered too.
 // Cluster {0,1,2} has representative 0 and cluster {3,4} has representative 3,
 // so (5, 0) is one of the four reads that scan makes for sample 5.
-TEST(ClusterReportTest, NonFiniteNoiseToRepresentativeDistanceIsRefused) {
+TEST(ReportTest, NonFiniteNoiseToRepresentativeDistanceIsRefused) {
     DenseStorage storage = MakeSixPointStorage();
     storage.Set(0, 5, std::numeric_limits<double>::quiet_NaN());
-    const ClusteringResult result = MakeResult({0, 0, 0, 1, 1, -1});
+    const Result result = MakeResult({0, 0, 0, 1, 1, -1});
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
@@ -1942,14 +1892,14 @@ TEST(ClusterReportTest, NonFiniteNoiseToRepresentativeDistanceIsRefused) {
 // coverage scan makes when thresholds exist -- but with the threshold list
 // cleared, coverage_at is empty and no reported value reads it. Refusing here
 // would refuse a report every field of which is defined. INVARIANT 3.
-TEST(ClusterReportTest, EmptyCoverageThresholdsDoNotRefuseUnreadDistances) {
+TEST(ReportTest, EmptyCoverageThresholdsDoNotRefuseUnreadDistances) {
     DenseStorage storage = MakeSixPointStorage();
     storage.Set(0, 5, std::numeric_limits<double>::quiet_NaN());
-    const ClusteringResult result = MakeResult({0, 0, 0, 1, 1, -1});
-    ClusterReportOptions options;
+    const Result result = MakeResult({0, 0, 0, 1, 1, -1});
+    ReportOptions options;
     options.coverage_thresholds.clear();
 
-    const ClusterReport report = cluster_report(result, storage, options);
+    const Report report = cluster::report(result, storage, options);
 
     EXPECT_TRUE(report.coverage_at.empty());
     EXPECT_DOUBLE_EQ(report.median_medoid_member_distance, 0.2);
@@ -1963,25 +1913,24 @@ TEST(ClusterReportTest, EmptyCoverageThresholdsDoNotRefuseUnreadDistances) {
 // pairs, the cross pass only clustered-to-clustered, and the coverage scan only
 // sample-to-representative.
 //
-// cluster_representative does read d(1, 5) -- its external-neighbour scan
-// (Representative.cpp:81-92) touches every item outside the candidate's cluster
+// representative does read d(1, 5) -- its external-neighbour scan
+// (representative.cpp) touches every item outside the candidate's cluster
 // through a raw storage.Get -- but the value it produces cannot reach the
 // report: nearest_external_distance and silhouette_like_score are written into
 // RepresentativeMetrics and then read by nothing. representative_score
-// (Representative.cpp:179-198) consults neither for any of the four methods,
-// rank_representatives sorts on score alone, and cluster_representative returns
+// (representative.cpp) consults neither for any of the four methods,
+// rank_representatives sorts on score alone, and representative returns
 // ranked.front().member and discards the metrics. So the report below is fully
 // determined, and refusing it would be over-refusal. INVARIANT 3.
 //
 // median_medoid_member_distance is the assertion because it is the field a
 // changed representative would move: 0.2 for representatives 0 and 3, but 0.25
 // if the NaN pushed cluster {0,1,2} onto member 1.
-TEST(ClusterReportTest, NonFiniteDistanceNoReportedValueReadsIsAccepted) {
+TEST(ReportTest, NonFiniteDistanceNoReportedValueReadsIsAccepted) {
     DenseStorage storage = MakeSixPointStorage();
     storage.Set(1, 5, std::numeric_limits<double>::quiet_NaN());
-    const ClusteringResult result = MakeResult({0, 0, 0, 1, 1, -1});
-    const ClusterReport report =
-        cluster_report(result, storage, ClusterReportOptions());
+    const Result result = MakeResult({0, 0, 0, 1, 1, -1});
+    const Report report = cluster::report(result, storage, ReportOptions());
     EXPECT_EQ(report.num_noise, 1u);
     EXPECT_DOUBLE_EQ(report.median_medoid_member_distance, 0.2);
 }
@@ -1989,51 +1938,46 @@ TEST(ClusterReportTest, NonFiniteDistanceNoReportedValueReadsIsAccepted) {
 // The structural precondition is reported first when a call is wrong for both
 // reasons: a caller fixes the partition before the matrix means anything.
 // INVARIANT 1.
-TEST(ClusterReportTest, PartitionErrorOutranksNonFiniteDistance) {
+TEST(ReportTest, PartitionErrorOutranksNonFiniteDistance) {
     DenseStorage storage = MakeSixPointStorage();
     storage.Set(1, 2, std::numeric_limits<double>::quiet_NaN());
-    const ClusteringResult result(
-        std::vector<ClusterLabel>{0, 0, 0, 1, 1, 1}, Clusters{{0, 1, 2}, {2, 3, 4}});
+    const Result result(std::vector<Label>{0, 0, 0, 1, 1, 1}, Clusters{{0, 1, 2}, {2, 3, 4}});
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
-        EXPECT_NE(std::string(e.what()).find("sample 2"), std::string::npos)
-            << e.what();
-        EXPECT_EQ(std::string(e.what()).find("not finite"), std::string::npos)
-            << e.what();
+        EXPECT_NE(std::string(e.what()).find("sample 2"), std::string::npos) << e.what();
+        EXPECT_EQ(std::string(e.what()).find("not finite"), std::string::npos) << e.what();
     }
 }
 
-// A representative method ClusterReportOptions cannot configure is a
+// A representative method ReportOptions cannot configure is a
 // configuration error, and no repair of the distance matrix rescues it, so it
 // is named ahead of the finiteness refusal. INVARIANT 1, same precedence
 // argument as the partition check above. The clean case pins the
-// HighestNeighborhood refusal `ClusterReport.h` documents for `cluster_report`,
+// HighestNeighborhood refusal `report.h` documents for `report`,
 // which no other test covers.
-TEST(ClusterReportTest, UnsupportedRepresentativeMethodOutranksNonFiniteDistance) {
-    const ClusteringResult result = MakeResult({0, 0, 0, 1, 1, 1});
-    ClusterReportOptions options;
-    options.representative_method = RepresentativeMethod::HighestNeighborhood;
+TEST(ReportTest, UnsupportedRepresentativeMethodOutranksNonFiniteDistance) {
+    const Result result = MakeResult({0, 0, 0, 1, 1, 1});
+    ReportOptions options;
+    options.representative_method = RepresentativeMethod::HIGHEST_NEIGHBORHOOD;
 
     const DenseStorage clean_storage = MakeSixPointStorage();
-    EXPECT_THROW(cluster_report(result, clean_storage, options), std::invalid_argument);
+    EXPECT_THROW(cluster::report(result, clean_storage, options), std::invalid_argument);
 
     DenseStorage nan_storage = MakeSixPointStorage();
     nan_storage.Set(1, 2, std::numeric_limits<double>::quiet_NaN());
     try {
-        cluster_report(result, nan_storage, options);
+        cluster::report(result, nan_storage, options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
-        // Deliberately not "neighbor threshold": Representative.cpp's
+        // Deliberately not "neighbor threshold": representative.cpp's
         // validate_options says that too, and matching on it could not tell the
-        // two refusals apart. cluster_report must name the option the caller
+        // two refusals apart. report must name the option the caller
         // can actually act on.
-        EXPECT_NE(
-            message.find(
-                "cluster_report: representative_method HighestNeighborhood is unsupported"),
-            std::string::npos)
+        EXPECT_NE(message.find("report: representative_method HighestNeighborhood is unsupported"),
+                  std::string::npos)
             << message;
         EXPECT_EQ(message.find("not finite"), std::string::npos) << message;
     }
@@ -2044,23 +1988,21 @@ TEST(ClusterReportTest, UnsupportedRepresentativeMethodOutranksNonFiniteDistance
 // unguarded call returned boundary_violations = 0 -- the same number a
 // perfectly separated clustering reports, with nothing marking it suspect.
 // Passing an explicit NaN must not read as passing nothing. INVARIANT 2.
-TEST(ClusterReportTest, NanBoundaryThresholdIsRefused) {
+TEST(ReportTest, NanBoundaryThresholdIsRefused) {
     const DenseStorage storage = MakeThreeClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
-    ClusterReportOptions options;
+    const Result result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
+    ReportOptions options;
     options.boundary_threshold = std::numeric_limits<double>::quiet_NaN();
 
     try {
-        cluster_report(result, storage, options);
+        cluster::report(result, storage, options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         // The whole message, not the shared "must not be NaN" tail. The
         // coverage refusal below ends in those same words, and a test matching
         // only the tail would stay green if the two throw sites exchanged
         // messages -- each would then name the option the caller did not set.
-        EXPECT_EQ(
-            std::string(e.what()),
-            "cluster_report: boundary_threshold must not be NaN");
+        EXPECT_EQ(std::string(e.what()), "report: boundary_threshold must not be NaN");
     }
 }
 
@@ -2074,24 +2016,18 @@ TEST(ClusterReportTest, NanBoundaryThresholdIsRefused) {
 // to record the offending index and throw after the loop -- naming the last --
 // is indistinguishable from the shipped one. A caller told to fix threshold 4
 // when threshold 2 is also NaN just earns a second refusal on the next call.
-TEST(ClusterReportTest, NanCoverageThresholdIsRefusedByIndex) {
+TEST(ReportTest, NanCoverageThresholdIsRefusedByIndex) {
     const DenseStorage storage = MakeThreeClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
-    ClusterReportOptions options;
-    options.coverage_thresholds = {
-        0.05,
-        0.10,
-        std::numeric_limits<double>::quiet_NaN(),
-        0.15,
-        std::numeric_limits<double>::quiet_NaN()};
+    const Result result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
+    ReportOptions options;
+    options.coverage_thresholds = {0.05, 0.10, std::numeric_limits<double>::quiet_NaN(), 0.15,
+                                   std::numeric_limits<double>::quiet_NaN()};
 
     try {
-        cluster_report(result, storage, options);
+        cluster::report(result, storage, options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
-        EXPECT_EQ(
-            std::string(e.what()),
-            "cluster_report: coverage threshold 2 must not be NaN");
+        EXPECT_EQ(std::string(e.what()), "report: coverage threshold 2 must not be NaN");
     }
 }
 
@@ -2107,20 +2043,20 @@ TEST(ClusterReportTest, NanCoverageThresholdIsRefusedByIndex) {
 // options -- a plausible tidy-up -- puts them after the intra pass, and then
 // detail::checked_distance answers first and the caller is told to fix the
 // matrix instead of the option they can actually act on.
-TEST(ClusterReportTest, NanThresholdOutranksNonFiniteDistance) {
+TEST(ReportTest, NanThresholdOutranksNonFiniteDistance) {
     DenseStorage storage = MakeSixPointStorage();
     // Inside cluster {0,1,2}, so the intra pass reads it and throws.
     storage.Set(1, 2, std::numeric_limits<double>::quiet_NaN());
-    const ClusteringResult result = MakeResult({0, 0, 0, 1, 1, 1});
-    ClusterReportOptions options;
+    const Result result = MakeResult({0, 0, 0, 1, 1, 1});
+    ReportOptions options;
     options.boundary_threshold = std::numeric_limits<double>::quiet_NaN();
 
     try {
-        cluster_report(result, storage, options);
+        cluster::report(result, storage, options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
-        EXPECT_EQ(message, "cluster_report: boundary_threshold must not be NaN");
+        EXPECT_EQ(message, "report: boundary_threshold must not be NaN");
         EXPECT_EQ(message.find("not finite"), std::string::npos) << message;
     }
 }
@@ -2133,34 +2069,33 @@ TEST(ClusterReportTest, NanThresholdOutranksNonFiniteDistance) {
 // The assertion is the count. "Did not throw" would also hold if the threshold
 // stopped being read at all, and the narrow case below is what separates the 26
 // from a cross pass that counts every pair regardless of the option.
-TEST(ClusterReportTest, InfiniteBoundaryThresholdIsAcceptedAndCountsEveryCrossPair) {
+TEST(ReportTest, InfiniteBoundaryThresholdIsAcceptedAndCountsEveryCrossPair) {
     const DenseStorage storage = MakeThreeClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
+    const Result result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
 
-    ClusterReportOptions wide;
+    ReportOptions wide;
     wide.boundary_threshold = std::numeric_limits<double>::infinity();
     // A-B 6 pairs at 0.80, A-C 8 at 0.90, B-C 12 at 0.60. Twenty-six is none of
     // the neighbouring counts on this fixture: nine samples, three clusters,
     // ten intra pairs, thirty-six pairs in total.
-    EXPECT_EQ(cluster_report(result, storage, wide).boundary_violations, 26u);
+    EXPECT_EQ(cluster::report(result, storage, wide).boundary_violations, 26u);
 
-    ClusterReportOptions narrow;
+    ReportOptions narrow;
     narrow.boundary_threshold = 0.60;
-    EXPECT_EQ(cluster_report(result, storage, narrow).boundary_violations, 12u);
+    EXPECT_EQ(cluster::report(result, storage, narrow).boundary_violations, 12u);
 }
 
 // The same guard for the coverage list. Both a threshold far past the largest
 // distance and an infinite one saturate, and the 0.05 entry sharing the list
 // with them does not, so the two 1.0s are the scan answering rather than the
 // scan having stopped reading. INVARIANT 3.
-TEST(ClusterReportTest, LargeAndInfiniteCoverageThresholdsSaturateCoverage) {
+TEST(ReportTest, LargeAndInfiniteCoverageThresholdsSaturateCoverage) {
     const DenseStorage storage = MakeThreeClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
+    const Result result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
 
-    ClusterReportOptions options;
-    options.coverage_thresholds = {
-        0.05, 1.0e6, std::numeric_limits<double>::infinity()};
-    const ClusterReport r = cluster_report(result, storage, options);
+    ReportOptions options;
+    options.coverage_thresholds = {0.05, 1.0e6, std::numeric_limits<double>::infinity()};
+    const Report r = cluster::report(result, storage, options);
 
     // Distances to the nearest representative (0, 2 or 5), in sample order:
     // 0, 0.32, 0, 0.12, 0.24, 0, 0.04, 0.06, 0.08. Four of the nine are within
@@ -2172,28 +2107,25 @@ TEST(ClusterReportTest, LargeAndInfiniteCoverageThresholdsSaturateCoverage) {
 }
 
 // A call wrong in both ways names the fault the caller must fix first. No
-// threshold value rescues a representative_method ClusterReportOptions cannot
+// threshold value rescues a representative_method ReportOptions cannot
 // configure, so the method outranks the malformed threshold. INVARIANT 1, and
 // the only test pinning that the two threshold guards sit behind the method
 // refusal rather than ahead of it.
-TEST(ClusterReportTest, UnsupportedRepresentativeMethodOutranksNanThreshold) {
+TEST(ReportTest, UnsupportedRepresentativeMethodOutranksNanThreshold) {
     const DenseStorage storage = MakeThreeClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
-    ClusterReportOptions options;
-    options.representative_method = RepresentativeMethod::HighestNeighborhood;
+    const Result result = MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2});
+    ReportOptions options;
+    options.representative_method = RepresentativeMethod::HIGHEST_NEIGHBORHOOD;
     options.boundary_threshold = std::numeric_limits<double>::quiet_NaN();
-    options.coverage_thresholds = {
-        0.05, std::numeric_limits<double>::quiet_NaN()};
+    options.coverage_thresholds = {0.05, std::numeric_limits<double>::quiet_NaN()};
 
     try {
-        cluster_report(result, storage, options);
+        cluster::report(result, storage, options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
-        EXPECT_NE(
-            message.find(
-                "cluster_report: representative_method HighestNeighborhood is unsupported"),
-            std::string::npos)
+        EXPECT_NE(message.find("report: representative_method HighestNeighborhood is unsupported"),
+                  std::string::npos)
             << message;
         // Neither threshold refusal may surface here, and "NaN" appears in both
         // of their messages and in neither of the method's.
@@ -2222,18 +2154,18 @@ TEST(ClusterReportTest, UnsupportedRepresentativeMethodOutranksNanThreshold) {
 // median_radius, p95_diameter, the intra-distance and size statistics and
 // coverage_at are all computed there without reading boundary_threshold. The
 // production comment beside the guards records the same concession.
-TEST(ClusterReportTest, EmptyPartitionAcceptsANanThreshold) {
+TEST(ReportTest, EmptyPartitionAcceptsANanThreshold) {
     const DenseStorage storage = MakeTwoClusterStorage();
     // labels_to_clusters returns an empty Clusters as soon as the largest label
     // is negative, so an all-noise label vector is what empties the member list.
     // treat_noise_as_singletons plays no part -- it only picks the denominator
     // for singleton_fraction, which this test does not assert.
-    const ClusteringResult result = MakeResult({-1, -1, -1, -1});
-    ClusterReportOptions options;
+    const Result result = MakeResult({-1, -1, -1, -1});
+    ReportOptions options;
     options.boundary_threshold = std::numeric_limits<double>::quiet_NaN();
     options.coverage_thresholds = {std::numeric_limits<double>::quiet_NaN()};
 
-    const ClusterReport r = cluster_report(result, storage, options);
+    const Report r = cluster::report(result, storage, options);
 
     ASSERT_EQ(r.num_clusters, 0u);
     EXPECT_EQ(r.num_noise, 4u);
@@ -2265,35 +2197,31 @@ TEST(ClusterReportTest, EmptyPartitionAcceptsANanThreshold) {
 // Both halves share one fixture and one cluster count, so they are one test:
 // each is the other's context, and a future reader relaxing either guard needs
 // to see both consequences together.
-TEST(ClusterReportTest, SingleClusterRefusesANanThreshold) {
+TEST(ReportTest, SingleClusterRefusesANanThreshold) {
     const DenseStorage storage = MakeTwoClusterStorage();
-    const ClusteringResult result = MakeResult({0, 0, 0, 0});
+    const Result result = MakeResult({0, 0, 0, 0});
 
-    ClusterReportOptions coverage_nan;
+    ReportOptions coverage_nan;
     coverage_nan.coverage_thresholds = {std::numeric_limits<double>::quiet_NaN()};
     try {
-        cluster_report(result, storage, coverage_nan);
+        cluster::report(result, storage, coverage_nan);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
-        EXPECT_EQ(
-            std::string(e.what()),
-            "cluster_report: coverage threshold 0 must not be NaN");
+        EXPECT_EQ(std::string(e.what()), "report: coverage threshold 0 must not be NaN");
     }
 
-    ClusterReportOptions boundary_nan;
+    ReportOptions boundary_nan;
     boundary_nan.boundary_threshold = std::numeric_limits<double>::quiet_NaN();
     try {
-        cluster_report(result, storage, boundary_nan);
+        cluster::report(result, storage, boundary_nan);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
-        EXPECT_EQ(
-            std::string(e.what()),
-            "cluster_report: boundary_threshold must not be NaN");
+        EXPECT_EQ(std::string(e.what()), "report: boundary_threshold must not be NaN");
     }
 }
 
 // The shape that makes the selector's comparator genuinely inconsistent, rather
-// than merely wrong. cluster_representative sorts each candidate's intra
+// than merely wrong. representative sorts each candidate's intra
 // distances through median_distance and then stable_sorts the candidate scores;
 // a NaN alongside two DISTINCT finite values makes operator< a non-strict-weak
 // ordering, which is undefined behaviour. Four members with unequal finite
@@ -2304,7 +2232,7 @@ TEST(ClusterReportTest, SingleClusterRefusesANanThreshold) {
 // eventual message, and stays green under the hoisted ordering too.
 // RepresentativeSelectionRunsAfterTheFinitenessCheck is the test that pins the
 // order. Both are needed, and neither substitutes for the other.
-TEST(ClusterReportTest, NonFiniteIntraDistanceWithInconsistentComparatorIsRefused) {
+TEST(ReportTest, NonFiniteIntraDistanceWithInconsistentComparatorIsRefused) {
     DenseStorage storage(4);
     storage.Set(0, 1, 0.10);
     storage.Set(0, 2, 0.30);
@@ -2313,16 +2241,13 @@ TEST(ClusterReportTest, NonFiniteIntraDistanceWithInconsistentComparatorIsRefuse
     storage.Set(1, 3, 0.20);
     storage.Set(2, 3, 0.40);
 
-    const ClusteringResult result = MakeResult({0, 0, 0, 0});
+    const Result result = MakeResult({0, 0, 0, 0});
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         const std::string message(e.what());
-        EXPECT_EQ(
-            message,
-            "cluster_report: distance between samples 0 and 3 is not finite")
-            << message;
+        EXPECT_EQ(message, "report: distance between samples 0 and 3 is not finite") << message;
     }
 }
 
@@ -2332,12 +2257,12 @@ namespace {
 // poison is consumed by whichever caller reads that edge first, which is what
 // makes the read order observable without a sanitizer: StorageBackend::Get is
 // virtual and detail::checked_distance reads through it, so the checked loop and
-// cluster_representative's raw reads both arrive here.
+// representative's raw reads both arrive here.
 class FirstReadPoisonedStorage : public DenseStorage {
 public:
-    explicit FirstReadPoisonedStorage(size_t n) : DenseStorage(n) {}
+    explicit FirstReadPoisonedStorage(std::size_t n) : DenseStorage(n) {}
 
-    double Get(size_t i, size_t j) const override {
+    double Get(std::size_t i, std::size_t j) const override {
         const bool poisoned_edge = (i == 0 && j == 1) || (i == 1 && j == 0);
         if (poisoned_edge && !consumed_) {
             consumed_ = true;
@@ -2352,7 +2277,7 @@ private:
     mutable bool consumed_ = false;
 };
 
-}  // namespace
+} // namespace
 
 // The read ORDER is what this pins, not the refusal itself. Both NaN tests above
 // assert only the eventual message, and both stay green if the representative
@@ -2364,20 +2289,18 @@ private:
 // call returns normally. Throw versus return is the discriminator, which is why
 // this needs no sanitizer to observe an ordering whose only other symptom is
 // undefined behaviour.
-TEST(ClusterReportTest, RepresentativeSelectionRunsAfterTheFinitenessCheck) {
+TEST(ReportTest, RepresentativeSelectionRunsAfterTheFinitenessCheck) {
     FirstReadPoisonedStorage storage(3);
     storage.Set(0, 1, 0.10);
     storage.Set(0, 2, 0.30);
     storage.Set(1, 2, 0.50);
 
-    const ClusteringResult result = MakeResult({0, 0, 0});
+    const Result result = MakeResult({0, 0, 0});
     try {
-        cluster_report(result, storage, ClusterReportOptions());
+        cluster::report(result, storage, ReportOptions());
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
-        EXPECT_EQ(
-            std::string(e.what()),
-            "cluster_report: distance between samples 0 and 1 is not finite");
+        EXPECT_EQ(std::string(e.what()), "report: distance between samples 0 and 1 is not finite");
     }
     // Not the discriminator -- the hoisted ordering consumes the poison too.
     // This is here so the test cannot pass vacuously if a later change stops
@@ -2389,9 +2312,8 @@ TEST(ClusterReportTest, RepresentativeSelectionRunsAfterTheFinitenessCheck) {
 // checked against the definition it implements rather than against itself.
 namespace {
 
-detail::PairRankIndices BruteForcePairRank(
-    std::vector<double> within,
-    std::vector<double> between) {
+cluster::detail::PairRankIndices BruteForcePairRank(std::vector<double> within,
+                                                    std::vector<double> between) {
     unsigned long long s_plus = 0;
     unsigned long long s_minus = 0;
     for (const double w : within) {
@@ -2403,11 +2325,9 @@ detail::PairRankIndices BruteForcePairRank(
             }
         }
     }
-    detail::PairRankIndices out{
-        std::numeric_limits<double>::quiet_NaN(),
-        std::numeric_limits<double>::quiet_NaN()};
-    const double denominator =
-        static_cast<double>(s_plus) + static_cast<double>(s_minus);
+    cluster::detail::PairRankIndices out{std::numeric_limits<double>::quiet_NaN(),
+                                         std::numeric_limits<double>::quiet_NaN()};
+    const double denominator = static_cast<double>(s_plus) + static_cast<double>(s_minus);
     if (denominator > 0.0) {
         out.baker_hubert_gamma =
             (static_cast<double>(s_plus) - static_cast<double>(s_minus)) / denominator;
@@ -2417,7 +2337,7 @@ detail::PairRankIndices BruteForcePairRank(
     std::vector<double> all = within;
     all.insert(all.end(), between.begin(), between.end());
     std::sort(all.begin(), all.end());
-    const size_t w_count = within.size();
+    const std::size_t w_count = within.size();
     if (w_count > 0) {
         double s_w = 0.0;
         for (const double d : within) {
@@ -2425,7 +2345,7 @@ detail::PairRankIndices BruteForcePairRank(
         }
         double s_min = 0.0;
         double s_max = 0.0;
-        for (size_t i = 0; i < w_count; ++i) {
+        for (std::size_t i = 0; i < w_count; ++i) {
             s_min += all[i];
             s_max += all[all.size() - 1 - i];
         }
@@ -2436,12 +2356,12 @@ detail::PairRankIndices BruteForcePairRank(
     return out;
 }
 
-}  // namespace
+} // namespace
 
 // Section 7.1 item 14 and the section 5.5 shape rules. The invariant asserted
 // in every case is noise_coverage_at.size() == coverage_at.size() -- not
 // "always coverage_thresholds.size()", which is false for K == 0.
-TEST(ClusterReportTest, NoiseCoverageCurveShapes) {
+TEST(ReportTest, NoiseCoverageCurveShapes) {
     // A dedicated fixture, not MakeSixPointStorage. There every point sits
     // within 0.2 of a representative while the smallest default threshold is
     // 0.25, so both curves would be [1, 1, 1] and the EXPECT_NE below could
@@ -2455,7 +2375,7 @@ TEST(ClusterReportTest, NoiseCoverageCurveShapes) {
     storage.Set(3, 4, 0.2);
     storage.Set(3, 5, 0.45);
     storage.Set(4, 5, 0.5);
-    for (size_t i = 0; i < 3; ++i) {
+    for (std::size_t i = 0; i < 3; ++i) {
         storage.Set(i, 3, 0.8);
         storage.Set(i, 4, 0.8);
         storage.Set(i, 5, 0.9);
@@ -2464,13 +2384,11 @@ TEST(ClusterReportTest, NoiseCoverageCurveShapes) {
     // Clusters plus noise. Representatives are 0 and 3; sample 5 is noise and
     // sits exactly 0.45 from representative 3. The equality at the boundary is
     // exact (same decimal literal, no arithmetic) and pins the <= comparison.
-    const ClusterReport with_noise =
-        cluster_report(MakeResult({0, 0, 0, 1, 1, -1}), storage, ClusterReportOptions());
-    ASSERT_EQ(with_noise.coverage_thresholds,
-              (std::vector<double>{0.25, 0.35, 0.45}));
+    const Report with_noise =
+        cluster::report(MakeResult({0, 0, 0, 1, 1, -1}), storage, ReportOptions());
+    ASSERT_EQ(with_noise.coverage_thresholds, (std::vector<double>{0.25, 0.35, 0.45}));
     EXPECT_EQ(with_noise.noise_coverage_at.size(), with_noise.coverage_at.size());
-    EXPECT_EQ(with_noise.noise_coverage_at.size(),
-              with_noise.coverage_thresholds.size());
+    EXPECT_EQ(with_noise.noise_coverage_at.size(), with_noise.coverage_thresholds.size());
 
     // coverage_at counts all six samples: five are within 0.2 of a
     // representative, and the noise point joins them only at 0.45.
@@ -2488,8 +2406,8 @@ TEST(ClusterReportTest, NoiseCoverageCurveShapes) {
     // pins the denominator (num_noise, not num_samples or clustered_count), the
     // per-threshold reset (no accumulation across thresholds), and the inclusive
     // comparison (<= not <, with sample 5 exactly on the 0.45 boundary).
-    const ClusterReport two_noise =
-        cluster_report(MakeResult({0, 0, -1, 1, 1, -1}), storage, ClusterReportOptions());
+    const Report two_noise =
+        cluster::report(MakeResult({0, 0, -1, 1, 1, -1}), storage, ReportOptions());
     EXPECT_EQ(two_noise.noise_coverage_at.size(), two_noise.coverage_at.size());
     EXPECT_DOUBLE_EQ(two_noise.coverage_at[0], 5.0 / 6.0);
     EXPECT_DOUBLE_EQ(two_noise.coverage_at[1], 5.0 / 6.0);
@@ -2503,8 +2421,8 @@ TEST(ClusterReportTest, NoiseCoverageCurveShapes) {
 
     // No noise: full length, every entry NaN. Not 0.0, which would read as
     // "no noise point is covered" rather than "the question does not apply".
-    const ClusterReport noise_free =
-        cluster_report(MakeResult({0, 0, 0, 1, 1, 1}), storage, ClusterReportOptions());
+    const Report noise_free =
+        cluster::report(MakeResult({0, 0, 0, 1, 1, 1}), storage, ReportOptions());
     EXPECT_EQ(noise_free.noise_coverage_at.size(), noise_free.coverage_at.size());
     ASSERT_EQ(noise_free.noise_coverage_at.size(), 3u);
     for (const double value : noise_free.noise_coverage_at) {
@@ -2513,10 +2431,8 @@ TEST(ClusterReportTest, NoiseCoverageCurveShapes) {
 
     // All noise is the K == 0 case: there is no representative to measure
     // against, so both curves are empty.
-    const ClusterReport all_noise = cluster_report(
-        ClusteringResult(std::vector<ClusterLabel>{-1, -1, -1, -1, -1, -1}, Clusters{}),
-        storage,
-        ClusterReportOptions());
+    const Report all_noise = cluster::report(
+        Result(std::vector<Label>{-1, -1, -1, -1, -1, -1}, Clusters{}), storage, ReportOptions());
     EXPECT_TRUE(all_noise.coverage_at.empty());
     EXPECT_TRUE(all_noise.noise_coverage_at.empty());
     EXPECT_EQ(all_noise.noise_coverage_at.size(), all_noise.coverage_at.size());
@@ -2524,22 +2440,19 @@ TEST(ClusterReportTest, NoiseCoverageCurveShapes) {
     EXPECT_EQ(all_noise.coverage_thresholds.size(), 3u);
 
     const DenseStorage empty_storage(0);
-    const ClusterReport zero_samples = cluster_report(
-        ClusteringResult(std::vector<ClusterLabel>{}, Clusters{}),
-        empty_storage,
-        ClusterReportOptions());
+    const Report zero_samples =
+        cluster::report(Result(std::vector<Label>{}, Clusters{}), empty_storage, ReportOptions());
     EXPECT_TRUE(zero_samples.coverage_at.empty());
     EXPECT_TRUE(zero_samples.noise_coverage_at.empty());
     EXPECT_EQ(zero_samples.noise_coverage_at.size(), zero_samples.coverage_at.size());
 
-    ClusterReportOptions no_thresholds;
+    ReportOptions no_thresholds;
     no_thresholds.coverage_thresholds.clear();
-    const ClusterReport unthresholded =
-        cluster_report(MakeResult({0, 0, 0, 1, 1, -1}), storage, no_thresholds);
+    const Report unthresholded =
+        cluster::report(MakeResult({0, 0, 0, 1, 1, -1}), storage, no_thresholds);
     EXPECT_TRUE(unthresholded.coverage_at.empty());
     EXPECT_TRUE(unthresholded.noise_coverage_at.empty());
-    EXPECT_EQ(unthresholded.noise_coverage_at.size(),
-              unthresholded.coverage_at.size());
+    EXPECT_EQ(unthresholded.noise_coverage_at.size(), unthresholded.coverage_at.size());
 }
 
 // Section 7.1 items 2 and 4. The brute-force reference is the whole point: it
@@ -2550,8 +2463,9 @@ TEST(ClusterReportTest, NoiseCoverageCurveShapes) {
 TEST(InternalIndicesTest, PairRankMatchesBruteForce) {
     const std::vector<double> within{0.2, 0.35, 0.5, 0.1};
     const std::vector<double> between{0.6, 0.15, 0.9, 0.45, 0.7};
-    const detail::PairRankIndices got = detail::pair_rank_indices(within, between);
-    const detail::PairRankIndices want = BruteForcePairRank(within, between);
+    const cluster::detail::PairRankIndices got =
+        cluster::detail::pair_rank_indices(within, between);
+    const cluster::detail::PairRankIndices want = BruteForcePairRank(within, between);
     // Gamma is a ratio of two exactly-represented integer counts, so both
     // routes land on the identical double and exact equality is honest.
     EXPECT_DOUBLE_EQ(got.baker_hubert_gamma, want.baker_hubert_gamma);
@@ -2576,7 +2490,8 @@ TEST(InternalIndicesTest, PairRankMatchesBruteForce) {
 TEST(InternalIndicesTest, PairRankCIndexIsNaNWithoutBetweenPairs) {
     const std::vector<double> within{0.2, 0.35, 0.5, 0.1};
     const std::vector<double> between;
-    const detail::PairRankIndices got = detail::pair_rank_indices(within, between);
+    const cluster::detail::PairRankIndices got =
+        cluster::detail::pair_rank_indices(within, between);
     EXPECT_TRUE(std::isnan(got.c_index));
     // No couples exist either, so Gamma is undefined for the same input.
     EXPECT_TRUE(std::isnan(got.baker_hubert_gamma));
@@ -2590,8 +2505,9 @@ TEST(InternalIndicesTest, PairRankCIndexIsNaNWithoutBetweenPairs) {
 TEST(InternalIndicesTest, PairRankMatchesBruteForceWithTies) {
     const std::vector<double> within{0.3, 0.3, 0.9};
     const std::vector<double> between{0.1, 0.5, 0.5};
-    const detail::PairRankIndices got = detail::pair_rank_indices(within, between);
-    const detail::PairRankIndices want = BruteForcePairRank(within, between);
+    const cluster::detail::PairRankIndices got =
+        cluster::detail::pair_rank_indices(within, between);
+    const cluster::detail::PairRankIndices want = BruteForcePairRank(within, between);
     // Four concordant couples against five discordant.
     EXPECT_DOUBLE_EQ(got.baker_hubert_gamma, -1.0 / 9.0);
     EXPECT_DOUBLE_EQ(got.baker_hubert_gamma, want.baker_hubert_gamma);
@@ -2612,8 +2528,9 @@ TEST(InternalIndicesTest, PairRankMatchesBruteForceWithTies) {
 TEST(InternalIndicesTest, PairRankCIndexExhaustsBetweenInBothWalks) {
     const std::vector<double> within{0.1, 0.2, 0.8, 0.9};
     const std::vector<double> between{0.5};
-    const detail::PairRankIndices got = detail::pair_rank_indices(within, between);
-    const detail::PairRankIndices want = BruteForcePairRank(within, between);
+    const cluster::detail::PairRankIndices got =
+        cluster::detail::pair_rank_indices(within, between);
+    const cluster::detail::PairRankIndices want = BruteForcePairRank(within, between);
     // S_w = 2.0, S_min = 1.6, S_max = 2.4, so the index is one half.
     EXPECT_NEAR(got.c_index, 0.5, 1e-12);
     EXPECT_NEAR(got.c_index, want.c_index, 1e-12);
@@ -2631,7 +2548,8 @@ TEST(InternalIndicesTest, PairRankCIndexSurvivesNearTiedDistances) {
     const double just_below_one = std::nextafter(1.0, 0.0);
     const std::vector<double> within{1.0, 1.0};
     const std::vector<double> between{just_below_one, 1.0, 1.0, 1.0};
-    const detail::PairRankIndices got = detail::pair_rank_indices(within, between);
+    const cluster::detail::PairRankIndices got =
+        cluster::detail::pair_rank_indices(within, between);
     // Every within-distance is at the top of the pooled range, so the index is
     // at its worst-case value, and the gap formulation reaches it exactly.
     EXPECT_DOUBLE_EQ(got.c_index, 1.0);
@@ -2646,7 +2564,8 @@ TEST(InternalIndicesTest, PairRankCIndexSurvivesNearTiedDistances) {
 TEST(InternalIndicesTest, PairRankCIndexIsZeroForPerfectSeparation) {
     const std::vector<double> within{0.1, 0.2};
     const std::vector<double> between{0.8, 0.9};
-    const detail::PairRankIndices got = detail::pair_rank_indices(within, between);
+    const cluster::detail::PairRankIndices got =
+        cluster::detail::pair_rank_indices(within, between);
     EXPECT_FALSE(std::isnan(got.c_index));
     EXPECT_DOUBLE_EQ(got.c_index, 0.0);
 }
@@ -2658,7 +2577,8 @@ TEST(InternalIndicesTest, PairRankCIndexIsZeroForPerfectSeparation) {
 TEST(InternalIndicesTest, PairRankExcludesTiedCouples) {
     const std::vector<double> within{0.5, 0.2};
     const std::vector<double> between{0.5, 0.9, 0.1};
-    const detail::PairRankIndices got = detail::pair_rank_indices(within, between);
+    const cluster::detail::PairRankIndices got =
+        cluster::detail::pair_rank_indices(within, between);
     // Three concordant couples, two discordant, and one tie that scores as
     // neither, giving (3 - 2) / 5. Counting the tie as concordant would make it
     // (4 - 2) / 6 = 1/3 instead.
@@ -2675,7 +2595,8 @@ TEST(InternalIndicesTest, PairRankExcludesTiedCouples) {
 TEST(InternalIndicesTest, PairRankGammaGoesNegative) {
     const std::vector<double> within{0.9, 0.4};
     const std::vector<double> between{0.1, 0.1, 0.5, 0.8};
-    const detail::PairRankIndices got = detail::pair_rank_indices(within, between);
+    const cluster::detail::PairRankIndices got =
+        cluster::detail::pair_rank_indices(within, between);
     // Two concordant couples against six discordant.
     EXPECT_LT(got.baker_hubert_gamma, 0.0);
     EXPECT_DOUBLE_EQ(got.baker_hubert_gamma, -0.5);
@@ -2686,8 +2607,8 @@ TEST(InternalIndicesTest, PairRankGammaGoesNegative) {
 TEST(InternalIndicesTest, PairRankAllTiedIsNaNNotARefusal) {
     const std::vector<double> within{0.5, 0.5};
     const std::vector<double> between{0.5, 0.5, 0.5, 0.5};
-    detail::PairRankIndices got{0.0, 0.0};
-    EXPECT_NO_THROW(got = detail::pair_rank_indices(within, between));
+    cluster::detail::PairRankIndices got{0.0, 0.0};
+    EXPECT_NO_THROW(got = cluster::detail::pair_rank_indices(within, between));
     EXPECT_TRUE(std::isnan(got.baker_hubert_gamma));
     EXPECT_TRUE(std::isnan(got.c_index));
 }
@@ -2696,17 +2617,16 @@ TEST(InternalIndicesTest, PairRankAllTiedIsNaNNotARefusal) {
 // is untestable; the arithmetic that decides it is not, which is why the guard
 // is a named function rather than an inline condition.
 TEST(InternalIndicesTest, AddCouplesRefusesRatherThanWrapping) {
-    constexpr unsigned long long MAXIMUM =
-        std::numeric_limits<unsigned long long>::max();
+    constexpr unsigned long long MAXIMUM = std::numeric_limits<unsigned long long>::max();
 
     unsigned long long counter = MAXIMUM - 5;
-    EXPECT_NO_THROW(detail::add_couples(counter, 5));
+    EXPECT_NO_THROW(cluster::detail::add_couples(counter, 5));
     EXPECT_EQ(counter, MAXIMUM);
 
-    EXPECT_THROW(detail::add_couples(counter, 1), std::length_error);
+    EXPECT_THROW(cluster::detail::add_couples(counter, 1), std::length_error);
     EXPECT_EQ(counter, MAXIMUM);
 
-    EXPECT_NO_THROW(detail::add_couples(counter, 0));
+    EXPECT_NO_THROW(cluster::detail::add_couples(counter, 0));
     EXPECT_EQ(counter, MAXIMUM);
 }
 
@@ -2717,17 +2637,17 @@ TEST(InternalIndicesTest, WelfordMergeMatchesSinglePass) {
     const std::vector<double> left{0.2, 0.2, 0.4};
     const std::vector<double> right{0.8, 0.8, 0.8, 0.8};
 
-    detail::DistanceMoments a;
+    cluster::detail::DistanceMoments a;
     for (const double d : left) {
         a.Add(d);
     }
-    detail::DistanceMoments b;
+    cluster::detail::DistanceMoments b;
     for (const double d : right) {
         b.Add(d);
     }
-    const detail::DistanceMoments merged = detail::merge_moments(a, b);
+    const cluster::detail::DistanceMoments merged = cluster::detail::merge_moments(a, b);
 
-    detail::DistanceMoments single;
+    cluster::detail::DistanceMoments single;
     for (const double d : left) {
         single.Add(d);
     }
@@ -2737,22 +2657,22 @@ TEST(InternalIndicesTest, WelfordMergeMatchesSinglePass) {
 
     EXPECT_EQ(merged.count, single.count);
     EXPECT_NEAR(merged.mean, single.mean, 1e-15);
-    EXPECT_NEAR(detail::population_stddev(merged),
-                detail::population_stddev(single), 1e-15);
+    EXPECT_NEAR(cluster::detail::population_stddev(merged),
+                cluster::detail::population_stddev(single), 1e-15);
     // Both routes are also checked against the values themselves, not only
     // against each other: a self-comparison stays green if the shared
     // implementation is wrong in the same way on both sides.
     EXPECT_DOUBLE_EQ(single.mean, 4.0 / 7.0);
-    EXPECT_NEAR(detail::population_stddev(single), 0.27105237087157541, 1e-12);
+    EXPECT_NEAR(cluster::detail::population_stddev(single), 0.27105237087157541, 1e-12);
 }
 
 TEST(InternalIndicesTest, PopulationStddevIsZeroBelowTwoValues) {
-    const detail::DistanceMoments empty;
-    EXPECT_DOUBLE_EQ(detail::population_stddev(empty), 0.0);
+    const cluster::detail::DistanceMoments empty;
+    EXPECT_DOUBLE_EQ(cluster::detail::population_stddev(empty), 0.0);
 
-    detail::DistanceMoments one;
+    cluster::detail::DistanceMoments one;
     one.Add(0.42);
-    EXPECT_DOUBLE_EQ(detail::population_stddev(one), 0.0);
+    EXPECT_DOUBLE_EQ(cluster::detail::population_stddev(one), 0.0);
 }
 
 // Section 5.3, the reason DistanceMoments is Welford at all. On a
@@ -2763,7 +2683,7 @@ TEST(InternalIndicesTest, PopulationStddevIsZeroBelowTwoValues) {
 // WelfordMergeMatchesSinglePass cannot see that: its fixture is well
 // conditioned enough that both formulations agree to 5.6e-17.
 TEST(InternalIndicesTest, PopulationStddevSurvivesNearConstantValues) {
-    detail::DistanceMoments moments;
+    cluster::detail::DistanceMoments moments;
     for (const double value : {1.0 - 1e-8, 1.0, 1.0, 1.0}) {
         moments.Add(value);
     }
@@ -2773,33 +2693,33 @@ TEST(InternalIndicesTest, PopulationStddevSurvivesNearConstantValues) {
     // above any reassociation or FMA-contraction difference and far below the
     // gap to any wrong answer -- the naive form does not miss by a little here,
     // it returns NaN.
-    EXPECT_NEAR(detail::population_stddev(moments), 4.3301270006183164e-09, 1e-16);
+    EXPECT_NEAR(cluster::detail::population_stddev(moments), 4.3301270006183164e-09, 1e-16);
 }
 
 // Section 5.3. The short-circuits exist because Chan's update divides by the
-// combined count and would produce NaN on an empty operand, and cluster_report
+// combined count and would produce NaN on an empty operand, and report
 // merges per-cluster streams of which some can legitimately be empty. Both
 // orders are checked: returning the wrong operand is the natural way to write
 // this wrong, and it is invisible unless one side is empty.
 TEST(InternalIndicesTest, MergeMomentsPassesThroughEmptyStreams) {
-    detail::DistanceMoments filled;
+    cluster::detail::DistanceMoments filled;
     filled.Add(0.25);
     filled.Add(0.75);
-    const detail::DistanceMoments empty;
+    const cluster::detail::DistanceMoments empty;
 
-    const detail::DistanceMoments left = detail::merge_moments(empty, filled);
+    const cluster::detail::DistanceMoments left = cluster::detail::merge_moments(empty, filled);
     EXPECT_EQ(left.count, 2u);
     EXPECT_DOUBLE_EQ(left.mean, 0.5);
     EXPECT_DOUBLE_EQ(left.m2, 0.125);
 
-    const detail::DistanceMoments right = detail::merge_moments(filled, empty);
+    const cluster::detail::DistanceMoments right = cluster::detail::merge_moments(filled, empty);
     EXPECT_EQ(right.count, 2u);
     EXPECT_DOUBLE_EQ(right.mean, 0.5);
     EXPECT_DOUBLE_EQ(right.m2, 0.125);
 
-    const detail::DistanceMoments neither = detail::merge_moments(empty, empty);
+    const cluster::detail::DistanceMoments neither = cluster::detail::merge_moments(empty, empty);
     EXPECT_EQ(neither.count, 0u);
-    EXPECT_DOUBLE_EQ(detail::population_stddev(neither), 0.0);
+    EXPECT_DOUBLE_EQ(cluster::detail::population_stddev(neither), 0.0);
 }
 
 // Section 5.2. The refusal is the precondition every later index depends on:
@@ -2811,9 +2731,9 @@ TEST(InternalIndicesTest, CheckedDistanceRefusesNonFinite) {
     storage.Set(0, 2, std::numeric_limits<double>::quiet_NaN());
     storage.Set(1, 2, std::numeric_limits<double>::infinity());
 
-    EXPECT_DOUBLE_EQ(detail::checked_distance(storage, 0, 1), 0.25);
-    EXPECT_THROW(detail::checked_distance(storage, 0, 2), std::invalid_argument);
-    EXPECT_THROW(detail::checked_distance(storage, 1, 2), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(cluster::detail::checked_distance(storage, 0, 1), 0.25);
+    EXPECT_THROW(cluster::detail::checked_distance(storage, 0, 2), std::invalid_argument);
+    EXPECT_THROW(cluster::detail::checked_distance(storage, 1, 2), std::invalid_argument);
 }
 
 // Section 7.1 item 10. The records must decompose the scalars, not merely
@@ -2825,13 +2745,12 @@ TEST(InternalIndicesTest, CheckedDistanceRefusesNonFinite) {
 // cluster's total could still pass. At 0.5 the third pair d(1,2) = 0.4 trips
 // as well, giving 2/3/1, all distinct, so summing the wrong cluster's total is
 // caught.
-TEST(ClusterReportTest, RecordsRecomputeTheAggregates) {
+TEST(ReportTest, RecordsRecomputeTheAggregates) {
     const DenseStorage storage = MakeSixPointStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
     options.boundary_threshold = 0.5;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1, 2, -1}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1, 2, -1}), storage, options);
 
     ASSERT_EQ(r.records.size(), r.num_clusters);
     ASSERT_EQ(r.records.size(), 3u);
@@ -2839,9 +2758,9 @@ TEST(ClusterReportTest, RecordsRecomputeTheAggregates) {
 
     std::vector<double> radii;
     std::vector<double> representative_means;
-    size_t record_violations = 0;
-    for (size_t k = 0; k < r.records.size(); ++k) {
-        EXPECT_EQ(r.records[k].label, static_cast<ClusterLabel>(k));
+    std::size_t record_violations = 0;
+    for (std::size_t k = 0; k < r.records.size(); ++k) {
+        EXPECT_EQ(r.records[k].label, static_cast<Label>(k));
         radii.push_back(r.records[k].radius);
         representative_means.push_back(r.records[k].mean_representative_distance);
         record_violations += r.records[k].boundary_violations;
@@ -2849,8 +2768,8 @@ TEST(ClusterReportTest, RecordsRecomputeTheAggregates) {
 
     std::sort(radii.begin(), radii.end());
     std::sort(representative_means.begin(), representative_means.end());
-    EXPECT_DOUBLE_EQ(detail::median_distance(radii), r.median_radius);
-    EXPECT_DOUBLE_EQ(detail::median_distance(representative_means),
+    EXPECT_DOUBLE_EQ(cluster::detail::median_distance(radii), r.median_radius);
+    EXPECT_DOUBLE_EQ(cluster::detail::median_distance(representative_means),
                      r.median_medoid_member_distance);
 
     // Pinned, not just self-consistent: {0,1}-{2,3} contributes d(0,2)=0.2 and
@@ -2872,13 +2791,12 @@ TEST(ClusterReportTest, RecordsRecomputeTheAggregates) {
 // RecordsRecomputeTheAggregates cannot do that: at its 0.5 threshold cluster C
 // is handed 0 and then 1, and discarding a zero changes nothing. Raising the
 // threshold to 0.9 makes every cross pair trip, so C is handed 2 and 2.
-TEST(ClusterReportTest, RecordBoundaryViolationsAccumulateAcrossPartners) {
+TEST(ReportTest, RecordBoundaryViolationsAccumulateAcrossPartners) {
     const DenseStorage storage = MakeSixPointStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
     options.boundary_threshold = 0.9;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1, 2, -1}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1, 2, -1}), storage, options);
 
     ASSERT_EQ(r.records.size(), 3u);
 
@@ -2894,29 +2812,28 @@ TEST(ClusterReportTest, RecordBoundaryViolationsAccumulateAcrossPartners) {
     EXPECT_EQ(r.records[1].boundary_violations, 6u);
     EXPECT_EQ(r.records[2].boundary_violations, 4u);
 
-    size_t record_violations = 0;
-    for (const ClusterRecord& record : r.records) {
+    std::size_t record_violations = 0;
+    for (const Record& record : r.records) {
         record_violations += record.boundary_violations;
     }
     EXPECT_EQ(record_violations, 2u * r.boundary_violations);
 }
 
 // Section 7.1 item 10 also names p95_diameter. percentile() is file-local to
-// ClusterReport.cpp and cannot be called from here, so the expected value is
+// cluster_report.cpp and cannot be called from here, so the expected value is
 // worked out by hand instead -- which means the three diameters must differ.
 // A fixture where they are all equal would pass against first, min, median and
 // max alike and would test nothing about the percentile.
-TEST(ClusterReportTest, RecordDiametersRecomputeP95) {
+TEST(ReportTest, RecordDiametersRecomputeP95) {
     const DenseStorage storage = MakeSixPointStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1, 2, -1}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1, 2, -1}), storage, options);
 
     ASSERT_EQ(r.records.size(), 3u);
-    EXPECT_DOUBLE_EQ(r.records[0].diameter, 0.2);  // d(0,1)
-    EXPECT_DOUBLE_EQ(r.records[1].diameter, 0.8);  // d(2,3), a cross-group pair
-    EXPECT_DOUBLE_EQ(r.records[2].diameter, 0.0);  // singleton
+    EXPECT_DOUBLE_EQ(r.records[0].diameter, 0.2); // d(0,1)
+    EXPECT_DOUBLE_EQ(r.records[1].diameter, 0.8); // d(2,3), a cross-group pair
+    EXPECT_DOUBLE_EQ(r.records[2].diameter, 0.0); // singleton
 
     // Also the only fixture that can catch a per-cluster median sourced from
     // the cumulative pool. intra_pairs accumulates across clusters while
@@ -2925,8 +2842,8 @@ TEST(ClusterReportTest, RecordDiametersRecomputeP95) {
     // record-median assertion in this file reads records[0] or a singleton.
     // Reading B's median is what discriminates: its own single pair is 0.8,
     // while the pool at that point is {0.2, 0.8} and medians to 0.5.
-    EXPECT_DOUBLE_EQ(r.records[0].median_intra_distance, 0.2);  // d(0,1)
-    EXPECT_DOUBLE_EQ(r.records[1].median_intra_distance, 0.8);  // d(2,3)
+    EXPECT_DOUBLE_EQ(r.records[0].median_intra_distance, 0.2); // d(0,1)
+    EXPECT_DOUBLE_EQ(r.records[1].median_intra_distance, 0.8); // d(2,3)
     // The guard is !cluster_distances.empty(), independent of the value's
     // source, so this stays NaN under that mutation -- pinned so a future
     // change that folds guard and source together cannot pass silently.
@@ -2936,8 +2853,8 @@ TEST(ClusterReportTest, RecordDiametersRecomputeP95) {
     // -- keeps every singleton's NaN, so a singleton isnan pin cannot see it.
     // Only a populated cluster whose own mean differs from the global mean can:
     // here the locals are 0.2 and 0.8 while the pool means 0.5.
-    EXPECT_DOUBLE_EQ(r.records[0].mean_intra_distance, 0.2);  // d(0,1)
-    EXPECT_DOUBLE_EQ(r.records[1].mean_intra_distance, 0.8);  // d(2,3)
+    EXPECT_DOUBLE_EQ(r.records[0].mean_intra_distance, 0.2); // d(0,1)
+    EXPECT_DOUBLE_EQ(r.records[1].mean_intra_distance, 0.8); // d(2,3)
     EXPECT_TRUE(std::isnan(r.records[2].mean_intra_distance));
 
     // Sorted diameters [0.0, 0.2, 0.8]; fractional rank 0.95 * 2 = 1.9, so the
@@ -2958,12 +2875,11 @@ TEST(ClusterReportTest, RecordDiametersRecomputeP95) {
 // Pair counts 1, 3 and 6 are what make the subscript observable, and they are
 // pairwise distinct so that no fixed index reads a divisor that happens to be
 // right for more than one cluster.
-TEST(ClusterReportTest, RecordMeanIntraDistanceDividesByItsOwnPairCount) {
+TEST(ReportTest, RecordMeanIntraDistanceDividesByItsOwnPairCount) {
     const DenseStorage storage = MakeThreeClusterStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
-    const ClusterReport r = cluster_report(
-        MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1, 1, 2, 2, 2, 2}), storage, options);
 
     ASSERT_EQ(r.records.size(), 3u);
     // A = {0,1}: one pair, 0.32.
@@ -2980,22 +2896,22 @@ TEST(ClusterReportTest, RecordMeanIntraDistanceDividesByItsOwnPairCount) {
 }
 
 // The record-level half of Task 6's MedoidNamedIndicesIgnoreRepresentativeMethod:
-// ClusterRecord::representative is the CONFIGURED representative, section 3.7,
+// Record::representative is the CONFIGURED representative, section 3.7,
 // while the medoid-named scalars are not. Task 6 could not assert this because
 // the table did not exist yet.
-TEST(ClusterReportTest, RecordRepresentativeFollowsTheConfiguredMethod) {
+TEST(ReportTest, RecordRepresentativeFollowsTheConfiguredMethod) {
     const DenseStorage storage = MakeDivergentRepresentativeStorage();
-    const ClusteringResult result = MakeResult({0, 0, 0, 0, 1, 1, 1, 1});
+    const Result result = MakeResult({0, 0, 0, 0, 1, 1, 1, 1});
 
-    ClusterReportOptions medoid_options;
-    medoid_options.representative_method = RepresentativeMethod::Medoid;
+    ReportOptions medoid_options;
+    medoid_options.representative_method = RepresentativeMethod::MEDOID;
     medoid_options.compute_per_cluster_records = true;
-    ClusterReportOptions minimax_options;
-    minimax_options.representative_method = RepresentativeMethod::Minimax;
+    ReportOptions minimax_options;
+    minimax_options.representative_method = RepresentativeMethod::MINIMAX;
     minimax_options.compute_per_cluster_records = true;
 
-    const ClusterReport by_medoid = cluster_report(result, storage, medoid_options);
-    const ClusterReport by_minimax = cluster_report(result, storage, minimax_options);
+    const Report by_medoid = cluster::report(result, storage, medoid_options);
+    const Report by_minimax = cluster::report(result, storage, minimax_options);
 
     ASSERT_EQ(by_medoid.records.size(), 2u);
     ASSERT_EQ(by_minimax.records.size(), 2u);
@@ -3016,28 +2932,26 @@ TEST(ClusterReportTest, RecordRepresentativeFollowsTheConfiguredMethod) {
     EXPECT_DOUBLE_EQ(by_minimax.records[0].median_intra_distance, 0.5);
 
     // And the medoid-named scalars still did not move with them.
-    EXPECT_DOUBLE_EQ(by_medoid.davies_bouldin_medoid,
-                     by_minimax.davies_bouldin_medoid);
+    EXPECT_DOUBLE_EQ(by_medoid.davies_bouldin_medoid, by_minimax.davies_bouldin_medoid);
 }
 
 // Section 7.1 item 12, against the section 4.4 table.
-TEST(ClusterReportTest, RecordUndefinedCases) {
+TEST(ReportTest, RecordUndefinedCases) {
     const DenseStorage storage = MakeSixPointStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
 
-    const ClusterReport single =
-        cluster_report(MakeResult({0, 0, 0, -1, -1, -1}), storage, options);
+    const Report single = cluster::report(MakeResult({0, 0, 0, -1, -1, -1}), storage, options);
     ASSERT_EQ(single.records.size(), 1u);
     EXPECT_EQ(single.records[0].nearest_cluster, NO_NEAREST_CLUSTER);
     EXPECT_TRUE(std::isnan(single.records[0].nearest_cluster_distance));
     EXPECT_NE(single.records[0].nearest_cluster_distance, 0.0);
     EXPECT_TRUE(std::isnan(single.records[0].silhouette));
 
-    const ClusterReport with_singleton =
-        cluster_report(MakeResult({0, 0, 0, 1, -1, -1}), storage, options);
+    const Report with_singleton =
+        cluster::report(MakeResult({0, 0, 0, 1, -1, -1}), storage, options);
     ASSERT_EQ(with_singleton.records.size(), 2u);
-    const ClusterRecord& lone = with_singleton.records[1];
+    const Record& lone = with_singleton.records[1];
     EXPECT_EQ(lone.size, 1u);
     EXPECT_TRUE(std::isnan(lone.mean_intra_distance));
     EXPECT_TRUE(std::isnan(lone.median_intra_distance));
@@ -3056,7 +2970,7 @@ TEST(ClusterReportTest, RecordUndefinedCases) {
     // isnan() assertion alone passes just as happily when the population path
     // never touched the field. Asserting a real value on a populated record is
     // the half that catches a missing assignment.
-    const ClusterRecord& populated = with_singleton.records[0];
+    const Record& populated = with_singleton.records[0];
     EXPECT_EQ(populated.size, 3u);
     EXPECT_NEAR(populated.mean_intra_distance, 0.8 / 3.0, 1e-12);
     EXPECT_DOUBLE_EQ(populated.median_intra_distance, 0.2);
@@ -3082,12 +2996,11 @@ TEST(ClusterReportTest, RecordUndefinedCases) {
 // to 0.75 -- level with the best of the three real terms and above the other
 // two. At 0.0 it reads 0.5, below all three. A fragmented clustering must not
 // outscore a tight one by virtue of being fragmented.
-TEST(ClusterReportTest, SingletonSilhouetteIsZeroNotOne) {
+TEST(ReportTest, SingletonSilhouetteIsZeroNotOne) {
     const DenseStorage storage = MakeSixPointStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 0, 1, -1, -1}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 0, 1, -1, -1}), storage, options);
 
     ASSERT_EQ(r.records.size(), 2u);
     ASSERT_EQ(r.records[1].size, 1u);
@@ -3110,39 +3023,36 @@ TEST(ClusterReportTest, SingletonSilhouetteIsZeroNotOne) {
 
 // Section 7.1 item 13, the per_cluster_records half. This is what the requested
 // struct exists for: an empty table means two different things.
-TEST(ClusterReportTest, RecordsHonestyProperty) {
+TEST(ReportTest, RecordsHonestyProperty) {
     const DenseStorage storage = MakeSixPointStorage();
 
-    const ClusterReport unrequested =
-        cluster_report(MakeResult({0, 0, 0, 1, 1, 1}), storage, ClusterReportOptions());
+    const Report unrequested =
+        cluster::report(MakeResult({0, 0, 0, 1, 1, 1}), storage, ReportOptions());
     EXPECT_TRUE(unrequested.records.empty());
     EXPECT_FALSE(unrequested.requested.per_cluster_records);
 
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
-    const ClusterReport requested_but_empty = cluster_report(
-        ClusteringResult(std::vector<ClusterLabel>{-1, -1, -1, -1, -1, -1}, Clusters{}),
-        storage,
-        options);
+    const Report requested_but_empty = cluster::report(
+        Result(std::vector<Label>{-1, -1, -1, -1, -1, -1}, Clusters{}), storage, options);
     EXPECT_TRUE(requested_but_empty.records.empty());
     EXPECT_TRUE(requested_but_empty.requested.per_cluster_records);
 
-    ClusterReportOptions pair_rank_options;
+    ReportOptions pair_rank_options;
     pair_rank_options.compute_pair_rank_indices = true;
-    const ClusterReport with_pair_rank =
-        cluster_report(MakeResult({0, 0, 0, 1, 1, 1}), storage, pair_rank_options);
+    const Report with_pair_rank =
+        cluster::report(MakeResult({0, 0, 0, 1, 1, 1}), storage, pair_rank_options);
     EXPECT_TRUE(with_pair_rank.requested.pair_rank_indices);
 }
 
-// The nearest_cluster tiebreak rule ("lowest ordinal", ClusterReport.h:76) and
+// The nearest_cluster tiebreak rule ("lowest ordinal", report.h) and
 // the per-cluster nearest_cluster_distance field (distinct from the global
 // min_inter). MakeSixPointStorage with three clusters A={0,1,2}, B={3,4}, C={5}.
-TEST(ClusterReportTest, RecordNearestClusterTiesAndPerClusterDistance) {
+TEST(ReportTest, RecordNearestClusterTiesAndPerClusterDistance) {
     const DenseStorage storage = MakeSixPointStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 0, 1, 1, 2}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 0, 1, 1, 2}), storage, options);
 
     ASSERT_EQ(r.records.size(), 3u);
 
@@ -3174,12 +3084,11 @@ TEST(ClusterReportTest, RecordNearestClusterTiesAndPerClusterDistance) {
 // the < keeps the last distinct partner and names C at 0.8 as A's nearest
 // cluster. That answer is in range, is not a NaN, and nothing else in the
 // report contradicts it.
-TEST(ClusterReportTest, RecordNearestClusterOnTheASideKeepsTheSmallestNotTheLast) {
+TEST(ReportTest, RecordNearestClusterOnTheASideKeepsTheSmallestNotTheLast) {
     const DenseStorage storage = MakeSixPointStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1, 2, -1}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1, 2, -1}), storage, options);
 
     ASSERT_EQ(r.records.size(), 3u);
 
@@ -3198,31 +3107,29 @@ TEST(ClusterReportTest, RecordNearestClusterOnTheASideKeepsTheSmallestNotTheLast
 
 // The section 7.1 item 1 fixture again: a perfect clustering has C-index 0 and
 // Gamma 1, both exactly.
-TEST(ClusterReportTest, PairRankIndicesOnTheHandComputedFixture) {
+TEST(ReportTest, PairRankIndicesOnTheHandComputedFixture) {
     const DenseStorage storage = MakeSixPointStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_pair_rank_indices = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 0, 1, 1, 1}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 0, 1, 1, 1}), storage, options);
     EXPECT_TRUE(r.requested.pair_rank_indices);
     EXPECT_NEAR(r.c_index, 0.0, 1e-12);
     EXPECT_NEAR(r.baker_hubert_gamma, 1.0, 1e-12);
 }
 
 // Section 7.1 item 13, the pair_rank half.
-TEST(ClusterReportTest, PairRankHonestyProperty) {
+TEST(ReportTest, PairRankHonestyProperty) {
     const DenseStorage storage = MakeSixPointStorage();
 
-    const ClusterReport unrequested =
-        cluster_report(MakeResult({0, 0, 0, 1, 1, 1}), storage, ClusterReportOptions());
+    const Report unrequested =
+        cluster::report(MakeResult({0, 0, 0, 1, 1, 1}), storage, ReportOptions());
     EXPECT_TRUE(std::isnan(unrequested.c_index));
     EXPECT_TRUE(std::isnan(unrequested.baker_hubert_gamma));
     EXPECT_FALSE(unrequested.requested.pair_rank_indices);
 
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_pair_rank_indices = true;
-    const ClusterReport single =
-        cluster_report(MakeResult({0, 0, 0, -1, -1, -1}), storage, options);
+    const Report single = cluster::report(MakeResult({0, 0, 0, -1, -1, -1}), storage, options);
     EXPECT_TRUE(std::isnan(single.c_index));
     EXPECT_TRUE(std::isnan(single.baker_hubert_gamma));
     EXPECT_TRUE(single.requested.pair_rank_indices);
@@ -3233,24 +3140,24 @@ TEST(ClusterReportTest, PairRankHonestyProperty) {
 // on P_w * P_b would have refused this shape at scale, but this fixture cannot
 // discriminate between the two guards -- at any size a test can reach,
 // P_w * P_b sits many orders of magnitude below 2^64.
-TEST(ClusterReportTest, TieHeavyClusteringIsAnsweredNotRefused) {
+TEST(ReportTest, TieHeavyClusteringIsAnsweredNotRefused) {
     DenseStorage storage(4);
-    for (size_t i = 0; i < 4; ++i) {
-        for (size_t j = i + 1; j < 4; ++j) {
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = i + 1; j < 4; ++j) {
             storage.Set(i, j, 0.5);
         }
     }
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_pair_rank_indices = true;
-    ClusterReport r;
-    EXPECT_NO_THROW(r = cluster_report(MakeResult({0, 0, 1, 1}), storage, options));
+    Report r;
+    EXPECT_NO_THROW(r = cluster::report(MakeResult({0, 0, 1, 1}), storage, options));
     EXPECT_TRUE(std::isnan(r.baker_hubert_gamma));
     // All ties also put S_max == S_min, so the C-index is the same 0/0.
     EXPECT_TRUE(std::isnan(r.c_index));
 }
 
 // Section 7.1 item 16 at the report level.
-TEST(ClusterReportTest, ReportGammaGoesNegativeOnABadClustering) {
+TEST(ReportTest, ReportGammaGoesNegativeOnABadClustering) {
     DenseStorage storage(4);
     storage.Set(0, 1, 0.9);
     storage.Set(2, 3, 0.9);
@@ -3258,9 +3165,9 @@ TEST(ClusterReportTest, ReportGammaGoesNegativeOnABadClustering) {
     storage.Set(0, 3, 0.1);
     storage.Set(1, 2, 0.1);
     storage.Set(1, 3, 0.1);
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_pair_rank_indices = true;
-    const ClusterReport r = cluster_report(MakeResult({0, 0, 1, 1}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1}), storage, options);
     EXPECT_NEAR(r.baker_hubert_gamma, -1.0, 1e-12);
 }
 
@@ -3272,7 +3179,7 @@ TEST(ClusterReportTest, ReportGammaGoesNegativeOnABadClustering) {
 // returned. This clustering is deliberately a poor one: both within-distances
 // sit inside the between-range, which is what lifts the index off its
 // endpoint.
-TEST(ClusterReportTest, ReportCIndexIsPinnedStrictlyInsideItsRange) {
+TEST(ReportTest, ReportCIndexIsPinnedStrictlyInsideItsRange) {
     DenseStorage storage(4);
     storage.Set(0, 1, 0.4);
     storage.Set(2, 3, 0.6);
@@ -3281,10 +3188,9 @@ TEST(ClusterReportTest, ReportCIndexIsPinnedStrictlyInsideItsRange) {
     storage.Set(1, 2, 0.8);
     storage.Set(1, 3, 0.9);
 
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_pair_rank_indices = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1}), storage, options);
 
     // Pooled ascending: 0.1 0.2 0.4 0.6 0.8 0.9. The two within-pairs total
     // S_w = 1.0, the two smallest pooled pairs S_min = 0.3, the two largest
@@ -3305,7 +3211,7 @@ TEST(ClusterReportTest, ReportCIndexIsPinnedStrictlyInsideItsRange) {
 // observable. The C-index here is also deliberately count-sensitive: the
 // between-set is asymmetric, so duplicating every between-pair moves S_min and
 // S_max and changes the answer, which a symmetric fixture does not.
-TEST(ClusterReportTest, ReportPairRankPinsInteriorGammaAndPairCounts) {
+TEST(ReportTest, ReportPairRankPinsInteriorGammaAndPairCounts) {
     DenseStorage storage(4);
     storage.Set(0, 1, 0.3);
     storage.Set(2, 3, 0.4);
@@ -3314,10 +3220,9 @@ TEST(ClusterReportTest, ReportPairRankPinsInteriorGammaAndPairCounts) {
     storage.Set(1, 2, 0.6);
     storage.Set(1, 3, 0.7);
 
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_pair_rank_indices = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1}), storage, options);
 
     // Within {0.3, 0.4}, between {0.1, 0.5, 0.6, 0.7}. Pooled ascending:
     // 0.1 0.3 0.4 0.5 0.6 0.7. S_w = 0.7, the two smallest pooled sum to
@@ -3338,7 +3243,7 @@ TEST(ClusterReportTest, ReportPairRankPinsInteriorGammaAndPairCounts) {
 // between-distances would leave the whole suite green. Both expected values
 // move under such a rule, which is what makes this fixture discriminating
 // rather than merely present.
-TEST(ClusterReportTest, ReportPairRankCountsSingletonClusterPairs) {
+TEST(ReportTest, ReportPairRankCountsSingletonClusterPairs) {
     DenseStorage storage(5);
     storage.Set(0, 1, 0.3);
     storage.Set(0, 2, 0.5);
@@ -3351,10 +3256,9 @@ TEST(ClusterReportTest, ReportPairRankCountsSingletonClusterPairs) {
     storage.Set(2, 4, 0.9);
     storage.Set(3, 4, 1.0);
 
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_pair_rank_indices = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1, 2}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1, 2}), storage, options);
 
     // Clusters {0,1}, {2,3} and the singleton {4}. Within {0.3, 0.4}; the
     // eight between-distances are every remaining pair. Pooled ascending:
@@ -3374,7 +3278,7 @@ TEST(ClusterReportTest, ReportPairRankCountsSingletonClusterPairs) {
 // other pair-rank assertion, and still violate the section 5.4 partition. A
 // {2,1,1} shape is the smallest clustering that contains such a pair, and both
 // metrics here move when it goes missing.
-TEST(ClusterReportTest, ReportPairRankCountsPairsBetweenTwoSingletons) {
+TEST(ReportTest, ReportPairRankCountsPairsBetweenTwoSingletons) {
     DenseStorage storage(4);
     storage.Set(0, 1, 0.4);
     storage.Set(0, 2, 0.1);
@@ -3383,10 +3287,9 @@ TEST(ClusterReportTest, ReportPairRankCountsPairsBetweenTwoSingletons) {
     storage.Set(1, 3, 0.7);
     storage.Set(2, 3, 0.9);
 
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_pair_rank_indices = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 2}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 2}), storage, options);
 
     // Clusters {0,1}, {2} and {3}. One within-distance, 0.4; five between,
     // {0.1, 0.5, 0.6, 0.7, 0.9}, of which 0.9 is the pair joining the two
@@ -3410,7 +3313,7 @@ TEST(ClusterReportTest, ReportPairRankCountsPairsBetweenTwoSingletons) {
 // rule comparing the two sides' sizes would be satisfied everywhere in the
 // suite and would still drop cross pairs here. The expected values are the
 // ones the fixture above asserts, because it is the same partition.
-TEST(ClusterReportTest, ReportPairRankIsUnchangedByClusterRelabelling) {
+TEST(ReportTest, ReportPairRankIsUnchangedByClusterRelabelling) {
     DenseStorage storage(4);
     storage.Set(0, 1, 0.4);
     storage.Set(0, 2, 0.1);
@@ -3419,11 +3322,10 @@ TEST(ClusterReportTest, ReportPairRankIsUnchangedByClusterRelabelling) {
     storage.Set(1, 3, 0.7);
     storage.Set(2, 3, 0.9);
 
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_pair_rank_indices = true;
     // Clusters {2}, {3} and {0,1} in that order: sizes 1, 1, 2.
-    const ClusterReport r =
-        cluster_report(MakeResult({2, 2, 0, 1}), storage, options);
+    const Report r = cluster::report(MakeResult({2, 2, 0, 1}), storage, options);
 
     // The partition is unchanged, so the within-distance is still 0.4 and the
     // five between-distances are still {0.1, 0.5, 0.6, 0.7, 0.9}. Pooled
@@ -3457,16 +3359,16 @@ DenseStorage MakeAsymmetricCrossBlockStorage() {
     storage.Set(0, 1, 0.1);
     storage.Set(2, 3, 0.1);
     storage.Set(4, 5, 0.1);
-    for (size_t i = 0; i < 2; ++i) {
-        for (size_t j = 2; j < 4; ++j) {
+    for (std::size_t i = 0; i < 2; ++i) {
+        for (std::size_t j = 2; j < 4; ++j) {
             storage.Set(i, j, 0.9);
         }
-        for (size_t j = 4; j < 6; ++j) {
+        for (std::size_t j = 4; j < 6; ++j) {
             storage.Set(i, j, 0.4);
         }
     }
-    for (size_t i = 2; i < 4; ++i) {
-        for (size_t j = 4; j < 6; ++j) {
+    for (std::size_t i = 2; i < 4; ++i) {
+        for (std::size_t j = 4; j < 6; ++j) {
             storage.Set(i, j, 0.9);
         }
     }
@@ -3482,30 +3384,29 @@ DenseStorage MakeTiedThirdClusterStorage() {
     storage.Set(0, 1, 0.1);
     storage.Set(2, 3, 0.1);
     storage.Set(4, 5, 0.1);
-    for (size_t i = 0; i < 2; ++i) {
-        for (size_t j = 2; j < 4; ++j) {
+    for (std::size_t i = 0; i < 2; ++i) {
+        for (std::size_t j = 2; j < 4; ++j) {
             storage.Set(i, j, 0.9);
         }
-        for (size_t j = 4; j < 6; ++j) {
+        for (std::size_t j = 4; j < 6; ++j) {
             storage.Set(i, j, 0.5);
         }
     }
-    for (size_t i = 2; i < 4; ++i) {
-        for (size_t j = 4; j < 6; ++j) {
+    for (std::size_t i = 2; i < 4; ++i) {
+        for (std::size_t j = 4; j < 6; ++j) {
             storage.Set(i, j, 0.5);
         }
     }
     return storage;
 }
 
-}  // namespace
+} // namespace
 
-TEST(ClusterReportTest, SilhouetteBTermKeepsTheNearestClusterOnTheBSide) {
+TEST(ReportTest, SilhouetteBTermKeepsTheNearestClusterOnTheBSide) {
     const DenseStorage storage = MakeAsymmetricCrossBlockStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1, 2, 2}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1, 2, 2}), storage, options);
 
     ASSERT_EQ(r.records.size(), 3u);
 
@@ -3520,15 +3421,12 @@ TEST(ClusterReportTest, SilhouetteBTermKeepsTheNearestClusterOnTheBSide) {
 
     // The scalar averages the same six terms, so it moves as well: 0.7963
     // against 0.8426.
-    EXPECT_NEAR(r.silhouette,
-                (4.0 * ((0.4 - 0.1) / 0.4) + 2.0 * ((0.9 - 0.1) / 0.9)) / 6.0,
-                1e-12);
+    EXPECT_NEAR(r.silhouette, (4.0 * ((0.4 - 0.1) / 0.4) + 2.0 * ((0.9 - 0.1) / 0.9)) / 6.0, 1e-12);
 }
 
-TEST(ClusterReportTest, DunnNumeratorIsTheGlobalMinimumSeparation) {
+TEST(ReportTest, DunnNumeratorIsTheGlobalMinimumSeparation) {
     const DenseStorage storage = MakeAsymmetricCrossBlockStorage();
-    const ClusterReport r = cluster_report(
-        MakeResult({0, 0, 1, 1, 2, 2}), storage, ClusterReportOptions());
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1, 2, 2}), storage, ReportOptions());
 
     // The cross loop visits the pairs (C0,C1), (C0,C2) and (C1,C2), separating
     // at 0.9, 0.4 and 0.9, and every diameter is 0.1. Assigning each pair's
@@ -3537,17 +3435,16 @@ TEST(ClusterReportTest, DunnNumeratorIsTheGlobalMinimumSeparation) {
     EXPECT_NEAR(r.dunn_index, 0.4 / 0.1, 1e-12);
 }
 
-TEST(ClusterReportTest, RecordNearestClusterTieOnTheBSideKeepsTheLowestOrdinal) {
+TEST(ReportTest, RecordNearestClusterTieOnTheBSideKeepsTheLowestOrdinal) {
     const DenseStorage storage = MakeTiedThirdClusterStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1, 2, 2}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1, 2, 2}), storage, options);
 
     ASSERT_EQ(r.records.size(), 3u);
 
     // C2's two candidates are both at 0.5 and are compared on the b-side, in
-    // the order C0 then C1. ClusterReport.h documents the lowest ordinal as the
+    // the order C0 then C1. report.h documents the lowest ordinal as the
     // winner, so a <= there -- which the a-side tie test cannot see -- names
     // C1 instead.
     EXPECT_EQ(r.records[2].nearest_cluster, 0);
@@ -3567,12 +3464,11 @@ TEST(ClusterReportTest, RecordNearestClusterTieOnTheBSideKeepsTheLowestOrdinal) 
 // SilhouetteBTermKeepsTheNearestClusterOnTheBSide uses this same fixture but
 // reads best_other_mean, a different accumulator, so it leaves these two
 // fields unpinned.
-TEST(ClusterReportTest, RecordNearestClusterOnTheBSideKeepsTheSmallestNotTheLast) {
+TEST(ReportTest, RecordNearestClusterOnTheBSideKeepsTheSmallestNotTheLast) {
     const DenseStorage storage = MakeAsymmetricCrossBlockStorage();
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 1, 1, 2, 2}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1, 2, 2}), storage, options);
 
     ASSERT_EQ(r.records.size(), 3u);
 
@@ -3591,7 +3487,7 @@ TEST(ClusterReportTest, RecordNearestClusterOnTheBSideKeepsTheSmallestNotTheLast
     EXPECT_DOUBLE_EQ(r.records[1].nearest_cluster_distance, 0.9);
 }
 
-TEST(ClusterReportTest, SilhouetteDenominatorIsTheLargerOfTheTwoTerms) {
+TEST(ReportTest, SilhouetteDenominatorIsTheLargerOfTheTwoTerms) {
     // Inverted separation: the within-distance 0.75 exceeds every cross
     // distance at 0.25, so a > b and the silhouette is negative. Every other
     // silhouette fixture in this file separates cleanly, and there a < b makes
@@ -3604,8 +3500,7 @@ TEST(ClusterReportTest, SilhouetteDenominatorIsTheLargerOfTheTwoTerms) {
     storage.Set(1, 2, 0.25);
     storage.Set(1, 3, 0.25);
 
-    const ClusterReport r = cluster_report(
-        MakeResult({0, 0, 1, 1}), storage, ClusterReportOptions());
+    const Report r = cluster::report(MakeResult({0, 0, 1, 1}), storage, ReportOptions());
 
     // Pinning the exact negative value pins the sign convention with it.
     // Dividing by the b term alone gives -2.0.
@@ -3617,7 +3512,7 @@ TEST(ClusterReportTest, SilhouetteDenominatorIsTheLargerOfTheTwoTerms) {
     EXPECT_LE(r.silhouette, 1.0);
 }
 
-TEST(ClusterReportTest, RecordRadiusIsTheFarthestMemberNotTheLastOne) {
+TEST(ReportTest, RecordRadiusIsTheFarthestMemberNotTheLastOne) {
     // C0 = {0,1,2} elects sample 0: the member means are 0.25, 0.4 and 0.25,
     // and the earliest-member rule breaks the tie. Its farthest member is 1 at
     // 0.4, while the last member the fill walks is 2 at 0.1. The file's other
@@ -3628,16 +3523,15 @@ TEST(ClusterReportTest, RecordRadiusIsTheFarthestMemberNotTheLastOne) {
     storage.Set(0, 2, 0.1);
     storage.Set(1, 2, 0.4);
     storage.Set(3, 4, 0.2);
-    for (size_t i = 0; i < 3; ++i) {
-        for (size_t j = 3; j < 5; ++j) {
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 3; j < 5; ++j) {
             storage.Set(i, j, 0.9);
         }
     }
 
-    ClusterReportOptions options;
+    ReportOptions options;
     options.compute_per_cluster_records = true;
-    const ClusterReport r =
-        cluster_report(MakeResult({0, 0, 0, 1, 1}), storage, options);
+    const Report r = cluster::report(MakeResult({0, 0, 0, 1, 1}), storage, options);
 
     ASSERT_EQ(r.records.size(), 2u);
     EXPECT_EQ(r.records[0].representative, 0u);
@@ -3649,7 +3543,7 @@ TEST(ClusterReportTest, RecordRadiusIsTheFarthestMemberNotTheLastOne) {
     EXPECT_DOUBLE_EQ(r.median_radius, 0.3);
 }
 
-TEST(ClusterReportTest, GlobalMedoidCountsWithinClusterDistancesToo) {
+TEST(ReportTest, GlobalMedoidCountsWithinClusterDistancesToo) {
     // Five samples, A = {0,1,2} and B = {3,4}. Sample 0 sits far from its own
     // mates at 0.9 and close to B at 0.2, which is what makes "least total
     // distance to all clustered points" and "least total distance to points in
@@ -3669,8 +3563,7 @@ TEST(ClusterReportTest, GlobalMedoidCountsWithinClusterDistancesToo) {
     storage.Set(2, 3, 0.6);
     storage.Set(2, 4, 0.6);
 
-    const ClusterReport r = cluster_report(
-        MakeResult({0, 0, 0, 1, 1}), storage, ClusterReportOptions());
+    const Report r = cluster::report(MakeResult({0, 0, 0, 1, 1}), storage, ReportOptions());
 
     // Totals over the other four clustered points are 2.2, 2.2, 2.2, 1.5, 1.5,
     // so M = 3. Counting only cross-cluster distances they are 0.4, 1.2, 1.2,

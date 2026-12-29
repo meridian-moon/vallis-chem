@@ -9,29 +9,29 @@
 #include <string>
 #include <vector>
 
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterTypes.h"
-#include "oecluster/clustering/PartitionAgreement.h"
-#include "oecluster/clustering/SARCoherence.h"
-#include "../../src/clustering/ActivityMetrics.h"
-#include "../../src/clustering/ContingencyTable.h"
+#include "cluster/activity_metrics.h"
+#include "cluster/contingency_table.h"
+#include "vallis/chem/cluster/partition_agreement.h"
+#include "vallis/chem/cluster/sar_coherence.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/storage.h"
 
 namespace {
 
-using OECluster::ActivityLandscape;
-using OECluster::ActivityLandscapeOptions;
-using OECluster::ClusterLabel;
-using OECluster::Modelability;
-using OECluster::ModelabilityOptions;
-using OECluster::NoiseHandling;
-using OECluster::SARCoherence;
-using OECluster::SARCoherenceOptions;
+using vallis::chem::cluster::ActivityLandscape;
+using vallis::chem::cluster::ActivityLandscapeOptions;
+using vallis::chem::cluster::Label;
+using vallis::chem::cluster::Modelability;
+using vallis::chem::cluster::ModelabilityOptions;
+using vallis::chem::cluster::NoiseHandling;
+using vallis::chem::cluster::SARCoherence;
+using vallis::chem::cluster::SARCoherenceOptions;
 
 constexpr double NOT_A_NUMBER = std::numeric_limits<double>::quiet_NaN();
 
 /// Fills the upper triangle in condensed (i, j) order. The list must hold
 /// exactly n * (n - 1) / 2 entries.
-void FillStorage(OECluster::DenseStorage& storage,
+void FillStorage(vallis::chem::distance::DenseStorage& storage,
                  const std::vector<double>& condensed) {
     const std::size_t n = storage.NumSamples();
     std::size_t k = 0;
@@ -43,26 +43,25 @@ void FillStorage(OECluster::DenseStorage& storage,
     }
 }
 
-OECluster::ClusteringResult MakeResult(std::vector<ClusterLabel> labels) {
-    OECluster::Clusters members = OECluster::labels_to_clusters(labels);
-    return OECluster::ClusteringResult(std::move(labels), std::move(members));
+vallis::chem::cluster::Result MakeResult(std::vector<Label> labels) {
+    vallis::chem::cluster::Clusters members = vallis::chem::cluster::labels_to_clusters(labels);
+    return vallis::chem::cluster::Result(std::move(labels), std::move(members));
 }
 
-SARCoherence Coherence(const std::vector<ClusterLabel>& labels,
-                       const std::vector<double>& activity,
-                       NoiseHandling noise = NoiseHandling::Excluded) {
+SARCoherence Coherence(const std::vector<Label>& labels, const std::vector<double>& activity,
+                       NoiseHandling noise = NoiseHandling::EXCLUDED) {
     SARCoherenceOptions options;
     options.noise_handling = noise;
-    return OECluster::sar_coherence(labels, activity, options);
+    return vallis::chem::cluster::sar_coherence(labels, activity, options);
 }
 
-}  // namespace
+} // namespace
 
 TEST(ActivityMetricsTest, MarkMissingActivityLeavesOtherBitsAsFound) {
     const std::vector<double> activity = {1.0, NOT_A_NUMBER, 3.0};
     std::vector<bool> drop = {true, false, false};
 
-    OECluster::detail::mark_missing_activity(activity, "caller", drop);
+    vallis::chem::cluster::detail::mark_missing_activity(activity, "caller", drop);
 
     EXPECT_TRUE(drop[0]);
     EXPECT_TRUE(drop[1]);
@@ -70,12 +69,11 @@ TEST(ActivityMetricsTest, MarkMissingActivityLeavesOtherBitsAsFound) {
 }
 
 TEST(ActivityMetricsTest, MarkMissingActivityRejectsAnInfiniteValue) {
-    const std::vector<double> activity = {1.0,
-                                          std::numeric_limits<double>::infinity()};
+    const std::vector<double> activity = {1.0, std::numeric_limits<double>::infinity()};
     std::vector<bool> drop(activity.size(), false);
 
     try {
-        OECluster::detail::mark_missing_activity(activity, "sar_coherence", drop);
+        vallis::chem::cluster::detail::mark_missing_activity(activity, "sar_coherence", drop);
         FAIL() << "expected an infinite activity to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -90,12 +88,12 @@ TEST(ActivityMetricsTest, GatherScoredReadsAFinalisedMask) {
     const std::vector<double> activity = {1.0, 2.0, 3.0, 4.0};
     const std::vector<bool> drop = {false, true, false, true};
 
-    const OECluster::detail::ScoredActivity scored =
-        OECluster::detail::gather_scored(activity, drop);
+    const vallis::chem::cluster::detail::ScoredActivity scored =
+        vallis::chem::cluster::detail::gather_scored(activity, drop);
 
     EXPECT_EQ(scored.indices, (std::vector<std::size_t>{0, 2}));
     EXPECT_EQ(scored.values, (std::vector<double>{1.0, 3.0}));
-    EXPECT_EQ(OECluster::detail::gather_indices(drop),
+    EXPECT_EQ(vallis::chem::cluster::detail::gather_indices(drop),
               (std::vector<std::size_t>{0, 2}));
 }
 
@@ -104,18 +102,18 @@ TEST(ActivityMetricsTest, GatherScoredReadsAFinalisedMask) {
 // value vector and an id vector of different lengths, which is the failure
 // this fixture pins.
 TEST(ActivityMetricsTest, ExclusionAndMissingnessShareOneMask) {
-    const std::vector<ClusterLabel> labels = {-1, 0, 0, -1, 1};
+    const std::vector<Label> labels = {-1, 0, 0, -1, 1};
     const std::vector<double> activity = {1.0, 2.0, NOT_A_NUMBER, 5.0, 4.0};
 
     std::vector<bool> drop(activity.size(), false);
-    OECluster::detail::mark_excluded(labels, NoiseHandling::Excluded, drop);
-    OECluster::detail::mark_missing_activity(activity, "sar_coherence", drop);
+    vallis::chem::cluster::detail::mark_excluded(labels, NoiseHandling::EXCLUDED, drop);
+    vallis::chem::cluster::detail::mark_missing_activity(activity, "sar_coherence", drop);
 
     std::uint32_t num_ids = 0;
-    const std::vector<std::uint32_t> ids = OECluster::detail::intern_side(
-        labels, NoiseHandling::Excluded, drop, num_ids);
-    const OECluster::detail::ScoredActivity scored =
-        OECluster::detail::gather_scored(activity, drop);
+    const std::vector<std::uint32_t> ids =
+        vallis::chem::cluster::detail::intern_side(labels, NoiseHandling::EXCLUDED, drop, num_ids);
+    const vallis::chem::cluster::detail::ScoredActivity scored =
+        vallis::chem::cluster::detail::gather_scored(activity, drop);
 
     ASSERT_EQ(scored.values.size(), ids.size());
     ASSERT_EQ(scored.indices.size(), ids.size());
@@ -129,15 +127,14 @@ TEST(ActivityMetricsTest, ExclusionAndMissingnessShareOneMask) {
     // which is the property whose absence makes every group assignment wrong.
     for (std::size_t p = 0; p < ids.size(); ++p) {
         for (std::size_t q = 0; q < ids.size(); ++q) {
-            EXPECT_EQ(ids[p] == ids[q],
-                      labels[scored.indices[p]] == labels[scored.indices[q]])
+            EXPECT_EQ(ids[p] == ids[q], labels[scored.indices[p]] == labels[scored.indices[q]])
                 << "positions " << p << " and " << q;
         }
     }
 }
 
 TEST(ActivityMetricsTest, PopulationStddevMatchesAHandValue) {
-    EXPECT_NEAR(OECluster::detail::population_stddev({1.0, 3.0, 5.0, 7.0}),
+    EXPECT_NEAR(vallis::chem::cluster::detail::population_stddev({1.0, 3.0, 5.0, 7.0}),
                 2.23606797749979, 1e-12);
 }
 
@@ -151,7 +148,7 @@ TEST(ActivityMetricsTest, PopulationStddevMatchesAHandValue) {
 // deviations directly rounds once and hits 1.6. Neither arrangement is exact in
 // general, so this pins the fixture rather than a guarantee.
 TEST(ActivityMetricsTest, PopulationStddevDoesNotLoseAnUlpOnAHandFixture) {
-    EXPECT_EQ(OECluster::detail::population_stddev({-6.0, -6.0, -4.0, -3.0, -2.0}),
+    EXPECT_EQ(vallis::chem::cluster::detail::population_stddev({-6.0, -6.0, -4.0, -3.0, -2.0}),
               1.6);
 }
 
@@ -167,7 +164,7 @@ TEST(ActivityMetricsTest, PopulationStddevDoesNotLoseAnUlpOnAHandFixture) {
 // deviations are exactly +/-1.0 once divided by the scale. Requiring a normal
 // variance rather than a normal sum is what routes the fixture there.
 TEST(ActivityMetricsTest, PopulationStddevSurvivesASubnormalVariance) {
-    EXPECT_EQ(OECluster::detail::population_stddev(
+    EXPECT_EQ(vallis::chem::cluster::detail::population_stddev(
                   {0x1.6a09e667f3bd0p-512, -0x1.6a09e667f3bd0p-512}),
               0x1.6a09e667f3bd0p-512);
 }
@@ -183,24 +180,22 @@ TEST(ActivityMetricsTest, PopulationStddevSurvivesASubnormalVarianceAtSize) {
     std::vector<double> values;
     values.reserve(1000);
     for (std::size_t i = 0; i < 1000; ++i) {
-        values.push_back(i % 2 == 0 ? 0x1.030dc4ea03c6ep-516
-                                    : -0x1.030dc4ea03c6ep-516);
+        values.push_back(i % 2 == 0 ? 0x1.030dc4ea03c6ep-516 : -0x1.030dc4ea03c6ep-516);
     }
 
-    EXPECT_EQ(OECluster::detail::population_stddev(values),
-              0x1.030dc4ea03c6ep-516);
+    EXPECT_EQ(vallis::chem::cluster::detail::population_stddev(values), 0x1.030dc4ea03c6ep-516);
 }
 
 TEST(ActivityMetricsTest, PopulationStddevIsUndefinedBelowTwoValues) {
-    EXPECT_TRUE(std::isnan(OECluster::detail::population_stddev({})));
-    EXPECT_TRUE(std::isnan(OECluster::detail::population_stddev({4.0})));
+    EXPECT_TRUE(std::isnan(vallis::chem::cluster::detail::population_stddev({})));
+    EXPECT_TRUE(std::isnan(vallis::chem::cluster::detail::population_stddev({4.0})));
 }
 
 // Two DBL_MAX values have an exact population stddev of zero, but the mean
 // cannot be formed in double. The helper reports the infinity rather than a
 // plausible zero; the caller turns it into a throw.
 TEST(ActivityMetricsTest, PopulationStddevReportsAnUnformableMean) {
-    const double spread = OECluster::detail::population_stddev({DBL_MAX, DBL_MAX});
+    const double spread = vallis::chem::cluster::detail::population_stddev({DBL_MAX, DBL_MAX});
     EXPECT_TRUE(std::isinf(spread));
     EXPECT_GT(spread, 0.0);
 }
@@ -214,30 +209,30 @@ TEST(ActivityMetricsTest, PopulationStddevReportsAnUnformableMean) {
 // without it, a scaling change can silently widen the domain and only a much
 // later integration test would notice.
 TEST(ActivityMetricsTest, PopulationStddevReportsAnUnrepresentableSpread) {
-    const double spread = OECluster::detail::population_stddev({-1e300, 1e300});
+    const double spread = vallis::chem::cluster::detail::population_stddev({-1e300, 1e300});
     EXPECT_TRUE(std::isinf(spread));
     EXPECT_GT(spread, 0.0);
 
     // The companion refusal, so the disagreement would fail here too.
-    EXPECT_THROW(OECluster::detail::sums_of_squares({0, 1}, {-1e300, 1e300}, 2,
-                                                    "sar_coherence"),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        vallis::chem::cluster::detail::sums_of_squares({0, 1}, {-1e300, 1e300}, 2, "sar_coherence"),
+        std::invalid_argument);
 }
 
 TEST(ActivityMetricsTest, SumsOfSquaresDecomposesAHandFixture) {
     const std::vector<std::uint32_t> ids = {0, 0, 1, 1, 2, 2};
     const std::vector<double> values = {1.0, 3.0, 5.0, 7.0, 9.0, 11.0};
 
-    const OECluster::detail::SumsOfSquares ss =
-        OECluster::detail::sums_of_squares(ids, values, 3, "sar_coherence");
+    const vallis::chem::cluster::detail::SumsOfSquares ss =
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 3, "sar_coherence");
 
     // The struct holds the sums in units of scale squared, so the hand values
     // are read back through the accessors. The scale is 5: the grand mean is
     // 6 and the widest deviation is the one at 1 and at 11.
     EXPECT_EQ(ss.scale, 5.0);
-    EXPECT_NEAR(OECluster::detail::ss_total(ss), 70.0, 1e-12);
-    EXPECT_NEAR(OECluster::detail::ss_within(ss), 6.0, 1e-12);
-    EXPECT_NEAR(OECluster::detail::ss_between(ss), 64.0, 1e-12);
+    EXPECT_NEAR(vallis::chem::cluster::detail::ss_total(ss), 70.0, 1e-12);
+    EXPECT_NEAR(vallis::chem::cluster::detail::ss_within(ss), 6.0, 1e-12);
+    EXPECT_NEAR(vallis::chem::cluster::detail::ss_between(ss), 64.0, 1e-12);
     EXPECT_NEAR(ss.total, 70.0 / 25.0, 1e-15);
     EXPECT_EQ(ss.num_scored, 6u);
     EXPECT_EQ(ss.num_groups, 3u);
@@ -262,30 +257,30 @@ TEST(ActivityMetricsTest, SumsOfSquaresIsExactOnAPerfectSeparation) {
     const std::vector<std::uint32_t> ids = {0, 0, 1, 1};
     const std::vector<double> values = {1.0, 1.0, 5.0, 5.0};
 
-    const OECluster::detail::SumsOfSquares ss =
-        OECluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
+    const vallis::chem::cluster::detail::SumsOfSquares ss =
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
 
     EXPECT_EQ(ss.within, 0.0);
     EXPECT_EQ(ss.between, ss.total);
-    EXPECT_EQ(OECluster::detail::eta_squared(ss), 1.0);
+    EXPECT_EQ(vallis::chem::cluster::detail::eta_squared(ss), 1.0);
 }
 
 TEST(ActivityMetricsTest, SumsOfSquaresRejectsMismatchedLengths) {
     const std::vector<std::uint32_t> ids = {0, 0, 1};
     const std::vector<double> values = {1.0, 2.0};
 
-    EXPECT_THROW(OECluster::detail::sums_of_squares(ids, values, 2, "caller"),
+    EXPECT_THROW(vallis::chem::cluster::detail::sums_of_squares(ids, values, 2, "caller"),
                  std::invalid_argument);
 }
 
 TEST(ActivityMetricsTest, EffectSizesMatchAHandFixture) {
     const std::vector<std::uint32_t> ids = {0, 0, 1, 1, 2, 2};
     const std::vector<double> values = {1.0, 3.0, 5.0, 7.0, 9.0, 11.0};
-    const OECluster::detail::SumsOfSquares ss =
-        OECluster::detail::sums_of_squares(ids, values, 3, "sar_coherence");
+    const vallis::chem::cluster::detail::SumsOfSquares ss =
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 3, "sar_coherence");
 
-    EXPECT_NEAR(OECluster::detail::eta_squared(ss), 0.9142857142857143, 1e-12);
-    EXPECT_NEAR(OECluster::detail::omega_squared(ss), 0.8333333333333334, 1e-12);
+    EXPECT_NEAR(vallis::chem::cluster::detail::eta_squared(ss), 0.9142857142857143, 1e-12);
+    EXPECT_NEAR(vallis::chem::cluster::detail::omega_squared(ss), 0.8333333333333334, 1e-12);
 }
 
 // Chance correction may go below zero: a labelling that separates activity
@@ -293,12 +288,11 @@ TEST(ActivityMetricsTest, EffectSizesMatchAHandFixture) {
 TEST(ActivityMetricsTest, OmegaSquaredGoesNegativeBelowChance) {
     const std::vector<std::uint32_t> ids = {0, 0, 1, 1};
     const std::vector<double> values = {1.0, 5.0, 1.0, 5.0};
-    const OECluster::detail::SumsOfSquares ss =
-        OECluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
+    const vallis::chem::cluster::detail::SumsOfSquares ss =
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
 
-    EXPECT_EQ(OECluster::detail::eta_squared(ss), 0.0);
-    EXPECT_NEAR(OECluster::detail::omega_squared(ss), -0.3333333333333333,
-                1e-12);
+    EXPECT_EQ(vallis::chem::cluster::detail::eta_squared(ss), 0.0);
+    EXPECT_NEAR(vallis::chem::cluster::detail::omega_squared(ss), -0.3333333333333333, 1e-12);
 }
 
 // One group explains nothing, however wide its spread. That is 0.0, not the
@@ -306,12 +300,12 @@ TEST(ActivityMetricsTest, OmegaSquaredGoesNegativeBelowChance) {
 TEST(ActivityMetricsTest, ASingleGroupExplainsNothing) {
     const std::vector<std::uint32_t> ids = {0, 0, 0};
     const std::vector<double> values = {1.0, 2.0, 3.0};
-    const OECluster::detail::SumsOfSquares ss =
-        OECluster::detail::sums_of_squares(ids, values, 1, "sar_coherence");
+    const vallis::chem::cluster::detail::SumsOfSquares ss =
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 1, "sar_coherence");
 
     EXPECT_GT(ss.total, 0.0);
-    EXPECT_EQ(OECluster::detail::eta_squared(ss), 0.0);
-    EXPECT_EQ(OECluster::detail::omega_squared(ss), 0.0);
+    EXPECT_EQ(vallis::chem::cluster::detail::eta_squared(ss), 0.0);
+    EXPECT_EQ(vallis::chem::cluster::detail::omega_squared(ss), 0.0);
 }
 
 TEST(ActivityMetricsTest, SumsOfSquaresRejectsAnUnformableMean) {
@@ -319,7 +313,7 @@ TEST(ActivityMetricsTest, SumsOfSquaresRejectsAnUnformableMean) {
     const std::vector<double> values = {DBL_MAX, DBL_MAX};
 
     try {
-        OECluster::detail::sums_of_squares(ids, values, 1, "sar_coherence");
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 1, "sar_coherence");
         FAIL() << "expected an unformable mean to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -334,7 +328,7 @@ TEST(ActivityMetricsTest, SumsOfSquaresRejectsAnUnformableTotal) {
     const std::vector<double> values = {-big, big, -big, big};
 
     try {
-        OECluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
         FAIL() << "expected an unformable SS_total to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -349,22 +343,21 @@ TEST(ActivityMetricsTest, SumsOfSquaresRejectsAnUnformableTotal) {
 // orderings lose one end to overflow and the other to underflow.
 TEST(ActivityMetricsTest, OmegaSquaredSurvivesTheOverflowEnd) {
     const std::vector<std::uint32_t> ids = {0, 0, 1};
-    const std::vector<double> values = {-std::sqrt(5e307), std::sqrt(5e307),
-                                        std::sqrt(7.5e307)};
-    const OECluster::detail::SumsOfSquares ss =
-        OECluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
+    const std::vector<double> values = {-std::sqrt(5e307), std::sqrt(5e307), std::sqrt(7.5e307)};
+    const vallis::chem::cluster::detail::SumsOfSquares ss =
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
 
-    EXPECT_NEAR(OECluster::detail::omega_squared(ss), -0.2, 1e-12);
+    EXPECT_NEAR(vallis::chem::cluster::detail::omega_squared(ss), -0.2, 1e-12);
 }
 
 TEST(ActivityMetricsTest, OmegaSquaredSurvivesTheUnderflowEnd) {
     const double tiny = std::ldexp(1.0, -537);
     const std::vector<std::uint32_t> ids = {0, 0, 0, 1, 1, 1};
     const std::vector<double> values = {-tiny, 0.0, tiny, 0.0, 0.0, 0.0};
-    const OECluster::detail::SumsOfSquares ss =
-        OECluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
+    const vallis::chem::cluster::detail::SumsOfSquares ss =
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
 
-    EXPECT_NEAR(OECluster::detail::omega_squared(ss), -0.2, 1e-12);
+    EXPECT_NEAR(vallis::chem::cluster::detail::omega_squared(ss), -0.2, 1e-12);
 }
 
 // The two above pin the evaluation order of omega squared. These two pin the
@@ -378,22 +371,21 @@ TEST(ActivityMetricsTest, OmegaSquaredSurvivesTheUnderflowEnd) {
 TEST(ActivityMetricsTest, EffectSizesSurviveSquaredDeviationUnderflow) {
     const double x = std::ldexp(1.0, -539);
     const std::vector<std::uint32_t> ids = {0, 0, 0, 1, 1, 1};
-    const std::vector<double> values = {-3.0 * x, -2.0 * x, x,
-                                        x, 2.0 * x, 5.0 * x};
-    const OECluster::detail::SumsOfSquares ss =
-        OECluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
+    const std::vector<double> values = {-3.0 * x, -2.0 * x, x, x, 2.0 * x, 5.0 * x};
+    const vallis::chem::cluster::detail::SumsOfSquares ss =
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 2, "sar_coherence");
 
     // Scaled, the sums are ordinary numbers: the largest term is 1.0 and the
     // total cannot leave [1, num_scored].
     EXPECT_GT(ss.total, 1.0);
     EXPECT_GT(ss.within, 0.0);
-    EXPECT_NEAR(OECluster::detail::eta_squared(ss), 18.0 / 31.0, 1e-15);
-    EXPECT_NEAR(OECluster::detail::omega_squared(ss), 59.0 / 137.0, 1e-15);
+    EXPECT_NEAR(vallis::chem::cluster::detail::eta_squared(ss), 18.0 / 31.0, 1e-15);
+    EXPECT_NEAR(vallis::chem::cluster::detail::omega_squared(ss), 59.0 / 137.0, 1e-15);
 }
 
 TEST(ActivityMetricsTest, PopulationStddevSurvivesSquaredDeviationUnderflow) {
     const double x = std::ldexp(1.0, -539);
-    const double spread = OECluster::detail::population_stddev(
+    const double spread = vallis::chem::cluster::detail::population_stddev(
         {-3.0 * x, -2.0 * x, x, x, 2.0 * x, 5.0 * x});
 
     // Unscaled this is 0.0, which would put every sample inside the RMODI
@@ -413,12 +405,12 @@ TEST(ActivityMetricsTest, MeanCorrectionRescuesSpreadAtTheRoundingFloor) {
     const std::vector<std::uint32_t> ids = {0, 0, 0, 1};
     const std::vector<double> values = {0x1.8000000000009p+0, 0x1.800000000000ap+0,
                                         0x1.800000000000ap+0, 0x1.800000000000bp+0};
-    const OECluster::detail::SumsOfSquares ss =
-        OECluster::detail::sums_of_squares(ids, values, 2, "test");
+    const vallis::chem::cluster::detail::SumsOfSquares ss =
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 2, "test");
 
-    const double eta2 = OECluster::detail::eta_squared(ss);
-    const double omega2 = OECluster::detail::omega_squared(ss);
-    const double stddev = OECluster::detail::population_stddev(values);
+    const double eta2 = vallis::chem::cluster::detail::eta_squared(ss);
+    const double omega2 = vallis::chem::cluster::detail::omega_squared(ss);
+    const double stddev = vallis::chem::cluster::detail::population_stddev(values);
 
     // The exact answers are eta_squared = 2/3, omega_squared = 3/7, and
     // stddev = 1.5700924586837752e-16. The true group mean 1.5 + (29/3)u is not
@@ -444,20 +436,19 @@ TEST(ActivityMetricsTest, MeanCorrectionRescuesSpreadAtTheRoundingFloor) {
 // the clamp, eta_squared would report a negative value.
 TEST(ActivityMetricsTest, BetweenClampsToZeroWhenWithinExceedsTotal) {
     const std::vector<std::uint32_t> ids = {0, 1, 0, 1};
-    const std::vector<double> values = {0x1.8p+0, 0x1.8p+0,
-                                        0x1.800000000000ap+0, 0x1.800000000000bp+0};
-    const OECluster::detail::SumsOfSquares ss =
-        OECluster::detail::sums_of_squares(ids, values, 2, "test");
+    const std::vector<double> values = {0x1.8p+0, 0x1.8p+0, 0x1.800000000000ap+0,
+                                        0x1.800000000000bp+0};
+    const vallis::chem::cluster::detail::SumsOfSquares ss =
+        vallis::chem::cluster::detail::sums_of_squares(ids, values, 2, "test");
 
     // The clamp drives between and eta_squared to exactly zero where the
     // unclamped total - within is strictly negative.
     EXPECT_DOUBLE_EQ(ss.between, 0.0);
-    EXPECT_DOUBLE_EQ(OECluster::detail::eta_squared(ss), 0.0);
+    EXPECT_DOUBLE_EQ(vallis::chem::cluster::detail::eta_squared(ss), 0.0);
 }
 
 TEST(SARCoherenceTest, DecomposesAThreeClusterFixture) {
-    const SARCoherence coherence =
-        Coherence({0, 0, 1, 1, 2, 2}, {1.0, 3.0, 5.0, 7.0, 9.0, 11.0});
+    const SARCoherence coherence = Coherence({0, 0, 1, 1, 2, 2}, {1.0, 3.0, 5.0, 7.0, 9.0, 11.0});
 
     EXPECT_EQ(coherence.num_samples, 6u);
     EXPECT_EQ(coherence.num_scored, 6u);
@@ -492,19 +483,17 @@ TEST(SARCoherenceTest, ReportsNoSeparationExactly) {
 // its own value, which reads as perfectly explained variance. That is why the
 // default is Excluded, and this fixture is the evidence.
 TEST(SARCoherenceTest, NoiseHandlingChangesTheEffectSize) {
-    const std::vector<ClusterLabel> labels = {-1, -2, 0, 0, 1, 1};
+    const std::vector<Label> labels = {-1, -2, 0, 0, 1, 1};
     const std::vector<double> activity = {10.0, 0.0, 2.0, 4.0, 6.0, 8.0};
 
-    const SARCoherence excluded =
-        Coherence(labels, activity, NoiseHandling::Excluded);
+    const SARCoherence excluded = Coherence(labels, activity, NoiseHandling::EXCLUDED);
     EXPECT_EQ(excluded.num_samples, 6u);
     EXPECT_EQ(excluded.num_scored, 4u);
     EXPECT_EQ(excluded.num_clusters, 2u);
     EXPECT_NEAR(excluded.eta_squared, 0.8, 1e-12);
     EXPECT_NEAR(excluded.omega_squared, 0.6363636363636364, 1e-12);
 
-    const SARCoherence grouped =
-        Coherence(labels, activity, NoiseHandling::Grouped);
+    const SARCoherence grouped = Coherence(labels, activity, NoiseHandling::GROUPED);
     EXPECT_EQ(grouped.num_samples, 6u);
     EXPECT_EQ(grouped.num_scored, 6u);
     EXPECT_EQ(grouped.num_clusters, 3u);
@@ -513,8 +502,7 @@ TEST(SARCoherenceTest, NoiseHandlingChangesTheEffectSize) {
     EXPECT_EQ(grouped.clusters[0].label, -1);
     EXPECT_EQ(grouped.clusters[0].num_scored, 2u);
 
-    const SARCoherence singletons =
-        Coherence(labels, activity, NoiseHandling::Singletons);
+    const SARCoherence singletons = Coherence(labels, activity, NoiseHandling::SINGLETONS);
     EXPECT_EQ(singletons.num_samples, 6u);
     EXPECT_EQ(singletons.num_clusters, 4u);
     EXPECT_NEAR(singletons.eta_squared, 0.9428571428571428, 1e-12);
@@ -527,8 +515,7 @@ TEST(SARCoherenceTest, NoiseHandlingChangesTheEffectSize) {
 // num_samples is the length of the input whatever noise handling drops, so a
 // caller can always tell how many measurements were missing.
 TEST(SARCoherenceTest, MissingActivitiesAreExcludedWithoutShrinkingNumSamples) {
-    const SARCoherence coherence =
-        Coherence({0, 0, 1, 1, 1}, {1.0, 3.0, NOT_A_NUMBER, 5.0, 7.0});
+    const SARCoherence coherence = Coherence({0, 0, 1, 1, 1}, {1.0, 3.0, NOT_A_NUMBER, 5.0, 7.0});
 
     EXPECT_EQ(coherence.num_samples, 5u);
     EXPECT_EQ(coherence.num_scored, 4u);
@@ -564,12 +551,12 @@ TEST(SARCoherenceTest, RowOrderFollowsTheFirstScoredOccurrence) {
 }
 
 TEST(SARCoherenceTest, BothOverloadsAgree) {
-    const std::vector<ClusterLabel> labels = {-1, 0, 0, 1, 1};
+    const std::vector<Label> labels = {-1, 0, 0, 1, 1};
     const std::vector<double> activity = {1.0, 2.0, NOT_A_NUMBER, 3.0, 4.0};
 
-    const SARCoherence from_labels = OECluster::sar_coherence(labels, activity);
+    const SARCoherence from_labels = vallis::chem::cluster::sar_coherence(labels, activity);
     const SARCoherence from_result =
-        OECluster::sar_coherence(MakeResult(labels), activity);
+        vallis::chem::cluster::sar_coherence(MakeResult(labels), activity);
 
     EXPECT_EQ(from_result.num_samples, from_labels.num_samples);
     EXPECT_EQ(from_result.num_scored, from_labels.num_scored);
@@ -579,10 +566,8 @@ TEST(SARCoherenceTest, BothOverloadsAgree) {
     ASSERT_EQ(from_result.clusters.size(), from_labels.clusters.size());
     for (std::size_t i = 0; i < from_result.clusters.size(); ++i) {
         EXPECT_EQ(from_result.clusters[i].label, from_labels.clusters[i].label);
-        EXPECT_EQ(from_result.clusters[i].num_scored,
-                  from_labels.clusters[i].num_scored);
-        EXPECT_EQ(from_result.clusters[i].mean_activity,
-                  from_labels.clusters[i].mean_activity);
+        EXPECT_EQ(from_result.clusters[i].num_scored, from_labels.clusters[i].num_scored);
+        EXPECT_EQ(from_result.clusters[i].mean_activity, from_labels.clusters[i].mean_activity);
         const double result_stddev = from_result.clusters[i].stddev_activity;
         const double labels_stddev = from_labels.clusters[i].stddev_activity;
         EXPECT_EQ(std::isnan(result_stddev), std::isnan(labels_stddev));
@@ -610,8 +595,7 @@ TEST(SARCoherenceTest, UndefinedValuesFollowTheDocumentedTable) {
     EXPECT_EQ(all_singletons.eta_squared, 1.0);
     EXPECT_TRUE(std::isnan(all_singletons.omega_squared));
 
-    const SARCoherence all_missing =
-        Coherence({0, 0}, {NOT_A_NUMBER, NOT_A_NUMBER});
+    const SARCoherence all_missing = Coherence({0, 0}, {NOT_A_NUMBER, NOT_A_NUMBER});
     EXPECT_EQ(all_missing.num_samples, 2u);
     EXPECT_EQ(all_missing.num_scored, 0u);
     EXPECT_EQ(all_missing.num_clusters, 0u);
@@ -640,8 +624,7 @@ TEST(SARCoherenceTest, ReportsDistinctStandardDeviationsPerCluster) {
 TEST(SARCoherenceTest, RowMeansMatchTheDecompositionAtTheRoundingFloor) {
     const SARCoherence coherence = Coherence(
         {0, 0, 0, 1},
-        {0x1.8000000000009p+0, 0x1.800000000000ap+0, 0x1.800000000000ap+0,
-         0x1.800000000000bp+0});
+        {0x1.8000000000009p+0, 0x1.800000000000ap+0, 0x1.800000000000ap+0, 0x1.800000000000bp+0});
 
     ASSERT_EQ(coherence.clusters.size(), 2u);
     EXPECT_EQ(coherence.clusters[0].num_scored, 3u);
@@ -654,8 +637,8 @@ TEST(SARCoherenceTest, RowMeansMatchTheDecompositionAtTheRoundingFloor) {
 // in a one-pass decomposition reports 1.0 or a negative total here; the
 // two-pass form reports a plain interior value.
 TEST(SARCoherenceTest, SurvivesALargeOffsetWithATinySpread) {
-    const SARCoherence coherence = Coherence(
-        {0, 0, 1, 1}, {1e8, 1e8 + 1e-4, 1e8 + 1e-4, 1e8 + 2e-4});
+    const SARCoherence coherence =
+        Coherence({0, 0, 1, 1}, {1e8, 1e8 + 1e-4, 1e8 + 1e-4, 1e8 + 2e-4});
 
     EXPECT_GT(coherence.eta_squared, 0.0);
     EXPECT_LT(coherence.eta_squared, 1.0);
@@ -695,8 +678,7 @@ TEST(SARCoherenceTest, RejectsAnEmptyOrMismatchedActivity) {
         Coherence({0, 1}, {});
         FAIL() << "expected an empty activity to be rejected";
     } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find("non-empty"),
-                  std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("non-empty"), std::string::npos);
     }
 
     try {
@@ -705,17 +687,16 @@ TEST(SARCoherenceTest, RejectsAnEmptyOrMismatchedActivity) {
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
         EXPECT_NE(message.find("activity has 2 entries"), std::string::npos);
-        EXPECT_NE(message.find("the clustering has 3 samples"),
-                  std::string::npos);
+        EXPECT_NE(message.find("the clustering has 3 samples"), std::string::npos);
     }
 }
 
 TEST(ActivityLandscapeTest, CountsCliffsOnBothBoundariesInclusively) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     FillStorage(storage, {0.30, 0.31, 0.20, 0.50, 0.10, 0.40});
 
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, {0.0, 1.0, 5.0, 0.5});
+        vallis::chem::cluster::activity_landscape(storage, {0.0, 1.0, 5.0, 0.5});
 
     EXPECT_EQ(landscape.num_samples, 4u);
     EXPECT_EQ(landscape.num_scored, 4u);
@@ -728,31 +709,31 @@ TEST(ActivityLandscapeTest, CountsCliffsOnBothBoundariesInclusively) {
 // they are read from the options at all: hard-coding 0.30 and 1.0 in the sweep
 // would leave validate_landscape_options intact and every other test passing.
 TEST(ActivityLandscapeTest, CliffThresholdsChangeWhichPairsCount) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     FillStorage(storage, {0.30, 0.31, 0.20, 0.50, 0.10, 0.40});
     const std::vector<double> activity = {0.0, 1.0, 5.0, 0.5};
 
     ActivityLandscapeOptions loose_distance;
     loose_distance.distance_threshold = 0.45;
     const ActivityLandscape wider =
-        OECluster::activity_landscape(storage, activity, loose_distance);
+        vallis::chem::cluster::activity_landscape(storage, activity, loose_distance);
     EXPECT_EQ(wider.num_cliffs, 3u);
     EXPECT_DOUBLE_EQ(wider.cliff_density, 0.5);
 
     ActivityLandscapeOptions strict_activity;
     strict_activity.activity_threshold = 4.5;
     const ActivityLandscape steeper =
-        OECluster::activity_landscape(storage, activity, strict_activity);
+        vallis::chem::cluster::activity_landscape(storage, activity, strict_activity);
     EXPECT_EQ(steeper.num_cliffs, 0u);
     EXPECT_DOUBLE_EQ(steeper.cliff_density, 0.0);
 }
 
 TEST(ActivityLandscapeTest, ScoresSaliAgainstAHandFixture) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {0.5, 0.25, 0.125});
 
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, {0.0, 1.0, 3.0});
+        vallis::chem::cluster::activity_landscape(storage, {0.0, 1.0, 3.0});
 
     EXPECT_EQ(landscape.num_zero_distance_pairs, 0u);
     EXPECT_DOUBLE_EQ(landscape.max_sali, 16.0);
@@ -768,11 +749,11 @@ TEST(ActivityLandscapeTest, ScoresSaliAgainstAHandFixture) {
 // order, where fabs(a_p - a_q) and a_q - a_p agree on every pair; this one is
 // the only place the absolute value is load-bearing.
 TEST(ActivityLandscapeTest, ScoresSaliOnADescendingActivity) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {0.5, 0.25, 0.125});
 
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, {3.0, 1.0, 0.0});
+        vallis::chem::cluster::activity_landscape(storage, {3.0, 1.0, 0.0});
 
     EXPECT_DOUBLE_EQ(landscape.max_sali, 12.0);
     EXPECT_DOUBLE_EQ(landscape.mean_sali, 8.0);
@@ -783,11 +764,11 @@ TEST(ActivityLandscapeTest, ScoresSaliOnADescendingActivity) {
 }
 
 TEST(ActivityLandscapeTest, ReportsZeroDistancePairsRatherThanScoringThem) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {0.0, 0.5, 0.25});
 
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, {0.0, 1.0, 2.0});
+        vallis::chem::cluster::activity_landscape(storage, {0.0, 1.0, 2.0});
 
     EXPECT_EQ(landscape.num_zero_distance_pairs, 1u);
     EXPECT_DOUBLE_EQ(landscape.max_sali, 4.0);
@@ -795,11 +776,11 @@ TEST(ActivityLandscapeTest, ReportsZeroDistancePairsRatherThanScoringThem) {
 }
 
 TEST(ActivityLandscapeTest, LeavesSaliUndefinedWhenEveryPairIsCoincident) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {0.0, 0.0, 0.0});
 
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, {0.0, 1.0, 2.0});
+        vallis::chem::cluster::activity_landscape(storage, {0.0, 1.0, 2.0});
 
     EXPECT_EQ(landscape.num_zero_distance_pairs, 3u);
     EXPECT_TRUE(std::isnan(landscape.max_sali));
@@ -812,11 +793,11 @@ TEST(ActivityLandscapeTest, LeavesSaliUndefinedWhenEveryPairIsCoincident) {
 // A zero spread makes the band zero, so every neighbour is in the same band
 // and every molecule is concordant. Nothing here is undefined.
 TEST(ActivityLandscapeTest, HandlesAFlatActivity) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {0.5, 0.25, 0.125});
 
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, {5.0, 5.0, 5.0});
+        vallis::chem::cluster::activity_landscape(storage, {5.0, 5.0, 5.0});
 
     EXPECT_EQ(landscape.activity_stddev, 0.0);
     EXPECT_EQ(landscape.rmodi, 1.0);
@@ -828,11 +809,11 @@ TEST(ActivityLandscapeTest, HandlesAFlatActivity) {
 // A molecule with no same-band neighbour keeps same_min at infinity and
 // cannot be concordant.
 TEST(ActivityLandscapeTest, AMoleculeWithNoSameBandNeighbourIsDiscordant) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {0.5, 0.25, 0.125});
 
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, {0.0, 10.0, 10.5});
+        vallis::chem::cluster::activity_landscape(storage, {0.0, 10.0, 10.5});
 
     EXPECT_NEAR(landscape.rmodi, 2.0 / 3.0, 1e-12);
 }
@@ -840,13 +821,13 @@ TEST(ActivityLandscapeTest, AMoleculeWithNoSameBandNeighbourIsDiscordant) {
 // A molecule with no different-band neighbour keeps diff_min at infinity and
 // is concordant, which is the opposite convention and easy to get backwards.
 TEST(ActivityLandscapeTest, AMoleculeWithNoDifferentBandNeighbourIsConcordant) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     FillStorage(storage, {0.8, 0.9, 0.1, 0.2, 0.3, 0.4});
     ActivityLandscapeOptions options;
     options.rmodi_delta = 2.0;
 
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, {0.0, 1.0, 2.0, 3.0}, options);
+        vallis::chem::cluster::activity_landscape(storage, {0.0, 1.0, 2.0, 3.0}, options);
 
     EXPECT_NEAR(landscape.activity_stddev, 1.118033988749895, 1e-12);
     EXPECT_DOUBLE_EQ(landscape.rmodi, 0.5);
@@ -856,22 +837,22 @@ TEST(ActivityLandscapeTest, AMoleculeWithNoDifferentBandNeighbourIsConcordant) {
 // whose nearest same-band and nearest different-band neighbours are both at
 // distance zero is discordant.
 TEST(ActivityLandscapeTest, EqualBandMinimaAtZeroDoNotCount) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     FillStorage(storage, {0.0, 0.0, 0.7, 0.6, 0.5, 0.4});
 
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, {0.0, 0.0, 5.0, 5.0});
+        vallis::chem::cluster::activity_landscape(storage, {0.0, 0.0, 5.0, 5.0});
 
     EXPECT_EQ(landscape.num_zero_distance_pairs, 2u);
     EXPECT_DOUBLE_EQ(landscape.rmodi, 0.5);
 }
 
 TEST(ActivityLandscapeTest, EqualBandMinimaAtANonzeroDistanceDoNotCount) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     FillStorage(storage, {0.3, 0.3, 0.9, 0.8, 0.7, 0.6});
 
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, {0.0, 0.0, 5.0, 5.0});
+        vallis::chem::cluster::activity_landscape(storage, {0.0, 0.0, 5.0, 5.0});
 
     // A non-strict comparison would report 0.75 here.
     EXPECT_DOUBLE_EQ(landscape.rmodi, 0.5);
@@ -887,11 +868,11 @@ TEST(ActivityLandscapeTest, EqualBandMinimaAtANonzeroDistanceDoNotCount) {
 // what the scaled accumulation in population_stddev returned before it became
 // a fallback. Nothing else in the suite reaches the boundary.
 TEST(ActivityLandscapeTest, CountsANeighbourExactlyOnTheBand) {
-    OECluster::DenseStorage storage(5);
+    vallis::chem::distance::DenseStorage storage(5);
     FillStorage(storage, {1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 1.0, 2.0, 1.0});
 
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, {-6.0, -6.0, -4.0, -3.0, -2.0});
+        vallis::chem::cluster::activity_landscape(storage, {-6.0, -6.0, -4.0, -3.0, -2.0});
 
     EXPECT_EQ(landscape.activity_stddev, 1.6);
     EXPECT_DOUBLE_EQ(landscape.rmodi, 0.6);
@@ -906,12 +887,12 @@ TEST(ActivityLandscapeTest, CountsANeighbourExactlyOnTheBand) {
 // inverts to 0.0. That ulp is what a normality guard on the sum of squared
 // deviations lets through and one on the variance does not.
 TEST(ActivityLandscapeTest, CountsANeighbourOnTheBandAtASubnormalVariance) {
-    OECluster::DenseStorage storage(2);
+    vallis::chem::distance::DenseStorage storage(2);
     FillStorage(storage, {0.0});
     ActivityLandscapeOptions options;
     options.rmodi_delta = 2.0;
 
-    const ActivityLandscape landscape = OECluster::activity_landscape(
+    const ActivityLandscape landscape = vallis::chem::cluster::activity_landscape(
         storage, {0x1.6a09e667f3bd0p-512, -0x1.6a09e667f3bd0p-512}, options);
 
     EXPECT_EQ(landscape.activity_stddev, 0x1.6a09e667f3bd0p-512);
@@ -919,15 +900,15 @@ TEST(ActivityLandscapeTest, CountsANeighbourOnTheBandAtASubnormalVariance) {
 }
 
 TEST(ActivityLandscapeTest, MissingActivitiesLeaveTheirPairsUnscored) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     // Sample 1 is the dropped one, so scored position p no longer equals
     // original sample p. The distances involving sample 1 are all 0.9 and
     // differ from every scored distance, so reading the matrix at the scored
     // position instead of the original index changes the answer.
     FillStorage(storage, {0.9, 0.5, 0.25, 0.9, 0.9, 0.125});
 
-    const ActivityLandscape landscape = OECluster::activity_landscape(
-        storage, {0.0, NOT_A_NUMBER, 1.0, 3.0});
+    const ActivityLandscape landscape =
+        vallis::chem::cluster::activity_landscape(storage, {0.0, NOT_A_NUMBER, 1.0, 3.0});
 
     EXPECT_EQ(landscape.num_samples, 4u);
     EXPECT_EQ(landscape.num_scored, 3u);
@@ -939,11 +920,11 @@ TEST(ActivityLandscapeTest, MissingActivitiesLeaveTheirPairsUnscored) {
 // Guards 8 and 9 must not reject a degenerate but legal input. Each of these
 // returns the documented undefined values rather than throwing.
 TEST(ActivityLandscapeTest, DegenerateInputsReturnUndefinedValues) {
-    OECluster::DenseStorage storage(2);
+    vallis::chem::distance::DenseStorage storage(2);
     FillStorage(storage, {0.5});
 
-    const ActivityLandscape all_missing = OECluster::activity_landscape(
-        storage, {NOT_A_NUMBER, NOT_A_NUMBER});
+    const ActivityLandscape all_missing =
+        vallis::chem::cluster::activity_landscape(storage, {NOT_A_NUMBER, NOT_A_NUMBER});
     EXPECT_EQ(all_missing.num_scored, 0u);
     EXPECT_EQ(all_missing.num_pairs_scored, 0u);
     EXPECT_TRUE(std::isnan(all_missing.cliff_density));
@@ -951,7 +932,7 @@ TEST(ActivityLandscapeTest, DegenerateInputsReturnUndefinedValues) {
     EXPECT_TRUE(std::isnan(all_missing.activity_stddev));
 
     const ActivityLandscape one_scored =
-        OECluster::activity_landscape(storage, {1.0, NOT_A_NUMBER});
+        vallis::chem::cluster::activity_landscape(storage, {1.0, NOT_A_NUMBER});
     EXPECT_EQ(one_scored.num_scored, 1u);
     EXPECT_EQ(one_scored.num_pairs_scored, 0u);
     EXPECT_TRUE(std::isnan(one_scored.rmodi));
@@ -959,10 +940,10 @@ TEST(ActivityLandscapeTest, DegenerateInputsReturnUndefinedValues) {
 }
 
 TEST(ActivityLandscapeTest, RejectsANegativeOrNonFiniteDistance) {
-    OECluster::DenseStorage negative(3);
+    vallis::chem::distance::DenseStorage negative(3);
     FillStorage(negative, {0.5, -0.25, 0.125});
     try {
-        OECluster::activity_landscape(negative, {0.0, 1.0, 3.0});
+        vallis::chem::cluster::activity_landscape(negative, {0.0, 1.0, 3.0});
         FAIL() << "expected a negative distance to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -970,19 +951,18 @@ TEST(ActivityLandscapeTest, RejectsANegativeOrNonFiniteDistance) {
         EXPECT_NE(message.find("0 and 2"), std::string::npos);
     }
 
-    OECluster::DenseStorage infinite(3);
-    FillStorage(infinite,
-                {0.5, std::numeric_limits<double>::infinity(), 0.125});
-    EXPECT_THROW(OECluster::activity_landscape(infinite, {0.0, 1.0, 3.0}),
+    vallis::chem::distance::DenseStorage infinite(3);
+    FillStorage(infinite, {0.5, std::numeric_limits<double>::infinity(), 0.125});
+    EXPECT_THROW(vallis::chem::cluster::activity_landscape(infinite, {0.0, 1.0, 3.0}),
                  std::invalid_argument);
 
     // isinf alone would pass the two cases above while letting a NaN distance
     // reach the arithmetic, where every comparison reads false and the sweep
     // reports a silently wrong landscape instead of throwing.
-    OECluster::DenseStorage not_a_number(3);
+    vallis::chem::distance::DenseStorage not_a_number(3);
     FillStorage(not_a_number, {0.5, NOT_A_NUMBER, 0.125});
     try {
-        OECluster::activity_landscape(not_a_number, {0.0, 1.0, 3.0});
+        vallis::chem::cluster::activity_landscape(not_a_number, {0.0, 1.0, 3.0});
         FAIL() << "expected a NaN distance to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -992,30 +972,28 @@ TEST(ActivityLandscapeTest, RejectsANegativeOrNonFiniteDistance) {
 }
 
 TEST(ActivityLandscapeTest, RejectsAnOverflowingSali) {
-    OECluster::DenseStorage storage(2);
+    vallis::chem::distance::DenseStorage storage(2);
     FillStorage(storage, {1e-200});
 
     try {
-        OECluster::activity_landscape(storage, {0.0, 1e154});
+        vallis::chem::cluster::activity_landscape(storage, {0.0, 1e154});
         FAIL() << "expected an overflowing SALI accumulator to be rejected";
     } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find("mean_sali"),
-                  std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("mean_sali"), std::string::npos);
     }
 }
 
 TEST(ActivityLandscapeTest, RejectsAnOverflowingSpread) {
-    OECluster::DenseStorage storage(2);
+    vallis::chem::distance::DenseStorage storage(2);
     FillStorage(storage, {0.5});
 
     for (const std::vector<double>& activity :
          {std::vector<double>{-1e300, 1e300}, std::vector<double>{DBL_MAX, DBL_MAX}}) {
         try {
-            OECluster::activity_landscape(storage, activity);
+            vallis::chem::cluster::activity_landscape(storage, activity);
             FAIL() << "expected an overflowing spread to be rejected";
         } catch (const std::invalid_argument& error) {
-            EXPECT_NE(std::string(error.what()).find("activity_stddev"),
-                      std::string::npos);
+            EXPECT_NE(std::string(error.what()).find("activity_stddev"), std::string::npos);
         }
     }
 
@@ -1029,72 +1007,66 @@ TEST(ActivityLandscapeTest, RejectsAnOverflowingSpread) {
     // forces a scale above DBL_MAX/2, whose square cannot be represented, so
     // the spread guard necessarily precedes it. That argument is only worth
     // making if something pins it, which is this block.
-    OECluster::DenseStorage coincident(2);
+    vallis::chem::distance::DenseStorage coincident(2);
     FillStorage(coincident, {0.0});
     ActivityLandscapeOptions wide_band;
     wide_band.rmodi_delta = 1.5;
     try {
-        OECluster::activity_landscape(coincident, {-DBL_MAX, DBL_MAX},
-                                      wide_band);
+        vallis::chem::cluster::activity_landscape(coincident, {-DBL_MAX, DBL_MAX}, wide_band);
         FAIL() << "expected an overflowing difference to be rejected";
     } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find("activity_stddev"),
-                  std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("activity_stddev"), std::string::npos);
     }
 }
 
 TEST(ActivityLandscapeTest, RejectsNegativeOrNonFiniteOptions) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {0.5, 0.25, 0.125});
     const std::vector<double> activity = {0.0, 1.0, 3.0};
 
     ActivityLandscapeOptions negative_distance;
     negative_distance.distance_threshold = -0.1;
     try {
-        OECluster::activity_landscape(storage, activity, negative_distance);
+        vallis::chem::cluster::activity_landscape(storage, activity, negative_distance);
         FAIL() << "expected a negative distance_threshold to be rejected";
     } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find("distance_threshold"),
-                  std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("distance_threshold"), std::string::npos);
     }
 
     ActivityLandscapeOptions negative_activity;
     negative_activity.activity_threshold = -1.0;
-    EXPECT_THROW(
-        OECluster::activity_landscape(storage, activity, negative_activity),
-        std::invalid_argument);
+    EXPECT_THROW(vallis::chem::cluster::activity_landscape(storage, activity, negative_activity),
+                 std::invalid_argument);
 
     ActivityLandscapeOptions nonfinite_delta;
     nonfinite_delta.rmodi_delta = std::numeric_limits<double>::infinity();
     try {
-        OECluster::activity_landscape(storage, activity, nonfinite_delta);
+        vallis::chem::cluster::activity_landscape(storage, activity, nonfinite_delta);
         FAIL() << "expected a non-finite rmodi_delta to be rejected";
     } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find("rmodi_delta"),
-                  std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("rmodi_delta"), std::string::npos);
     }
 
     // Zero is legal for both thresholds that can meaningfully be zero.
     ActivityLandscapeOptions zeroed;
     zeroed.rmodi_delta = 0.0;
     zeroed.activity_threshold = 0.0;
-    EXPECT_NO_THROW(OECluster::activity_landscape(storage, activity, zeroed));
+    EXPECT_NO_THROW(vallis::chem::cluster::activity_landscape(storage, activity, zeroed));
 }
 
 TEST(ActivityLandscapeTest, RejectsAnEmptyOrMismatchedActivity) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {0.5, 0.25, 0.125});
 
     try {
-        OECluster::activity_landscape(storage, {});
+        vallis::chem::cluster::activity_landscape(storage, {});
         FAIL() << "expected an empty activity to be rejected";
     } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find("non-empty"),
-                  std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("non-empty"), std::string::npos);
     }
 
     try {
-        OECluster::activity_landscape(storage, {1.0, 2.0});
+        vallis::chem::cluster::activity_landscape(storage, {1.0, 2.0});
         FAIL() << "expected a length mismatch to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -1105,7 +1077,7 @@ TEST(ActivityLandscapeTest, RejectsAnEmptyOrMismatchedActivity) {
     // Both directions of the mismatch, because the check is a comparison and a
     // one-sided test would pass against `activity.size() < expected`.
     try {
-        OECluster::activity_landscape(storage, {1.0, 2.0, 3.0, 4.0});
+        vallis::chem::cluster::activity_landscape(storage, {1.0, 2.0, 3.0, 4.0});
         FAIL() << "expected an overlong activity to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -1116,21 +1088,20 @@ TEST(ActivityLandscapeTest, RejectsAnEmptyOrMismatchedActivity) {
     // An empty activity against empty storage takes the non-empty refusal, not
     // the cardinality one: the emptiness check runs first, so "0 entries and 0
     // samples" never reads as agreement.
-    OECluster::DenseStorage empty(0);
+    vallis::chem::distance::DenseStorage empty(0);
     try {
-        OECluster::activity_landscape(empty, {});
+        vallis::chem::cluster::activity_landscape(empty, {});
         FAIL() << "expected an empty activity to be rejected";
     } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find("non-empty"),
-                  std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("non-empty"), std::string::npos);
     }
 }
 
 TEST(ActivityLandscapeTest, RefusesSparseStorage) {
-    OECluster::SparseStorage sparse(3, 0.5);
+    vallis::chem::distance::SparseStorage sparse(3, 0.5);
 
     try {
-        OECluster::activity_landscape(sparse, {0.0, 1.0, 3.0});
+        vallis::chem::cluster::activity_landscape(sparse, {0.0, 1.0, 3.0});
         FAIL() << "expected SparseStorage to be refused";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -1145,7 +1116,7 @@ TEST(ActivityLandscapeTest, RefusesSparseStorage) {
 // join, never inside a worker.
 TEST(ActivityLandscapeTest, IsInvariantUnderTheThreadCount) {
     constexpr std::size_t SAMPLES = 200;
-    OECluster::DenseStorage storage(SAMPLES);
+    vallis::chem::distance::DenseStorage storage(SAMPLES);
     for (std::size_t i = 0; i < SAMPLES; ++i) {
         for (std::size_t j = i + 1; j < SAMPLES; ++j) {
             storage.Set(i, j, static_cast<double>((i * 37 + j * 11) % 100) / 100.0);
@@ -1159,17 +1130,16 @@ TEST(ActivityLandscapeTest, IsInvariantUnderTheThreadCount) {
     ActivityLandscapeOptions single;
     single.num_threads = 1;
     const ActivityLandscape reference =
-        OECluster::activity_landscape(storage, activity, single);
+        vallis::chem::cluster::activity_landscape(storage, activity, single);
 
     for (const std::size_t threads : {2u, 4u, 8u}) {
         ActivityLandscapeOptions options;
         options.num_threads = threads;
         const ActivityLandscape landscape =
-            OECluster::activity_landscape(storage, activity, options);
+            vallis::chem::cluster::activity_landscape(storage, activity, options);
 
         EXPECT_EQ(landscape.num_cliffs, reference.num_cliffs);
-        EXPECT_EQ(landscape.num_zero_distance_pairs,
-                  reference.num_zero_distance_pairs);
+        EXPECT_EQ(landscape.num_zero_distance_pairs, reference.num_zero_distance_pairs);
         EXPECT_EQ(landscape.max_sali, reference.max_sali);
         EXPECT_EQ(landscape.mean_sali, reference.mean_sali);
         EXPECT_EQ(landscape.rmodi, reference.rmodi);
@@ -1184,19 +1154,19 @@ TEST(ActivityLandscapeTest, IsInvariantUnderTheThreadCount) {
 // whatever the pool reports, so the chunk-size division is by a count no
 // larger than the row count, not by num_threads.
 TEST(ActivityLandscapeTest, AnAbsurdThreadCountGivesTheSingleThreadedAnswer) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     FillStorage(storage, {0.1, 0.2, 0.3, 0.15, 0.25, 0.35});
     const std::vector<double> activity = {1.0, 2.0, 4.0, 8.0};
 
     ActivityLandscapeOptions single;
     single.num_threads = 1;
     const ActivityLandscape reference =
-        OECluster::activity_landscape(storage, activity, single);
+        vallis::chem::cluster::activity_landscape(storage, activity, single);
 
     ActivityLandscapeOptions absurd;
     absurd.num_threads = std::size_t{1} << 61;
     const ActivityLandscape landscape =
-        OECluster::activity_landscape(storage, activity, absurd);
+        vallis::chem::cluster::activity_landscape(storage, activity, absurd);
 
     EXPECT_EQ(landscape.num_cliffs, reference.num_cliffs);
     EXPECT_EQ(landscape.max_sali, reference.max_sali);
@@ -1205,11 +1175,10 @@ TEST(ActivityLandscapeTest, AnAbsurdThreadCountGivesTheSingleThreadedAnswer) {
 }
 
 TEST(ModelabilityTest, ScoresATwoClassHandFixture) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     FillStorage(storage, {0.5, 0.1, 0.6, 0.7, 0.8, 0.2});
 
-    const Modelability model =
-        OECluster::modelability(storage, {"A", "A", "B", "B"});
+    const Modelability model = vallis::chem::cluster::modelability(storage, {"A", "A", "B", "B"});
 
     EXPECT_EQ(model.num_samples, 4u);
     EXPECT_EQ(model.num_scored, 4u);
@@ -1232,7 +1201,7 @@ TEST(ModelabilityTest, ScoresATwoClassHandFixture) {
 // (0.5 against 2/3) are where that is pinned.
 TEST(ModelabilityTest, ScoresAFourClassHandFixture) {
     constexpr std::size_t SAMPLES = 8;
-    OECluster::DenseStorage storage(SAMPLES);
+    vallis::chem::distance::DenseStorage storage(SAMPLES);
     for (std::size_t i = 0; i < SAMPLES; ++i) {
         for (std::size_t j = i + 1; j < SAMPLES; ++j) {
             storage.Set(i, j, 0.9);
@@ -1244,8 +1213,8 @@ TEST(ModelabilityTest, ScoresAFourClassHandFixture) {
     storage.Set(4, 5, 0.4);
     storage.Set(6, 7, 0.15);
 
-    const Modelability model = OECluster::modelability(
-        storage, {"A", "A", "B", "B", "C", "C", "D", "D"});
+    const Modelability model =
+        vallis::chem::cluster::modelability(storage, {"A", "A", "B", "B", "C", "C", "D", "D"});
 
     EXPECT_EQ(model.num_classes, 4u);
     ASSERT_EQ(model.classes.size(), 4u);
@@ -1257,11 +1226,10 @@ TEST(ModelabilityTest, ScoresAFourClassHandFixture) {
 }
 
 TEST(ModelabilityTest, ReportsOneOnAPerfectSeparation) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     FillStorage(storage, {0.1, 0.9, 0.9, 0.9, 0.9, 0.1});
 
-    const Modelability model =
-        OECluster::modelability(storage, {"A", "A", "B", "B"});
+    const Modelability model = vallis::chem::cluster::modelability(storage, {"A", "A", "B", "B"});
 
     EXPECT_DOUBLE_EQ(model.modi, 1.0);
 }
@@ -1270,10 +1238,10 @@ TEST(ModelabilityTest, ReportsOneOnAPerfectSeparation) {
 // distance equal, the diagonal's zero would otherwise make every molecule
 // concordant and report 1.0 instead of 0.0.
 TEST(ModelabilityTest, NeverReadsTheDiagonal) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {1.0, 1.0, 1.0});
 
-    const Modelability model = OECluster::modelability(storage, {"A", "B", "B"});
+    const Modelability model = vallis::chem::cluster::modelability(storage, {"A", "B", "B"});
 
     EXPECT_DOUBLE_EQ(model.modi, 0.0);
     EXPECT_DOUBLE_EQ(model.classes[0].fraction_same_class, 0.0);
@@ -1281,10 +1249,10 @@ TEST(ModelabilityTest, NeverReadsTheDiagonal) {
 }
 
 TEST(ModelabilityTest, ResolvesTiesToTheLowestScoredIndex) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {0.5, 0.5, 0.9});
 
-    const Modelability model = OECluster::modelability(storage, {"A", "B", "A"});
+    const Modelability model = vallis::chem::cluster::modelability(storage, {"A", "B", "A"});
 
     // Breaking the tie towards the highest index would report 0.5.
     EXPECT_DOUBLE_EQ(model.modi, 0.25);
@@ -1293,11 +1261,10 @@ TEST(ModelabilityTest, ResolvesTiesToTheLowestScoredIndex) {
 }
 
 TEST(ModelabilityTest, ExcludesSamplesWithNoClass) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     FillStorage(storage, {0.1, 0.2, 0.9, 0.9, 0.9, 0.3});
 
-    const Modelability model =
-        OECluster::modelability(storage, {"A", "", "A", "B"});
+    const Modelability model = vallis::chem::cluster::modelability(storage, {"A", "", "A", "B"});
 
     EXPECT_EQ(model.num_samples, 4u);
     EXPECT_EQ(model.num_scored, 3u);
@@ -1320,11 +1287,11 @@ TEST(ModelabilityTest, ExcludesSamplesWithNoClass) {
 // nearest neighbour of the same class, so none of its numbers move. Dropping a
 // middle sample here separates the two readings, 0.75 against 0.25.
 TEST(ModelabilityTest, MapsScoredPositionsToSampleIndices) {
-    OECluster::DenseStorage storage(5);
+    vallis::chem::distance::DenseStorage storage(5);
     FillStorage(storage, {0.5, 0.9, 0.2, 0.3, 0.1, 0.5, 0.9, 0.1, 0.5, 0.1});
 
     const Modelability model =
-        OECluster::modelability(storage, {"A", "A", "", "B", "B"});
+        vallis::chem::cluster::modelability(storage, {"A", "A", "", "B", "B"});
 
     EXPECT_EQ(model.num_samples, 5u);
     EXPECT_EQ(model.num_scored, 4u);
@@ -1350,11 +1317,10 @@ TEST(ModelabilityTest, MapsScoredPositionsToSampleIndices) {
 // classes[0] is "B", not "A", because the order is first appearance among the
 // scored samples and the earliest of those is original sample 1.
 TEST(ModelabilityTest, MapsScoredPositionsWhenTheFirstSampleIsDropped) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     FillStorage(storage, {0.1, 0.8, 0.7, 0.5, 0.9, 0.2});
 
-    const Modelability model =
-        OECluster::modelability(storage, {"", "B", "A", "A"});
+    const Modelability model = vallis::chem::cluster::modelability(storage, {"", "B", "A", "A"});
 
     EXPECT_EQ(model.num_samples, 4u);
     EXPECT_EQ(model.num_scored, 3u);
@@ -1373,18 +1339,17 @@ TEST(ModelabilityTest, MapsScoredPositionsWhenTheFirstSampleIsDropped) {
 // With one class nobody has a neighbour that could differ, so concordance is
 // not a question that has an answer.
 TEST(ModelabilityTest, IsUndefinedBelowTwoClasses) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {0.5, 0.25, 0.125});
 
-    const Modelability single =
-        OECluster::modelability(storage, {"A", "A", "A"});
+    const Modelability single = vallis::chem::cluster::modelability(storage, {"A", "A", "A"});
     EXPECT_EQ(single.num_classes, 1u);
     EXPECT_TRUE(std::isnan(single.modi));
     ASSERT_EQ(single.classes.size(), 1u);
     EXPECT_EQ(single.classes[0].num_members, 3u);
     EXPECT_TRUE(std::isnan(single.classes[0].fraction_same_class));
 
-    const Modelability none = OECluster::modelability(storage, {"", "", ""});
+    const Modelability none = vallis::chem::cluster::modelability(storage, {"", "", ""});
     EXPECT_EQ(none.num_scored, 0u);
     EXPECT_EQ(none.num_classes, 0u);
     EXPECT_TRUE(none.classes.empty());
@@ -1395,12 +1360,11 @@ TEST(ModelabilityTest, IsUndefinedBelowTwoClasses) {
 // the same whichever of the two rows reached the bad entry first. Without that
 // the assertion below is a coin flip on the thread schedule.
 TEST(ModelabilityTest, RejectsANegativeOrNonFiniteDistance) {
-    OECluster::DenseStorage infinite(3);
-    FillStorage(infinite,
-                {0.5, std::numeric_limits<double>::infinity(), 0.125});
+    vallis::chem::distance::DenseStorage infinite(3);
+    FillStorage(infinite, {0.5, std::numeric_limits<double>::infinity(), 0.125});
 
     try {
-        OECluster::modelability(infinite, {"A", "B", "B"});
+        vallis::chem::cluster::modelability(infinite, {"A", "B", "B"});
         FAIL() << "expected a non-finite distance to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -1409,11 +1373,11 @@ TEST(ModelabilityTest, RejectsANegativeOrNonFiniteDistance) {
         EXPECT_EQ(message.find("2 and 0"), std::string::npos);
     }
 
-    OECluster::DenseStorage negative(3);
+    vallis::chem::distance::DenseStorage negative(3);
     FillStorage(negative, {0.5, -0.25, 0.125});
 
     try {
-        OECluster::modelability(negative, {"A", "B", "B"});
+        vallis::chem::cluster::modelability(negative, {"A", "B", "B"});
         FAIL() << "expected a negative distance to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -1425,11 +1389,11 @@ TEST(ModelabilityTest, RejectsANegativeOrNonFiniteDistance) {
     // the one that fails silently: every comparison against a NaN reads false,
     // so the sweep would keep an earlier neighbour and return a plausible
     // number over a corrupt matrix instead of refusing it.
-    OECluster::DenseStorage not_a_number(3);
+    vallis::chem::distance::DenseStorage not_a_number(3);
     FillStorage(not_a_number, {0.5, NOT_A_NUMBER, 0.125});
 
     try {
-        OECluster::modelability(not_a_number, {"A", "B", "B"});
+        vallis::chem::cluster::modelability(not_a_number, {"A", "B", "B"});
         FAIL() << "expected a NaN distance to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -1444,11 +1408,11 @@ TEST(ModelabilityTest, RejectsANegativeOrNonFiniteDistance) {
     // between samples 1 and 2 sits at scored positions 0 and 1. Both surviving
     // rows read it and both throw, but bad_distance sorts its pair, so the
     // string is the same whichever worker wins.
-    OECluster::DenseStorage dropped(3);
+    vallis::chem::distance::DenseStorage dropped(3);
     FillStorage(dropped, {0.5, 0.5, std::numeric_limits<double>::infinity()});
 
     try {
-        OECluster::modelability(dropped, {"", "A", "B"});
+        vallis::chem::cluster::modelability(dropped, {"", "A", "B"});
         FAIL() << "expected a non-finite distance to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -1461,12 +1425,11 @@ TEST(ModelabilityTest, RejectsANegativeOrNonFiniteDistance) {
 // shape that could skip validation entirely. It must refuse on the same terms
 // as every other shape rather than hand back NaNs over a corrupt matrix.
 TEST(ModelabilityTest, RejectsABadDistanceEvenWithOneClass) {
-    OECluster::DenseStorage infinite(3);
-    FillStorage(infinite,
-                {0.5, std::numeric_limits<double>::infinity(), 0.125});
+    vallis::chem::distance::DenseStorage infinite(3);
+    FillStorage(infinite, {0.5, std::numeric_limits<double>::infinity(), 0.125});
 
     try {
-        OECluster::modelability(infinite, {"A", "A", "A"});
+        vallis::chem::cluster::modelability(infinite, {"A", "A", "A"});
         FAIL() << "expected a non-finite distance to be rejected";
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string(error.what()).find("0 and 2"), std::string::npos);
@@ -1476,11 +1439,11 @@ TEST(ModelabilityTest, RejectsABadDistanceEvenWithOneClass) {
     // does: an isinf-only guard would return NaNs over a corrupt matrix rather
     // than refuse it, and this is the shape where nothing else reads a
     // distance.
-    OECluster::DenseStorage not_a_number(3);
+    vallis::chem::distance::DenseStorage not_a_number(3);
     FillStorage(not_a_number, {0.5, NOT_A_NUMBER, 0.125});
 
     try {
-        OECluster::modelability(not_a_number, {"A", "A", "A"});
+        vallis::chem::cluster::modelability(not_a_number, {"A", "A", "A"});
         FAIL() << "expected a NaN distance to be rejected";
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string(error.what()).find("0 and 2"), std::string::npos);
@@ -1492,11 +1455,11 @@ TEST(ModelabilityTest, RejectsABadDistanceEvenWithOneClass) {
     // the serial scan is ever entered. Without this case the serial scan could
     // lose its negative test and a one-class call over a negative matrix would
     // return the same NaN that a legitimate single-class call returns.
-    OECluster::DenseStorage negative(3);
+    vallis::chem::distance::DenseStorage negative(3);
     FillStorage(negative, {0.5, -0.25, 0.125});
 
     try {
-        OECluster::modelability(negative, {"A", "A", "A"});
+        vallis::chem::cluster::modelability(negative, {"A", "A", "A"});
         FAIL() << "expected a negative distance to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -1507,11 +1470,9 @@ TEST(ModelabilityTest, RejectsABadDistanceEvenWithOneClass) {
     // The dropped sample takes its distances out of the scan with it: sample 1
     // is unannotated, so the infinity at (0, 2) is still the pair that bites,
     // while a corrupt entry touching only sample 1 would not be read at all.
-    OECluster::DenseStorage unreachable(3);
-    FillStorage(unreachable,
-                {std::numeric_limits<double>::infinity(), 0.25, 0.125});
-    const Modelability dropped =
-        OECluster::modelability(unreachable, {"A", "", "A"});
+    vallis::chem::distance::DenseStorage unreachable(3);
+    FillStorage(unreachable, {std::numeric_limits<double>::infinity(), 0.25, 0.125});
+    const Modelability dropped = vallis::chem::cluster::modelability(unreachable, {"A", "", "A"});
     EXPECT_EQ(dropped.num_scored, 2u);
     EXPECT_TRUE(std::isnan(dropped.modi));
 
@@ -1520,11 +1481,11 @@ TEST(ModelabilityTest, RejectsABadDistanceEvenWithOneClass) {
     // can differ, and the throwing cases above have none: with sample 0
     // unannotated, the corrupt entry is between samples 1 and 2 and must be
     // named that way rather than as scored positions 0 and 1.
-    OECluster::DenseStorage shifted(3);
+    vallis::chem::distance::DenseStorage shifted(3);
     FillStorage(shifted, {0.5, 0.5, std::numeric_limits<double>::infinity()});
 
     try {
-        OECluster::modelability(shifted, {"", "A", "A"});
+        vallis::chem::cluster::modelability(shifted, {"", "A", "A"});
         FAIL() << "expected a non-finite distance to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -1534,57 +1495,53 @@ TEST(ModelabilityTest, RejectsABadDistanceEvenWithOneClass) {
 }
 
 TEST(ModelabilityTest, RejectsAnEmptyOrMismatchedAnnotation) {
-    OECluster::DenseStorage storage(3);
+    vallis::chem::distance::DenseStorage storage(3);
     FillStorage(storage, {0.5, 0.25, 0.125});
 
     try {
-        OECluster::modelability(storage, {});
+        vallis::chem::cluster::modelability(storage, {});
         FAIL() << "expected an empty annotation to be rejected";
     } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find("non-empty"),
-                  std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("non-empty"), std::string::npos);
     }
 
     // Both directions of the cardinality check, since a size comparison
     // written with the wrong operator passes one of them.
     try {
-        OECluster::modelability(storage, {"A", "B"});
+        vallis::chem::cluster::modelability(storage, {"A", "B"});
         FAIL() << "expected a short annotation to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
-        EXPECT_NE(message.find("activity_classes has 2 entries"),
-                  std::string::npos);
+        EXPECT_NE(message.find("activity_classes has 2 entries"), std::string::npos);
         EXPECT_NE(message.find("the storage has 3 samples"), std::string::npos);
     }
 
     try {
-        OECluster::modelability(storage, {"A", "B", "A", "B"});
+        vallis::chem::cluster::modelability(storage, {"A", "B", "A", "B"});
         FAIL() << "expected an overlong annotation to be rejected";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
-        EXPECT_NE(message.find("activity_classes has 4 entries"),
-                  std::string::npos);
+        EXPECT_NE(message.find("activity_classes has 4 entries"), std::string::npos);
         EXPECT_NE(message.find("the storage has 3 samples"), std::string::npos);
     }
 
     // An empty annotation against empty storage takes the non-empty refusal,
     // not the cardinality one: the emptiness check runs first, so "0 entries
     // and 0 samples" never reads as agreement.
-    OECluster::DenseStorage empty(0);
+    vallis::chem::distance::DenseStorage empty(0);
     try {
-        OECluster::modelability(empty, {});
+        vallis::chem::cluster::modelability(empty, {});
         FAIL() << "expected an empty annotation to be rejected";
     } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find("non-empty"),
-                  std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("non-empty"), std::string::npos);
     }
 }
 
 TEST(ModelabilityTest, RefusesSparseStorage) {
-    OECluster::SparseStorage sparse(3, 0.5);
+    vallis::chem::distance::SparseStorage sparse(3, 0.5);
 
     try {
-        OECluster::modelability(sparse, {"A", "B", "B"});
+        vallis::chem::cluster::modelability(sparse, {"A", "B", "B"});
         FAIL() << "expected SparseStorage to be refused";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
@@ -1595,7 +1552,7 @@ TEST(ModelabilityTest, RefusesSparseStorage) {
 
 TEST(ModelabilityTest, IsInvariantUnderTheThreadCount) {
     constexpr std::size_t SAMPLES = 200;
-    OECluster::DenseStorage storage(SAMPLES);
+    vallis::chem::distance::DenseStorage storage(SAMPLES);
     for (std::size_t i = 0; i < SAMPLES; ++i) {
         for (std::size_t j = i + 1; j < SAMPLES; ++j) {
             storage.Set(i, j, static_cast<double>((i * 37 + j * 11) % 100) / 100.0);
@@ -1619,8 +1576,7 @@ TEST(ModelabilityTest, IsInvariantUnderTheThreadCount) {
 
     ModelabilityOptions single;
     single.num_threads = 1;
-    const Modelability reference =
-        OECluster::modelability(storage, classes, single);
+    const Modelability reference = vallis::chem::cluster::modelability(storage, classes, single);
 
     // Pin the single-threaded answer before comparing the others against it.
     // Without this the loop below only establishes that the threaded paths
@@ -1644,8 +1600,7 @@ TEST(ModelabilityTest, IsInvariantUnderTheThreadCount) {
     for (const std::size_t threads : {2u, 4u, 8u}) {
         ModelabilityOptions options;
         options.num_threads = threads;
-        const Modelability model =
-            OECluster::modelability(storage, classes, options);
+        const Modelability model = vallis::chem::cluster::modelability(storage, classes, options);
 
         EXPECT_EQ(model.modi, reference.modi);
         ASSERT_EQ(model.classes.size(), reference.classes.size());
@@ -1664,24 +1619,21 @@ TEST(ModelabilityTest, IsInvariantUnderTheThreadCount) {
 // not depend on the schedule, and detail::launch_workers' one-worker-per-chunk
 // bound only stops it trying to start 2^61 threads.
 TEST(ModelabilityTest, AnAbsurdThreadCountGivesTheSingleThreadedAnswer) {
-    OECluster::DenseStorage storage(4);
+    vallis::chem::distance::DenseStorage storage(4);
     FillStorage(storage, {0.1, 0.8, 0.9, 0.7, 0.6, 0.2});
     const std::vector<std::string> classes = {"A", "A", "B", "B"};
 
     ModelabilityOptions single;
     single.num_threads = 1;
-    const Modelability reference =
-        OECluster::modelability(storage, classes, single);
+    const Modelability reference = vallis::chem::cluster::modelability(storage, classes, single);
 
     ModelabilityOptions absurd;
     absurd.num_threads = std::size_t{1} << 61;
-    const Modelability model =
-        OECluster::modelability(storage, classes, absurd);
+    const Modelability model = vallis::chem::cluster::modelability(storage, classes, absurd);
 
     EXPECT_EQ(model.modi, reference.modi);
     ASSERT_EQ(model.classes.size(), reference.classes.size());
     for (std::size_t k = 0; k < model.classes.size(); ++k) {
-        EXPECT_EQ(model.classes[k].fraction_same_class,
-                  reference.classes[k].fraction_same_class);
+        EXPECT_EQ(model.classes[k].fraction_same_class, reference.classes[k].fraction_same_class);
     }
 }

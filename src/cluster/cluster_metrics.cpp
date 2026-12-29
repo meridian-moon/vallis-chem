@@ -1,13 +1,13 @@
 /**
- * @file ClusterMetrics.cpp
+ * @file cluster_metrics.cpp
  * @brief Shared per-cluster distance statistics implementation.
  */
 
-#include "ClusterMetrics.h"
+#include "cluster_metrics.h"
 
 #include <algorithm>
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 double mean_distance(const std::vector<double>& distances) {
     if (distances.empty()) {
@@ -32,21 +32,21 @@ double median_distance(std::vector<double> distances) {
         return 0.0;
     }
     std::sort(distances.begin(), distances.end());
-    const size_t middle = distances.size() / 2;
+    const std::size_t middle = distances.size() / 2;
     if (distances.size() % 2 == 1) {
         return distances[middle];
     }
     return (distances[middle - 1] + distances[middle]) / 2.0;
 }
 
-double cluster_diameter(const Cluster& cluster, const StorageBackend& storage) {
+double cluster_diameter(const Cluster& cluster, const distance::StorageBackend& storage) {
     double diameter = 0.0;
-    for (size_t i = 0; i < cluster.size(); ++i) {
-        for (size_t j = i + 1; j < cluster.size(); ++j) {
+    for (std::size_t i = 0; i < cluster.size(); ++i) {
+        for (std::size_t j = i + 1; j < cluster.size(); ++j) {
             diameter = std::max(diameter, storage.Get(cluster[i], cluster[j]));
         }
     }
     return diameter;
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail

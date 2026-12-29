@@ -479,8 +479,6 @@ set(VALLIS_CHEM_distance_SOURCES
     src/distance/subset.cpp
 )
 
-# Only the sources ported so far; the other imported files in src/cluster are
-# not built yet.
 set(VALLIS_CHEM_cluster_SOURCES
     src/cluster/agglomerative.cpp
     src/cluster/agglomerative_row_cache.cpp
@@ -488,21 +486,33 @@ set(VALLIS_CHEM_cluster_SOURCES
     src/cluster/bitbirch_kernels.cpp
     src/cluster/bitbirch_tree.cpp
     src/cluster/butina.cpp
+    src/cluster/cluster_metrics.cpp
+    src/cluster/cluster_report.cpp
+    src/cluster/consensus.cpp
     src/cluster/dbscan.cpp
+    src/cluster/diversity_selection.cpp
     src/cluster/hdbscan.cpp
     src/cluster/hdbscan_linkage.cpp
     src/cluster/hdbscan_tree.cpp
+    src/cluster/isim_kernels.cpp
+    src/cluster/isim_report.cpp
     src/cluster/jarvis_patrick.cpp
     src/cluster/k_medoids.cpp
     src/cluster/knn_graph.cpp
     src/cluster/leiden.cpp
     src/cluster/leiden_engine.cpp
     src/cluster/murcko_scaffold.cpp
+    src/cluster/partition_agreement.cpp
     src/cluster/positions.cpp
     src/cluster/prim_mst.cpp
+    src/cluster/report_common.cpp
+    src/cluster/representative.cpp
+    src/cluster/sar_coherence.cpp
+    src/cluster/set_diversity.cpp
     src/cluster/snn_weights.cpp
     src/cluster/sphere_exclusion.cpp
     src/cluster/streaming_core_distances.cpp
+    src/cluster/symmetric_eigen.cpp
     src/cluster/threshold_graph.cpp
     src/cluster/types.cpp
 )

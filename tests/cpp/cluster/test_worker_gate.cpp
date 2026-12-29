@@ -27,12 +27,17 @@
 #include "vallis/chem/cluster/agglomerative.h"
 #include "vallis/chem/cluster/butina.h"
 #include "vallis/chem/cluster/dbscan.h"
+#include "vallis/chem/cluster/diversity_selection.h"
 #include "vallis/chem/cluster/hdbscan.h"
 #include "vallis/chem/cluster/jarvis_patrick.h"
 #include "vallis/chem/cluster/k_medoids.h"
 #include "vallis/chem/cluster/knn_graph.h"
 #include "vallis/chem/cluster/leiden.h"
+#include "vallis/chem/cluster/report.h"
+#include "vallis/chem/cluster/sar_coherence.h"
+#include "vallis/chem/cluster/set_diversity.h"
 #include "vallis/chem/cluster/sphere_exclusion.h"
+#include "vallis/chem/cluster/types.h"
 #include "vallis/chem/distance/comparison.h"
 #include "vallis/chem/distance/detail/pool_mode.h"
 
@@ -118,6 +123,20 @@ int prim_peak(unsigned int mode) {
         48);
 }
 
+/// MaxMin selection from a comparison: ChunkedComparisons and nothing else.
+int maxmin_peak(unsigned int mode) {
+    return peak(
+        mode,
+        [](OverlapComparison& comparison) {
+            cluster::MaxMinOptions options;
+            options.count = 4;
+            options.num_threads = 4;
+            options.chunk_size = 4;
+            cluster::maxmin_select(comparison, options);
+        },
+        24);
+}
+
 /// Every entry point of this module that scores a comparison on workers.
 std::vector<std::pair<std::string, std::function<void(OverlapComparison&)>>> Runs() {
     return {
@@ -201,7 +220,79 @@ std::vector<std::pair<std::string, std::function<void(OverlapComparison&)>>> Tea
     };
 }
 
+/// The scorecards and selections that read a comparison on workers: the
+/// report's fill, modelability's sweep, both circles methods and both set
+/// diversities. activity_landscape is left out: it shares modelability's
+/// sweep, and its units are at least 64 rows, so this fixture would give it
+/// one worker whatever the pool mode.
+std::vector<std::pair<std::string, std::function<void(OverlapComparison&)>>> ScoreRuns() {
+    return {
+        {"report",
+         [](OverlapComparison& comparison) {
+             std::vector<cluster::Label> labels(N, 0);
+             for (std::size_t i = N / 2; i < N; ++i) {
+                 labels[i] = 1;
+             }
+             const cluster::Result result(labels, cluster::labels_to_clusters(labels));
+             cluster::ReportOptions options;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::report(result, comparison, options);
+         }},
+        {"modelability",
+         [](OverlapComparison& comparison) {
+             std::vector<std::string> classes(N, "a");
+             for (std::size_t i = N / 2; i < N; ++i) {
+                 classes[i] = "b";
+             }
+             cluster::ModelabilityOptions options;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::modelability(comparison, classes, options);
+         }},
+        {"circles max-min",
+         [](OverlapComparison& comparison) {
+             cluster::CirclesOptions options;
+             options.method = cluster::CirclesMethod::MAX_MIN;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::circles(comparison, 2.0, options);
+         }},
+        {"circles sequential",
+         [](OverlapComparison& comparison) {
+             cluster::CirclesOptions options;
+             options.method = cluster::CirclesMethod::SEQUENTIAL;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::circles(comparison, 2.0, options);
+         }},
+        {"vendi_score",
+         [](OverlapComparison& comparison) {
+             cluster::VendiOptions options;
+             options.kernel = cluster::DiversityKernel::LAPLACIAN;
+             options.bandwidth = 4.0;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::vendi_score(comparison, options);
+         }},
+        {"logdet_diversity",
+         [](OverlapComparison& comparison) {
+             cluster::LogDetOptions options;
+             options.kernel = cluster::DiversityKernel::LAPLACIAN;
+             options.bandwidth = 4.0;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::logdet_diversity(comparison, options);
+         }},
+    };
+}
+
 } // namespace
+
+TEST(WorkerGateTest, ChunkedComparisonsCompareOneAtATimeUnderAnUnsafePool) {
+    EXPECT_EQ(maxmin_peak(UNSAFE), 1);
+    EXPECT_GT(maxmin_peak(SAFE), 1);
+}
 
 TEST(WorkerGateTest, PrimComparesOneAtATimeUnderAnUnsafePool) {
     EXPECT_EQ(prim_peak(UNSAFE), 1);
@@ -218,6 +309,14 @@ TEST(WorkerGateTest, HierarchicalAndMedoidClusteringsCompareOneAtATimeUnderAnUns
 
 TEST(WorkerGateTest, NeighborClusteringsCompareOneAtATimeUnderAnUnsafePool) {
     for (const auto& [name, run] : Runs()) {
+        SCOPED_TRACE(name);
+        EXPECT_EQ(peak(UNSAFE, run), 1);
+        EXPECT_GT(peak(SAFE, run), 1);
+    }
+}
+
+TEST(WorkerGateTest, ScorecardsAndSelectionsCompareOneAtATimeUnderAnUnsafePool) {
+    for (const auto& [name, run] : ScoreRuns()) {
         SCOPED_TRACE(name);
         EXPECT_EQ(peak(UNSAFE, run), 1);
         EXPECT_GT(peak(SAFE, run), 1);

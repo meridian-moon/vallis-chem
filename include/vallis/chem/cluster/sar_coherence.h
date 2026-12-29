@@ -1,5 +1,5 @@
 /**
- * @file SARCoherence.h
+ * @file sar_coherence.h
  * @brief Whether structural neighbourhood predicts activity.
  *
  * Three entry points, split by the shape of their input rather than by the
@@ -10,20 +10,20 @@
  * -- because a neighbourhood question cannot be answered from labels alone.
  */
 
-#ifndef OECLUSTER_CLUSTERING_SARCOHERENCE_H
-#define OECLUSTER_CLUSTERING_SARCOHERENCE_H
+#ifndef VALLIS_CLUSTER_SAR_COHERENCE_H
+#define VALLIS_CLUSTER_SAR_COHERENCE_H
 
 #include <cstddef>
 #include <limits>
 #include <string>
 #include <vector>
 
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterTypes.h"
-#include "oecluster/clustering/PartitionAgreement.h"
+#include "vallis/chem/cluster/partition_agreement.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/comparison.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /**
  * @brief Per-cluster activity summary.
@@ -34,10 +34,10 @@ namespace OECluster {
  */
 struct ClusterActivity {
     /// The cluster's label, as it appears in the input. Under
-    /// NoiseHandling::Grouped the merged noise row reports -1; under
-    /// NoiseHandling::Singletons each noise sample keeps its own label, so
+    /// NoiseHandling::GROUPED the merged noise row reports -1; under
+    /// NoiseHandling::SINGLETONS each noise sample keeps its own label, so
     /// several rows may share a label and are distinguished by position.
-    ClusterLabel label = 0;
+    Label label = 0;
     /// Members with a finite activity value.
     std::size_t num_scored = 0;
     /// Mean activity over the scored members.
@@ -53,7 +53,7 @@ struct SARCoherenceOptions {
     /// unlike PartitionAgreementOptions: a noise point promoted to a singleton
     /// cluster has a group mean equal to its own value and so reads as
     /// perfectly explained variance.
-    NoiseHandling noise_handling = NoiseHandling::Excluded;
+    NoiseHandling noise_handling = NoiseHandling::EXCLUDED;
 };
 
 /**
@@ -111,10 +111,8 @@ struct SARCoherence {
  *     the label count, it holds an infinity, or its magnitudes are large
  *     enough that a mean or a sum of squares overflows.
  */
-SARCoherence sar_coherence(const ClusteringResult& result,
-                           const std::vector<double>& activity,
-                           const SARCoherenceOptions& options =
-                               SARCoherenceOptions());
+SARCoherence sar_coherence(const Result& result, const std::vector<double>& activity,
+                           const SARCoherenceOptions& options = SARCoherenceOptions());
 
 /**
  * @brief Activity variance explained by a labeling.
@@ -123,17 +121,15 @@ SARCoherence sar_coherence(const ClusteringResult& result,
  * :param activity: One value per sample, NaN for a missing measurement.
  * :param options: See SARCoherenceOptions.
  * :returns: The effect sizes and the per-cluster table.
- * :raises std::invalid_argument: As the ClusteringResult overload.
+ * :raises std::invalid_argument: As the Result overload.
  */
-SARCoherence sar_coherence(const std::vector<ClusterLabel>& labels,
-                           const std::vector<double>& activity,
-                           const SARCoherenceOptions& options =
-                               SARCoherenceOptions());
+SARCoherence sar_coherence(const std::vector<Label>& labels, const std::vector<double>& activity,
+                           const SARCoherenceOptions& options = SARCoherenceOptions());
 
 /** @brief Options for activity_landscape. */
 struct ActivityLandscapeOptions {
     /// Pairs at or below this distance are structurally near. Shares
-    /// ClusterReportOptions::boundary_threshold's default because it encodes
+    /// ReportOptions::boundary_threshold's default because it encodes
     /// the same judgement.
     double distance_threshold = 0.30;
     /// Activity differences at or above this are sharp. One log unit.
@@ -215,10 +211,9 @@ struct ActivityLandscape {
  *     than two samples are scored, so below that a corrupt matrix is reported
  *     as undefined metrics rather than refused.
  */
-ActivityLandscape activity_landscape(const StorageBackend& storage,
-                                     const std::vector<double>& activity,
-                                     const ActivityLandscapeOptions& options =
-                                         ActivityLandscapeOptions());
+ActivityLandscape activity_landscape(
+    const distance::StorageBackend& storage, const std::vector<double>& activity,
+    const ActivityLandscapeOptions& options = ActivityLandscapeOptions());
 
 /**
  * @brief Cliff density, SALI and RMODI over a comparison, evaluated lazily.
@@ -248,10 +243,9 @@ ActivityLandscape activity_landscape(const StorageBackend& storage,
  *     refusals during the sweep. With more than one bad distance, which one is
  *     reported depends on the thread schedule, as on the storage overload.
  */
-ActivityLandscape activity_landscape(PairwiseComparison& comparison,
-                                     const std::vector<double>& activity,
-                                     const ActivityLandscapeOptions& options =
-                                         ActivityLandscapeOptions());
+ActivityLandscape activity_landscape(
+    distance::Comparison& comparison, const std::vector<double>& activity,
+    const ActivityLandscapeOptions& options = ActivityLandscapeOptions());
 
 /** @brief Per-class nearest-neighbour concordance. */
 struct ClassConcordance {
@@ -320,10 +314,9 @@ struct Modelability {
  *     metrics rather than refused. One class with two or more scored samples
  *     is still checked.
  */
-Modelability modelability(const StorageBackend& storage,
+Modelability modelability(const distance::StorageBackend& storage,
                           const std::vector<std::string>& activity_classes,
-                          const ModelabilityOptions& options =
-                              ModelabilityOptions());
+                          const ModelabilityOptions& options = ModelabilityOptions());
 
 /**
  * @brief Nearest-neighbour class concordance over a comparison, evaluated lazily.
@@ -357,11 +350,10 @@ Modelability modelability(const StorageBackend& storage,
  *     comparison.Size()), or on a negative or non-finite distance during the
  *     sweep.
  */
-Modelability modelability(PairwiseComparison& comparison,
+Modelability modelability(distance::Comparison& comparison,
                           const std::vector<std::string>& activity_classes,
-                          const ModelabilityOptions& options =
-                              ModelabilityOptions());
+                          const ModelabilityOptions& options = ModelabilityOptions());
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_SARCOHERENCE_H
+#endif // VALLIS_CLUSTER_SAR_COHERENCE_H

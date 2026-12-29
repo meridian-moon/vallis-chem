@@ -1,10 +1,10 @@
 /**
  * @file report_test_support.h
- * @brief Bit-exact ClusterReport comparison shared by the report engine tests.
+ * @brief Bit-exact Report comparison shared by the report engine tests.
  */
 
-#ifndef OECLUSTER_TESTS_CPP_REPORT_TEST_SUPPORT_H
-#define OECLUSTER_TESTS_CPP_REPORT_TEST_SUPPORT_H
+#ifndef VALLIS_CLUSTER_TESTS_REPORT_TEST_SUPPORT_H
+#define VALLIS_CLUSTER_TESTS_REPORT_TEST_SUPPORT_H
 
 #include <gtest/gtest.h>
 
@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-#include "oecluster/clustering/ClusterReport.h"
+#include "vallis/chem/cluster/report.h"
 
 namespace report_test {
 
@@ -34,8 +34,8 @@ inline std::string Hex(double value) {
     return out.str();
 }
 
-inline ::testing::AssertionResult SameReport(const OECluster::ClusterReport& a,
-                                             const OECluster::ClusterReport& b) {
+inline ::testing::AssertionResult SameReport(const vallis::chem::cluster::Report& a,
+                                             const vallis::chem::cluster::Report& b) {
     std::string diff;
     auto real = [&](const std::string& name, double x, double y) {
         if (!SameDouble(x, y)) {
@@ -54,7 +54,7 @@ inline ::testing::AssertionResult SameReport(const OECluster::ClusterReport& a,
                     std::to_string(y.size()) + "\n";
             return;
         }
-        for (size_t t = 0; t < x.size(); ++t) {
+        for (std::size_t t = 0; t < x.size(); ++t) {
             real(name + "[" + std::to_string(t) + "]", x[t], y[t]);
         }
     };
@@ -79,8 +79,7 @@ inline ::testing::AssertionResult SameReport(const OECluster::ClusterReport& a,
     whole("boundary_violations", a.boundary_violations, b.boundary_violations);
     real("median_medoid_member_distance", a.median_medoid_member_distance,
          b.median_medoid_member_distance);
-    real("representative_redundancy", a.representative_redundancy,
-         b.representative_redundancy);
+    real("representative_redundancy", a.representative_redundancy, b.representative_redundancy);
     reals("coverage_thresholds", a.coverage_thresholds, b.coverage_thresholds);
     reals("coverage_at", a.coverage_at, b.coverage_at);
     reals("noise_coverage_at", a.noise_coverage_at, b.noise_coverage_at);
@@ -99,9 +98,9 @@ inline ::testing::AssertionResult SameReport(const OECluster::ClusterReport& a,
           b.requested.per_cluster_records);
 
     whole("records.size", a.records.size(), b.records.size());
-    for (size_t k = 0; k < a.records.size() && k < b.records.size(); ++k) {
-        const OECluster::ClusterRecord& x = a.records[k];
-        const OECluster::ClusterRecord& y = b.records[k];
+    for (std::size_t k = 0; k < a.records.size() && k < b.records.size(); ++k) {
+        const vallis::chem::cluster::Record& x = a.records[k];
+        const vallis::chem::cluster::Record& y = b.records[k];
         const std::string at = "records[" + std::to_string(k) + "].";
         whole(at + "label", x.label, y.label);
         whole(at + "size", x.size, y.size);
@@ -125,6 +124,6 @@ inline ::testing::AssertionResult SameReport(const OECluster::ClusterReport& a,
     return ::testing::AssertionFailure() << diff;
 }
 
-}  // namespace report_test
+} // namespace report_test
 
-#endif  // OECLUSTER_TESTS_CPP_REPORT_TEST_SUPPORT_H
+#endif // VALLIS_CLUSTER_TESTS_REPORT_TEST_SUPPORT_H

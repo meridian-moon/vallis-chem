@@ -1,17 +1,17 @@
 /**
- * @file ActivityMetrics.h
+ * @file activity_metrics.h
  * @brief Numeric helpers shared by the SAR-coherence metrics.
  *
- * Header-only and inline, matching ContingencyTable.h. These live outside
- * SARCoherence.cpp's anonymous namespace so the C++ tests can drive the
+ * Header-only and inline, matching contingency_table.h. These live outside
+ * sar_coherence.cpp's anonymous namespace so the C++ tests can drive the
  * arithmetic directly: a sums-of-squares decomposition, an effect size, and a
  * standard deviation all fail by returning a plausible number rather than by
  * crashing, and the overflow guards can only be exercised at inputs no public
  * entry point should have to be called with twice.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_ACTIVITYMETRICS_H
-#define OECLUSTER_SRC_CLUSTERING_ACTIVITYMETRICS_H
+#ifndef VALLIS_CLUSTER_SRC_ACTIVITY_METRICS_H
+#define VALLIS_CLUSTER_SRC_ACTIVITY_METRICS_H
 
 #include <cmath>
 #include <cstddef>
@@ -21,23 +21,21 @@
 #include <string>
 #include <vector>
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /// Sets drop[i] for every sample whose activity is missing (NaN). Every other
 /// bit is left as found, so this composes with detail::mark_excluded in either
 /// order. Throws std::invalid_argument on an infinite value, naming caller.
 /// drop must already be sized to activity.size().
-inline void mark_missing_activity(const std::vector<double>& activity,
-                                  const std::string& caller,
+inline void mark_missing_activity(const std::vector<double>& activity, const std::string& caller,
                                   std::vector<bool>& drop) {
     for (std::size_t i = 0; i < activity.size(); ++i) {
         const double value = activity[i];
         if (std::isnan(value)) {
             drop[i] = true;
         } else if (std::isinf(value)) {
-            throw std::invalid_argument(
-                caller + ": activity[" + std::to_string(i) +
-                "] is infinite; use NaN for a missing measurement");
+            throw std::invalid_argument(caller + ": activity[" + std::to_string(i) +
+                                        "] is infinite; use NaN for a missing measurement");
         }
     }
 }
@@ -244,27 +242,19 @@ struct SumsOfSquares {
 /// The decomposition's sums in the caller's own units. These can overflow or
 /// underflow where the scaled sums cannot, which is exactly why eta squared
 /// and omega squared are not computed through them.
-inline double ss_total(const SumsOfSquares& ss) {
-    return ss.scale * ss.scale * ss.total;
-}
-inline double ss_within(const SumsOfSquares& ss) {
-    return ss.scale * ss.scale * ss.within;
-}
-inline double ss_between(const SumsOfSquares& ss) {
-    return ss.scale * ss.scale * ss.between;
-}
+inline double ss_total(const SumsOfSquares& ss) { return ss.scale * ss.scale * ss.total; }
+inline double ss_within(const SumsOfSquares& ss) { return ss.scale * ss.scale * ss.within; }
+inline double ss_between(const SumsOfSquares& ss) { return ss.scale * ss.scale * ss.between; }
 
 /// Decomposes scored values by group id. Group ids must be dense in
 /// [0, num_groups) and parallel to values. Throws std::invalid_argument if the
 /// lengths disagree, or if the grand mean, SS_total, or any group mean
 /// overflows to an infinity, naming whichever it was.
 inline SumsOfSquares sums_of_squares(const std::vector<std::uint32_t>& group_ids,
-                                     const std::vector<double>& values,
-                                     std::uint32_t num_groups,
+                                     const std::vector<double>& values, std::uint32_t num_groups,
                                      const std::string& caller) {
     if (group_ids.size() != values.size()) {
-        throw std::invalid_argument(
-            caller + ": group ids and values have different lengths");
+        throw std::invalid_argument(caller + ": group ids and values have different lengths");
     }
 
     SumsOfSquares ss;
@@ -295,7 +285,8 @@ inline SumsOfSquares sums_of_squares(const std::vector<std::uint32_t>& group_ids
     for (const double value : values) {
         grand_correction += value - grand_mean;
     }
-    const double refined_grand_mean = grand_mean + grand_correction / static_cast<double>(values.size());
+    const double refined_grand_mean =
+        grand_mean + grand_correction / static_cast<double>(values.size());
 
     for (const double value : values) {
         const double magnitude = std::fabs(value - refined_grand_mean);
@@ -344,8 +335,7 @@ inline SumsOfSquares sums_of_squares(const std::vector<std::uint32_t>& group_ids
         if (group_counts[group] == 0) {
             continue;
         }
-        group_means[group] =
-            group_sums[group] / static_cast<double>(group_counts[group]);
+        group_means[group] = group_sums[group] / static_cast<double>(group_counts[group]);
         if (std::isinf(group_means[group])) {
             throw std::invalid_argument(
                 caller + ": the mean of cluster " + std::to_string(group) +
@@ -370,8 +360,7 @@ inline SumsOfSquares sums_of_squares(const std::vector<std::uint32_t>& group_ids
     // Divided by the same scale as SS_total, so the two remain comparable and
     // their difference is meaningful.
     for (std::size_t i = 0; i < values.size(); ++i) {
-        const double difference =
-            (values[i] - group_means[group_ids[i]]) / ss.scale;
+        const double difference = (values[i] - group_means[group_ids[i]]) / ss.scale;
         ss.within += difference * difference;
     }
 
@@ -413,8 +402,7 @@ inline double omega_squared(const SumsOfSquares& ss) {
     // groups than there are values, and the negative df_within that follows
     // would have this return a number rather than the NaN the undefined case
     // calls for.
-    if (ss.num_scored < 2 || ss.total == 0.0 ||
-        ss.num_scored <= ss.num_groups) {
+    if (ss.num_scored < 2 || ss.total == 0.0 || ss.num_scored <= ss.num_groups) {
         return std::numeric_limits<double>::quiet_NaN();
     }
     const double eta2 = ss.between / ss.total;
@@ -425,6 +413,6 @@ inline double omega_squared(const SumsOfSquares& ss) {
     return (eta2 - groups_minus_one * m) / (1.0 + m);
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_ACTIVITYMETRICS_H
+#endif // VALLIS_CLUSTER_SRC_ACTIVITY_METRICS_H

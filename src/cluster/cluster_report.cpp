@@ -1,9 +1,9 @@
 /**
- * @file ClusterReport.cpp
+ * @file cluster_report.cpp
  * @brief Clustering-quality report implementation.
  */
 
-#include "oecluster/clustering/ClusterReport.h"
+#include "vallis/chem/cluster/report.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,27 +13,27 @@
 #include <string>
 #include <utility>
 
-#include "ClusterMetrics.h"
-#include "ClusterReportTuned.h"
-#include "DistanceAccess.h"
-#include "DiversityValidation.h"
-#include "ExactMedian.h"
-#include "InternalIndices.h"
-#include "ReportCommon.h"
-#include "ReportDistanceSource.h"
+#include "cluster_metrics.h"
+#include "cluster_report_tuned.h"
+#include "distance_access.h"
+#include "diversity_validation.h"
+#include "exact_median.h"
+#include "internal_indices.h"
+#include "report_common.h"
+#include "report_distance_source.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
-ClusterReportOptions::ClusterReportOptions(ClusterThreshold preset)
+ReportOptions::ReportOptions(Threshold preset)
     : coverage_thresholds(detail::preset_coverage_thresholds(preset)) {
     switch (preset) {
-        case ClusterThreshold::Tight:
+        case Threshold::TIGHT:
             boundary_threshold = 0.25;
             break;
-        case ClusterThreshold::Diversity:
+        case Threshold::DIVERSITY:
             boundary_threshold = 0.40;
             break;
-        case ClusterThreshold::Default:
+        case Threshold::DEFAULT:
         default:
             boundary_threshold = 0.30;
             break;
@@ -42,9 +42,7 @@ ClusterReportOptions::ClusterReportOptions(ClusterThreshold preset)
 
 namespace {
 
-double nan_value() {
-    return std::numeric_limits<double>::quiet_NaN();
-}
+double nan_value() { return std::numeric_limits<double>::quiet_NaN(); }
 
 // The number of unordered pairs among n items, refusing rather than wrapping.
 // The three pair-scaled arrays below are reserved from this, and a wrapped
@@ -55,30 +53,28 @@ double nan_value() {
 // would have overflowed on its way to a count that does.
 //
 // std::length_error rather than a bespoke type, following
-// detail::add_couples in InternalIndices.h: a caller at this scale is already
+// detail::add_couples in internal_indices.h: a caller at this scale is already
 // in memory trouble, and the SWIG layer maps length_error to Python
 // MemoryError.
-size_t pair_count(const size_t n) {
+std::size_t pair_count(const std::size_t n) {
     if (n < 2) {
         return 0;
     }
     const bool even = n % 2 == 0;
-    const size_t half = even ? n / 2 : (n - 1) / 2;
-    const size_t other = even ? n - 1 : n;
-    if (half > std::numeric_limits<size_t>::max() / other) {
-        throw std::length_error(
-            "cluster_report: the pair count of " + std::to_string(n) +
-            " items exceeds the range of size_t");
+    const std::size_t half = even ? n / 2 : (n - 1) / 2;
+    const std::size_t other = even ? n - 1 : n;
+    if (half > std::numeric_limits<std::size_t>::max() / other) {
+        throw std::length_error("report: the pair count of " + std::to_string(n) +
+                                " items exceeds the range of size_t");
     }
     return half * other;
 }
 
 // Accumulates pair counts under the same refusal, for the same reason.
-void add_pair_count(size_t& total, const size_t increment) {
-    if (total > std::numeric_limits<size_t>::max() - increment) {
-        throw std::length_error(
-            "cluster_report: the total pair count exceeds the range of size_t (" +
-            std::to_string(total) + " + " + std::to_string(increment) + ")");
+void add_pair_count(std::size_t& total, const std::size_t increment) {
+    if (total > std::numeric_limits<std::size_t>::max() - increment) {
+        throw std::length_error("report: the total pair count exceeds the range of size_t (" +
+                                std::to_string(total) + " + " + std::to_string(increment) + ")");
     }
     total += increment;
 }
@@ -91,7 +87,7 @@ void for_each_distance(Source& source, Plan plan, Visit&& visit) {
     auto reader = source.Open(std::move(plan));
     detail::ReportRow row{};
     while (walk.Next(row)) {
-        for (size_t t = 0; t < row.count; ++t) {
+        for (std::size_t t = 0; t < row.count; ++t) {
             visit(reader.Next(row.anchor, row.targets[t]));
         }
     }
@@ -103,15 +99,11 @@ void for_each_distance(Source& source, Plan plan, Visit&& visit) {
 // matrix and comparison paths see the same distances in the same sequence and
 // raise the same first error.
 template <class Source>
-ClusterReport report_engine(
-    const ClusteringResult& result,
-    const char* noun,
-    Source& source,
-    const ClusterReportOptions& options,
-    const detail::ReportTuning& tuning) {
-    const size_t num_items = source.NumItems();
+Report report_engine(const Result& result, const char* noun, Source& source,
+                     const ReportOptions& options, const detail::ReportTuning& tuning) {
+    const std::size_t num_items = source.NumItems();
 
-    ClusterReport report;
+    Report report;
     report.coverage_thresholds = options.coverage_thresholds;
 
     // Set before any branch, so an empty records table on a K == 0 result still
@@ -119,30 +111,31 @@ ClusterReport report_engine(
     report.requested.pair_rank_indices = options.compute_pair_rank_indices;
     report.requested.per_cluster_records = options.compute_per_cluster_records;
 
-    const std::vector<ClusterLabel>& labels = result.Labels();
+    const std::vector<Label>& labels = result.Labels();
     const Clusters& members = result.Members();
 
-    detail::assign_profile(report, detail::report_profile(result, options.treat_noise_as_singletons));
-    const size_t num_noise = report.num_noise;
+    detail::assign_profile(report,
+                           detail::report_profile(result, options.treat_noise_as_singletons));
+    const std::size_t num_noise = report.num_noise;
 
-    const std::vector<size_t> owner =
-        detail::validate_report_partition(result, num_items, "cluster_report", noun);
+    const std::vector<std::size_t> owner =
+        detail::validate_report_partition(result, num_items, "report", noun);
 
     if (!members.empty()) {
-        const size_t cluster_count = members.size();
+        const std::size_t cluster_count = members.size();
 
         // Refused before a single distance is read, so a method the caller
         // cannot configure outranks the finiteness refusal below without the
         // selection itself having to run early -- running it early would feed
         // an unchecked NaN to the selector's sorts. INVARIANT 1. Naming the
         // unsupported method here duplicates knowledge validate_options in
-        // Representative.cpp also holds, and the build enables neither -Wall
+        // representative.cpp also holds, and the build enables neither -Wall
         // nor -Wswitch, so a fifth RepresentativeMethod would be flagged at
         // neither site.
-        if (options.representative_method == RepresentativeMethod::HighestNeighborhood) {
+        if (options.representative_method == RepresentativeMethod::HIGHEST_NEIGHBORHOOD) {
             throw std::invalid_argument(
-                "cluster_report: representative_method HighestNeighborhood is "
-                "unsupported because ClusterReportOptions carries no neighbor "
+                "report: representative_method HighestNeighborhood is "
+                "unsupported because ReportOptions carries no neighbor "
                 "threshold to configure it");
         }
 
@@ -196,14 +189,12 @@ ClusterReport report_engine(
         // and the refusal withholds every one of them until the caller supplies
         // a real value.
         if (std::isnan(options.boundary_threshold)) {
-            throw std::invalid_argument(
-                "cluster_report: boundary_threshold must not be NaN");
+            throw std::invalid_argument("report: boundary_threshold must not be NaN");
         }
-        for (size_t t = 0; t < options.coverage_thresholds.size(); ++t) {
+        for (std::size_t t = 0; t < options.coverage_thresholds.size(); ++t) {
             if (std::isnan(options.coverage_thresholds[t])) {
-                throw std::invalid_argument(
-                    "cluster_report: coverage threshold " + std::to_string(t) +
-                    " must not be NaN");
+                throw std::invalid_argument("report: coverage threshold " + std::to_string(t) +
+                                            " must not be NaN");
             }
         }
 
@@ -212,17 +203,13 @@ ClusterReport report_engine(
         // with what is pushed into it. Computed once: the three counts differ
         // in reduction -- a sum, a maximum, and a complement -- but not in
         // input.
-        const size_t clustered_count = std::accumulate(
-            members.begin(),
-            members.end(),
-            size_t{0},
-            [](const size_t total, const Cluster& cluster) {
-                return total + cluster.size();
-            });
-        size_t intra_pair_count = 0;
-        size_t largest_cluster_pair_count = 0;
+        const std::size_t clustered_count = std::accumulate(
+            members.begin(), members.end(), std::size_t{0},
+            [](const std::size_t total, const Cluster& cluster) { return total + cluster.size(); });
+        std::size_t intra_pair_count = 0;
+        std::size_t largest_cluster_pair_count = 0;
         for (const Cluster& cluster : members) {
-            const size_t pairs = pair_count(cluster.size());
+            const std::size_t pairs = pair_count(cluster.size());
             add_pair_count(intra_pair_count, pairs);
             largest_cluster_pair_count = std::max(largest_cluster_pair_count, pairs);
         }
@@ -230,9 +217,8 @@ ClusterReport report_engine(
         // ---- Intra pass: once per cluster. ----
         const bool pair_rank = options.compute_pair_rank_indices;
         const bool records = options.compute_per_cluster_records;
-        const bool minimax =
-            options.representative_method == RepresentativeMethod::Minimax;
-        const size_t budget = tuning.median_direct_budget;
+        const bool minimax = options.representative_method == RepresentativeMethod::MINIMAX;
+        const std::size_t budget = tuning.median_direct_budget;
 
         // Kept only under the pair-rank flag, which already costs every pair:
         // pair_rank_indices consumes it, and its median is then a direct sort.
@@ -252,13 +238,13 @@ ClusterReport report_engine(
         diameters.reserve(cluster_count);
         medoid_member_means.reserve(cluster_count);
 
-        std::vector<size_t> representatives;
-        std::vector<size_t> true_medoids;
+        std::vector<std::size_t> representatives;
+        std::vector<std::size_t> true_medoids;
         representatives.reserve(cluster_count);
         true_medoids.reserve(cluster_count);
 
         std::vector<double> cluster_intra_sums(cluster_count, 0.0);
-        std::vector<size_t> cluster_intra_counts(cluster_count, 0);
+        std::vector<std::size_t> cluster_intra_counts(cluster_count, 0);
         std::vector<double> medoid_scatter(cluster_count, 0.0);
         std::vector<double> medoid_square_sums(cluster_count, 0.0);
 
@@ -269,32 +255,30 @@ ClusterReport report_engine(
         // capacity, so the one reservation serves every iteration.
         std::vector<double> cluster_distances;
         if (records) {
-            cluster_distances.reserve(
-                pair_rank ? largest_cluster_pair_count
-                          : std::min(largest_cluster_pair_count, budget));
+            cluster_distances.reserve(pair_rank ? largest_cluster_pair_count
+                                                : std::min(largest_cluster_pair_count, budget));
         }
-        std::vector<size_t> deferred_medians;
+        std::vector<std::size_t> deferred_medians;
 
         std::vector<double> own_mean(labels.size(), 0.0);
-        std::vector<double> own_max(
-            minimax ? labels.size() : 0, -std::numeric_limits<double>::infinity());
+        std::vector<double> own_max(minimax ? labels.size() : 0,
+                                    -std::numeric_limits<double>::infinity());
         std::vector<double> point_total(labels.size(), 0.0);
         detail::DistanceMoments within_moments;
 
         double max_diameter = 0.0;
         auto intra_reader = source.Open(detail::IntraRows(members, 0, cluster_count));
-        for (size_t k = 0; k < cluster_count; ++k) {
+        for (std::size_t k = 0; k < cluster_count; ++k) {
             const Cluster& cluster = members[k];
-            const bool buffer =
-                records && (pair_rank || pair_count(cluster.size()) <= budget);
+            const bool buffer = records && (pair_rank || pair_count(cluster.size()) <= budget);
             if (records && !buffer) {
                 deferred_medians.push_back(k);
             }
             cluster_distances.clear();
 
             double diameter = 0.0;
-            for (size_t i = 0; i < cluster.size(); ++i) {
-                for (size_t j = i + 1; j < cluster.size(); ++j) {
+            for (std::size_t i = 0; i < cluster.size(); ++i) {
+                for (std::size_t j = i + 1; j < cluster.size(); ++j) {
                     const double distance = intra_reader.Next(cluster[i], cluster[j]);
                     if (pair_rank) {
                         intra_pairs.push_back(distance);
@@ -327,31 +311,30 @@ ClusterReport report_engine(
             max_diameter = std::max(max_diameter, diameter);
 
             const double own_denominator = static_cast<double>(cluster.size()) - 1.0;
-            for (const size_t member : cluster) {
+            for (const std::size_t member : cluster) {
                 point_total[member] = own_mean[member];
-                own_mean[member] =
-                    cluster.size() > 1 ? own_mean[member] / own_denominator : 0.0;
+                own_mean[member] = cluster.size() > 1 ? own_mean[member] / own_denominator : 0.0;
             }
 
             // Selected here from the sums just accumulated instead of calling
-            // cluster_representative, which would read the cluster's pairs a
+            // representative, which would read the cluster's pairs a
             // second time -- a second full pass of Compare calls on the lazy
             // path. own_mean equals make_metrics' mean_distance_to_cluster
             // (same distances, member order, from 0.0, over n - 1) and own_max
             // its max_distance_to_cluster. WeightedMedoid with default options
             // scores 1.0 * mean + 1.0 * 0.0 - 1.0 * 0.0, which orders exactly
-            // as the mean. cluster_representative stable_sorts ascending and
+            // as the mean. representative stable_sorts ascending and
             // takes the front, so a strict < in member order picks the same
             // point, ties included.
-            size_t medoid = cluster.front();
-            size_t representative = cluster.front();
-            const auto max_score = [&](const size_t member) {
+            std::size_t medoid = cluster.front();
+            std::size_t representative = cluster.front();
+            const auto max_score = [&](const std::size_t member) {
                 return cluster.size() > 1 ? own_max[member] : 0.0;
             };
             double best_mean = own_mean[medoid];
             double best_max = minimax ? max_score(representative) : 0.0;
-            for (size_t m = 1; m < cluster.size(); ++m) {
-                const size_t member = cluster[m];
+            for (std::size_t m = 1; m < cluster.size(); ++m) {
+                const std::size_t member = cluster[m];
                 if (own_mean[member] < best_mean) {
                     best_mean = own_mean[member];
                     medoid = member;
@@ -374,20 +357,16 @@ ClusterReport report_engine(
         if (!global_median.Done()) {
             global_median.EndPass();
             while (!global_median.Done()) {
-                for_each_distance(
-                    source,
-                    detail::IntraRows(members, 0, cluster_count),
-                    [&](const double distance) { global_median.Visit(distance); });
+                for_each_distance(source, detail::IntraRows(members, 0, cluster_count),
+                                  [&](const double distance) { global_median.Visit(distance); });
                 global_median.EndPass();
             }
         }
-        for (const size_t k : deferred_medians) {
+        for (const std::size_t k : deferred_medians) {
             detail::ExactMedian median(pair_count(members[k].size()), budget);
             while (!median.Done()) {
-                for_each_distance(
-                    source,
-                    detail::IntraRows(members, k, k + 1),
-                    [&](const double distance) { median.Visit(distance); });
+                for_each_distance(source, detail::IntraRows(members, k, k + 1),
+                                  [&](const double distance) { median.Visit(distance); });
                 median.EndPass();
             }
             cluster_medians[k] = median.Result();
@@ -399,17 +378,17 @@ ClusterReport report_engine(
         // When every representative is its cluster's medoid the two walks
         // would read the same row twice, so one row serves both.
         const bool shared = representatives == true_medoids;
-        auto member_reader = source.Open(detail::MemberRows(
-            members, representatives, shared ? nullptr : &true_medoids));
-        for (size_t k = 0; k < cluster_count; ++k) {
+        auto member_reader = source.Open(
+            detail::MemberRows(members, representatives, shared ? nullptr : &true_medoids));
+        for (std::size_t k = 0; k < cluster_count; ++k) {
             const Cluster& cluster = members[k];
-            const size_t representative = representatives[k];
+            const std::size_t representative = representatives[k];
 
             double radius = 0.0;
             double representative_total = 0.0;
-            size_t representative_count = 0;
+            std::size_t representative_count = 0;
             double scatter_total = 0.0;
-            for (const size_t member : cluster) {
+            for (const std::size_t member : cluster) {
                 const double distance = member_reader.Next(representative, member);
                 radius = std::max(radius, distance);
                 if (member != representative) {
@@ -422,13 +401,13 @@ ClusterReport report_engine(
                 }
             }
             radii.push_back(radius);
-            medoid_member_means.push_back(
-                representative_count == 0
-                    ? 0.0
-                    : representative_total / static_cast<double>(representative_count));
+            medoid_member_means.push_back(representative_count == 0
+                                              ? 0.0
+                                              : representative_total /
+                                                    static_cast<double>(representative_count));
 
             if (!shared) {
-                for (const size_t member : cluster) {
+                for (const std::size_t member : cluster) {
                     const double distance = member_reader.Next(true_medoids[k], member);
                     scatter_total += distance;
                     medoid_square_sums[k] += distance * distance;
@@ -443,13 +422,12 @@ ClusterReport report_engine(
         }
         member_reader.Finish();
 
-        report.mean_intra_distance = intra_pair_count == 0
-            ? nan_value()
-            : intra_sum / static_cast<double>(intra_pair_count);
-        report.median_intra_distance = pair_rank
-            ? (intra_pairs.empty() ? nan_value()
-                                   : detail::ExactMedian::OfInPlace(intra_pairs))
-            : global_median.Result();
+        report.mean_intra_distance =
+            intra_pair_count == 0 ? nan_value() : intra_sum / static_cast<double>(intra_pair_count);
+        report.median_intra_distance =
+            pair_rank
+                ? (intra_pairs.empty() ? nan_value() : detail::ExactMedian::OfInPlace(intra_pairs))
+                : global_median.Result();
         report.median_radius = detail::median_distance(radii);
         report.p95_diameter = detail::percentile(diameters, 0.95);
         report.median_medoid_member_distance = detail::median_distance(medoid_member_means);
@@ -458,24 +436,23 @@ ClusterReport report_engine(
         // Three separate walks -- boundary violations, the silhouette b term and
         // the Dunn separation -- become one. Every quantity below comes off the
         // same distance read.
-        std::vector<double> best_other_mean(
-            labels.size(), std::numeric_limits<double>::infinity());
+        std::vector<double> best_other_mean(labels.size(), std::numeric_limits<double>::infinity());
         std::vector<double> pair_sum(labels.size(), 0.0);
         // K-length, not K x K. A K x K matrix would be O(N^2) memory whenever
         // the clusters are near-singletons -- exactly the HDBSCAN and Butina
         // shapes this report is run on -- and no consumer reads a non-minimal
         // entry: the record table wants only each cluster's nearest neighbour,
         // and the Dunn variant wants only the global minimum mean.
-        std::vector<double> nearest_cluster_distance(
-            cluster_count, std::numeric_limits<double>::infinity());
+        std::vector<double> nearest_cluster_distance(cluster_count,
+                                                     std::numeric_limits<double>::infinity());
         // An entry is meaningful only where nearest_cluster_distance[k] is
         // finite. size_t has no natural sentinel here, so a cluster with no
         // neighbour keeps the 0 it was built with, which is indistinguishable
         // from a genuine answer of "ordinal 0" -- at K == 1 the loop below never
         // runs and cluster 0 would name itself. The consumer maps the infinite
         // distance to NO_NEAREST_CLUSTER rather than reading this vector alone.
-        std::vector<size_t> nearest_cluster(cluster_count, 0);
-        std::vector<size_t> cluster_violations(cluster_count, 0);
+        std::vector<std::size_t> nearest_cluster(cluster_count, 0);
+        std::vector<std::size_t> cluster_violations(cluster_count, 0);
         double min_mean_separation = std::numeric_limits<double>::infinity();
         detail::DistanceMoments between_moments;
 
@@ -495,22 +472,22 @@ ClusterReport report_engine(
         }
 
         auto cross_reader = source.Open(detail::CrossRows(members));
-        size_t violations = 0;
+        std::size_t violations = 0;
         double min_inter = std::numeric_limits<double>::infinity();
-        for (size_t a = 0; a < cluster_count; ++a) {
-            for (size_t b = a + 1; b < cluster_count; ++b) {
-                for (const size_t i : members[a]) {
+        for (std::size_t a = 0; a < cluster_count; ++a) {
+            for (std::size_t b = a + 1; b < cluster_count; ++b) {
+                for (const std::size_t i : members[a]) {
                     pair_sum[i] = 0.0;
                 }
-                for (const size_t j : members[b]) {
+                for (const std::size_t j : members[b]) {
                     pair_sum[j] = 0.0;
                 }
 
                 double pair_min = std::numeric_limits<double>::infinity();
                 double pair_total = 0.0;
-                size_t pair_violations = 0;
-                for (const size_t i : members[a]) {
-                    for (const size_t j : members[b]) {
+                std::size_t pair_violations = 0;
+                for (const std::size_t i : members[a]) {
+                    for (const std::size_t j : members[b]) {
                         const double distance = cross_reader.Next(i, j);
                         between_moments.Add(distance);
                         if (options.compute_pair_rank_indices) {
@@ -552,11 +529,11 @@ ClusterReport report_engine(
                 cluster_violations[a] += pair_violations;
                 cluster_violations[b] += pair_violations;
 
-                for (const size_t i : members[a]) {
+                for (const std::size_t i : members[a]) {
                     best_other_mean[i] = std::min(best_other_mean[i], pair_sum[i] / size_b);
                     point_total[i] += pair_sum[i];
                 }
-                for (const size_t j : members[b]) {
+                for (const std::size_t j : members[b]) {
                     best_other_mean[j] = std::min(best_other_mean[j], pair_sum[j] / size_a);
                     point_total[j] += pair_sum[j];
                 }
@@ -567,9 +544,9 @@ ClusterReport report_engine(
 
         if (cluster_count >= 2) {
             double silhouette_sum = 0.0;
-            size_t silhouette_count = 0;
+            std::size_t silhouette_count = 0;
             for (const Cluster& cluster : members) {
-                for (const size_t point : cluster) {
+                for (const std::size_t point : cluster) {
                     const double a_term = own_mean[point];
                     const double b_term = best_other_mean[point];
                     silhouette_sum += detail::silhouette_term(a_term, b_term, cluster.size());
@@ -577,10 +554,9 @@ ClusterReport report_engine(
                 }
             }
             report.silhouette = silhouette_count == 0
-                ? nan_value()
-                : silhouette_sum / static_cast<double>(silhouette_count);
-            report.dunn_index =
-                max_diameter == 0.0 ? nan_value() : min_inter / max_diameter;
+                                    ? nan_value()
+                                    : silhouette_sum / static_cast<double>(silhouette_count);
+            report.dunn_index = max_diameter == 0.0 ? nan_value() : min_inter / max_diameter;
         } else {
             report.silhouette = nan_value();
             report.dunn_index = nan_value();
@@ -596,17 +572,16 @@ ClusterReport report_engine(
         // loop is the only thing that reads them.
         if (representatives.size() < 2) {
             report.representative_redundancy = nan_value();
-        } else if (options.representative_method != RepresentativeMethod::Medoid) {
+        } else if (options.representative_method != RepresentativeMethod::MEDOID) {
             std::vector<double> nearest_representative_distance;
             nearest_representative_distance.reserve(representatives.size());
             auto reader = source.Open(detail::PeerRows(representatives));
-            for (size_t i = 0; i < representatives.size(); ++i) {
+            for (std::size_t i = 0; i < representatives.size(); ++i) {
                 double smallest = std::numeric_limits<double>::infinity();
-                for (size_t j = 0; j < representatives.size(); ++j) {
+                for (std::size_t j = 0; j < representatives.size(); ++j) {
                     // The self entry is read to keep the reader in step with
                     // its row and then skipped, as the matrix loop skipped it.
-                    const double distance =
-                        reader.Next(representatives[i], representatives[j]);
+                    const double distance = reader.Next(representatives[i], representatives[j]);
                     if (i != j) {
                         smallest = std::min(smallest, distance);
                     }
@@ -627,29 +602,26 @@ ClusterReport report_engine(
         // noise_coverage_at that stay empty, so the only thing the scan can
         // still produce is a refusal -- and refusing a report whose every field
         // is already determined is the over-refusal of INVARIANT 3, not a precondition.
-        std::vector<double> nearest_representative(
-            report.num_samples, std::numeric_limits<double>::infinity());
+        std::vector<double> nearest_representative(report.num_samples,
+                                                   std::numeric_limits<double>::infinity());
         if (report.num_samples > 0 && !representatives.empty() &&
             !options.coverage_thresholds.empty()) {
-            auto reader = source.Open(
-                detail::AllPointsRows(report.num_samples, representatives));
-            for (size_t point = 0; point < report.num_samples; ++point) {
-                for (const size_t representative : representatives) {
-                    nearest_representative[point] = std::min(
-                        nearest_representative[point],
-                        reader.Next(point, representative));
+            auto reader = source.Open(detail::AllPointsRows(report.num_samples, representatives));
+            for (std::size_t point = 0; point < report.num_samples; ++point) {
+                for (const std::size_t representative : representatives) {
+                    nearest_representative[point] =
+                        std::min(nearest_representative[point], reader.Next(point, representative));
                 }
             }
             reader.Finish();
 
             report.coverage_at.assign(options.coverage_thresholds.size(), 0.0);
-            report.noise_coverage_at.assign(
-                options.coverage_thresholds.size(), nan_value());
-            for (size_t t = 0; t < options.coverage_thresholds.size(); ++t) {
+            report.noise_coverage_at.assign(options.coverage_thresholds.size(), nan_value());
+            for (std::size_t t = 0; t < options.coverage_thresholds.size(); ++t) {
                 const double threshold = options.coverage_thresholds[t];
-                size_t covered = 0;
-                size_t covered_noise = 0;
-                for (size_t point = 0; point < report.num_samples; ++point) {
+                std::size_t covered = 0;
+                std::size_t covered_noise = 0;
+                for (std::size_t point = 0; point < report.num_samples; ++point) {
                     if (nearest_representative[point] <= threshold) {
                         ++covered;
                         if (owner[point] == detail::NO_OWNER) {
@@ -663,8 +635,7 @@ ClusterReport report_engine(
                 // "no noise point is covered" rather than "no noise point exists".
                 if (num_noise > 0) {
                     report.noise_coverage_at[t] =
-                        static_cast<double>(covered_noise) /
-                        static_cast<double>(num_noise);
+                        static_cast<double>(covered_noise) / static_cast<double>(num_noise);
                 }
             }
         }
@@ -705,9 +676,9 @@ ClusterReport report_engine(
             // intrinsic to taking an argmin across a near-tie, not to the
             // summation scheme, so paying for exact summation on this hot
             // O(N^2) reduction would buy nothing. Hence documented, not fixed.
-            size_t global_medoid = 0;
+            std::size_t global_medoid = 0;
             double smallest_total = std::numeric_limits<double>::infinity();
-            for (size_t i = 0; i < labels.size(); ++i) {
+            for (std::size_t i = 0; i < labels.size(); ++i) {
                 if (owner[i] != detail::NO_OWNER && point_total[i] < smallest_total) {
                     smallest_total = point_total[i];
                     global_medoid = i;
@@ -718,19 +689,16 @@ ClusterReport report_engine(
             double within_scatter = 0.0;
             auto to_global_reader =
                 source.Open(detail::FixedTargetRows(true_medoids, &global_medoid));
-            for (size_t k = 0; k < cluster_count; ++k) {
+            for (std::size_t k = 0; k < cluster_count; ++k) {
                 const double to_global = to_global_reader.Next(true_medoids[k], global_medoid);
-                between_scatter +=
-                    static_cast<double>(members[k].size()) * to_global * to_global;
+                between_scatter += static_cast<double>(members[k].size()) * to_global * to_global;
                 within_scatter += medoid_square_sums[k];
             }
             to_global_reader.Finish();
             if (clustered_count > cluster_count) {
-                const double numerator =
-                    between_scatter / static_cast<double>(cluster_count - 1);
+                const double numerator = between_scatter / static_cast<double>(cluster_count - 1);
                 const double denominator =
-                    within_scatter /
-                    static_cast<double>(clustered_count - cluster_count);
+                    within_scatter / static_cast<double>(clustered_count - cluster_count);
                 report.calinski_harabasz_medoid =
                     denominator == 0.0 ? nan_value() : numerator / denominator;
             } else {
@@ -748,12 +716,11 @@ ClusterReport report_engine(
             std::vector<double> nearest_medoid_distance;
             nearest_medoid_distance.reserve(cluster_count);
             auto medoid_reader = source.Open(detail::PeerRows(true_medoids));
-            for (size_t a = 0; a < cluster_count; ++a) {
+            for (std::size_t a = 0; a < cluster_count; ++a) {
                 double worst_ratio = 0.0;
                 double nearest = std::numeric_limits<double>::infinity();
-                for (size_t b = 0; b < cluster_count; ++b) {
-                    const double separation =
-                        medoid_reader.Next(true_medoids[a], true_medoids[b]);
+                for (std::size_t b = 0; b < cluster_count; ++b) {
+                    const double separation = medoid_reader.Next(true_medoids[a], true_medoids[b]);
                     if (a == b) {
                         continue;
                     }
@@ -764,10 +731,9 @@ ClusterReport report_engine(
                     // because 0.0 < NaN is false -- so two coincident
                     // zero-scatter clusters would silently score a perfect
                     // Davies-Bouldin of 0 through the division. INVARIANT 3.
-                    const double ratio =
-                        separation == 0.0
-                            ? std::numeric_limits<double>::infinity()
-                            : (medoid_scatter[a] + medoid_scatter[b]) / separation;
+                    const double ratio = separation == 0.0
+                                             ? std::numeric_limits<double>::infinity()
+                                             : (medoid_scatter[a] + medoid_scatter[b]) / separation;
                     worst_ratio = std::max(worst_ratio, ratio);
                 }
                 nearest_medoid_distance.push_back(nearest);
@@ -781,38 +747,35 @@ ClusterReport report_engine(
             // minimum: the matrix is symmetric, so scanning ordered pairs and
             // scanning unordered ones give the same answer, and reusing the
             // row minima avoids a second condition inside the hot loop.
-            const double min_medoid_separation = *std::min_element(
-                nearest_medoid_distance.begin(), nearest_medoid_distance.end());
+            const double min_medoid_separation =
+                *std::min_element(nearest_medoid_distance.begin(), nearest_medoid_distance.end());
 
             // Same reads, different reduction: the median of the row minima is
             // exactly what the representative_redundancy loop computes, so
             // under the default method it is answered here for free. Under any
             // other method that loop has already answered it against the
             // configured representatives, which are different points.
-            if (options.representative_method == RepresentativeMethod::Medoid) {
-                report.representative_redundancy =
-                    detail::median_distance(nearest_medoid_distance);
+            if (options.representative_method == RepresentativeMethod::MEDOID) {
+                report.representative_redundancy = detail::median_distance(nearest_medoid_distance);
             }
 
             double max_mean_within = 0.0;
             double max_medoid_spread = 0.0;
-            for (size_t k = 0; k < cluster_count; ++k) {
+            for (std::size_t k = 0; k < cluster_count; ++k) {
                 // A singleton contributes 0 to both denominators, which cannot
                 // raise a maximum and so cannot move either index.
-                const double mean_within = cluster_intra_counts[k] == 0
-                    ? 0.0
-                    : cluster_intra_sums[k] /
-                          static_cast<double>(cluster_intra_counts[k]);
+                const double mean_within =
+                    cluster_intra_counts[k] == 0
+                        ? 0.0
+                        : cluster_intra_sums[k] / static_cast<double>(cluster_intra_counts[k]);
                 max_mean_within = std::max(max_mean_within, mean_within);
                 max_medoid_spread = std::max(max_medoid_spread, 2.0 * medoid_scatter[k]);
             }
             // min_mean_separation was accumulated by the cross pass above.
             report.dunn_mean_separation_mean_diameter =
-                max_mean_within == 0.0 ? nan_value()
-                                       : min_mean_separation / max_mean_within;
+                max_mean_within == 0.0 ? nan_value() : min_mean_separation / max_mean_within;
             report.dunn_medoid_separation_medoid_spread =
-                max_medoid_spread == 0.0 ? nan_value()
-                                         : min_medoid_separation / max_medoid_spread;
+                max_medoid_spread == 0.0 ? nan_value() : min_medoid_separation / max_medoid_spread;
         } else {
             report.calinski_harabasz_medoid = nan_value();
             report.davies_bouldin_medoid = nan_value();
@@ -832,23 +795,22 @@ ClusterReport report_engine(
             const double within_pairs = static_cast<double>(within_moments.count);
             const double between_pairs = static_cast<double>(between_moments.count);
             const double total_pairs = static_cast<double>(all_moments.count);
-            report.point_biserial =
-                ((between_moments.mean - within_moments.mean) / spread) *
-                std::sqrt(within_pairs * between_pairs) / total_pairs;
+            report.point_biserial = ((between_moments.mean - within_moments.mean) / spread) *
+                                    std::sqrt(within_pairs * between_pairs) / total_pairs;
         }
 
         // ---- Per-cluster records (section 4.4). ----
         if (options.compute_per_cluster_records) {
             report.records.reserve(cluster_count);
-            for (size_t k = 0; k < cluster_count; ++k) {
-                ClusterRecord record;
-                record.label = static_cast<ClusterLabel>(k);
+            for (std::size_t k = 0; k < cluster_count; ++k) {
+                Record record;
+                record.label = static_cast<Label>(k);
                 record.size = members[k].size();
                 record.representative = representatives[k];
-                record.mean_intra_distance = cluster_intra_counts[k] == 0
-                    ? nan_value()
-                    : cluster_intra_sums[k] /
-                          static_cast<double>(cluster_intra_counts[k]);
+                record.mean_intra_distance =
+                    cluster_intra_counts[k] == 0
+                        ? nan_value()
+                        : cluster_intra_sums[k] / static_cast<double>(cluster_intra_counts[k]);
                 record.median_intra_distance = cluster_medians[k];
                 record.radius = radii[k];
                 record.diameter = diameters[k];
@@ -861,25 +823,25 @@ ClusterReport report_engine(
                     // cross distance is finite (finite_report_distance rejects
                     // a non-finite read at the cross pass, from either
                     // distance source -- the storage precondition checks only
-                    // the backend type, not the values). So nearest_cluster_distance[k] is finite for
-                    // every k, and the count guard coincides with the
-                    // producer's finiteness guard. nearest_cluster[k] is
-                    // assigned in the same if bodies as the distance, so a
-                    // finite distance also means the ordinal is a real answer
-                    // rather than the default 0.
-                    record.nearest_cluster =
-                        static_cast<ClusterLabel>(nearest_cluster[k]);
+                    // the backend type, not the values). So nearest_cluster_distance[k] is finite
+                    // for every k, and the count guard coincides with the producer's finiteness
+                    // guard. nearest_cluster[k] is assigned in the same if bodies as the distance,
+                    // so a finite distance also means the ordinal is a real answer rather than the
+                    // default 0.
+                    record.nearest_cluster = static_cast<Label>(nearest_cluster[k]);
                     record.nearest_cluster_distance = nearest_cluster_distance[k];
 
                     double silhouette_total = 0.0;
-                    for (const size_t point : members[k]) {
+                    for (const std::size_t point : members[k]) {
                         const double a_term = own_mean[point];
                         const double b_term = best_other_mean[point];
-                        silhouette_total += detail::silhouette_term(a_term, b_term, members[k].size());
+                        silhouette_total +=
+                            detail::silhouette_term(a_term, b_term, members[k].size());
                     }
-                    record.silhouette = members[k].empty()
-                        ? nan_value()
-                        : silhouette_total / static_cast<double>(members[k].size());
+                    record.silhouette =
+                        members[k].empty()
+                            ? nan_value()
+                            : silhouette_total / static_cast<double>(members[k].size());
                 } else {
                     record.nearest_cluster = NO_NEAREST_CLUSTER;
                     // NaN rather than 0.0: a zero would read as another cluster
@@ -903,8 +865,8 @@ ClusterReport report_engine(
             // the fill does not peak above the final size on the way here
             // either. Nothing reads either array after this point; the
             // moved-from state is never observed.
-            const detail::PairRankIndices pair_rank = detail::pair_rank_indices(
-                std::move(intra_pairs), std::move(between_distances));
+            const detail::PairRankIndices pair_rank =
+                detail::pair_rank_indices(std::move(intra_pairs), std::move(between_distances));
             report.c_index = pair_rank.c_index;
             report.baker_hubert_gamma = pair_rank.baker_hubert_gamma;
         } else {
@@ -940,65 +902,51 @@ ClusterReport report_engine(
     return report;
 }
 
-}  // namespace
+} // namespace
 
 namespace detail {
 
-ClusterReport cluster_report_tuned(
-    const ClusteringResult& result,
-    const StorageBackend& storage,
-    const ClusterReportOptions& options,
-    const ReportTuning& tuning) {
-    validate_complete_distance_storage(storage, "cluster_report");
+Report cluster_report_tuned(const Result& result, const distance::StorageBackend& storage,
+                            const ReportOptions& options, const ReportTuning& tuning) {
+    validate_complete_distance_storage(storage, "report");
     MatrixSource source(storage);
     return report_engine(result, "storage", source, options, tuning);
 }
 
-ClusterReport cluster_report_tuned(
-    const ClusteringResult& result,
-    PairwiseComparison& comparison,
-    const ClusterReportOptions& options,
-    const ReportTuning& tuning) {
-    validate_chunk_size(options.chunk_size, "cluster_report");
-    validate_distance_facts(comparison, "cluster_report");
+Report cluster_report_tuned(const Result& result, distance::Comparison& comparison,
+                            const ReportOptions& options, const ReportTuning& tuning) {
+    validate_chunk_size(options.chunk_size, "report");
+    validate_distance_facts(comparison, "report");
     // The two pair-rank arrays hold every clustered pair, which is the memory
     // the lazy path exists to avoid; a caller who wants them has to accept a
     // matrix's footprint anyway.
     if (options.compute_pair_rank_indices) {
         throw std::invalid_argument(
-            "cluster_report cannot compute pair-rank indices from a comparison; "
+            "report cannot compute pair-rank indices from a comparison; "
             "pass a SymmetricDistanceMatrix or set compute_pair_rank_indices=False");
     }
-    ComparisonSource source(
-        comparison,
-        options.num_threads,
-        options.chunk_size,
-        tuning.fill_block_distances,
-        tuning.on_block);
+    ComparisonSource source(comparison, options.num_threads, options.chunk_size,
+                            tuning.fill_block_distances, tuning.on_block);
     return report_engine(result, "comparison", source, options, tuning);
 }
 
-}  // namespace detail
+} // namespace detail
 
-ClusterReport cluster_report(
-    const ClusteringResult& result,
-    const StorageBackend& storage,
-    const ClusterReportOptions& options) {
+Report report(const Result& result, const distance::StorageBackend& storage,
+              const ReportOptions& options) {
     return detail::cluster_report_tuned(result, storage, options, detail::ReportTuning());
 }
 
-ClusterReport cluster_report(
-    const ClusteringResult& result,
-    PairwiseComparison& comparison,
-    const ClusterReportOptions& options) {
+Report report(const Result& result, distance::Comparison& comparison,
+              const ReportOptions& options) {
     return detail::cluster_report_tuned(result, comparison, options, detail::ReportTuning());
 }
 
-ClusterReportComparison compare_reports(const ClusterReport& a, const ClusterReport& b) {
-    ClusterReportComparison comparison;
+ReportComparison compare_reports(const Report& a, const Report& b) {
+    ReportComparison comparison;
     comparison.a = a;
     comparison.b = b;
     return comparison;
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster

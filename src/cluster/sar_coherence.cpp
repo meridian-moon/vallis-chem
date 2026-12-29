@@ -1,4 +1,4 @@
-#include "oecluster/clustering/SARCoherence.h"
+#include "vallis/chem/cluster/sar_coherence.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,45 +9,40 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
-#include "../CompareUnordered.h"
-#include "ActivityMetrics.h"
-#include "ChunkedComparisons.h"
-#include "ContingencyTable.h"
-#include "DistanceAccess.h"
-#include "DiversityValidation.h"
-#include "oecluster/ThreadPool.h"
+#include "../detail/thread_pool.h"
+#include "../distance/compare_unordered.h"
+#include "activity_metrics.h"
+#include "chunked_comparisons.h"
+#include "contingency_table.h"
+#include "distance_access.h"
+#include "diversity_validation.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 namespace {
 
 /// Shared by the two continuous-activity entry points. owner names whatever
 /// fixes the expected length, so the message reads the way the caller thinks
 /// about the mismatch.
-void validate_double_activity(const std::vector<double>& activity,
-                              std::size_t expected, const std::string& caller,
-                              const std::string& owner) {
+void validate_double_activity(const std::vector<double>& activity, std::size_t expected,
+                              const std::string& caller, const std::string& owner) {
     if (activity.empty()) {
-        throw std::invalid_argument(caller +
-                                    " requires a non-empty activity vector");
+        throw std::invalid_argument(caller + " requires a non-empty activity vector");
     }
     if (activity.size() != expected) {
-        throw std::invalid_argument(
-            caller + ": activity has " + std::to_string(activity.size()) +
-            " entries but " + owner + " has " + std::to_string(expected) +
-            " samples");
+        throw std::invalid_argument(caller + ": activity has " + std::to_string(activity.size()) +
+                                    " entries but " + owner + " has " + std::to_string(expected) +
+                                    " samples");
     }
 }
 
-SARCoherence sar_coherence_impl(const std::vector<ClusterLabel>& labels,
+SARCoherence sar_coherence_impl(const std::vector<Label>& labels,
                                 const std::vector<double>& activity,
                                 const SARCoherenceOptions& options) {
-    validate_double_activity(activity, labels.size(), "sar_coherence",
-                             "the clustering");
+    validate_double_activity(activity, labels.size(), "sar_coherence", "the clustering");
 
     SARCoherence coherence;
     coherence.num_samples = activity.size();
@@ -74,18 +69,18 @@ SARCoherence sar_coherence_impl(const std::vector<ClusterLabel>& labels,
     coherence.eta_squared = detail::eta_squared(ss);
     coherence.omega_squared = detail::omega_squared(ss);
 
-    std::vector<ClusterLabel> id_label(num_ids, 0);
+    std::vector<Label> id_label(num_ids, 0);
     std::vector<bool> id_seen(num_ids, false);
     std::vector<std::vector<double>> group_values(num_ids);
     for (std::size_t k = 0; k < scored.values.size(); ++k) {
         const std::uint32_t id = ids[k];
         if (!id_seen[id]) {
             id_seen[id] = true;
-            const ClusterLabel label = labels[scored.indices[k]];
-            id_label[id] = (options.noise_handling == NoiseHandling::Grouped &&
-                            detail::is_noise(label))
-                               ? NOISE_LABEL
-                               : label;
+            const Label label = labels[scored.indices[k]];
+            id_label[id] =
+                (options.noise_handling == NoiseHandling::GROUPED && detail::is_noise(label))
+                    ? NOISE_LABEL
+                    : label;
         }
         group_values[id].push_back(scored.values[k]);
     }
@@ -126,12 +121,12 @@ void validate_landscape_options(const ActivityLandscapeOptions& options) {
     };
     for (const auto& check : checks) {
         if (!std::isfinite(check.second)) {
-            throw std::invalid_argument(std::string("activity_landscape: ") +
-                                        check.first + " must be finite");
+            throw std::invalid_argument(std::string("activity_landscape: ") + check.first +
+                                        " must be finite");
         }
         if (check.second < 0.0) {
-            throw std::invalid_argument(std::string("activity_landscape: ") +
-                                        check.first + " must be non-negative");
+            throw std::invalid_argument(std::string("activity_landscape: ") + check.first +
+                                        " must be non-negative");
         }
     }
 }
@@ -139,14 +134,12 @@ void validate_landscape_options(const ActivityLandscapeOptions& options) {
 void validate_class_annotation(const std::vector<std::string>& activity_classes,
                                std::size_t expected, const std::string& owner) {
     if (activity_classes.empty()) {
-        throw std::invalid_argument(
-            "modelability requires a non-empty class annotation");
+        throw std::invalid_argument("modelability requires a non-empty class annotation");
     }
     if (activity_classes.size() != expected) {
-        throw std::invalid_argument(
-            "modelability: activity_classes has " +
-            std::to_string(activity_classes.size()) + " entries but " + owner +
-            " has " + std::to_string(expected) + " samples");
+        throw std::invalid_argument("modelability: activity_classes has " +
+                                    std::to_string(activity_classes.size()) + " entries but " +
+                                    owner + " has " + std::to_string(expected) + " samples");
     }
 }
 
@@ -157,10 +150,8 @@ void validate_class_annotation(const std::vector<std::string>& activity_classes,
 // row.
 std::invalid_argument bad_distance(std::size_t left, std::size_t right) {
     return std::invalid_argument(
-        "modelability: the distance between samples " +
-        std::to_string(std::min(left, right)) + " and " +
-        std::to_string(std::max(left, right)) +
-        " must be finite and non-negative");
+        "modelability: the distance between samples " + std::to_string(std::min(left, right)) +
+        " and " + std::to_string(std::max(left, right)) + " must be finite and non-negative");
 }
 
 // Each activity_landscape chunk allocates and merges two length-n buffers, so
@@ -169,10 +160,10 @@ std::invalid_argument bad_distance(std::size_t left, std::size_t right) {
 constexpr std::size_t LANDSCAPE_MIN_ROWS = 64;
 
 // The storage overloads' traversal, as it always was: rows split across a
-// pool, each read straight from Data().
+// team of workers, each read straight from Data().
 class MatrixSweep {
 public:
-    MatrixSweep(const StorageBackend& storage, std::size_t num_threads,
+    MatrixSweep(const distance::StorageBackend& storage, std::size_t num_threads,
                 std::size_t min_rows)
         : data_(storage.Data()),
           num_samples_(storage.NumSamples()),
@@ -183,22 +174,19 @@ public:
     // distance between samples a and b. Callers guarantee n >= 2.
     template <typename Body>
     void Run(std::size_t n, Body&& body) const {
-        // The request goes to the pool unchanged. The next statement bounds
-        // threads by n whatever the pool reports, which fixes the chunk size
-        // and is what makes 8 * threads below safe to form (at most 8n), and
-        // detail::launch_workers starts at most one worker per chunk. A
-        // num_threads of 0 means "use the hardware concurrency".
-        ThreadPool pool(num_threads_);
-        const std::size_t threads =
-            std::max<std::size_t>(1, std::min<std::size_t>(pool.NumThreads(), n));
-        const std::size_t chunk_size =
-            std::max<std::size_t>(min_rows_, n / (8 * threads));
+        // A num_threads of 0 means "use the hardware concurrency". The next
+        // statement bounds threads by n, which fixes the chunk size and is
+        // what makes 8 * threads below safe to form (at most 8n), and
+        // ParallelFor starts at most one worker per chunk.
+        const std::size_t threads = std::max<std::size_t>(
+            1, std::min<std::size_t>(chem::detail::resolve_worker_count(num_threads_, 0), n));
+        const std::size_t chunk_size = std::max<std::size_t>(min_rows_, n / (8 * threads));
         const auto read = [this](std::size_t a, std::size_t b) {
             return detail::dense_distance(data_, num_samples_, a, b);
         };
-        pool.ParallelFor(0, n, chunk_size, [&](std::size_t begin, std::size_t end) {
-            body(read, begin, end);
-        });
+        chem::detail::ParallelFor(
+            0, n, chunk_size, threads,
+            [&](std::size_t begin, std::size_t end) { body(read, begin, end); });
     }
 
     // body(read, 0, n) on the calling thread.
@@ -223,7 +211,7 @@ private:
 // both agree with the matrix pdist() fills.
 class ComparisonSweep {
 public:
-    ComparisonSweep(const PairwiseComparison& comparison, std::size_t num_threads,
+    ComparisonSweep(const distance::Comparison& comparison, std::size_t num_threads,
                     std::size_t chunk_size, std::size_t min_rows)
         : comparison_(comparison),
           num_threads_(num_threads),
@@ -233,21 +221,17 @@ public:
     // As MatrixSweep::Run. A row holds at most n - 1 distances.
     template <typename Body>
     void Run(std::size_t n, Body&& body) const {
-        const std::size_t rows_per_unit =
-            std::max<std::size_t>(min_rows_, chunk_size_ / (n - 1));
-        // Zero is resolved here rather than in the pool so ChunkedComparisons'
-        // item cap applies to it too. That cap sizes the pool and its clone
+        const std::size_t rows_per_unit = std::max<std::size_t>(min_rows_, chunk_size_ / (n - 1));
+        // Zero is resolved here rather than in ChunkedComparisons so its item
+        // cap applies to it too. That cap sizes the worker team and its clone
         // free list; it does not change how many workers run, because a unit
-        // is at least one row, so there are at most n units, and
-        // detail::launch_workers starts at most one worker per unit.
-        const std::size_t workers =
-            num_threads_ > 0
-                ? num_threads_
-                : std::max<std::size_t>(1, std::thread::hardware_concurrency());
+        // is at least one row, so there are at most n units, and ParallelFor
+        // starts at most one worker per unit.
+        const std::size_t workers = chem::detail::resolve_worker_count(num_threads_, 0);
         detail::ChunkedComparisons units(comparison_, n, workers, rows_per_unit);
-        units.Run(n, [&](PairwiseComparison& clone, std::size_t begin, std::size_t end) {
+        units.Run(n, [&](distance::Comparison& clone, std::size_t begin, std::size_t end) {
             const auto read = [&clone](std::size_t a, std::size_t b) {
-                return detail::compare_unordered(clone, a, b);
+                return distance::detail::compare_unordered(clone, a, b);
             };
             body(read, begin, end);
         });
@@ -257,23 +241,22 @@ public:
     // comparison is a prototype and is never compared on directly.
     template <typename Body>
     void Serial(std::size_t n, Body&& body) const {
-        const std::unique_ptr<PairwiseComparison> clone = comparison_.Clone();
+        const std::unique_ptr<distance::Comparison> clone = comparison_.Clone();
         const auto read = [&clone](std::size_t a, std::size_t b) {
-            return detail::compare_unordered(*clone, a, b);
+            return distance::detail::compare_unordered(*clone, a, b);
         };
         body(read, 0, n);
     }
 
 private:
-    const PairwiseComparison& comparison_;
+    const distance::Comparison& comparison_;
     std::size_t num_threads_;
     std::size_t chunk_size_;
     std::size_t min_rows_;
 };
 
 template <typename Sweep>
-ActivityLandscape landscape_engine(const Sweep& sweep,
-                                   const std::vector<double>& activity,
+ActivityLandscape landscape_engine(const Sweep& sweep, const std::vector<double>& activity,
                                    const ActivityLandscapeOptions& options) {
     ActivityLandscape landscape;
     landscape.num_samples = activity.size();
@@ -321,8 +304,7 @@ ActivityLandscape landscape_engine(const Sweep& sweep,
                     throw std::invalid_argument(
                         "activity_landscape: the distance between samples " +
                         std::to_string(scored.indices[p]) + " and " +
-                        std::to_string(scored.indices[q]) +
-                        " must be finite and non-negative");
+                        std::to_string(scored.indices[q]) + " must be finite and non-negative");
                 }
                 // Not checked for infinity, and that is a claim rather than an
                 // oversight. |v_p - v_q| <= 2 * max_i |v_i - mean|, so a delta
@@ -333,16 +315,14 @@ ActivityLandscape landscape_engine(const Sweep& sweep,
                 // the ordering with the case that would otherwise invert RMODI.
                 // The unreachability is borrowed from population_stddev's
                 // declared domain rather than from arithmetic alone -- see
-                // ActivityMetrics.h, where refusing {-1e300, 1e300} is a
+                // activity_metrics.h, where refusing {-1e300, 1e300} is a
                 // deliberate agreement with sums_of_squares even though the
                 // scaling could represent that spread -- so widening that
                 // domain makes an overflowing delta reachable here, and this
                 // sweep would then need its own check.
-                const double delta =
-                    std::fabs(scored.values[p] - scored.values[q]);
+                const double delta = std::fabs(scored.values[p] - scored.values[q]);
 
-                if (distance <= options.distance_threshold &&
-                    delta >= options.activity_threshold) {
+                if (distance <= options.distance_threshold && delta >= options.activity_threshold) {
                     ++row_cliffs[p];
                 }
 
@@ -417,8 +397,8 @@ ActivityLandscape landscape_engine(const Sweep& sweep,
 
     landscape.num_cliffs = num_cliffs;
     landscape.num_zero_distance_pairs = num_zero_pairs;
-    landscape.cliff_density = static_cast<double>(num_cliffs) /
-                              static_cast<double>(landscape.num_pairs_scored);
+    landscape.cliff_density =
+        static_cast<double>(num_cliffs) / static_cast<double>(landscape.num_pairs_scored);
     if (sali_count > 0) {
         landscape.max_sali = max_sali;
         landscape.mean_sali = sali_sum / static_cast<double>(sali_count);
@@ -445,12 +425,12 @@ Modelability modelability_engine(const Sweep& sweep,
     // only reading of it that makes sense: a sample with no class cannot be a
     // class of its own, and cannot be pooled with the others either.
     std::vector<bool> drop(activity_classes.size(), false);
-    detail::mark_excluded(activity_classes, NoiseHandling::Excluded, drop);
+    detail::mark_excluded(activity_classes, NoiseHandling::EXCLUDED, drop);
 
     const std::vector<std::size_t> indices = detail::gather_indices(drop);
     std::uint32_t num_ids = 0;
-    const std::vector<std::uint32_t> class_ids = detail::intern_side(
-        activity_classes, NoiseHandling::Excluded, drop, num_ids);
+    const std::vector<std::uint32_t> class_ids =
+        detail::intern_side(activity_classes, NoiseHandling::EXCLUDED, drop, num_ids);
 
     const std::size_t n = indices.size();
     model.num_scored = n;
@@ -521,10 +501,7 @@ Modelability modelability_engine(const Sweep& sweep,
                     best_q = q;
                 }
             }
-            concordant[p] = (best_q != no_neighbour &&
-                             class_ids[best_q] == class_ids[p])
-                                ? 1
-                                : 0;
+            concordant[p] = (best_q != no_neighbour && class_ids[best_q] == class_ids[p]) ? 1 : 0;
         }
     });
 
@@ -540,8 +517,8 @@ Modelability modelability_engine(const Sweep& sweep,
         ClassConcordance row;
         row.label = id_label[id];
         row.num_members = id_count[id];
-        row.fraction_same_class = static_cast<double>(id_concordant[id]) /
-                                  static_cast<double>(id_count[id]);
+        row.fraction_same_class =
+            static_cast<double>(id_concordant[id]) / static_cast<double>(id_count[id]);
         fraction_sum += row.fraction_same_class;
         model.classes.push_back(std::move(row));
     }
@@ -550,64 +527,57 @@ Modelability modelability_engine(const Sweep& sweep,
     return model;
 }
 
-}  // namespace
+} // namespace
 
-SARCoherence sar_coherence(const ClusteringResult& result,
-                           const std::vector<double>& activity,
+SARCoherence sar_coherence(const Result& result, const std::vector<double>& activity,
                            const SARCoherenceOptions& options) {
     return sar_coherence_impl(result.Labels(), activity, options);
 }
 
-SARCoherence sar_coherence(const std::vector<ClusterLabel>& labels,
-                           const std::vector<double>& activity,
+SARCoherence sar_coherence(const std::vector<Label>& labels, const std::vector<double>& activity,
                            const SARCoherenceOptions& options) {
     return sar_coherence_impl(labels, activity, options);
 }
 
-ActivityLandscape activity_landscape(const StorageBackend& storage,
+ActivityLandscape activity_landscape(const distance::StorageBackend& storage,
                                      const std::vector<double>& activity,
                                      const ActivityLandscapeOptions& options) {
     detail::validate_complete_distance_storage(storage, "activity_landscape");
-    validate_double_activity(activity, storage.NumSamples(),
-                             "activity_landscape", "the storage");
+    validate_double_activity(activity, storage.NumSamples(), "activity_landscape", "the storage");
     validate_landscape_options(options);
     const MatrixSweep sweep(storage, options.num_threads, LANDSCAPE_MIN_ROWS);
     return landscape_engine(sweep, activity, options);
 }
 
-ActivityLandscape activity_landscape(PairwiseComparison& comparison,
+ActivityLandscape activity_landscape(distance::Comparison& comparison,
                                      const std::vector<double>& activity,
                                      const ActivityLandscapeOptions& options) {
     detail::validate_chunk_size(options.chunk_size, "activity_landscape");
     detail::validate_comparison_facts(comparison, "activity_landscape");
-    validate_double_activity(activity, comparison.Size(),
-                             "activity_landscape", "the comparison");
+    validate_double_activity(activity, comparison.Size(), "activity_landscape", "the comparison");
     validate_landscape_options(options);
-    const ComparisonSweep sweep(comparison, options.num_threads,
-                                options.chunk_size, LANDSCAPE_MIN_ROWS);
+    const ComparisonSweep sweep(comparison, options.num_threads, options.chunk_size,
+                                LANDSCAPE_MIN_ROWS);
     return landscape_engine(sweep, activity, options);
 }
 
-Modelability modelability(const StorageBackend& storage,
+Modelability modelability(const distance::StorageBackend& storage,
                           const std::vector<std::string>& activity_classes,
                           const ModelabilityOptions& options) {
     detail::validate_complete_distance_storage(storage, "modelability");
-    validate_class_annotation(activity_classes, storage.NumSamples(),
-                              "the storage");
+    validate_class_annotation(activity_classes, storage.NumSamples(), "the storage");
     const MatrixSweep sweep(storage, options.num_threads, 1);
     return modelability_engine(sweep, activity_classes);
 }
 
-Modelability modelability(PairwiseComparison& comparison,
+Modelability modelability(distance::Comparison& comparison,
                           const std::vector<std::string>& activity_classes,
                           const ModelabilityOptions& options) {
     detail::validate_chunk_size(options.chunk_size, "modelability");
     detail::validate_comparison_facts(comparison, "modelability");
-    validate_class_annotation(activity_classes, comparison.Size(),
-                              "the comparison");
-    const ComparisonSweep sweep(comparison, options.num_threads,
-                                options.chunk_size, 1);
+    validate_class_annotation(activity_classes, comparison.Size(), "the comparison");
+    const ComparisonSweep sweep(comparison, options.num_threads, options.chunk_size, 1);
     return modelability_engine(sweep, activity_classes);
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster

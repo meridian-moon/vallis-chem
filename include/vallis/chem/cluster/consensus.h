@@ -1,31 +1,31 @@
 /**
- * @file Consensus.h
+ * @file consensus.h
  * @brief Co-association consensus over an ensemble of partitions.
  */
-#ifndef OECLUSTER_CONSENSUS_H
-#define OECLUSTER_CONSENSUS_H
+#ifndef VALLIS_CLUSTER_CONSENSUS_H
+#define VALLIS_CLUSTER_CONSENSUS_H
 
 #include <cstddef>
 #include <vector>
 
-#include "oecluster/StorageBackend.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /**
  * @brief Shared tuning for the consensus kernels.
  */
 struct ConsensusOptions {
-    size_t num_threads = 0;   ///< Worker threads; 0 auto-detects hardware concurrency.
-    size_t chunk_size = 4096; ///< Work-unit size for the parallel passes.
+    std::size_t num_threads = 0;   ///< Worker threads; 0 auto-detects hardware concurrency.
+    std::size_t chunk_size = 4096; ///< Work-unit size for the parallel passes.
 };
 
 /**
  * @brief What `coassociation_distances` observed while it ran.
  */
 struct ConsensusMatrixSummary {
-    size_t num_partitions = 0;   ///< Members accumulated.
-    size_t unobserved_pairs = 0; ///< Pairs no member observed together.
+    std::size_t num_partitions = 0;   ///< Members accumulated.
+    std::size_t unobserved_pairs = 0; ///< Pairs no member observed together.
 };
 
 /**
@@ -66,12 +66,9 @@ struct ConsensusStrength {
  *     or a zero chunk size.
  */
 ConsensusMatrixSummary coassociation_distances(
-    size_t num_items,
-    const std::vector<size_t>& offsets,
-    const std::vector<size_t>& positions,
-    const std::vector<int>& labels,
-    StorageBackend& destination,
-    const ConsensusOptions& options = ConsensusOptions());
+    std::size_t num_items, const std::vector<std::size_t>& offsets,
+    const std::vector<std::size_t>& positions, const std::vector<int>& labels,
+    distance::StorageBackend& destination, const ConsensusOptions& options = ConsensusOptions());
 
 /**
  * @brief Union every pair whose co-association is at least `threshold`.
@@ -89,10 +86,8 @@ ConsensusMatrixSummary coassociation_distances(
  * :raises std::invalid_argument: For a matrix without contiguous data or with
  *     fewer than two items, or a threshold outside [0, 1] or not finite.
  */
-std::vector<int> consensus_components(
-    const StorageBackend& matrix,
-    double threshold,
-    const ConsensusOptions& options = ConsensusOptions());
+std::vector<int> consensus_components(const distance::StorageBackend& matrix, double threshold,
+                                      const ConsensusOptions& options = ConsensusOptions());
 
 /**
  * @brief Mean co-association within each cluster, per item and per cluster.
@@ -107,11 +102,10 @@ std::vector<int> consensus_components(
  *     without contiguous data, a label count that disagrees with the matrix,
  *     or a zero chunk size.
  */
-ConsensusStrength consensus_strength(
-    const StorageBackend& matrix,
-    const std::vector<int>& labels,
-    const ConsensusOptions& options = ConsensusOptions());
+ConsensusStrength consensus_strength(const distance::StorageBackend& matrix,
+                                     const std::vector<int>& labels,
+                                     const ConsensusOptions& options = ConsensusOptions());
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CONSENSUS_H
+#endif // VALLIS_CLUSTER_CONSENSUS_H

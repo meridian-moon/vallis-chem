@@ -13,10 +13,12 @@
 #include <string>
 #include <vector>
 
-#include "oecluster/Consensus.h"
-#include "oecluster/StorageBackend.h"
+#include "vallis/chem/cluster/consensus.h"
+#include "vallis/chem/distance/storage.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
+using namespace vallis::chem::cluster;
+namespace cluster = vallis::chem::cluster;
 
 namespace {
 
@@ -24,8 +26,8 @@ namespace {
 // groups {0,1,2} against {3}; member 2 observes only {0,1,3} and splits
 // {0,1} from {3}. Every co-association below is hand-computed from these.
 struct Ensemble {
-    std::vector<size_t> offsets{0, 4, 8, 11};
-    std::vector<size_t> positions{0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 3};
+    std::vector<std::size_t> offsets{0, 4, 8, 11};
+    std::vector<std::size_t> positions{0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 3};
     std::vector<int> labels{0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 1};
 };
 
@@ -34,7 +36,7 @@ struct Ensemble {
 // failing test leaves nothing behind.
 class TempMMap {
 public:
-    TempMMap(const std::string& name, size_t n)
+    TempMMap(const std::string& name, std::size_t n)
         : path_(std::filesystem::temp_directory_path() / name) {
         std::filesystem::remove(path_);
         storage_ = std::make_unique<MMapStorage>(path_.string(), n);
@@ -55,19 +57,17 @@ private:
 
 /// Assert the refusal and the reason: a bare EXPECT_THROW would pass
 /// whichever check won, which is exactly what these two cases pin down.
-void ExpectRefusal(const std::function<void()>& call,
-                   const std::string& needle) {
+void ExpectRefusal(const std::function<void()>& call, const std::string& needle) {
     try {
         call();
-        ADD_FAILURE() << "expected std::invalid_argument mentioning "
-                      << needle;
+        ADD_FAILURE() << "expected std::invalid_argument mentioning " << needle;
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string(error.what()).find(needle), std::string::npos)
             << "message was: " << error.what();
     }
 }
 
-}  // namespace
+} // namespace
 
 TEST(CoassociationTest, DistancesMatchTheHandComputedEnsemble) {
     const Ensemble ensemble;
@@ -88,14 +88,14 @@ TEST(CoassociationTest, DistancesMatchTheHandComputedEnsemble) {
 
 TEST(CoassociationTest, NoiseIsObservedButNeverCoClustered) {
     // One member of four items, two of them noise.
-    const std::vector<size_t> offsets{0, 4};
-    const std::vector<size_t> positions{0, 1, 2, 3};
+    const std::vector<std::size_t> offsets{0, 4};
+    const std::vector<std::size_t> positions{0, 1, 2, 3};
     const std::vector<int> labels{0, 0, -1, -1};
     DenseStorage destination(4);
     const ConsensusMatrixSummary summary =
         coassociation_distances(4, offsets, positions, labels, destination);
 
-    EXPECT_EQ(summary.unobserved_pairs, 0u);  // noise items were still observed
+    EXPECT_EQ(summary.unobserved_pairs, 0u); // noise items were still observed
     EXPECT_DOUBLE_EQ(destination.Get(0, 1), 0.0);
     EXPECT_DOUBLE_EQ(destination.Get(2, 3), 1.0);
     EXPECT_DOUBLE_EQ(destination.Get(0, 2), 1.0);
@@ -104,8 +104,8 @@ TEST(CoassociationTest, NoiseIsObservedButNeverCoClustered) {
 TEST(CoassociationTest, PairsNoMemberObservedTogetherAreCounted) {
     // Two members covering disjoint halves: the four crossing pairs have no
     // evidence either way.
-    const std::vector<size_t> offsets{0, 2, 4};
-    const std::vector<size_t> positions{0, 1, 2, 3};
+    const std::vector<std::size_t> offsets{0, 2, 4};
+    const std::vector<std::size_t> positions{0, 1, 2, 3};
     const std::vector<int> labels{0, 0, 0, 0};
     DenseStorage destination(4);
     const ConsensusMatrixSummary summary =
@@ -124,10 +124,10 @@ TEST(CoassociationTest, MoreThanSixtyFourMembersUseEveryMaskWord) {
     // 100 times. Every member observes items 0, 1 and 2 and splits {0,1}
     // from {2}; only the last five, which live in the second word, observe
     // item 3 at all, two of them with {0,1} and three with {2}.
-    std::vector<size_t> offsets{0};
-    std::vector<size_t> positions;
+    std::vector<std::size_t> offsets{0};
+    std::vector<std::size_t> positions;
     std::vector<int> labels;
-    for (size_t member = 0; member < 70; ++member) {
+    for (std::size_t member = 0; member < 70; ++member) {
         positions.insert(positions.end(), {0u, 1u, 2u});
         labels.insert(labels.end(), {0, 0, 1});
         if (member >= 65) {
@@ -156,10 +156,10 @@ TEST(CoassociationTest, MoreThanSixtyFourMembersUseEveryMaskWord) {
 TEST(CoassociationTest, ThreadCountDoesNotChangeTheResult) {
     // Sixteen items in one member of four clusters, so the accumulation
     // spreads over several chunks with more than one worker.
-    std::vector<size_t> offsets{0, 16};
-    std::vector<size_t> positions;
+    std::vector<std::size_t> offsets{0, 16};
+    std::vector<std::size_t> positions;
     std::vector<int> labels;
-    for (size_t item = 0; item < 16; ++item) {
+    for (std::size_t item = 0; item < 16; ++item) {
         positions.push_back(item);
         labels.push_back(static_cast<int>(item % 4));
     }
@@ -175,8 +175,8 @@ TEST(CoassociationTest, ThreadCountDoesNotChangeTheResult) {
     coassociation_distances(16, offsets, positions, labels, one, single);
     coassociation_distances(16, offsets, positions, labels, two, pair);
     coassociation_distances(16, offsets, positions, labels, automatic);
-    for (size_t i = 0; i < 16; ++i) {
-        for (size_t j = i + 1; j < 16; ++j) {
+    for (std::size_t i = 0; i < 16; ++i) {
+        for (std::size_t j = i + 1; j < 16; ++j) {
             EXPECT_DOUBLE_EQ(one.Get(i, j), two.Get(i, j));
             EXPECT_DOUBLE_EQ(one.Get(i, j), automatic.Get(i, j));
         }
@@ -186,28 +186,27 @@ TEST(CoassociationTest, ThreadCountDoesNotChangeTheResult) {
 TEST(CoassociationTest, APrefilledDestinationIsZeroedFirst) {
     const Ensemble ensemble;
     DenseStorage reference(4);
-    coassociation_distances(4, ensemble.offsets, ensemble.positions,
-                            ensemble.labels, reference);
+    coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels, reference);
 
     // MMapStorage keeps an existing file of the right size without clearing
     // it, so arbitrary prior contents must not survive into the counts.
     TempMMap mapped("oecluster_test_consensus_reuse.bin", 4);
-    for (size_t i = 0; i < 4; ++i) {
-        for (size_t j = i + 1; j < 4; ++j) {
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = i + 1; j < 4; ++j) {
             mapped.Storage().Set(i, j, 7.5);
         }
     }
-    coassociation_distances(4, ensemble.offsets, ensemble.positions,
-                            ensemble.labels, mapped.Storage());
-    for (size_t i = 0; i < 4; ++i) {
-        for (size_t j = i + 1; j < 4; ++j) {
+    coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels,
+                            mapped.Storage());
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = i + 1; j < 4; ++j) {
             EXPECT_DOUBLE_EQ(mapped.Storage().Get(i, j), reference.Get(i, j));
         }
     }
 
     // And running the kernel twice over one destination is the same.
-    coassociation_distances(4, ensemble.offsets, ensemble.positions,
-                            ensemble.labels, mapped.Storage());
+    coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels,
+                            mapped.Storage());
     EXPECT_DOUBLE_EQ(mapped.Storage().Get(0, 1), reference.Get(0, 1));
 }
 
@@ -216,10 +215,10 @@ TEST(CoassociationTest, AMemberOfTwoLargeClustersStillSpreadsOverThePool) {
     // chunks this member's whole quadratic accumulation would land on one
     // worker, and the result would still be correct, so only the values are
     // asserted here while the shape of the work is the reason for the test.
-    std::vector<size_t> offsets{0, 400};
-    std::vector<size_t> positions;
+    std::vector<std::size_t> offsets{0, 400};
+    std::vector<std::size_t> positions;
     std::vector<int> labels;
-    for (size_t item = 0; item < 400; ++item) {
+    for (std::size_t item = 0; item < 400; ++item) {
         positions.push_back(item);
         labels.push_back(static_cast<int>(item % 2));
     }
@@ -231,13 +230,13 @@ TEST(CoassociationTest, AMemberOfTwoLargeClustersStillSpreadsOverThePool) {
     many.num_threads = 8;
     coassociation_distances(400, offsets, positions, labels, serial, one);
     coassociation_distances(400, offsets, positions, labels, parallel, many);
-    for (size_t i = 0; i < 400; ++i) {
-        for (size_t j = i + 1; j < 400; ++j) {
+    for (std::size_t i = 0; i < 400; ++i) {
+        for (std::size_t j = i + 1; j < 400; ++j) {
             EXPECT_DOUBLE_EQ(serial.Get(i, j), parallel.Get(i, j));
         }
     }
-    EXPECT_DOUBLE_EQ(serial.Get(0, 2), 0.0);   // same cluster
-    EXPECT_DOUBLE_EQ(serial.Get(0, 1), 1.0);   // different clusters
+    EXPECT_DOUBLE_EQ(serial.Get(0, 2), 0.0); // same cluster
+    EXPECT_DOUBLE_EQ(serial.Get(0, 1), 1.0); // different clusters
 }
 
 TEST(CoassociationTest, ExtremeThreadAndChunkCountsStillDoTheWork) {
@@ -249,14 +248,13 @@ TEST(CoassociationTest, ExtremeThreadAndChunkCountsStillDoTheWork) {
     DenseStorage plain(4);
     DenseStorage extreme(4);
     ConsensusOptions wild;
-    wild.num_threads = (SIZE_MAX / 4) + 1;  // 4 * workers == 0 if uncapped
+    wild.num_threads = (SIZE_MAX / 4) + 1; // 4 * workers == 0 if uncapped
     wild.chunk_size = SIZE_MAX;
-    coassociation_distances(4, ensemble.offsets, ensemble.positions,
-                            ensemble.labels, plain);
-    coassociation_distances(4, ensemble.offsets, ensemble.positions,
-                            ensemble.labels, extreme, wild);
-    for (size_t i = 0; i < 4; ++i) {
-        for (size_t j = i + 1; j < 4; ++j) {
+    coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels, plain);
+    coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels, extreme,
+                            wild);
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = i + 1; j < 4; ++j) {
             EXPECT_DOUBLE_EQ(plain.Get(i, j), extreme.Get(i, j));
         }
     }
@@ -269,69 +267,59 @@ TEST(CoassociationTest, RefusesMalformedInput) {
     const Ensemble ensemble;
     DenseStorage destination(4);
 
-    EXPECT_THROW(coassociation_distances(1, {0, 1}, {0}, {0}, destination),
-                 std::invalid_argument);
+    EXPECT_THROW(coassociation_distances(1, {0, 1}, {0}, {0}, destination), std::invalid_argument);
     DenseStorage wrong_size(3);
-    EXPECT_THROW(coassociation_distances(4, ensemble.offsets,
-                                         ensemble.positions, ensemble.labels,
+    EXPECT_THROW(coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels,
                                          wrong_size),
                  std::invalid_argument);
     SparseStorage sparse(4, 0.5);
-    EXPECT_THROW(coassociation_distances(4, ensemble.offsets,
-                                         ensemble.positions, ensemble.labels,
-                                         sparse),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels, sparse),
+        std::invalid_argument);
     ConsensusOptions zero_chunk;
     zero_chunk.chunk_size = 0;
-    EXPECT_THROW(coassociation_distances(4, ensemble.offsets,
-                                         ensemble.positions, ensemble.labels,
+    EXPECT_THROW(coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels,
                                          destination, zero_chunk),
                  std::invalid_argument);
     // Refusal order: the destination's storage kind outranks the chunk size,
     // so a call that is wrong in both ways must name the storage.
-    ExpectRefusal([&ensemble, &sparse, &zero_chunk] {
-        coassociation_distances(4, ensemble.offsets, ensemble.positions,
-                                ensemble.labels, sparse, zero_chunk);
-    }, "contiguous");
-    EXPECT_THROW(coassociation_distances(4, {}, {}, {}, destination),
-                 std::invalid_argument);
-    EXPECT_THROW(coassociation_distances(4, {1, 4}, {0, 1, 2, 3},
-                                         {0, 0, 1, 1}, destination),
-                 std::invalid_argument);  // offsets must start at 0
-    EXPECT_THROW(coassociation_distances(4, {0, 3}, {0, 1, 2, 3},
-                                         {0, 0, 1, 1}, destination),
-                 std::invalid_argument);  // offsets must end at the length
-    EXPECT_THROW(coassociation_distances(4, {0, 2, 1, 4}, {0, 1, 2, 3},
-                                         {0, 0, 1, 1}, destination),
-                 std::invalid_argument);  // offsets must not decrease
+    ExpectRefusal(
+        [&ensemble, &sparse, &zero_chunk] {
+            coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels,
+                                    sparse, zero_chunk);
+        },
+        "contiguous");
+    EXPECT_THROW(coassociation_distances(4, {}, {}, {}, destination), std::invalid_argument);
+    EXPECT_THROW(coassociation_distances(4, {1, 4}, {0, 1, 2, 3}, {0, 0, 1, 1}, destination),
+                 std::invalid_argument); // offsets must start at 0
+    EXPECT_THROW(coassociation_distances(4, {0, 3}, {0, 1, 2, 3}, {0, 0, 1, 1}, destination),
+                 std::invalid_argument); // offsets must end at the length
+    EXPECT_THROW(coassociation_distances(4, {0, 2, 1, 4}, {0, 1, 2, 3}, {0, 0, 1, 1}, destination),
+                 std::invalid_argument); // offsets must not decrease
     // The whole offset structure is checked before any span is read: this
     // one ends correctly, so only the out-of-range middle entry refuses it,
     // and it must refuse before member 0's span reads positions[4]. The
     // message is asserted because an implementation that read out of bounds
     // first and threw afterwards would satisfy a bare EXPECT_THROW.
-    ExpectRefusal([&destination] {
-        coassociation_distances(4, {0, 5, 4}, {0, 1, 2, 3}, {0, 0, 1, 1},
-                                destination);
-    }, "exceeds");
-    EXPECT_THROW(coassociation_distances(4, {0, 0, 4}, {0, 1, 2, 3},
-                                         {0, 0, 1, 1}, destination),
-                 std::invalid_argument);  // an empty member
-    EXPECT_THROW(coassociation_distances(4, {0, 4}, {0, 1, 2, 3}, {0, 0, 1},
-                                         destination),
-                 std::invalid_argument);  // labels shorter than positions
-    EXPECT_THROW(coassociation_distances(4, {0, 4}, {0, 1, 2, 9},
-                                         {0, 0, 1, 1}, destination),
-                 std::invalid_argument);  // position out of range
-    EXPECT_THROW(coassociation_distances(4, {0, 4}, {0, 1, 1, 3},
-                                         {0, 0, 1, 1}, destination),
-                 std::invalid_argument);  // repeated position in one member
+    ExpectRefusal(
+        [&destination] {
+            coassociation_distances(4, {0, 5, 4}, {0, 1, 2, 3}, {0, 0, 1, 1}, destination);
+        },
+        "exceeds");
+    EXPECT_THROW(coassociation_distances(4, {0, 0, 4}, {0, 1, 2, 3}, {0, 0, 1, 1}, destination),
+                 std::invalid_argument); // an empty member
+    EXPECT_THROW(coassociation_distances(4, {0, 4}, {0, 1, 2, 3}, {0, 0, 1}, destination),
+                 std::invalid_argument); // labels shorter than positions
+    EXPECT_THROW(coassociation_distances(4, {0, 4}, {0, 1, 2, 9}, {0, 0, 1, 1}, destination),
+                 std::invalid_argument); // position out of range
+    EXPECT_THROW(coassociation_distances(4, {0, 4}, {0, 1, 1, 3}, {0, 0, 1, 1}, destination),
+                 std::invalid_argument); // repeated position in one member
 }
 
 TEST(ConsensusComponentsTest, ThresholdDecidesTheComponents) {
     const Ensemble ensemble;
     DenseStorage matrix(4);
-    coassociation_distances(4, ensemble.offsets, ensemble.positions,
-                            ensemble.labels, matrix);
+    coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels, matrix);
 
     // At 0.5 every stored pair but (0,3) and (1,3) is at or above the
     // threshold, and those two join through item 2.
@@ -349,8 +337,8 @@ TEST(ConsensusComponentsTest, ThresholdDecidesTheComponents) {
 
 TEST(ConsensusComponentsTest, LabelsFollowTheSmallestMemberPosition) {
     // Items 0 and 3 agree; 1 and 2 agree; the two groups never do.
-    const std::vector<size_t> offsets{0, 4};
-    const std::vector<size_t> positions{0, 1, 2, 3};
+    const std::vector<std::size_t> offsets{0, 4};
+    const std::vector<std::size_t> positions{0, 1, 2, 3};
     const std::vector<int> labels{7, 9, 9, 7};
     DenseStorage matrix(4);
     coassociation_distances(4, offsets, positions, labels, matrix);
@@ -365,22 +353,20 @@ TEST(ConsensusComponentsTest, RefusesABadMatrixOrThreshold) {
     EXPECT_THROW(consensus_components(single, 0.5), std::invalid_argument);
     EXPECT_THROW(consensus_components(matrix, -0.1), std::invalid_argument);
     EXPECT_THROW(consensus_components(matrix, 1.1), std::invalid_argument);
-    EXPECT_THROW(consensus_components(matrix, std::nan("")),
-                 std::invalid_argument);
+    EXPECT_THROW(consensus_components(matrix, std::nan("")), std::invalid_argument);
 }
 
 TEST(ConsensusComponentsTest, FewerThanTwoItemsIsReportedOnEveryBackend) {
     // The item count is the reason to report: a 0- or 1-item matrix offers no
     // pairs, whichever backend holds it.
-    for (const size_t n : {size_t{0}, size_t{1}}) {
+    for (const std::size_t n : {std::size_t{0}, std::size_t{1}}) {
         SCOPED_TRACE(testing::Message() << "n = " << n);
         DenseStorage dense(n);
         SparseStorage sparse(n, 0.5);
         TempMMap mmap("consensus_components_few_" + std::to_string(n) + ".bin", n);
         ExpectRefusal([&] { consensus_components(dense, 0.5); }, "at least 2 items");
         ExpectRefusal([&] { consensus_components(sparse, 0.5); }, "at least 2 items");
-        ExpectRefusal([&] { consensus_components(mmap.Storage(), 0.5); },
-                      "at least 2 items");
+        ExpectRefusal([&] { consensus_components(mmap.Storage(), 0.5); }, "at least 2 items");
     }
     // With two or more items a sparse matrix is still refused for its storage.
     SparseStorage two(2, 0.5);
@@ -390,8 +376,7 @@ TEST(ConsensusComponentsTest, FewerThanTwoItemsIsReportedOnEveryBackend) {
 TEST(ConsensusStrengthTest, MeansMatchTheHandComputedEnsemble) {
     const Ensemble ensemble;
     DenseStorage matrix(4);
-    coassociation_distances(4, ensemble.offsets, ensemble.positions,
-                            ensemble.labels, matrix);
+    coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels, matrix);
     const std::vector<int> labels = consensus_components(matrix, 0.5);
     const ConsensusStrength strength = consensus_strength(matrix, labels);
 
@@ -409,15 +394,13 @@ TEST(ConsensusStrengthTest, SingletonsAndNoiseAreNotANumber) {
     matrix.Set(0, 2, 1.0);
     matrix.Set(1, 2, 1.0);
     // Item 2 is noise; items 0 and 1 share a cluster; label 4 is a singleton.
-    const ConsensusStrength strength =
-        consensus_strength(matrix, std::vector<int>{0, 0, -1});
+    const ConsensusStrength strength = consensus_strength(matrix, std::vector<int>{0, 0, -1});
     EXPECT_DOUBLE_EQ(strength.item_consensus[0], 0.75);
     EXPECT_TRUE(std::isnan(strength.item_consensus[2]));
     ASSERT_EQ(strength.cluster_consensus.size(), 1u);
     EXPECT_DOUBLE_EQ(strength.cluster_consensus[0], 0.75);
 
-    const ConsensusStrength singletons =
-        consensus_strength(matrix, std::vector<int>{0, 1, 4});
+    const ConsensusStrength singletons = consensus_strength(matrix, std::vector<int>{0, 1, 4});
     EXPECT_TRUE(std::isnan(singletons.item_consensus[0]));
     ASSERT_EQ(singletons.cluster_consensus.size(), 3u);
     EXPECT_TRUE(std::isnan(singletons.cluster_consensus[2]));
@@ -426,15 +409,14 @@ TEST(ConsensusStrengthTest, SingletonsAndNoiseAreNotANumber) {
 TEST(ConsensusStrengthTest, ExtremeThreadAndChunkCountsStillDoTheWork) {
     const Ensemble ensemble;
     DenseStorage matrix(4);
-    coassociation_distances(4, ensemble.offsets, ensemble.positions,
-                            ensemble.labels, matrix);
+    coassociation_distances(4, ensemble.offsets, ensemble.positions, ensemble.labels, matrix);
     const std::vector<int> labels{0, 0, 1, 1};
     ConsensusOptions wild;
     wild.num_threads = (SIZE_MAX / 4) + 1;
     wild.chunk_size = SIZE_MAX;
     const auto plain = consensus_strength(matrix, labels);
     const auto extreme = consensus_strength(matrix, labels, wild);
-    for (size_t i = 0; i < 4; ++i) {
+    for (std::size_t i = 0; i < 4; ++i) {
         EXPECT_DOUBLE_EQ(plain.item_consensus[i], extreme.item_consensus[i]);
     }
     EXPECT_DOUBLE_EQ(extreme.item_consensus[0], 1.0);
@@ -444,19 +426,16 @@ TEST(ConsensusStrengthTest, ExtremeThreadAndChunkCountsStillDoTheWork) {
 TEST(ConsensusStrengthTest, RefusesAMismatchedLabelCount) {
     DenseStorage matrix(4);
     SparseStorage sparse(4, 0.5);
-    EXPECT_THROW(consensus_strength(matrix, std::vector<int>{0, 0, 0}),
-                 std::invalid_argument);
-    EXPECT_THROW(consensus_strength(sparse, std::vector<int>{0, 0, 0, 0}),
-                 std::invalid_argument);
+    EXPECT_THROW(consensus_strength(matrix, std::vector<int>{0, 0, 0}), std::invalid_argument);
+    EXPECT_THROW(consensus_strength(sparse, std::vector<int>{0, 0, 0, 0}), std::invalid_argument);
     ConsensusOptions zero_chunk;
     zero_chunk.chunk_size = 0;
-    EXPECT_THROW(
-        consensus_strength(matrix, std::vector<int>{0, 0, 0, 0}, zero_chunk),
-        std::invalid_argument);
+    EXPECT_THROW(consensus_strength(matrix, std::vector<int>{0, 0, 0, 0}, zero_chunk),
+                 std::invalid_argument);
 }
 
 TEST(ConsensusStrengthTest, FewerThanTwoItemsIsReportedOnEveryBackend) {
-    for (const size_t n : {size_t{0}, size_t{1}}) {
+    for (const std::size_t n : {std::size_t{0}, std::size_t{1}}) {
         SCOPED_TRACE(testing::Message() << "n = " << n);
         const std::vector<int> labels(n, 0);
         DenseStorage dense(n);
@@ -464,10 +443,8 @@ TEST(ConsensusStrengthTest, FewerThanTwoItemsIsReportedOnEveryBackend) {
         TempMMap mmap("consensus_strength_few_" + std::to_string(n) + ".bin", n);
         ExpectRefusal([&] { consensus_strength(dense, labels); }, "at least 2 items");
         ExpectRefusal([&] { consensus_strength(sparse, labels); }, "at least 2 items");
-        ExpectRefusal([&] { consensus_strength(mmap.Storage(), labels); },
-                      "at least 2 items");
+        ExpectRefusal([&] { consensus_strength(mmap.Storage(), labels); }, "at least 2 items");
     }
     SparseStorage two(2, 0.5);
-    ExpectRefusal([&] { consensus_strength(two, std::vector<int>{0, 0}); },
-                  "contiguous storage");
+    ExpectRefusal([&] { consensus_strength(two, std::vector<int>{0, 0}); }, "contiguous storage");
 }

@@ -1,5 +1,5 @@
 /**
- * @file ISimReport.h
+ * @file isim_report.h
  * @brief iSIM set similarity and the approximate fingerprint-native cluster report.
  *
  * iSIM values are union-weighted: summed pairwise intersections over summed
@@ -7,19 +7,19 @@
  * per-pair Tanimoto values.
  */
 
-#ifndef OECLUSTER_CLUSTERING_ISIMREPORT_H
-#define OECLUSTER_CLUSTERING_ISIMREPORT_H
+#ifndef VALLIS_CLUSTER_ISIM_REPORT_H
+#define VALLIS_CLUSTER_ISIM_REPORT_H
 
 #include <cstddef>
 #include <limits>
 #include <string>
 #include <vector>
 
-#include "oefp/batch.h"
-#include "oecluster/clustering/ClusterReport.h"
-#include "oecluster/clustering/ClusterTypes.h"
+#include "vallis/chem/cluster/report.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/fingerprint/batch.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /// Options for isim(). metric accepts only "tanimoto"; it is reserved so
 /// metrics whose iSIM is the exact mean pair similarity can be added later.
@@ -36,13 +36,13 @@ struct ISimOptions {
  *         non-empty batch of zero-width fingerprints, fingerprints of
  *         2^31 or more bits, or 2^32 or more fingerprints.
  */
-double isim(const OEFP::OEFPBatch& fingerprints, const ISimOptions& options = ISimOptions());
+double isim(const fingerprint::Batch& fingerprints, const ISimOptions& options = ISimOptions());
 
 /**
  * @brief Options for isim_report().
  *
  * coverage_thresholds is seeded from the preset with the same table
- * cluster_report uses. A NaN entry is refused; a negative one is accepted and
+ * report uses. A NaN entry is refused; a negative one is accepted and
  * covers no sample.
  */
 struct ISimReportOptions {
@@ -54,9 +54,9 @@ struct ISimReportOptions {
     bool compute_centroid_indices = false;
     bool compute_per_cluster_records = false;
     /// 0 means hardware concurrency; capped at the cluster count.
-    size_t num_threads = 0;
+    std::size_t num_threads = 0;
 
-    explicit ISimReportOptions(ClusterThreshold preset = ClusterThreshold::Default);
+    explicit ISimReportOptions(Threshold preset = Threshold::DEFAULT);
 };
 
 /// What the caller asked for, set even when the answer is undefined.
@@ -70,9 +70,9 @@ struct ISimReportRequested {
  *        ordinals into Members().
  */
 struct ISimClusterRecord {
-    ClusterLabel label = 0;
-    size_t size = 0;
-    size_t medoid = 0;  ///< Sample index of the iSIM medoid.
+    Label label = 0;
+    std::size_t size = 0;
+    std::size_t medoid = 0; ///< Sample index of the iSIM medoid.
     /// 1 - iSIM of the cluster; NaN for a singleton.
     double isim_intra_distance = std::numeric_limits<double>::quiet_NaN();
     /// 1 - iSIM of the cluster against every clustered point outside it; NaN when K < 2.
@@ -84,8 +84,8 @@ struct ISimClusterRecord {
     /// Centroid stage only; NaN when K < 2, 0 for a singleton cluster.
     double isim_silhouette = std::numeric_limits<double>::quiet_NaN();
     /// Centroid stage only: highest iSIM cluster-to-cluster similarity, ties to
-    /// the lowest ordinal. Not cluster_report's single-linkage nearest.
-    ClusterLabel nearest_cluster = NO_NEAREST_CLUSTER;
+    /// the lowest ordinal. Not report's single-linkage nearest.
+    Label nearest_cluster = NO_NEAREST_CLUSTER;
     double nearest_cluster_similarity = std::numeric_limits<double>::quiet_NaN();
 };
 
@@ -100,10 +100,10 @@ struct ISimClusterRecord {
  * cluster medoids.
  */
 struct ISimReport {
-    size_t num_samples = 0;
-    size_t num_clusters = 0;
-    size_t num_noise = 0;
-    size_t num_singletons = 0;
+    std::size_t num_samples = 0;
+    std::size_t num_clusters = 0;
+    std::size_t num_noise = 0;
+    std::size_t num_singletons = 0;
     double noise_fraction = std::numeric_limits<double>::quiet_NaN();
     double singleton_fraction = std::numeric_limits<double>::quiet_NaN();
     double largest_cluster_fraction = std::numeric_limits<double>::quiet_NaN();
@@ -147,9 +147,9 @@ struct ISimReport {
  * @throws std::out_of_range when the result has clusters and more labels than
  *         the batch has fingerprints, or a member indexes past the labels.
  */
-ISimReport isim_report(const ClusteringResult& result, const OEFP::OEFPBatch& fingerprints,
+ISimReport isim_report(const Result& result, const fingerprint::Batch& fingerprints,
                        const ISimReportOptions& options = ISimReportOptions());
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_ISIMREPORT_H
+#endif // VALLIS_CLUSTER_ISIM_REPORT_H

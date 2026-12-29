@@ -1,5 +1,5 @@
 /**
- * @file SymmetricEigen.h
+ * @file symmetric_eigen.h
  * @brief Eigenvalues of a dense symmetric matrix, for the set diversity
  *        scores.
  *
@@ -7,13 +7,13 @@
  * either from behind the build firewall, and the scores need eigenvalues only.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_SYMMETRICEIGEN_H
-#define OECLUSTER_SRC_CLUSTERING_SYMMETRICEIGEN_H
+#ifndef VALLIS_CLUSTER_SRC_SYMMETRIC_EIGEN_H
+#define VALLIS_CLUSTER_SRC_SYMMETRIC_EIGEN_H
 
 #include <cstddef>
 #include <vector>
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /**
  * @brief The element count of a dense n x n double matrix, or a refusal.
@@ -26,7 +26,7 @@ namespace OECluster::detail {
  * :raises std::invalid_argument: If n * n or n * n * sizeof(double) is not
  *     representable in size_t, or n * n exceeds vector<double>::max_size().
  */
-size_t dense_kernel_elements(size_t n);
+std::size_t dense_kernel_elements(std::size_t n);
 
 /**
  * @brief Eigenvalues of a dense symmetric matrix, in ascending order.
@@ -46,9 +46,9 @@ size_t dense_kernel_elements(size_t n);
  * :raises std::runtime_error: If an eigenvalue has not converged after
  *     max_iterations iterations.
  */
-std::vector<double> symmetric_eigenvalues(std::vector<double> a, size_t n,
+std::vector<double> symmetric_eigenvalues(std::vector<double> a, std::size_t n,
                                           unsigned max_iterations = 30);
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_SYMMETRICEIGEN_H
+#endif // VALLIS_CLUSTER_SRC_SYMMETRIC_EIGEN_H

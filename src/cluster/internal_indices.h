@@ -1,16 +1,16 @@
 /**
- * @file InternalIndices.h
+ * @file internal_indices.h
  * @brief Numeric helpers for the internal cluster-validity indices.
  *
- * Header-only and inline, matching DistanceAccess.h. These live outside
- * ClusterReport.cpp's anonymous namespace so the C++ tests can drive them
+ * Header-only and inline, matching distance_access.h. These live outside
+ * cluster_report.cpp's anonymous namespace so the C++ tests can drive them
  * directly: the arithmetic they decide -- a wrapping couple counter, a
  * cancelling variance, a sign taken after a width was dropped -- fails by
  * returning a plausible number rather than by crashing.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_INTERNALINDICES_H
-#define OECLUSTER_SRC_CLUSTERING_INTERNALINDICES_H
+#ifndef VALLIS_CLUSTER_SRC_INTERNAL_INDICES_H
+#define VALLIS_CLUSTER_SRC_INTERNAL_INDICES_H
 
 #include <algorithm>
 #include <cmath>
@@ -20,9 +20,9 @@
 #include <string>
 #include <vector>
 
-#include "oecluster/StorageBackend.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /**
  * @brief Running count, mean and sum of squared deviations (Welford).
@@ -35,7 +35,7 @@ namespace OECluster::detail {
  * extra multiply per value and is unconditionally stable.
  */
 struct DistanceMoments {
-    size_t count = 0;
+    std::size_t count = 0;
     double mean = 0.0;
     double m2 = 0.0;
 
@@ -92,7 +92,7 @@ inline double population_stddev(const DistanceMoments& moments) {
 inline void add_couples(unsigned long long& counter, const unsigned long long increment) {
     if (counter > std::numeric_limits<unsigned long long>::max() - increment) {
         throw std::length_error(
-            "cluster_report: Baker-Hubert Gamma couple count would exceed the "
+            "report: Baker-Hubert Gamma couple count would exceed the "
             "64-bit counter (" +
             std::to_string(counter) + " + " + std::to_string(increment) + ")");
     }
@@ -126,13 +126,11 @@ struct PairRankIndices {
  *     concordant or discordant.
  * :raises std::length_error: if a couple counter would wrap (see add_couples).
  */
-inline PairRankIndices pair_rank_indices(
-    std::vector<double> within,
-    std::vector<double> between) {
+inline PairRankIndices pair_rank_indices(std::vector<double> within, std::vector<double> between) {
     std::sort(within.begin(), within.end());
     std::sort(between.begin(), between.end());
-    const size_t within_count = within.size();
-    const size_t between_count = between.size();
+    const std::size_t within_count = within.size();
+    const std::size_t between_count = between.size();
 
     PairRankIndices result;
 
@@ -152,12 +150,11 @@ inline PairRankIndices pair_rank_indices(
         // double carries; differencing them afterwards cancels away the very
         // quantity the index measures, and when the cancellation is total the
         // function used to report a defined index as undefined.
-        size_t low_within = 0;
-        size_t low_between = 0;
-        for (size_t taken = 0; taken < within_count; ++taken) {
+        std::size_t low_within = 0;
+        std::size_t low_between = 0;
+        for (std::size_t taken = 0; taken < within_count; ++taken) {
             if (low_within < within_count &&
-                (low_between >= between_count ||
-                 within[low_within] <= between[low_between])) {
+                (low_between >= between_count || within[low_within] <= between[low_between])) {
                 ++low_within;
             } else {
                 ++low_between;
@@ -167,26 +164,24 @@ inline PairRankIndices pair_rank_indices(
         // the within-elements it left against the between-elements it took in
         // ascending order gives one non-negative term per swap.
         double lower_gap = 0.0;
-        for (size_t k = 0; k < low_between; ++k) {
+        for (std::size_t k = 0; k < low_between; ++k) {
             lower_gap += within[low_within + k] - between[k];
         }
 
-        size_t high_within = within_count;
-        size_t high_between = between_count;
-        for (size_t taken = 0; taken < within_count; ++taken) {
+        std::size_t high_within = within_count;
+        std::size_t high_between = between_count;
+        for (std::size_t taken = 0; taken < within_count; ++taken) {
             if (high_within > 0 &&
-                (high_between == 0 ||
-                 within[high_within - 1] >= between[high_between - 1])) {
+                (high_between == 0 || within[high_within - 1] >= between[high_between - 1])) {
                 --high_within;
             } else {
                 --high_between;
             }
         }
-        const size_t taken_between = between_count - high_between;
+        const std::size_t taken_between = between_count - high_between;
         double upper_gap = 0.0;
-        for (size_t k = 0; k < taken_between; ++k) {
-            upper_gap +=
-                between[between_count - 1 - k] - within[taken_between - 1 - k];
+        for (std::size_t k = 0; k < taken_between; ++k) {
+            upper_gap += between[between_count - 1 - k] - within[taken_between - 1 - k];
         }
 
         // Both gaps are sums of non-negative terms, so the sum is zero only
@@ -198,29 +193,28 @@ inline PairRankIndices pair_rank_indices(
         }
     }
 
-    unsigned long long concordant = 0;  // d_within < d_between
-    unsigned long long discordant = 0;  // d_between < d_within
-    size_t next_within = 0;
-    size_t next_between = 0;
+    unsigned long long concordant = 0; // d_within < d_between
+    unsigned long long discordant = 0; // d_between < d_within
+    std::size_t next_within = 0;
+    std::size_t next_between = 0;
     unsigned long long within_seen = 0;
     unsigned long long between_seen = 0;
     while (next_within < within_count || next_between < between_count) {
         const double value =
             (next_within < within_count &&
-             (next_between >= between_count ||
-              within[next_within] <= between[next_between]))
+             (next_between >= between_count || within[next_within] <= between[next_between]))
                 ? within[next_within]
                 : between[next_between];
 
         // The whole run of `value` is consumed from both arrays at once, so
         // within/between couples inside the run are ties and score neither
         // concordant nor discordant.
-        size_t run_within = 0;
+        std::size_t run_within = 0;
         while (next_within + run_within < within_count &&
                within[next_within + run_within] == value) {
             ++run_within;
         }
-        size_t run_between = 0;
+        std::size_t run_between = 0;
         while (next_between + run_between < between_count &&
                between[next_between + run_between] == value) {
             ++run_between;
@@ -229,10 +223,10 @@ inline PairRankIndices pair_rank_indices(
         // Accumulated one element at a time rather than as a product, so the
         // guard sees every value the counter actually takes -- a multiply could
         // wrap before add_couples ever looked at it.
-        for (size_t i = 0; i < run_between; ++i) {
+        for (std::size_t i = 0; i < run_between; ++i) {
             add_couples(concordant, within_seen);
         }
-        for (size_t i = 0; i < run_within; ++i) {
+        for (std::size_t i = 0; i < run_within; ++i) {
             add_couples(discordant, between_seen);
         }
 
@@ -242,8 +236,7 @@ inline PairRankIndices pair_rank_indices(
         next_between += run_between;
     }
 
-    const double denominator =
-        static_cast<double>(concordant) + static_cast<double>(discordant);
+    const double denominator = static_cast<double>(concordant) + static_cast<double>(discordant);
     if (denominator > 0.0) {
         // The sign is taken before the width is dropped. Gamma is negative
         // whenever discordant couples dominate, which is an ordinary outcome for
@@ -251,8 +244,8 @@ inline PairRankIndices pair_rank_indices(
         // concordant - discordant on unsigned long long wraps to a value near
         // 2^64 and the ratio comes out near +1.
         const double numerator = concordant >= discordant
-            ? static_cast<double>(concordant - discordant)
-            : -static_cast<double>(discordant - concordant);
+                                     ? static_cast<double>(concordant - discordant)
+                                     : -static_cast<double>(discordant - concordant);
         result.baker_hubert_gamma = numerator / denominator;
     }
 
@@ -260,19 +253,18 @@ inline PairRankIndices pair_rank_indices(
 }
 
 /**
- * @brief Refuses a non-finite distance with cluster_report's message.
+ * @brief Refuses a non-finite distance with report's message.
  *
  * Shared by the storage read below and the comparison source, so both paths
  * name a bad pair identically.
  *
  * :raises std::invalid_argument: if the distance is NaN or infinite.
  */
-inline double finite_report_distance(const double distance, const size_t i,
-                                     const size_t j) {
+inline double finite_report_distance(const double distance, const std::size_t i,
+                                     const std::size_t j) {
     if (!std::isfinite(distance)) {
-        throw std::invalid_argument(
-            "cluster_report: distance between samples " + std::to_string(i) +
-            " and " + std::to_string(j) + " is not finite");
+        throw std::invalid_argument("report: distance between samples " + std::to_string(i) +
+                                    " and " + std::to_string(j) + " is not finite");
     }
     return distance;
 }
@@ -288,13 +280,11 @@ inline double finite_report_distance(const double distance, const size_t i,
  *
  * :raises std::invalid_argument: if the distance is NaN or infinite.
  */
-inline double checked_distance(
-    const StorageBackend& storage,
-    const size_t i,
-    const size_t j) {
+inline double checked_distance(const distance::StorageBackend& storage, const std::size_t i,
+                               const std::size_t j) {
     return finite_report_distance(storage.Get(i, j), i, j);
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_INTERNALINDICES_H
+#endif // VALLIS_CLUSTER_SRC_INTERNAL_INDICES_H

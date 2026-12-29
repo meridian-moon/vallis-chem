@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "vallis/chem/cluster/butina.h"
+#include "vallis/chem/cluster/diversity_selection.h"
 #include "vallis/chem/cluster/sphere_exclusion.h"
 #include "vallis/chem/distance/error.h"
 #include "vallis/chem/distance/facts.h"
@@ -172,6 +173,24 @@ void ExpectRuntimeError(const std::function<void()>& call, const std::string& me
 }
 
 } // namespace
+
+TEST(SphereExclusionTest, InputOrderCentersAreTheSequentialPacking) {
+    for (const std::size_t n : {std::size_t{2}, std::size_t{7}, std::size_t{12}, std::size_t{25}}) {
+        const std::vector<double> condensed = Scrambled(n);
+        const DenseStorage storage = MakeStorage(n, condensed);
+        std::vector<std::size_t> identity(n);
+        std::iota(identity.begin(), identity.end(), std::size_t{0});
+        for (const double threshold : {0.0, 2.5, 4.0}) {
+            SCOPED_TRACE(::testing::Message() << "n " << n << ", threshold " << threshold);
+            CirclesOptions sequential;
+            sequential.method = CirclesMethod::SEQUENTIAL;
+            const SphereExclusionResult result = sphere_exclusion(storage, Options(threshold));
+            EXPECT_EQ(result.Centers(), circles(storage, threshold, sequential).members);
+            ExpectClusters(result, OracleLeader(n, condensed, threshold, identity));
+            EXPECT_EQ(result.Method(), "sphere_exclusion");
+        }
+    }
+}
 
 TEST(SphereExclusionTest, PermutationOrderTakesCentersInTheGivenOrder) {
     const DenseStorage line = MakeStorage(5, Line(5));
