@@ -285,10 +285,7 @@ private:
      * the caller went on with output the failed pass left half-written.
      * Running it would read that output as a real answer -- at worst a
      * zero-cost single cluster, reported as converged -- so it is refused
-     * instead, which turns the mistake into a diagnosis. (oecluster's pool
-     * stayed cancelled after a throw and made such a pass silently do
-     * nothing; each pass is now its own ParallelFor call, but the refusal
-     * keeps its reason.)
+     * instead, which turns the mistake into a diagnosis.
      *
      * :param pass: Callable() running the pass.
      * :raises std::logic_error: When an earlier pass on this runner threw.

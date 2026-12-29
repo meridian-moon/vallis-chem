@@ -131,7 +131,7 @@ C++	include/oecluster/clustering/PartitionAgreement.h	OECluster::PartitionAgreem
 C++	include/oecluster/clustering/PartitionAgreement.h	OECluster::PartitionAgreementRequested	cluster::PartitionAgreementRequested	renamed	
 C++	include/oecluster/PDist.h	OECluster::pdist	distance::pdist	renamed	
 C++	include/oecluster/PDist.h	OECluster::PDistOptions	distance::PDistOptions	renamed	
-C++	include/oecluster/PoolMode.h	OECluster::pool_is_thread_safe	distance::detail::pool_is_thread_safe	internal	
+C++	include/oecluster/PoolMode.h	OECluster::pool_is_thread_safe	detail::pool_is_thread_safe	internal	
 C++	include/oecluster/clustering/Representative.h	OECluster::rank_representatives	cluster::rank_representatives	renamed	
 C++	include/oecluster/clustering/Representative.h	OECluster::RepresentativeMethod	cluster::RepresentativeMethod	renamed	
 C++	include/oecluster/clustering/Representative.h	OECluster::RepresentativeMetrics	cluster::RepresentativeMetrics	renamed	
