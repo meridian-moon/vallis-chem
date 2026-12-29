@@ -22,7 +22,7 @@ SPEC.loader.exec_module(check)
 
 MODULES = [
     "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
-    "desalt", "geometry", "hierarchy", "distance",
+    "desalt", "geometry", "hierarchy", "distance", "cluster",
 ]  # fmt: skip
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
