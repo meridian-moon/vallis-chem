@@ -32,6 +32,15 @@
   that names chains for every copy. The crystal cell, links to symmetry mates and
   the assemblies are left out. In Python `expand_assembly` returns an `Expansion`
   of the molecule and its `ChainCopy` list.
+- `io::symmetry_mates` (`vallis.chem.io.symmetry_mates`) adds to a copy of a
+  molecule every whole chain of its crystal that has an atom within a distance of
+  it, named and built as `expand_assembly` builds copies; `ChainCopy.operation` is
+  the triplet with the cell translation, such as `-y+1,x-y,z`. A copy that lies on
+  its own chain, such as an ion on a symmetry axis, is left out. The C++-only
+  `io::crystal_symmetry` reads the cell, the space group (by gemmi's tables, R
+  groups by their angles) and the frame of SCALE, with `grid::UnitCell` and
+  `grid::SymOp`, and `io::symmetry_images` finds every image of an atom within a
+  distance of given centers, for any distance and wherever the molecule lies.
 
 ### Changed
 

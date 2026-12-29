@@ -323,16 +323,19 @@ VALLIS_CHAIN_ARGUMENTS
 %include "vallis/chem/io/chains.h"
 
 // ============================================================================
-// Assemblies
+// Assemblies and symmetry mates
 // ============================================================================
-// The results come back as plain tuples and lists, which the package turns into
-// NamedTuples: ChainCopy holds a geometry.RigidTransform, which the geometry
-// extension alone wraps, and nothing here refers into a C++ object.
+// crystal_symmetry and symmetry_images are C++ only. The results come back as
+// plain tuples and lists, which the package turns into NamedTuples: ChainCopy
+// holds a geometry.RigidTransform, which the geometry extension alone wraps,
+// and nothing here refers into a C++ object.
 IO_CHAIN_FUNCTION(vallis::chem::io::_list_assemblies)
 IO_CHAIN_FUNCTION(vallis::chem::io::_expand_assembly)
+IO_CHAIN_FUNCTION(vallis::chem::io::_symmetry_mates)
 
 %{
 #include "vallis/chem/io/assembly.h"
+#include "vallis/chem/io/symmetry.h"
 
 namespace vallis::chem::io {
 namespace {
@@ -367,6 +370,20 @@ PyObject* assembly_numbers(const std::array<double, 3>& values) {
     return Py_BuildValue("[ddd]", values[0], values[1], values[2]);
 }
 
+/// (chain, source, operation, rotation, translation) for each copy.
+PyObject* chain_copies(const std::vector<ChainCopy>& copies) {
+    return assembly_list(copies, [](const ChainCopy& c) -> PyObject* {
+        const auto& r = c.transform.rotation;
+        PyObject* rotation =
+            Py_BuildValue("[[ddd][ddd][ddd]]", r[0][0], r[0][1], r[0][2], r[1][0], r[1][1],
+                          r[1][2], r[2][0], r[2][1], r[2][2]);
+        if (rotation == nullptr) return nullptr;
+        return Py_BuildValue("(NNNNN)", assembly_text(c.chain), assembly_text(c.source),
+                             assembly_text(c.operation), rotation,
+                             assembly_numbers(c.transform.translation));
+    });
+}
+
 }  // namespace
 }  // namespace vallis::chem::io
 %}
@@ -395,18 +412,15 @@ PyObject* _list_assemblies(const OEChem::OEMolBase& mol) {
 // (chain, source, operation, rotation, translation) for each chain of the result.
 PyObject* _expand_assembly(const OEChem::OEMolBase& mol, OEChem::OEMolBase& result,
                            const std::string& id, bool short_names) {
-    const std::vector<ChainCopy> copies =
-        expand_assembly(mol, result, id, short_names ? CopyNames::SHORT : CopyNames::NUMBERED);
-    return assembly_list(copies, [](const ChainCopy& c) -> PyObject* {
-        const auto& r = c.transform.rotation;
-        PyObject* rotation =
-            Py_BuildValue("[[ddd][ddd][ddd]]", r[0][0], r[0][1], r[0][2], r[1][0], r[1][1],
-                          r[1][2], r[2][0], r[2][1], r[2][2]);
-        if (rotation == nullptr) return nullptr;
-        return Py_BuildValue("(NNNNN)", assembly_text(c.chain), assembly_text(c.source),
-                             assembly_text(c.operation), rotation,
-                             assembly_numbers(c.transform.translation));
-    });
+    return chain_copies(
+        expand_assembly(mol, result, id, short_names ? CopyNames::SHORT : CopyNames::NUMBERED));
+}
+
+// As _expand_assembly, for the symmetry mates within distance.
+PyObject* _symmetry_mates(const OEChem::OEMolBase& mol, OEChem::OEMolBase& result,
+                          double distance, bool short_names) {
+    return chain_copies(symmetry_mates(mol, result, distance,
+                                       short_names ? CopyNames::SHORT : CopyNames::NUMBERED));
 }
 }  // namespace vallis::chem::io
 %}

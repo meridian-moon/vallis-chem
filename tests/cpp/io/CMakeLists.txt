@@ -30,6 +30,7 @@ add_executable(vallis_chem_io_tests
     structure/test_renumber.cpp
     structure/test_chains.cpp
     structure/test_assembly.cpp
+    structure/test_symmetry.cpp
     structure/test_roundtrip.cpp
     support/fixtures.cpp
     maestro/test_mol.cpp

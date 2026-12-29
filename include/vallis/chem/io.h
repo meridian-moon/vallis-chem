@@ -21,6 +21,7 @@
 #include "vallis/chem/io/pipeline.h"
 #include "vallis/chem/io/read.h"
 #include "vallis/chem/io/serialize.h"
+#include "vallis/chem/io/symmetry.h"
 #include "vallis/chem/io/table.h"
 #include "vallis/chem/io/version.h"
 #include "vallis/chem/io/write.h"

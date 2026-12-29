@@ -57,6 +57,7 @@ from vallis.chem._io import (
     _ReaderHandle,  # noqa: F401
     _reject_table_path,
     _resolve_format,
+    _symmetry_mates,
     _WriterHandle,  # noqa: F401
     filter,
     read_table,
@@ -616,6 +617,20 @@ class Expansion(NamedTuple):
 _COPY_NAMES = {"numbered": False, "short": True}
 
 
+def _expansion(molecule, rows):
+    """An :class:`Expansion` of ``molecule`` from the extension's rows of
+    (chain, source, operation, rotation, translation)."""
+    from vallis.chem.geometry import RigidTransform
+
+    copies = []
+    for chain, source, operation, rotation, translation in rows:
+        transform = RigidTransform()
+        transform.rotation = rotation
+        transform.translation = translation
+        copies.append(ChainCopy(chain, source, operation, transform))
+    return Expansion(molecule, copies)
+
+
 def list_assemblies(mol):
     """The biological assemblies of a molecule, in the order of the file.
 
@@ -685,20 +700,54 @@ def expand_assembly(mol, id="1", names="numbered"):
     """
     from openeye import oechem
 
-    from vallis.chem.geometry import RigidTransform
+    if names not in _COPY_NAMES:
+        raise ValueError(f"names must be 'numbered' or 'short', not {names!r}")
+    molecule = oechem.OEGraphMol()
+    return _expansion(molecule, _expand_assembly(mol, molecule, id, _COPY_NAMES[names]))
+
+
+def symmetry_mates(mol, distance, names="numbered"):
+    """The molecule with the symmetry mates around it: a copy of every whole chain
+    that has an atom within ``distance`` of an atom of the molecule.
+
+    The crystal is the cell and space group of the header (CRYST1, or ``_cell``
+    and ``_symmetry``), in the frame SCALE gives where it differs from the
+    cell's. The chains of the molecule come first and unchanged, made by the
+    operation ``"x,y,z"``; then the copies, one operation of the space group
+    with its cell translation after the other. :attr:`ChainCopy.operation` is
+    the triplet with the translation, such as ``"-y+1,x-y,z"``. Every atom
+    counts, hydrogens and waters too. A copy that lies on its own chain, every
+    atom within 0.2 angstroms of its source, is left out, so an ion on a
+    symmetry axis has no copy.
+
+    The copies follow the rules of :func:`expand_assembly`, and so does the
+    header of the new molecule: the crystal, links to symmetry mates and the
+    assemblies are left out, so a second call refuses the result. A space group
+    with improper operations, such as ``P -1``, makes mirror images, whose
+    transform has determinant -1 and whose stereo is mirrored. Copies by
+    non-crystallographic symmetry (MTRIX) are not made.
+
+    With ``"numbered"`` the copies are ``A-2``, ``A-3`` and so on. PDB records
+    hold one character for a chain, and the PDB writers cut ``A-2`` to ``A``, as
+    Maestro files do, so ``"short"`` gives every chain one character (at most
+    62 chains) for those formats; an mmCIF file keeps the long names.
+
+    :param mol: A molecule with a crystal in its header; of a multi-conformer
+        molecule the active conformer counts and is copied.
+    :param distance: The distance in angstroms.
+    :param names: ``"numbered"`` or ``"short"``.
+    :returns: An :class:`Expansion` of the new molecule and its copies.
+    :raises ValueError: If the molecule has no cell (or the cell of 1 angstrom
+        of a structure without a crystal), an unknown space group or a cell no
+        lattice can have, if ``distance`` is not finite or not positive, if
+        ``names`` is unknown, or if ``"short"`` would need more than 62 chains.
+    """
+    from openeye import oechem
 
     if names not in _COPY_NAMES:
         raise ValueError(f"names must be 'numbered' or 'short', not {names!r}")
     molecule = oechem.OEGraphMol()
-    copies = []
-    for chain, source, operation, rotation, translation in _expand_assembly(
-        mol, molecule, id, _COPY_NAMES[names]
-    ):
-        transform = RigidTransform()
-        transform.rotation = rotation
-        transform.translation = translation
-        copies.append(ChainCopy(chain, source, operation, transform))
-    return Expansion(molecule, copies)
+    return _expansion(molecule, _symmetry_mates(mol, molecule, distance, _COPY_NAMES[names]))
 
 
 def write_maestro(destination, mol, config=None):
@@ -765,6 +814,7 @@ __all__ = [
     "register_handler",
     "remove_chains",
     "rename_chains",
+    "symmetry_mates",
     "to_bytes",
     "to_string",
     "transform",

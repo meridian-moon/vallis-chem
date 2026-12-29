@@ -56,9 +56,11 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(cmake_openeye)
 list(APPEND CMAKE_MODULE_PATH "${cmake_openeye_SOURCE_DIR}")
 
-# gemmi supplies the CIF tokenizer only (gemmi/cif.hpp + bundled PEGTL), which
-# is header-only; its compiled library is never built. Populate without
-# add_subdirectory so gemmi's own targets and options stay out of the build.
+# gemmi supplies the CIF tokenizer (gemmi/cif.hpp + bundled PEGTL), which is
+# header-only, and the space-group tables of its src/symmetry.cpp, which
+# vallis_chem_gemmi_symmetry below compiles; gemmi's own library is never built.
+# Populate without add_subdirectory so gemmi's own targets and options stay out
+# of the build.
 FetchContent_Declare(
     gemmi
     GIT_REPOSITORY https://github.com/project-gemmi/gemmi.git
@@ -314,6 +316,7 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/chains.cpp
     src/io/chain_copies.cpp
     src/io/assembly.cpp
+    src/io/symmetry.cpp
     src/io/cube_grid.cpp
     src/io/cube_reader.cpp
     src/io/cube_writer.cpp
@@ -568,6 +571,26 @@ target_link_libraries(vallis_chem_arrow_objects
         VallisArrow::arrow
 )
 
+# io's crystal symmetry reads gemmi's space-group tables, which src/symmetry.cpp
+# of gemmi defines. gemmi marks its API with explicit default visibility
+# (GEMMI_DLL), which the hidden presets do not override, so it is built into a
+# static library that is linked with its symbols hidden, as Arrow is (see
+# vallis_link_arrow_private): -load_hidden on macOS, --exclude-libs,ALL on
+# Linux (which vallis_link_arrow_private sets too). On Windows
+# WINDOWS_EXPORT_ALL_SYMBOLS exports the target's own objects only. Only
+# src/io/space_group.cpp includes gemmi's symmetry header, behind
+# src/io/space_group.h, which names no gemmi type.
+add_library(vallis_chem_gemmi_symmetry STATIC
+    ${gemmi_SOURCE_DIR}/src/symmetry.cpp
+    src/io/space_group.cpp
+)
+set_target_properties(vallis_chem_gemmi_symmetry PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+target_include_directories(vallis_chem_gemmi_symmetry PRIVATE ${gemmi_SOURCE_DIR}/include)
+
 add_library(vallis_chem SHARED ${VALLIS_CHEM_SOURCES}
     $<TARGET_OBJECTS:vallis_chem_arrow_objects>)
 
@@ -665,6 +688,15 @@ target_link_libraries(vallis_chem
 )
 
 vallis_link_arrow_private(vallis_chem)
+
+# BUILD_INTERFACE keeps the static library out of install(EXPORT), as for zlib.
+target_link_libraries(vallis_chem PRIVATE $<BUILD_INTERFACE:vallis_chem_gemmi_symmetry>)
+if(APPLE)
+    target_link_options(vallis_chem PRIVATE
+        "LINKER:-load_hidden,$<TARGET_FILE:vallis_chem_gemmi_symmetry>")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(vallis_chem PRIVATE "LINKER:--exclude-libs,ALL")
+endif()
 
 # The Maestro sources include maeparser's headers, which include Boost's.
 # Linked last so Boost's -isystem directory follows every other dependency's.
