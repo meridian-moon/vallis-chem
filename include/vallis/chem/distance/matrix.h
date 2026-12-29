@@ -34,7 +34,8 @@ public:
      * :param comparison_name: Name of the comparison used to compute distances.
      * :param labels: Optional labels for each item.
      * :param params_json: The comparison's parameters as a JSON object. It is
-     *     kept as it is given, without being parsed.
+     *     kept as it is given, without being parsed; one read from an
+     *     oecluster file may hold ``NaN`` or ``Infinity``, which strict JSON lacks.
      * :param facts: What is known about the values.
      * :raises std::invalid_argument: If ``storage`` is null.
      */
