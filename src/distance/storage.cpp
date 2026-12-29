@@ -332,6 +332,7 @@ MMapStorage::MMapStorage(const std::string& path, std::size_t n)
     }
     file_handle_ = fh;
     const bool created = open_error != ERROR_ALREADY_EXISTS;
+    created_ = created;
 
     std::size_t existing_size = 0;
     bool resized = false;
@@ -476,6 +477,7 @@ MMapStorage::MMapStorage(const std::string& path, std::size_t n)
         throw StorageError("MMapStorage: Failed to open file " + path + ": " +
                            std::strerror(error));
     }
+    created_ = created;
 
     std::size_t existing_size = 0;
     bool resized = false;
@@ -602,6 +604,8 @@ std::size_t MMapStorage::NumPairs() const { return num_pairs_; }
 double* MMapStorage::Data() { return data_; }
 
 const double* MMapStorage::Data() const { return data_; }
+
+bool MMapStorage::Created() const { return created_; }
 
 std::size_t MMapStorage::CondensedIndex(std::size_t n, std::size_t i, std::size_t j) {
     // Formula: n * i - i * (i + 1) / 2 + j - i - 1

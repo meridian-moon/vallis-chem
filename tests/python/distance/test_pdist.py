@@ -1,4 +1,5 @@
 import itertools
+import os
 
 import numpy as np
 import pytest
@@ -1457,6 +1458,76 @@ def test_params_become_plain_json_values():
         distance.Matrix(storage, "test", None, {"when": object()})
 
 
+# Python's json writes these as NaN and Infinity, which are not JSON.
+NONFINITE_PARAMS = {
+    "nan": float("nan"), "inf": float("inf"), "-inf": float("-inf"),
+    "numpy-nan": np.float64("nan"), "numpy-inf": np.float32("inf"),
+    "numpy--inf": np.float64("-inf"),
+}
+
+
+def _cyclic_list():
+    value = [1.0]
+    value.append(value)
+    return value
+
+
+def _cyclic_dict():
+    value = {"a": 1}
+    value["self"] = value
+    return value
+
+
+def _params_refusals():
+    """(params, pattern naming the key, id) for each value JSON cannot hold
+    because it is not finite or holds itself."""
+    cases = [({"when": value}, r"params\['when'\] is -?(nan|inf)", name)
+             for name, value in NONFINITE_PARAMS.items()]
+    cases.append(({"when": np.array([1.0, np.nan])},
+                  r"params\['when'\]\[1\] is nan", "array-nan"))
+    cases.append(({"when": {"deep": [0.5, float("inf")]}},
+                  r"params\['when'\]\['deep'\]\[1\] is inf", "nested-inf"))
+    cases.append(({"when": _cyclic_list()},
+                  r"params\['when'\]\[1\] is a list that holds itself",
+                  "cyclic-list"))
+    cases.append(({"when": _cyclic_dict()},
+                  r"params\['when'\]\['self'\] is a dict that holds itself",
+                  "cyclic-dict"))
+    top = {}
+    top["when"] = top
+    # from_condensed copies params first, so it finds the cycle a step later.
+    cases.append((top,
+                  r"params\['when'\](\['when'\])? is a dict that holds itself",
+                  "cyclic-params"))
+    return [pytest.param(params, pattern, id=name)
+            for params, pattern, name in cases]
+
+
+def _build_with_params(kind, params):
+    from vallis.chem import distance
+    if kind == "Matrix":
+        return distance.Matrix(distance.DenseStorage(2), "test", None, params)
+    if kind == "CrossMatrix":
+        return distance.CrossMatrix(np.zeros((1, 2)), "test", None, None, params)
+    return distance.Matrix.from_condensed([0.5], params=params)
+
+
+@pytest.mark.parametrize("kind", ["Matrix", "CrossMatrix", "from_condensed"])
+@pytest.mark.parametrize(("params", "pattern"), _params_refusals())
+def test_params_json_cannot_hold_are_refused_by_key(kind, params, pattern):
+    """JSON has no NaN or infinity, and a container that holds itself would
+    recurse without end: each is refused with the key that holds it."""
+    with pytest.raises(TypeError, match=pattern):
+        _build_with_params(kind, params)
+
+
+@pytest.mark.parametrize("kind", ["Matrix", "CrossMatrix", "from_condensed"])
+def test_params_may_share_a_value_that_holds_no_cycle(kind):
+    shared = [1.0, {"x": 2}]
+    matrix = _build_with_params(kind, {"a": shared, "b": [shared, shared]})
+    assert matrix.params == {"a": shared, "b": [shared, shared]}
+
+
 def test_pdist_reads_a_reader(tmp_path):
     from openeye import oechem
 
@@ -1540,6 +1611,62 @@ def test_pdist_leaves_an_existing_output_file_when_the_run_fails(tmp_path):
                        progress=_failing_progress(RuntimeError("stop")))
     assert path.exists()
     assert "left as it is" in distance.pdist.__doc__
+
+
+def _open_after(monkeypatch, before_open):
+    """Make pdist's MMapStorage run ``before_open(path)`` just before the
+    real open, as another process acting between a check and the open."""
+    from vallis.chem import distance
+    real = distance.MMapStorage
+
+    def storage(path, n):
+        before_open(path)
+        return real(path, n)
+
+    monkeypatch.setattr(distance, "MMapStorage", storage)
+
+
+def test_pdist_leaves_an_output_file_another_process_created_first(
+        tmp_path, monkeypatch):
+    """The file appears after any check pdist could make of the path and
+    before its open, so it is another process's file, not this call's."""
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    _open_after(monkeypatch, lambda p: path.write_bytes(b"\1" * 8))
+    with pytest.raises(RuntimeError, match="stop"):
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
+                       chunk_size=1,
+                       progress=_failing_progress(RuntimeError("stop")))
+    assert path.exists()
+
+
+def test_pdist_removes_an_output_file_it_created_after_another_removed_one(
+        tmp_path, monkeypatch):
+    """A file that goes away before the open is one this call creates."""
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    path.write_bytes(b"\0" * 80)
+    _open_after(monkeypatch, lambda p: os.remove(p))
+    with pytest.raises(RuntimeError, match="stop"):
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
+                       chunk_size=1,
+                       progress=_failing_progress(RuntimeError("stop")))
+    assert not path.exists()
+
+
+def test_pdist_leaves_a_dangling_symlink_output_when_the_run_fails(tmp_path):
+    """The link was there before the call, so it stays; the open made its
+    target, which pdist cannot tell from a file another process made."""
+    from vallis.chem import distance
+    target = tmp_path / "target.bin"
+    path = tmp_path / "matrix.bin"
+    path.symlink_to(target)
+    with pytest.raises(RuntimeError, match="stop"):
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
+                       chunk_size=1,
+                       progress=_failing_progress(RuntimeError("stop")))
+    assert path.is_symlink()
+    assert target.stat().st_size == 10 * 8
 
 
 def test_pdist_keeps_an_output_file_after_a_finished_run(tmp_path):

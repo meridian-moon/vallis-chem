@@ -133,3 +133,170 @@ def test_cross_to_file_writes_labels_and_params_as_last_set(tmp_path):
     loaded = distance.load(str(path))
     assert loaded.labels_b[-1] == "renamed"
     assert loaded.params["note"] == "kept"
+
+
+# ---- params JSON cannot hold, at to_file and from an oecluster file ----
+
+def _cyclic_list():
+    value = [1.0]
+    value.append(value)
+    return value
+
+
+def _cyclic_dict():
+    value = {"a": 1}
+    value["self"] = value
+    return value
+
+
+_UNWRITABLE_PARAMS = [
+    pytest.param(float("nan"), r"params\['when'\] is nan", id="nan"),
+    pytest.param(float("inf"), r"params\['when'\] is inf", id="inf"),
+    pytest.param(float("-inf"), r"params\['when'\] is -inf", id="-inf"),
+    pytest.param(np.float64("nan"), r"params\['when'\] is nan", id="numpy-nan"),
+    pytest.param(np.float32("inf"), r"params\['when'\] is inf", id="numpy-inf"),
+    pytest.param(np.float64("-inf"), r"params\['when'\] is -inf",
+                 id="numpy--inf"),
+    pytest.param(_cyclic_list(),
+                 r"params\['when'\]\[1\] is a list that holds itself",
+                 id="cyclic-list"),
+    pytest.param(_cyclic_dict(),
+                 r"params\['when'\]\['self'\] is a dict that holds itself",
+                 id="cyclic-dict"),
+]
+
+
+@pytest.mark.parametrize("name", ["matrix_5_30_0.npz", "matrix_5_30_0_cross.npz"])
+@pytest.mark.parametrize(("value", "pattern"), _UNWRITABLE_PARAMS)
+def test_to_file_refuses_params_json_cannot_hold_by_key(tmp_path, name, value,
+                                                        pattern):
+    matrix = distance.load(str(DATA / name))
+    matrix.params["when"] = value
+    path = tmp_path / "bad.npz"
+    with pytest.raises(TypeError, match=pattern):
+        matrix.to_file(str(path))
+    assert list(tmp_path.iterdir()) == []
+
+
+_STORED_NONFINITE = {"when": float("nan"), "range": [float("-inf"), float("inf")]}
+
+
+def _with_nonfinite_params(tmp_path, name):
+    """A copy of an oecluster file whose params hold NaN and infinities, as
+    oecluster's ``json.dumps(self._params)`` writes them."""
+    with np.load(str(DATA / name)) as data:
+        members = {key: data[key] for key in data.files}
+    members["params_json"] = np.array(json.dumps(_STORED_NONFINITE))
+    assert "NaN" in str(members["params_json"])
+    path = tmp_path / name
+    np.savez_compressed(str(path), **members)
+    return path
+
+
+def _assert_nonfinite_params(params):
+    assert np.isnan(params["when"])
+    assert params["range"] == [float("-inf"), float("inf")]
+
+
+@pytest.mark.parametrize("name", ["matrix_5_30_0.npz", "matrix_5_30_0_cross.npz"])
+def test_params_with_nan_from_an_oecluster_file_load_and_are_refused_on_save(
+        tmp_path, name):
+    """The file still loads, keeping the values; saving it would write JSON
+    that is not JSON, so to_file refuses and leaves the file it read."""
+    path = _with_nonfinite_params(tmp_path, name)
+    before = path.read_bytes()
+    matrix = distance.load(str(path))
+    _assert_nonfinite_params(matrix.params)
+    for loader in (type(matrix).from_file, distance.load):
+        _assert_nonfinite_params(loader(str(path)).params)
+    with pytest.raises(TypeError, match=r"params\['when'\] is nan"):
+        matrix.to_file(str(path))
+    assert path.read_bytes() == before
+    assert sorted(tmp_path.iterdir()) == [path]
+
+
+def test_take_carries_params_with_nan_from_an_oecluster_file(tmp_path):
+    matrix = distance.load(str(_with_nonfinite_params(tmp_path,
+                                                      "matrix_5_30_0.npz")))
+    subset = matrix.take([2, 0, 1])
+    _assert_nonfinite_params(subset.params)
+    with pytest.raises(TypeError, match=r"params\['when'\] is nan"):
+        subset.to_file(str(tmp_path / "subset.npz"))
+
+
+def test_take_refuses_a_value_placed_in_params_that_json_cannot_hold():
+    matrix = distance.load(str(DATA / "matrix_5_30_0.npz"))
+    matrix.params["when"] = object()
+    with pytest.raises(TypeError, match="'when'"):
+        matrix.take([0, 1])
+
+
+# ---- a save replaces the file whole or not at all ----
+
+def _failing_writer(error):
+    """Stand in for np.savez_compressed: write part of an archive, then fail.
+
+    Given a path, it truncates the file first, as numpy does, so a save that
+    writes in place shows the damage."""
+    partial = b"PK\x03\x04 partial archive"
+
+    def write(file, **arrays):
+        if hasattr(file, "write"):
+            file.write(partial)
+        else:
+            with open(file, "wb") as handle:
+                handle.write(partial)
+        raise error
+    return write
+
+
+@pytest.mark.parametrize("name", ["matrix_5_30_0.npz", "matrix_5_30_0_cross.npz"])
+@pytest.mark.parametrize("error", [OSError(28, "No space left on device"),
+                                   KeyboardInterrupt()],
+                         ids=["disk-full", "interrupted"])
+def test_a_failed_save_leaves_the_existing_file(tmp_path, monkeypatch, name,
+                                                error):
+    path = tmp_path / name
+    shutil.copyfile(DATA / name, path)
+    before = path.read_bytes()
+    matrix = distance.load(str(path))
+    monkeypatch.setattr(np, "savez_compressed", _failing_writer(error))
+    with pytest.raises(type(error)):
+        matrix.to_file(str(path))
+    assert path.read_bytes() == before
+    assert sorted(tmp_path.iterdir()) == [path]
+
+
+def test_a_failed_save_creates_no_file(tmp_path, monkeypatch):
+    matrix = distance.load(str(DATA / "matrix_5_30_0.npz"))
+    monkeypatch.setattr(np, "savez_compressed",
+                        _failing_writer(OSError(5, "I/O error")))
+    with pytest.raises(OSError, match="I/O error"):
+        matrix.to_file(str(tmp_path / "new.npz"))
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("name", ["matrix_5_30_0.npz", "matrix_5_30_0_cross.npz"])
+def test_a_save_replaces_the_file_and_keeps_its_name_and_mode(tmp_path, name):
+    """np.savez_compressed appends .npz to a path without it; the replace
+    lands on the same name, and keeps the permission bits it had."""
+    source = distance.load(str(DATA / name))
+    stale = tmp_path / "saved.npz"
+    stale.write_bytes(b"not an archive")
+    stale.chmod(0o640)
+    source.to_file(str(tmp_path / "saved"))
+    assert sorted(tmp_path.iterdir()) == [stale]
+    assert stale.stat().st_mode & 0o777 == 0o640
+    with np.load(str(stale)) as ours, np.load(str(DATA / name)) as theirs:
+        assert ours.files == theirs.files
+
+
+def test_a_save_through_a_symlink_replaces_its_target(tmp_path):
+    """As np.savez_compressed writes through the link, the link stays."""
+    target = tmp_path / "target.npz"
+    target.write_bytes(b"not an archive")
+    link = tmp_path / "link.npz"
+    link.symlink_to(target)
+    distance.load(str(DATA / "matrix_5_30_0.npz")).to_file(str(link))
+    assert link.is_symlink()
+    assert distance.load(str(target)).labels == _titles(20)

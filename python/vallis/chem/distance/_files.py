@@ -14,6 +14,9 @@ these functions.
 """
 
 import json
+import os
+import secrets
+import stat
 import zipfile
 import zlib
 
@@ -71,6 +74,20 @@ def _json_member(data, key, default):
         return json.loads(str(data[key]))
     except (KeyError, json.JSONDecodeError):
         return default
+
+
+def _stored_params(data):
+    """
+    Read the params member as the params a loaded matrix holds.
+
+    oecluster wrote params with Python's ``json``, which writes a NaN or an
+    infinity as ``NaN`` or ``Infinity``, which are not JSON. Such a file still
+    loads with the value as read; ``to_file`` then refuses to write it.
+
+    :param data: Open ``.npz`` archive.
+    :returns: A :class:`~vallis.chem.distance._matrix.StoredParams`.
+    """
+    return _matrix.StoredParams(_json_member(data, 'params_json', {}))
 
 
 def _labels_member(data, key):
@@ -182,6 +199,90 @@ def validate_sparse_entries(rows, cols, values, num_samples, cutoff, subject):
                 f"distinct indices below {num_samples}")
 
 
+def _destination(path):
+    """
+    Return the file ``np.savez_compressed(path)`` would write.
+
+    :param path: Output file path.
+    :returns: The path, with ``.npz`` appended when it lacks that suffix, and
+        a symbolic link resolved to the file it names.
+    """
+    final = os.fspath(path)
+    if not final.endswith(".npz"):
+        final += ".npz"
+    # np.savez_compressed writes through a link; a replace would swap the
+    # link itself for a regular file.
+    return os.path.realpath(final)
+
+
+def _open_temporary(final):
+    """
+    Create a new, uniquely named file beside ``final`` for writing.
+
+    Opened with mode 0o666 so the umask applies as it does to the file
+    ``np.savez_compressed`` creates; ``tempfile.mkstemp`` would make it 0o600.
+
+    :param final: The file the archive will replace.
+    :returns: ``(name, binary file object)``.
+    :raises FileExistsError: If no free name was found.
+    """
+    directory, base = os.path.split(final)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    for _ in range(100):
+        name = os.path.join(directory, f".{base}.{secrets.token_hex(8)}.tmp")
+        try:
+            descriptor = os.open(name, flags, 0o666)
+        except FileExistsError:
+            continue
+        try:
+            return name, os.fdopen(descriptor, "wb")
+        except BaseException:
+            os.close(descriptor)
+            os.remove(name)
+            raise
+    raise FileExistsError(f"No free temporary file name beside {final}")
+
+
+def _save_archive(path, arrays):
+    """
+    Write ``arrays`` as a compressed ``.npz`` archive, replacing ``path`` whole.
+
+    The archive goes to a temporary file in the destination's directory,
+    which is flushed to disk and closed before it replaces the destination,
+    so a failure or interrupt at any point leaves an existing file as it was
+    and removes the temporary one. The file written is the one
+    ``np.savez_compressed(path)`` writes: ``.npz`` is appended to a path
+    without that suffix. An existing file keeps its permission bits. A file
+    object is written directly, as ``np.savez_compressed`` does.
+
+    :param path: Output file path, or a writable binary file object.
+    :param arrays: Mapping of member names to arrays, in archive order.
+    """
+    if hasattr(path, "write"):
+        np.savez_compressed(path, **arrays)
+        return
+    final = _destination(path)
+    try:
+        mode = stat.S_IMODE(os.stat(final).st_mode)
+    except FileNotFoundError:
+        mode = None
+    name, handle = _open_temporary(final)
+    try:
+        with handle:
+            np.savez_compressed(handle, **arrays)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if mode is not None:
+            os.chmod(name, mode)
+        os.replace(name, final)
+    except BaseException:
+        try:
+            os.remove(name)
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def matrix_to_file(matrix, path):
     """
     Save a ``Matrix`` to a compressed ``.npz`` file in oecluster's layout.
@@ -190,17 +291,19 @@ def matrix_to_file(matrix, path):
     ``params`` dict as they are now, changes made to them in place included.
     Sparse storage is written as its entry list, duplicates included, rather
     than as a condensed array: ``condensed`` fills every pair the cutoff
-    omitted with 0.0, and those are the farthest pairs.
+    omitted with 0.0, and those are the farthest pairs. See
+    :func:`_save_archive` for how the file is replaced.
 
     :param matrix: The ``Matrix``.
     :param path: Output file path.
-    :raises TypeError: If a params value cannot be written as JSON.
+    :raises TypeError: If a params value cannot be written as JSON, naming
+        its key, a NaN or infinity loaded from an oecluster file included.
     :raises ValueError: If sparse storage holds an entry that could not be
         loaded back from the file.
     """
     arrays = {
         'comparison_name': np.array(matrix.comparison_name),
-        'params_json': np.array(json.dumps(_matrix.plain_params(matrix.params))),
+        'params_json': np.array(_matrix.params_json(matrix.params)),
         'facts_json': np.array(json.dumps(matrix.facts)),
         'labels': np.array(matrix.labels),
         'num_samples': np.array(matrix.num_samples),
@@ -222,7 +325,7 @@ def matrix_to_file(matrix, path):
     else:
         arrays['storage_kind'] = np.array("dense")
         arrays['condensed'] = matrix.condensed
-    np.savez_compressed(path, **arrays)
+    _save_archive(path, arrays)
 
 
 def _sparse_storage_from_file(data, num_samples):
@@ -316,7 +419,7 @@ def _matrix_from_archive(cls, data):
 
     comparison_name = str(data['comparison_name'])
     labels = _labels_member(data, 'labels')
-    params = _json_member(data, 'params_json', {})
+    params = _stored_params(data)
     facts = _json_member(data, 'facts_json', None)
 
     # ``num_items`` is the key files used before the rename to num_samples.
@@ -355,23 +458,25 @@ def cross_to_file(matrix, path):
     """
     Save a ``CrossMatrix`` to a compressed ``.npz`` file in oecluster's layout.
 
+    See :func:`_save_archive` for how the file is replaced.
+
     :param matrix: The ``CrossMatrix``.
     :param path: Output file path.
-    :raises TypeError: If a params value cannot be written as JSON.
+    :raises TypeError: If a params value cannot be written as JSON, naming
+        its key, a NaN or infinity loaded from an oecluster file included.
     """
     n_a, n_b = matrix.shape
-    np.savez_compressed(
-        path,
-        matrix_kind=np.array("cross"),
-        matrix=matrix.matrix,
-        n_a=np.array(n_a),
-        n_b=np.array(n_b),
-        labels_a=np.array(matrix.labels_a),
-        labels_b=np.array(matrix.labels_b),
-        comparison_name=np.array(matrix.comparison_name),
-        params_json=np.array(json.dumps(_matrix.plain_params(matrix.params))),
-        facts_json=np.array(json.dumps(matrix.facts)),
-    )
+    _save_archive(path, {
+        'matrix_kind': np.array("cross"),
+        'matrix': matrix.matrix,
+        'n_a': np.array(n_a),
+        'n_b': np.array(n_b),
+        'labels_a': np.array(matrix.labels_a),
+        'labels_b': np.array(matrix.labels_b),
+        'comparison_name': np.array(matrix.comparison_name),
+        'params_json': np.array(_matrix.params_json(matrix.params)),
+        'facts_json': np.array(json.dumps(matrix.facts)),
+    })
 
 
 def cross_from_file(cls, path):
@@ -430,7 +535,7 @@ def _cross_from_archive(cls, data):
     if labels_b and len(labels_b) != n_b:
         raise ValueError(
             f"Malformed cross matrix: labels_b length {len(labels_b)} != {n_b}")
-    params = _json_member(data, 'params_json', {})
+    params = _stored_params(data)
     facts = _json_member(data, 'facts_json', None)
     return cls(values, str(data['comparison_name']), labels_a, labels_b, params,
                _corrected_facts(facts, lambda: not _facts._all_finite(values)))

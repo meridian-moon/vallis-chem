@@ -210,6 +210,18 @@ public:
     double* Data() override;
     const double* Data() const override;
 
+    /**
+     * @brief Return whether the constructor created the file.
+     *
+     * The answer comes from the open itself (O_EXCL on POSIX, OPEN_ALWAYS on
+     * Windows), so a file another process creates just before it, or a
+     * symbolic link at the path, is reported as existing. A caller that
+     * removes the file after a failed run removes only one this reports.
+     *
+     * :returns: True if the path named nothing when the file was opened.
+     */
+    bool Created() const;
+
 private:
     /**
      * @brief Calculate the condensed index for a pair (i, j) where i < j.
@@ -225,6 +237,7 @@ private:
     std::size_t num_pairs_; ///< Number of pairs
     std::size_t file_size_; ///< Size of the mapped file in bytes
     std::string path_;      ///< File path
+    bool created_ = false;  ///< Whether the constructor created the file
 #ifdef _WIN32
     // HANDLE is void* in <windows.h>; use void* here so public consumers of
     // this header don't need to pull in <windows.h>.

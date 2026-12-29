@@ -176,6 +176,44 @@ TEST(MMapStorageTest, CreateAndWrite) {
     EXPECT_TRUE(std::filesystem::exists(path));
 }
 
+// pdist removes the file after a failed run only when this says the open made
+// it, so a file that was there, whoever put it there, is never reported.
+TEST(MMapStorageTest, CreatedReportsWhetherTheOpenMadeTheFile) {
+    const TempFile file("mmap_created.bin");
+    {
+        const MMapStorage storage(file.String(), 4);
+        EXPECT_TRUE(storage.Created());
+    }
+    {
+        const MMapStorage storage(file.String(), 4);
+        EXPECT_FALSE(storage.Created());
+    }
+    {
+        const MMapStorage storage(file.String(), 1);
+        EXPECT_FALSE(storage.Created());
+    }
+    ASSERT_TRUE(std::filesystem::remove(file.Path()));
+    const MMapStorage storage(file.String(), 1);
+    EXPECT_TRUE(storage.Created());
+}
+
+#ifndef _WIN32
+// O_EXCL does not follow a symbolic link, so a dangling one is a path that
+// names something: the open goes on to create the target, and the link is
+// what a removal by path would delete.
+TEST(MMapStorageTest, ADanglingSymlinkIsNotReportedAsCreated) {
+    const TempFile target("mmap_symlink_target.bin");
+    const TempFile link("mmap_symlink.bin");
+    std::filesystem::create_symlink(target.Path(), link.Path());
+    {
+        const MMapStorage storage(link.String(), 4);
+        EXPECT_FALSE(storage.Created());
+    }
+    EXPECT_TRUE(std::filesystem::is_symlink(link.Path()));
+    EXPECT_EQ(std::filesystem::file_size(target.Path()), 6 * sizeof(double));
+}
+#endif
+
 TEST(MMapStorageTest, PersistsAfterDestruction) {
     const TempFile file("mmap_persist.bin");
     const auto& path = file.Path();

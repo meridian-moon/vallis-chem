@@ -6,6 +6,7 @@ these helpers, which keeps the numpy code out of the generated module.
 """
 
 import ctypes
+import json
 import math
 import operator
 
@@ -414,36 +415,59 @@ def from_condensed(cls, values, *, labels=None, comparison_name="precomputed",
     return cls(storage, comparison_name, labels, _copied_params(params), facts)
 
 
-def _plain_value(value, where):
+def _plain_value(value, where, enclosing, allow_nonfinite):
     """
     Return ``value`` as the plain JSON value it stands for.
 
     :param value: A params value, or an element nested in one.
     :param where: How to name the value in a refusal, such as ``"params['k']"``.
+    :param enclosing: Ids of the lists, tuples and dicts that hold ``value``,
+        so a container that holds itself is refused rather than followed until
+        ``RecursionError``. A container reached twice by different routes is
+        not a cycle and is allowed.
+    :param allow_nonfinite: Keep a NaN or infinity instead of refusing it.
     :returns: A ``dict``, ``list``, ``str``, ``int``, ``float``, ``bool`` or None.
-    :raises TypeError: If JSON cannot hold the value, or a nested dict has a
-        key that is not a string.
+    :raises TypeError: If JSON cannot hold the value, a NaN or infinity
+        included, a container holds itself, or a nested dict has a key that is
+        not a string.
     """
     if value is None or isinstance(value, (bool, str)):
         return value
-    if isinstance(value, (int, float)):
+    if isinstance(value, float):
+        # A subclass such as numpy.float64 is written by its value, as json does.
+        number = float(value)
+        if not (allow_nonfinite or math.isfinite(number)):
+            raise TypeError(
+                f"{where} is {number!r}, which a matrix's params cannot hold: "
+                f"they are stored as JSON, which has no NaN or infinity")
+        return number
+    if isinstance(value, int):
         # A subclass such as an IntEnum is written by its value, as json does.
-        return float(value) if isinstance(value, float) else int(value)
+        return int(value)
     if isinstance(value, np.generic):
-        return _plain_value(value.item(), where)
+        return _plain_value(value.item(), where, enclosing, allow_nonfinite)
     if isinstance(value, np.ndarray):
-        return _plain_value(value.tolist(), where)
-    if isinstance(value, (list, tuple)):
-        return [_plain_value(item, f"{where}[{index}]")
-                for index, item in enumerate(value)]
-    if isinstance(value, dict):
-        return _plain_dict(value, where)
+        return _plain_value(value.tolist(), where, enclosing, allow_nonfinite)
+    if isinstance(value, (list, tuple, dict)):
+        if id(value) in enclosing:
+            raise TypeError(
+                f"{where} is a {type(value).__name__} that holds itself, which "
+                f"a matrix's params cannot hold: they are stored as JSON")
+        enclosing.add(id(value))
+        try:
+            if isinstance(value, dict):
+                return _plain_dict(value, where, enclosing, allow_nonfinite)
+            return [_plain_value(item, f"{where}[{index}]", enclosing,
+                                 allow_nonfinite)
+                    for index, item in enumerate(value)]
+        finally:
+            enclosing.discard(id(value))
     raise TypeError(
         f"{where} is a {type(value).__name__}, which a matrix's params cannot "
         f"hold: they are stored as JSON")
 
 
-def _plain_dict(mapping, where):
+def _plain_dict(mapping, where, enclosing, allow_nonfinite):
     """
     Return a dict of plain JSON values, refusing a key that is not a string.
 
@@ -452,6 +476,8 @@ def _plain_dict(mapping, where):
 
     :param mapping: The dict.
     :param where: How to name the dict in a refusal.
+    :param enclosing: As for :func:`_plain_value`, ``mapping`` included.
+    :param allow_nonfinite: Keep a NaN or infinity instead of refusing it.
     :returns: A new dict.
     :raises TypeError: For a non-string key or a value JSON cannot hold.
     """
@@ -461,8 +487,33 @@ def _plain_dict(mapping, where):
             raise TypeError(
                 f"{where} has the key {key!r}, a {type(key).__name__}; a "
                 f"matrix's params are stored as JSON, whose keys are strings")
-        plain[str(key)] = _plain_value(value, f"{where}[{key!r}]")
+        plain[str(key)] = _plain_value(value, f"{where}[{key!r}]", enclosing,
+                                       allow_nonfinite)
     return plain
+
+
+class StoredParams(dict):
+    """
+    Params a matrix already holds, which may keep a NaN or infinity.
+
+    oecluster wrote params with Python's ``json``, which writes ``NaN`` and
+    ``Infinity`` although JSON has neither. A file holding one still loads,
+    and ``take`` carries it over; ``to_file`` passes a plain dict and refuses
+    it. Every other check of :func:`plain_params` still applies.
+    """
+
+
+def _plain_params(params, allow_nonfinite):
+    """
+    Return ``params`` as plain JSON values; see :func:`plain_params`.
+
+    :param params: Mapping of parameter names to values, or None.
+    :param allow_nonfinite: Keep a NaN or infinity instead of refusing it.
+    :returns: A new dict.
+    """
+    if params is None:
+        return {}
+    return _plain_dict(dict(params), "params", {id(params)}, allow_nonfinite)
 
 
 def plain_params(params):
@@ -474,11 +525,28 @@ def plain_params(params):
 
     :param params: Mapping of parameter names to values, or None.
     :returns: A new dict.
-    :raises TypeError: If a value cannot be written as JSON, naming its key.
+    :raises TypeError: If a value cannot be written as JSON, naming its key:
+        a type JSON has no form for, a NaN or infinity, a list or dict that
+        holds itself, or a dict key that is not a string.
     """
-    if params is None:
-        return {}
-    return _plain_dict(dict(params), "params")
+    return _plain_params(params, allow_nonfinite=False)
+
+
+def params_json(params):
+    """
+    Return the JSON text a matrix stores, or a file holds, for ``params``.
+
+    :param params: Mapping of parameter names to values, or None. A
+        :class:`StoredParams` may keep a NaN or infinity, written as Python's
+        ``json`` writes them; any other mapping may not.
+    :returns: The JSON text.
+    :raises TypeError: As :func:`plain_params` does, naming the key.
+    """
+    allow_nonfinite = isinstance(params, StoredParams)
+    # allow_nan=False holds the invariant even if the walk above missed a
+    # value: json raises rather than write a NaN that is not JSON.
+    return json.dumps(_plain_params(params, allow_nonfinite),
+                      allow_nan=allow_nonfinite)
 
 
 def squareform(matrix):
@@ -668,8 +736,9 @@ def take(matrix, indices, num_threads=0):
     labels = matrix.labels
     sliced = [labels[int(p)] for p in positions] if len(labels) else None
     source_facts = matrix.facts
+    # StoredParams, so a NaN a loaded matrix holds is carried, not refused.
     subset = type(matrix)(destination, matrix.comparison_name, sliced,
-                          dict(matrix.params), source_facts)
+                          StoredParams(matrix.params), source_facts)
     if count < matrix.num_samples:
         # A permutation of every item excluded nothing and keeps every fact.
         facts = dict(source_facts)

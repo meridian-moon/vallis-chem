@@ -130,12 +130,14 @@ def pdist(items, comparison, *, similarity=False, num_threads=0, chunk_size=256,
 
     With ``output``, the distances are written to a memory-mapped file of
     ``n * (n - 1) / 2`` doubles. A file the call creates is removed again when
-    the computation raises or a progress callback interrupts it. An existing
-    file is resized and overwritten in place; when the computation fails it is
-    left as it is, holding the pairs scored so far; every other entry is zero
-    if the call extended the file, and otherwise what the file held before, and
-    ``MMapStorage`` opens it later without complaint, so do not reuse such a
-    file as a finished matrix.
+    the computation raises or a progress callback interrupts it. Whether the
+    call created it is what opening the file reports, so a file another
+    process creates at the same moment, or a symbolic link at the path, counts
+    as existing. An existing file is resized and overwritten in place; when
+    the computation fails it is left as it is, holding the pairs scored so
+    far; every other entry is zero if the call extended the file, and
+    otherwise what the file held before, and ``MMapStorage`` opens it later
+    without complaint, so do not reuse such a file as a finished matrix.
 
     :param items: List of molecules or other items, or an ``io.Reader``, which
         is read to its end first.
@@ -284,15 +286,18 @@ def _mapped_pdist(comparison_obj, path, n, options):
     :param options: The ``PDistOptions``.
     :returns: The ``MMapStorage``.
     """
-    created = not os.path.exists(path)
     storage = None
     try:
         storage = MMapStorage(path, n)
         _distance._pdist(comparison_obj, storage, options)
     except BaseException:
         # BaseException, so a KeyboardInterrupt from a progress callback does
-        # not leave a file that looks finished. The mapping is released first.
-        if created:
+        # not leave a file that looks finished. Only the open that made the
+        # file can say so: a check of the path before it races with another
+        # process creating the file, and calls a dangling symlink missing. A
+        # constructor that fails has removed a file it created itself. The
+        # mapping is released first.
+        if storage is not None and storage.created():
             del storage
             try:
                 os.remove(path)

@@ -319,6 +319,7 @@ public:
     double Get(std::size_t i, std::size_t j) const override;
     std::size_t NumSamples() const override;
     std::size_t NumPairs() const override;
+    bool Created() const;
 };
 
 class SparseStorage : public StorageBackend {
@@ -904,16 +905,19 @@ def __init__(self, storage, comparison_name, labels=None, params=None, facts=Non
     :param comparison_name: Name of the comparison that produced the values.
     :param labels: Item labels, as strings.
     :param params: Comparison parameters. Tuples and arrays become lists and
-        numpy scalars Python ones, as JSON stores them.
+        numpy scalars Python ones, as JSON stores them. JSON has no NaN or
+        infinity, so neither is accepted; only a matrix loaded with
+        :meth:`from_file` keeps one its file holds.
     :param facts: Capability facts; anything omitted stays "unknown".
     :raises TypeError: If a params value cannot be written as JSON, naming
-        its key.
+        its key: a type JSON has no form for, a NaN or infinity, a list or
+        dict that holds itself, or a key that is not a string.
     """
     from vallis.chem.distance import _facts, _matrix
 
     _distance_ext.Matrix_swiginit(self, _distance_ext.new_Matrix(
         storage, comparison_name, [] if labels is None else list(labels),
-        _json.dumps(_matrix.plain_params(params)), _facts.facts_to_native(facts)))
+        _matrix.params_json(params), _facts.facts_to_native(facts)))
 
 @property
 def storage(self):
@@ -1086,7 +1090,8 @@ def take(self, indices, *, num_threads=0):
 
     Dense and memory-mapped sources give a DenseStorage; a sparse source
     stays sparse with the same cutoff. The comparison name, params, sliced
-    labels and facts are carried over. A permutation of every item keeps
+    labels and facts are carried over, a NaN or infinity in params loaded from
+    a file included. A permutation of every item keeps
     every fact; a proper subset of a dense or memory-mapped source re-runs
     the triangle probe when the source's had run, and a source stamped
     "nan_present" is measured again on the subset (a NaN-free subset of an
@@ -1097,8 +1102,9 @@ def take(self, indices, *, num_threads=0):
         (0 for the hardware concurrency); a sparse source is copied in one
         pass.
     :returns: A new Matrix.
-    :raises TypeError: For a non-1-D or non-integer ``indices`` array, or a
-        non-integer ``num_threads``.
+    :raises TypeError: For a non-1-D or non-integer ``indices`` array, a
+        non-integer ``num_threads``, or a value placed in :attr:`params` that
+        JSON cannot hold, other than a NaN or infinity.
     :raises ValueError: For empty, out-of-range or repeated positions, or a
         negative ``num_threads``.
     """
@@ -1110,10 +1116,15 @@ def to_file(self, path):
     """Save the matrix to a compressed .npz file in oecluster's layout.
 
     The labels and params written are :attr:`labels` and :attr:`params` as
-    they are now. Sparse storage is written as its entry list.
+    they are now. Sparse storage is written as its entry list. The archive is
+    written to a temporary file beside ``path`` that then replaces it, so a
+    failed or interrupted save leaves an existing file as it was. ``.npz`` is
+    appended to a path without that suffix.
 
     :param path: Output file path.
-    :raises TypeError: If a params value cannot be written as JSON.
+    :raises TypeError: If a params value cannot be written as JSON, naming
+        its key. That includes a NaN or infinity a file written by oecluster
+        held, which :meth:`from_file` loads.
     :raises ValueError: If sparse storage holds an entry that could not be
         loaded back from the file.
     """
@@ -1126,7 +1137,9 @@ def from_file(cls, path):
     """Load a symmetric matrix from a .npz file, one written by oecluster included.
 
     A "complete" or "unknown" data_integrity stamp that the loaded values
-    contradict (any NaN or infinity) reads back as "nan_present".
+    contradict (any NaN or infinity) reads back as "nan_present". Params that
+    hold a NaN or infinity, which oecluster could write, load as read;
+    :meth:`to_file` refuses to write them.
 
     :param path: Input file path.
     :returns: A Matrix over a DenseStorage or SparseStorage.
@@ -1161,10 +1174,13 @@ def __init__(self, matrix, comparison_name, labels_a=None, labels_b=None, params
     :param labels_a: Labels of the rows (reference side), as strings.
     :param labels_b: Labels of the columns (fit side), as strings.
     :param params: Comparison parameters. Tuples and arrays become lists and
-        numpy scalars Python ones, as JSON stores them.
+        numpy scalars Python ones, as JSON stores them. JSON has no NaN or
+        infinity, so neither is accepted; only a matrix loaded with
+        :meth:`from_file` keeps one its file holds.
     :param facts: Capability facts; anything omitted stays "unknown".
     :raises TypeError: If a params value cannot be written as JSON, naming
-        its key.
+        its key: a type JSON has no form for, a NaN or infinity, a list or
+        dict that holds itself, or a key that is not a string.
     :raises ValueError: If ``matrix`` is not two-dimensional, or a label list
         does not match its side.
     """
@@ -1179,7 +1195,7 @@ def __init__(self, matrix, comparison_name, labels_a=None, labels_b=None, params
     _distance_ext.CrossMatrix_swiginit(self, _distance_ext.new_CrossMatrix(
         values.ctypes.data, rows, columns, comparison_name,
         [] if labels_a is None else list(labels_a), [] if labels_b is None else list(labels_b),
-        _json.dumps(_matrix.plain_params(params)), _facts.facts_to_native(facts)))
+        _matrix.params_json(params), _facts.facts_to_native(facts)))
 
 @property
 def matrix(self):
@@ -1282,10 +1298,15 @@ def to_file(self, path):
     """Save the matrix to a compressed .npz file in oecluster's layout.
 
     The labels and params written are :attr:`labels_a`, :attr:`labels_b` and
-    :attr:`params` as they are now.
+    :attr:`params` as they are now. The archive is written to a temporary
+    file beside ``path`` that then replaces it, so a failed or interrupted
+    save leaves an existing file as it was. ``.npz`` is appended to a path
+    without that suffix.
 
     :param path: Output file path.
-    :raises TypeError: If a params value cannot be written as JSON.
+    :raises TypeError: If a params value cannot be written as JSON, naming
+        its key. That includes a NaN or infinity a file written by oecluster
+        held, which :meth:`from_file` loads.
     """
     from vallis.chem.distance import _files
 
@@ -1296,7 +1317,9 @@ def from_file(cls, path):
     """Load a cross matrix from a .npz file, one written by oecluster included.
 
     A "complete" or "unknown" data_integrity stamp that the loaded values
-    contradict (any NaN or infinity) reads back as "nan_present".
+    contradict (any NaN or infinity) reads back as "nan_present". Params that
+    hold a NaN or infinity, which oecluster could write, load as read;
+    :meth:`to_file` refuses to write them.
 
     :param path: Input file path.
     :returns: A CrossMatrix.
