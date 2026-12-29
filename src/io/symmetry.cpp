@@ -13,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -206,6 +207,78 @@ Point apply(const grid::SymOp& op, const Shift& shift, const Point& f) {
             r[2] + op.t[2] + static_cast<double>(shift[2])};
 }
 
+/// The box of the images of the fractional box [\p low, \p high] under the rotation and
+/// translation of \p op, without a translation of the cell.
+std::pair<Point, Point> image_box(const grid::SymOp& op, const Point& low, const Point& high) {
+    Point image_low{};
+    Point image_high{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        image_low[i] = image_high[i] = op.t[i];
+        for (std::size_t j = 0; j < 3; ++j) {
+            const double r = op.R[i * 3 + j];
+            image_low[i] += r * (r > 0 ? low[j] : high[j]);
+            image_high[i] += r * (r > 0 ? high[j] : low[j]);
+        }
+    }
+    return {image_low, image_high};
+}
+
+/// The most operations with translations of the cell that a search may visit, and the most
+/// copies of chains that symmetry_mates may make; symmetry.h gives the reasons.
+constexpr double SEARCH_LIMIT = 100000;
+constexpr std::size_t COPY_LIMIT = 10000;
+
+/// "(cell a b c, distance d)", for a refusal.
+std::string cell_and_distance(const Crystal& crystal, double distance) {
+    const grid::UnitCell& cell = crystal.symmetry.cell;
+    std::ostringstream out;
+    out << "(cell " << cell.a << ' ' << cell.b << ' ' << cell.c << ", distance " << distance << ")";
+    return out.str();
+}
+
+/// Refuses a search that would visit more than SEARCH_LIMIT operations with translations.
+///
+/// For each operation the translations the search visits, for any center, lie in the box that
+/// the fractional box of the centers, widened by \p extent, and the box of the images of the
+/// points span; that box is counted. The count is a double, so it saturates at infinity instead
+/// of overflowing, and it stops at the limit.
+void check_search(const Crystal& crystal, const Point& low, const Point& high,
+                  const std::vector<Point>& centers, const Point& extent, double distance,
+                  const std::string& function) {
+    Point center_low = {HUGE_VAL, HUGE_VAL, HUGE_VAL};
+    Point center_high = {-HUGE_VAL, -HUGE_VAL, -HUGE_VAL};
+    for (const Point& center : centers) {
+        if (!finite(center)) continue;
+        const Point c = crystal.Fractional(center);
+        for (std::size_t i = 0; i < 3; ++i) {
+            center_low[i] = std::min(center_low[i], c[i]);
+            center_high[i] = std::max(center_high[i], c[i]);
+        }
+    }
+    if (!(center_low[0] <= center_high[0])) return;
+    double count = 0.0;
+    for (const grid::SymOp& op : crystal.symmetry.operations) {
+        if (!inverse(op.R)) continue;
+        const auto [image_low, image_high] = image_box(op, low, high);
+        double pairs = 1.0;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const double from = std::ceil(center_low[i] - extent[i] - image_high[i]);
+            const double to = std::floor(center_high[i] + extent[i] - image_low[i]);
+            pairs *= std::max(0.0, to - from + 1.0);
+        }
+        count += pairs;
+        if (!(count <= SEARCH_LIMIT)) {
+            std::ostringstream limit;
+            limit << SEARCH_LIMIT;
+            throw std::invalid_argument(
+                function + ": the search would visit more than " + limit.str() +
+                " operations and translations of the cell " + cell_and_distance(crystal, distance) +
+                "; the cell is too small for the distance and the extent of the atoms and the "
+                "centers");
+        }
+    }
+}
+
 /// True when \p m is orthogonal within \p tolerance.
 bool orthogonal(const Matrix& m, double tolerance) {
     for (std::size_t i = 0; i < 3; ++i) {
@@ -258,6 +331,7 @@ std::vector<Image> find_images(const Crystal& crystal, const std::vector<Point>&
         extent[i] = distance * row * (1.0 + 1e-9) + 1e-9;
     }
     constexpr double MAX_SHIFT = 1e9;
+    check_search(crystal, low, high, centers, extent, distance, function);
 
     for (std::size_t k = 0; k < symmetry.operations.size(); ++k) {
         const grid::SymOp& op = symmetry.operations[k];
@@ -265,16 +339,7 @@ std::vector<Image> find_images(const Crystal& crystal, const std::vector<Point>&
         const std::optional<Matrix> back = inverse(op.R);
         if (!back) continue;
         // The box of the images of the points under the operation, without translation.
-        Point image_low{};
-        Point image_high{};
-        for (std::size_t i = 0; i < 3; ++i) {
-            image_low[i] = image_high[i] = op.t[i];
-            for (std::size_t j = 0; j < 3; ++j) {
-                const double r = op.R[i * 3 + j];
-                image_low[i] += r * (r > 0 ? low[j] : high[j]);
-                image_high[i] += r * (r > 0 ? high[j] : low[j]);
-            }
-        }
+        const auto [image_low, image_high] = image_box(op, low, high);
         // The Cartesian motion of the operation is an isometry when the cell fits the space
         // group. Where it does not, a point near the center taken back can lie farther from it,
         // by at most the norm of the inverse motion, which the Frobenius norm bounds.
@@ -490,6 +555,7 @@ std::vector<ChainCopy> symmetry_mates(const OEChem::OEMolBase& mol, OEChem::OEMo
     const std::vector<Image> images =
         find_images(crystal, atoms.positions, atoms.positions, distance, function);
     constexpr double ON_ITSELF = 0.2;
+    std::size_t copy_count = 0;
     for (std::size_t first = 0; first < images.size();) {
         std::size_t end = first;
         std::set<std::size_t> near;
@@ -511,8 +577,15 @@ std::vector<ChainCopy> symmetry_mates(const OEChem::OEMolBase& mol, OEChem::OEMo
                 });
             if (!on_itself) application.chains.push_back(chains[chain]);
         }
+        copy_count += application.chains.size();
         if (!application.chains.empty()) applications.push_back(std::move(application));
         first = end;
+    }
+    if (copy_count > COPY_LIMIT) {
+        throw std::invalid_argument(
+            function + ": the mates would be " + std::to_string(copy_count) +
+            " copies of chains, more than the limit of " + std::to_string(COPY_LIMIT) + " copies " +
+            cell_and_distance(crystal, distance));
     }
 
     std::vector<ChainCopy> copies;

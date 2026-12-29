@@ -41,6 +41,9 @@
   groups by their angles) and the frame of SCALE, with `grid::UnitCell` and
   `grid::SymOp`, and `io::symmetry_images` finds every image of an atom within a
   distance of given centers, for any distance and wherever the molecule lies.
+  Both refuse a search beyond a fixed size (100000 operations with cell
+  translations; for mates, 10000 copies of chains), which only a cell far
+  smaller than the distance or the molecule reaches.
 
 ### Changed
 

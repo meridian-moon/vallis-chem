@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <optional>
@@ -633,6 +634,107 @@ TEST(SymmetryMates, MirrorImages) {
     EXPECT_EQ(OEChem::OEMolToSmiles(result), OEChem::OEMolToSmiles(perceived));
     std::string smiles = OEChem::OEMolToSmiles(result);
     EXPECT_NE(smiles.find("@@"), std::string::npos) << smiles;
+}
+
+// --- the limit
+// -------------------------------------------------------------------------------------
+
+/// Two argon atoms 1.7 angstroms apart in a cubic P 1 cell of \p length angstroms.
+std::string tiny_cell(double length) {
+    return two_atoms({length, length, length, 90, 90, 90}, "", {1, 2, 3}, {2, 3, 4});
+}
+
+/// The text of the committed 4INS with the cell and group given, and without SCALE, so that the
+/// frame is the cell's.
+std::string insulin_in(const std::array<double, 6>& cell, const std::string& group) {
+    std::ifstream in(std::string(VALLIS_IO_TEST_DATA_DIR) + "/4INS.pdb");
+    std::string out;
+    for (std::string line; std::getline(in, line);) {
+        if (line.starts_with("SCALE")) continue;
+        out += line.starts_with("CRYST1") ? cryst1(cell, group) : line + "\n";
+    }
+    return out;
+}
+
+/// The coordinates of every \p step-th atom of \p mol.
+std::vector<Point> positions(const OEChem::OEMolBase& mol, std::size_t step) {
+    std::vector<Point> out;
+    std::size_t i = 0;
+    for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a, ++i) {
+        if (i % step != 0) continue;
+        Point p{};
+        mol.GetCoords(a, p.data());
+        out.push_back(p);
+    }
+    return out;
+}
+
+TEST(SymmetryImages, BeyondTheLimit) {
+    // A 0.1 angstrom cell at 2 angstroms calls for about 130000 operations and translations,
+    // more than the limit; the search refuses before it makes an image.
+    OEChem::OEGraphMol mol;
+    read_pdb_text(tiny_cell(0.1), mol);
+    try {
+        (void)io::symmetry_images(mol, {{1, 2, 3}}, 2.0);
+        FAIL() << "no exception";
+    } catch (const std::invalid_argument& e) {
+        const std::string message = e.what();
+        EXPECT_NE(message.find("symmetry_images"), std::string::npos) << message;
+        EXPECT_NE(message.find("0.1 0.1 0.1"), std::string::npos) << message;
+        EXPECT_NE(message.find("distance 2"), std::string::npos) << message;
+        EXPECT_NE(message.find("100000"), std::string::npos) << message;
+    }
+}
+
+TEST(SymmetryImages, WithinTheLimit) {
+    // Real crystals lie far below the limit: 4INS in an F 4 3 2 cell at 20 angstroms, every 20th
+    // atom a center, and 1IGT at 25 angstroms, every 100th.
+    OEChem::OEGraphMol cubic;
+    read_pdb_text(insulin_in({70, 70, 70, 90, 90, 90}, "F 4 3 2"), cubic);
+    ASSERT_EQ(io::crystal_symmetry(cubic)->operations.size(), 96u);
+    EXPECT_FALSE(io::symmetry_images(cubic, positions(cubic, 20), 20.0).empty());
+
+    OEChem::OEGraphMol antibody;
+    load_molecule("1IGT", antibody);
+    EXPECT_FALSE(io::symmetry_images(antibody, positions(antibody, 100), 25.0).empty());
+}
+
+TEST(SymmetryMates, BeyondTheLimit) {
+    OEChem::OEGraphMol result;
+    OEChem::OESmilesToMol(result, "CC");
+    const auto refuses = [&result](double length, const std::string& limit) {
+        SCOPED_TRACE(length);
+        OEChem::OEGraphMol mol;
+        read_pdb_text(tiny_cell(length), mol);
+        try {
+            (void)io::symmetry_mates(mol, result, 2.0);
+            ADD_FAILURE() << "no exception";
+        } catch (const std::invalid_argument& e) {
+            const std::string message = e.what();
+            EXPECT_NE(message.find("symmetry_mates"), std::string::npos) << message;
+            EXPECT_NE(message.find(limit), std::string::npos) << message;
+            EXPECT_NE(message.find("distance 2"), std::string::npos) << message;
+        }
+        EXPECT_EQ(result.NumAtoms(), 2u);
+    };
+    // 0.1 angstroms: about 227000 operations and translations. 0.15 angstroms: about 69000,
+    // within that limit, but more than 10000 copies of the chain.
+    refuses(0.1, "0.1 0.1 0.1");
+    refuses(0.1, "100000");
+    refuses(0.15, "0.15 0.15 0.15");
+    refuses(0.15, "10000 copies");
+}
+
+TEST(SymmetryMates, WithinTheLimit) {
+    // A cell of 10 angstroms at 50 angstroms: some 600 copies of a small molecule.
+    std::string text = cryst1({10, 10, 10, 90, 90, 90}, "P 1");
+    for (int i = 0; i < 4; ++i) {
+        text += hetatm(i + 1, "C", "LIG", 'A', 1, {1.0 + 1.3 * i, 1.5, 2.0});
+    }
+    OEChem::OEGraphMol mol;
+    read_pdb_text(text + "END\n", mol);
+    OEChem::OEGraphMol result;
+    EXPECT_GT(io::symmetry_mates(mol, result, 50.0).size(), 500u);
 }
 
 } // namespace

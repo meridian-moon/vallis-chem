@@ -732,6 +732,17 @@ def symmetry_mates(mol, distance, names="numbered"):
     Maestro files do, so ``"short"`` gives every chain one character (at most
     62 chains) for those formats; an mmCIF file keeps the long names.
 
+    The search has fixed limits. Before it makes an image it counts the
+    operations with cell translations it would visit, from the cell, the
+    distance and the bounding box of the atoms, and refuses above 100000; then
+    it refuses more than 10000 copies of chains, since the time to build them
+    grows with their square. A cell far smaller than the distance or the
+    molecule exceeds them: two atoms in a P 1 cell of 0.1 angstroms at 2
+    angstroms. Real crystals lie far below: 1IGT at 25 angstroms visits 45 and
+    makes 48 copies, an F 4 3 2 cell of 70 angstroms at 20 angstroms about 630
+    and 832, a small molecule in a P 1 cell of 10 angstroms at 50 angstroms
+    1331 and 610.
+
     :param mol: A molecule with a crystal in its header; of a multi-conformer
         molecule the active conformer counts and is copied.
     :param distance: The distance in angstroms.
@@ -740,7 +751,9 @@ def symmetry_mates(mol, distance, names="numbered"):
     :raises ValueError: If the molecule has no cell (or the cell of 1 angstrom
         of a structure without a crystal), an unknown space group or a cell no
         lattice can have, if ``distance`` is not finite or not positive, if
-        ``names`` is unknown, or if ``"short"`` would need more than 62 chains.
+        ``names`` is unknown, if ``"short"`` would need more than 62 chains,
+        or if the search exceeds its limits (the message names the cell
+        lengths and the distance).
     """
     from openeye import oechem
 

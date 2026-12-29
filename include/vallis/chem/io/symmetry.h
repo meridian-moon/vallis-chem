@@ -88,13 +88,25 @@ struct SymmetryImage {
 /// the number of centers and of the atoms near their images, not with the size of the molecule,
 /// apart from one pass over its atoms.
 ///
+/// The search has a fixed limit. Before it makes an image, it counts, for each operation, the
+/// translations in the box that the fractional bounding box of the centers, widened by the
+/// distance, and that of the images of the atoms span. When the sum over the operations exceeds
+/// 100000, it refuses. A cell much smaller than the distance or the molecule calls for that many:
+/// two atoms 1.7 angstroms apart in a P 1 cell of 0.1 angstroms at 2 angstroms call for about
+/// 130000 with one center. Real crystals lie far below the limit, even with every atom a center:
+/// 1IGT at 25 angstroms counts 45, 4INS at 5 angstroms 68, an F 4 3 2 cell of 70 angstroms at
+/// 20 angstroms about 630, a small molecule in a cell of 10 angstroms at 50 angstroms 1331 in P 1
+/// and 9261 in C 2/c. The count does not change where the molecule lies, so a molecule far
+/// outside its cell counts the same.
+///
 /// \param mol A molecule with a crystal in its header (crystal_symmetry). Of a multi-conformer
 ///     molecule, the coordinates of the active conformer count.
 /// \param centers Positions in the frame of the molecule's coordinates.
 /// \param distance The distance in angstroms; an image at exactly \p distance counts.
 /// \throws std::invalid_argument if the molecule has no crystal, for the reasons crystal_symmetry
-///     throws, if \p distance is negative or not finite, or if a center lies so far from the cell
-///     that its translations cannot be counted (more than 1e9 cells).
+///     throws, if \p distance is negative or not finite, if a center lies so far from the cell
+///     that its translations cannot be counted (more than 1e9 cells), or if the search exceeds
+///     its limit (the message names the function, the cell lengths and the distance).
 std::vector<SymmetryImage> symmetry_images(const OEChem::OEMolBase& mol,
                                            const std::vector<std::array<double, 3>>& centers,
                                            double distance);
@@ -124,6 +136,13 @@ std::vector<SymmetryImage> symmetry_images(const OEChem::OEMolBase& mol,
 /// the mirror image. Copies by non-crystallographic symmetry are not made; a file whose MTRIX
 /// records are not marked as given lacks those chains, and expand_assembly may build them.
 ///
+/// The search for the mates has the limit of symmetry_images, with every atom of \p mol a
+/// center. Then the mates may be at most 10000 copies of chains, for the time copy_chains takes
+/// grows with the square of the copies: some 600 copies of a small molecule in a P 1 cell of 10
+/// angstroms at 50 angstroms take half a second, some 4900 in C 2/c 17 seconds (debug build).
+/// Real crystals make far fewer: 4INS 54 copies at 5 angstroms, 1IGT 48 at 25 angstroms, an
+/// F 4 3 2 cell of 70 angstroms 832 at 20 angstroms.
+///
 /// With CopyNames::NUMBERED the copies have chain ids such as ``A-2``, which PDB records cannot
 /// hold. The PDB writers of OEChem and of this library cut ``A-2`` to ``A``, and Maestro files
 /// hold one character too, so CopyNames::SHORT is for those formats.
@@ -143,7 +162,10 @@ std::vector<SymmetryImage> symmetry_images(const OEChem::OEMolBase& mol,
 ///     - if \p mol has no crystal (no cell, or the cell of 1 angstrom), an unknown space group or
 ///       a cell that a lattice cannot have;
 ///     - if \p mol has no atoms;
-///     - if \p names is CopyNames::SHORT and the result would have more than 62 chains.
+///     - if \p names is CopyNames::SHORT and the result would have more than 62 chains;
+///     - if the search exceeds the limit of symmetry_images, or the mates would be more than
+///       10000 copies of chains (the message names the function, the cell lengths and the
+///       distance).
 /// \throws Error if the molecule carries an MMCIF block that cannot be parsed, or the header of
 ///     the result cannot be written.
 std::vector<ChainCopy> symmetry_mates(const OEChem::OEMolBase& mol, OEChem::OEMolBase& result,

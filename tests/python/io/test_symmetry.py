@@ -191,3 +191,36 @@ def test_refuses_without_crystal():
         io.symmetry_mates(mol, DISTANCE)
     with pytest.raises(ValueError, match="names"):
         io.symmetry_mates(_read(DATA / "4INS.pdb"), DISTANCE, names="long")
+
+
+def _tiny_cell(length):
+    """Two argon atoms 1.7 angstroms apart in a cubic P 1 cell of ``length`` angstroms."""
+    a = f"{length:9.3f}"
+    text = f"CRYST1{a}{a}{a}  90.00  90.00  90.00 P 1           1\n"
+    for i in range(2):
+        x, y, z = (f"{1.0 + i + k:8.3f}" for k in range(3))
+        text += f"HETATM{i + 1:5d} AR    AR A{i + 1:4d}    {x}{y}{z}  1.00 20.00          AR\n"
+    mol = oechem.OEGraphMol()
+    ifs = oechem.oemolistream()
+    ifs.SetFormat(oechem.OEFormat_PDB)
+    assert ifs.openstring(text + "END\n")
+    assert oechem.OEReadMolecule(ifs, mol)
+    return mol
+
+
+@pytest.mark.parametrize(("length", "limit"), [(0.1, "100000 operations"), (0.15, "10000 copies")])
+def test_refuses_beyond_the_limit(length, limit):
+    # 0.1 angstroms at 2 angstroms: some 227000 operations and translations; 0.15
+    # angstroms: 69000, but more than 10000 copies of the chain.
+    with pytest.raises(ValueError, match="symmetry_mates") as caught:
+        io.symmetry_mates(_tiny_cell(length), 2.0)
+    message = str(caught.value)
+    assert limit in message
+    assert f"{length} {length} {length}" in message
+    assert "distance 2" in message
+
+
+def test_within_the_limit():
+    # A cell of 10 angstroms at 50 angstroms: some 600 copies.
+    expansion = io.symmetry_mates(_tiny_cell(10.0), 50.0)
+    assert len(expansion.copies) > 500
