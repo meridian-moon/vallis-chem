@@ -273,7 +273,7 @@ def _rebuilt(cls, args, keywords):
 
 %extend vallis::chem::cluster::Result {
 %pythoncode %{
-def __init__(self, labels, clusters):
+def __init__(self, labels, clusters, *, native_owner=None):
     """Build a clustering result from labels and clusters.
 
     Every label and member goes through ``operator.index``, so Python ints,
@@ -282,6 +282,8 @@ def __init__(self, labels, clusters):
 
     :param labels: Per-item integer labels. Noise is labeled -1.
     :param clusters: Iterable of cluster member iterables.
+    :param native_owner: An object this result keeps alive, such as a native
+        result that owns storage a member array borrows; oecluster's keyword.
     :raises TypeError: If a label or member is refused by ``operator.index``
         (a float, a str, None, a nested list or array, or on NumPy 2.3 and
         later a ``numpy.bool_``), or if ``labels``, ``clusters`` or one
@@ -292,7 +294,8 @@ def __init__(self, labels, clusters):
 
     labels, clusters = _input.result_labels_and_clusters(labels, clusters)
     _cluster_ext.Result_swiginit(self, _cluster_ext.new_Result())
-    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters)
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
+                         _native_owner=native_owner)
 
 @property
 def labels(self):
@@ -345,19 +348,25 @@ def _keywords(self):
 
 def __reduce__(self):
     """Rebuild from the constructor's arguments, with the labels as they are now."""
-    return (_rebuilt, (type(self), (self.labels, self.clusters), self._keywords()))
+    keywords = self._keywords()
+    # oecluster pickled the instance dict, so a native owner travelled with it.
+    owner = self.__dict__.get("_native_owner")
+    if owner is not None:
+        keywords["native_owner"] = owner
+    return (_rebuilt, (type(self), (self.labels, self.clusters), keywords))
 %}
 }
 
 %extend vallis::chem::cluster::ButinaResult {
 %pythoncode %{
-def __init__(self, labels, clusters):
+def __init__(self, labels, clusters, *, native_owner=None):
     """Build a Butina result by hand; see :class:`Result` for the arguments."""
     from vallis.chem.cluster import _input
 
     labels, clusters = _input.result_labels_and_clusters(labels, clusters)
     _cluster_ext.ButinaResult_swiginit(self, _cluster_ext.new_ButinaResult())
-    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters)
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
+                         _native_owner=native_owner)
 
 # SWIG gives every proxy class its own __repr__; this one is the base's.
 __repr__ = Result.__repr__
@@ -366,7 +375,7 @@ __repr__ = Result.__repr__
 
 %extend vallis::chem::cluster::DBSCANResult {
 %pythoncode %{
-def __init__(self, labels, clusters, *, core_sample_indices=()):
+def __init__(self, labels, clusters, *, core_sample_indices=(), native_owner=None):
     """Build a DBSCAN result by hand.
 
     :raises TypeError: If ``core_sample_indices`` is not a sequence of
@@ -380,7 +389,7 @@ def __init__(self, labels, clusters, *, core_sample_indices=()):
     core = tuple(_input.result_indices(core_sample_indices, "core_sample_indices"))
     _cluster_ext.DBSCANResult_swiginit(self, _cluster_ext.new_DBSCANResult())
     self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
-                         _core_sample_indices_tuple=core)
+                         _core_sample_indices_tuple=core, _native_owner=native_owner)
 
 @property
 def core_sample_indices(self):
@@ -397,7 +406,7 @@ __repr__ = Result.__repr__
 
 %extend vallis::chem::cluster::SphereExclusionResult {
 %pythoncode %{
-def __init__(self, labels, clusters, *, centers=(), excluded=()):
+def __init__(self, labels, clusters, *, centers=(), excluded=(), native_owner=None):
     """Build a sphere-exclusion result by hand.
 
     :raises TypeError: If ``centers`` is not a sequence of integers, or
@@ -411,7 +420,7 @@ def __init__(self, labels, clusters, *, centers=(), excluded=()):
     _cluster_ext.SphereExclusionResult_swiginit(
         self, _cluster_ext.new_SphereExclusionResult())
     self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
-                         _centers_tuple=centers)
+                         _centers_tuple=centers, _native_owner=native_owner)
     self._set_excluded(excluded)
 
 @property
@@ -436,7 +445,7 @@ __repr__ = Result.__repr__
 
 %extend vallis::chem::cluster::JarvisPatrickResult {
 %pythoncode %{
-def __init__(self, labels, clusters, *, k=0, kmin=0, excluded=()):
+def __init__(self, labels, clusters, *, k=0, kmin=0, excluded=(), native_owner=None):
     """Build a Jarvis-Patrick result by hand.
 
     :raises TypeError: If ``k`` or ``kmin`` is not an integer, or ``labels``
@@ -451,7 +460,7 @@ def __init__(self, labels, clusters, *, k=0, kmin=0, excluded=()):
     _cluster_ext.JarvisPatrickResult_swiginit(
         self, _cluster_ext.new_JarvisPatrickResult())
     self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
-                         _k_value=k, _kmin_value=kmin)
+                         _k_value=k, _kmin_value=kmin, _native_owner=native_owner)
     self._set_excluded(excluded)
 
 @property
@@ -482,7 +491,7 @@ __repr__ = Result.__repr__
 %extend vallis::chem::cluster::LeidenResult {
 %pythoncode %{
 def __init__(self, labels, clusters, *, quality=0.0, iterations=0, objective="modularity",
-             resolution=0.0, k=0, excluded=()):
+             resolution=0.0, k=0, excluded=(), native_owner=None):
     """Build a Leiden result by hand.
 
     :raises TypeError: If ``iterations`` or ``k`` is not an integer,
@@ -501,7 +510,8 @@ def __init__(self, labels, clusters, *, quality=0.0, iterations=0, objective="mo
         "_k_value": _input.result_index(k, "k"),
     }
     _cluster_ext.LeidenResult_swiginit(self, _cluster_ext.new_LeidenResult())
-    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters, **fields)
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
+                         _native_owner=native_owner, **fields)
     self._set_excluded(excluded)
 
 @property

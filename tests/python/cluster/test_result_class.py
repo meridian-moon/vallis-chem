@@ -2,7 +2,11 @@
 
 import copy
 import gc
+import inspect
+import json
 import pickle
+import weakref
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -56,6 +60,14 @@ _RESULTS = {
     "LeidenResult": lambda: cluster.leiden(_descriptor_mols(), k=3, objective="cpm",
                                            resolution=0.25, comparison="descriptor"),
 }
+
+
+# The constructor signatures oecluster 5.30.0 had, read with inspect.signature.
+_SIGNATURES = json.loads(
+    (Path(__file__).resolve().parents[3] / "docs" / "migration" / "oecluster-signatures.json")
+    .read_text())
+# oecluster's ClusteringResult is cluster.Result; the other classes kept their names.
+_OLD_NAMES = {"Result": "ClusteringResult"}
 
 
 def _public_properties(result):
@@ -172,3 +184,32 @@ def test_matrix_from_distance_and_comparison_give_the_same_labels(mols):
         from_comparison = function(comparison, threshold)
         assert from_comparison.labels.tolist() == from_matrix.labels.tolist()
         assert from_comparison.clusters == from_matrix.clusters
+
+
+class _Owner:
+    """A small object a weak reference can follow."""
+
+
+@pytest.mark.parametrize("name", list(_RESULTS))
+def test_a_native_owner_lives_as_long_as_the_result(name):
+    cls = getattr(cluster, name)
+    assert type(cls([0], [[0]], native_owner=None)) is cls
+    owner = _Owner()
+    alive = weakref.ref(owner)
+    result = cls([0], [[0]], native_owner=owner)
+    del owner
+    gc.collect()
+    assert alive() is not None
+    # oecluster pickled the owner with the rest of the instance.
+    assert type(pickle.loads(pickle.dumps(result)).__dict__["_native_owner"]) is _Owner
+    del result
+    gc.collect()
+    assert alive() is None
+
+
+@pytest.mark.parametrize("name", list(_RESULTS))
+def test_the_constructor_signature_is_oeclusters(name):
+    parameters = inspect.signature(getattr(cluster, name)).parameters.values()
+    actual = [[p.name, p.kind.name, None if p.default is p.empty else repr(p.default)]
+              for p in parameters]
+    assert actual == _SIGNATURES[f"oecluster.{_OLD_NAMES.get(name, name)}"]
