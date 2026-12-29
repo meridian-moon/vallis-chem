@@ -1,75 +1,78 @@
-"""A cross-runtime object's C++ type comes from its SWIG descriptor.
+"""A cross-runtime molecule's C++ type comes from its SWIG ``this``.
 
-oecluster's cross-runtime type check, which ``_swig_cast_verdict`` exposes,
-finds the descriptor a ``this`` carries in the SWIG runtime that created it,
-and converts through that runtime's cast graph. The verdict is 1 when the
-object converts to the target, 0 when it does not, 2 when it wraps nothing,
-3 when its descriptor is in no runtime this module can read.
-
-Every conversion oecluster writes for an object from another SWIG module
-decides the object's type with this check, after any ``isinstance`` call it
-still makes: the molecule and design-unit list conversions, the
-fingerprint-batch conversion and the generic OpenEye reference conversions.
-The grid return path checks the grid it creates the same way. No wrapped
-function reaches the generic conversions or the grid path, so the tests here
-cover the lists and the batch. Before the conversions used the check, some
-inputs reached undefined behaviour in them. The tests of those inputs run in
-a child interpreter under faulthandler, so a crash fails the test instead of
-ending the session.
+A molecule from OpenEye's own SWIG modules reaches a comparison through one
+of the molecule list conversions in ``swig/openeye_typemaps.i``. Each decides
+an item's type from the ``this`` it carries, after the ``isinstance`` check:
+``this`` must be a SWIG pointer object, which no class Python code creates
+can imitate, and its SWIG type must be in the expected class's allowlist.
+oecluster decided the same question through ``_swig_cast_verdict`` and the
+cast graphs of SWIG runtimes 4 and 5; vallis-chem has neither, so the tests
+of that helper are ported here as tests of the conversions that replace it.
+The inputs that once reached undefined behaviour run in a child interpreter
+under faulthandler, so a crash fails the test instead of ending the session.
 """
 
 import subprocess
 import sys
 import textwrap
 
-import oecluster
 import pytest
-from oecluster import oecluster as native
+from openeye import oechem
 
-oechem = pytest.importorskip("openeye.oechem")
-
-_MOLBASE = "_p_OEChem__OEMolBase"
-_MCMOLBASE = "_p_OEChem__OEMCMolBase"
-_DESIGN_UNIT = "_p_OEBio__OEDesignUnit"
-_BATCH = "_p_OEFP__OEFPBatch"
+from vallis.chem import _distance as native
+from vallis.chem import distance
 
 
-@pytest.mark.parametrize("make, target, verdict", [
-    (oechem.OEGraphMol, _MCMOLBASE, 0),
-    (oechem.OEMol, _MCMOLBASE, 1),
-    (oechem.OEGraphMol, _MOLBASE, 1),
-    (oechem.OEMol, _MOLBASE, 1),
-    (oechem.OEQMol, _MOLBASE, 1),
-    (oechem.OEDesignUnit, _MOLBASE, 0),
-    (oechem.OEDesignUnit, _DESIGN_UNIT, 1),
+def _benzene(kind=None):
+    mol = (kind or oechem.OEGraphMol)()
+    oechem.OESmilesToMol(mol, "c1ccccc1")
+    return mol
+
+
+def _conversion_outcome(comparison, item):
+    """Converts ``[benzene, item]`` for ``comparison``, as an OEMol list for
+    RMSD and an OEMolBase list otherwise, and returns the conversion's
+    refusal, or None when the list converted. An error the comparison raises
+    after the conversion, such as RMSD's for a molecule with no coordinates,
+    means the list converted."""
+    first = _benzene(oechem.OEMol if comparison is native.RMSDComparison
+                     else oechem.OEGraphMol)
+    try:
+        comparison([first, item])
+    except TypeError as error:
+        return str(error)
+    except distance.ComparisonError:
+        pass
+    return None
+
+
+@pytest.mark.parametrize("make, comparison, converts", [
+    (oechem.OEGraphMol, native.RMSDComparison, False),
+    (oechem.OEMol, native.RMSDComparison, True),
+    (oechem.OEGraphMol, native.FingerprintComparison, True),
+    (oechem.OEMol, native.FingerprintComparison, True),
+    (oechem.OEQMol, native.FingerprintComparison, True),
+    (oechem.OEDesignUnit, native.FingerprintComparison, False),
 ], ids=["graph-mcmol", "mol-mcmol", "graph-molbase", "mol-molbase",
-        "qmol-molbase", "du-molbase", "du-du"])
-def test_the_verdict_follows_openeye_s_cast_graph(make, target, verdict):
-    """Pins the OpenEye cast-graph facts these verdicts depend on. If OpenEye
-    changes its type hierarchy, these fail instead of a verdict changing
-    silently."""
-    assert native._swig_cast_verdict(make(), target) == verdict
-
-
-def test_an_oefp_batch_converts_through_this_module_s_runtime():
-    oefp = pytest.importorskip("oefp")
-    batch = oefp.OEFPBatch.from_fingerprints(
-        [oefp.OEFP.from_on_bits(8, [1]), oefp.OEFP.from_on_bits(8, [1, 2])])
-    assert native._swig_cast_verdict(batch._native, _BATCH) == 1
+        "qmol-molbase", "du-molbase"])
+def test_the_verdict_follows_openeye_s_cast_graph(make, comparison, converts):
+    """Pins the OpenEye type facts the allowlists depend on: RMSD's strict
+    list takes what converts to OEMCMolBase, and the OEMolBase list takes
+    every molecule but no design unit. If OpenEye changes its type
+    hierarchy, these fail instead of a conversion changing silently."""
+    refusal = _conversion_outcome(comparison, make())
+    assert (refusal is None) == converts, refusal
 
 
 def test_an_object_made_by_new_wraps_nothing():
-    assert native._swig_cast_verdict(
-        oechem.OEGraphMol.__new__(oechem.OEGraphMol), _MOLBASE) == 2
+    item = oechem.OEGraphMol.__new__(oechem.OEGraphMol)
+    assert _conversion_outcome(native.FingerprintComparison, item) == (
+        "molecule list item 1 is a OEGraphMol that wraps no molecule")
 
 
 def test_an_object_without_this_wraps_nothing():
-    assert native._swig_cast_verdict(object(), _MOLBASE) == 2
-
-
-def test_an_unknown_target_name_is_refused():
-    with pytest.raises(ValueError, match="no descriptor"):
-        native._swig_cast_verdict(oechem.OEGraphMol(), "_p_NoSuchType")
+    assert _conversion_outcome(native.FingerprintComparison, object()) == (
+        "molecule list item 1 is a object, not an OEMolBase")
 
 
 class _RaisingThis(oechem.OEGraphMol):
@@ -84,21 +87,39 @@ class _RaisingThis(oechem.OEGraphMol):
 
 def test_an_exception_reading_this_propagates():
     with pytest.raises(LookupError, match="no this"):
-        native._swig_cast_verdict(_RaisingThis(), _MOLBASE)
+        native.FingerprintComparison([_benzene(), _RaisingThis()])
 
 
-class _Holder:
-    """Carries whatever ``this`` it is given. The helper reads only ``this``,
-    so a holder needs no OpenEye base class to reach every step."""
+class _Holder(oechem.OEGraphMol):
+    """Once constructed, ``this`` answers whatever it is given, so the
+    conversion's ``isinstance`` check passes and its check of ``this`` is the
+    one that decides. OEGraphMol's own ``__init__`` stores its ``this``
+    first, which the setter keeps aside."""
 
     def __init__(self, this):
-        self.this = this
+        super().__init__()
+        self.__dict__["_given"] = this
+
+    @property
+    def this(self):
+        try:
+            return self.__dict__["_given"]
+        except KeyError:
+            raise AttributeError("this") from None
+
+    @this.setter
+    def this(self, value):
+        self.__dict__["_own_this"] = value
+
+
+_NOT_A_MOLBASE = "molecule list item 1 is a _Holder, not an OEMolBase"
 
 
 def test_a_this_that_is_not_a_swig_object_is_not_the_type():
-    """Pins step 2: a ``this`` whose type is not really named
-    ``SwigPyObject`` is not the target type, and nothing in it is read."""
-    assert native._swig_cast_verdict(_Holder(5), _MOLBASE) == 0
+    """A ``this`` whose type is not a SWIG pointer type is not the target
+    type, and nothing in it is read."""
+    assert _conversion_outcome(native.FingerprintComparison, _Holder(5)) == (
+        _NOT_A_MOLBASE)
 
 
 class _MisreportingMeta(type):
@@ -109,7 +130,7 @@ class _MisreportingMeta(type):
     def __name__(cls):
         return "SwigPyObject"
 
-    @property
+    @property  # type: ignore[misc]
     def __basicsize__(cls):
         return 1_000_000_000
 
@@ -120,28 +141,26 @@ class _MisreportingMeta(type):
 ], ids=["real-size-too-small", "real-name-wrong"])
 def test_a_type_that_misreports_its_name_and_size_is_not_the_type(
         real_name, slots):
-    """Pins step 2's reading of the real name and size through ``type``'s
-    own descriptors, which a metaclass cannot override.
-
-    Each case passes one real check and fails the other. The first is really
-    named ``SwigPyObject`` but holds only an object header, too small for
-    ``ptr`` and ``ty``. The second is large enough, with both slots set, but
-    is really named ``_Small``. A check that believed the reported values
-    would read past the first object's end, and would read the second's
-    ``ty`` and answer 3.
-    """
+    """A ``this`` whose class reports the name and size of a SWIG pointer
+    type is still refused, and nothing in it is read. The first case is
+    really named ``SwigPyObject`` but holds only an object header, too small
+    for ``ptr`` and ``ty``; the second is large enough, with both slots set,
+    but is really named ``_Small``. The conversion refuses both before it
+    reads either value, since every class Python code creates is
+    garbage-collected and no SWIG pointer type is."""
     cls = _MisreportingMeta(real_name, (), {"__slots__": slots})
     assert (cls.__name__, cls.__basicsize__) == ("SwigPyObject", 1_000_000_000)
     fake = cls()
     for slot in slots:
         setattr(fake, slot, object())
-    assert native._swig_cast_verdict(_Holder(fake), _MOLBASE) == 0
+    assert _conversion_outcome(native.FingerprintComparison, _Holder(fake)) == (
+        _NOT_A_MOLBASE)
 
 
 def _unreadable_swig_object():
-    """An object that passes step 2 genuinely, since its class is really
-    named ``SwigPyObject`` and is large enough for ``ptr`` and ``ty``. Both
-    slots hold Python objects, so ``ty`` is non-null and is no descriptor."""
+    """An object whose class is really named ``SwigPyObject`` and is large
+    enough for ``ptr`` and ``ty``. Both slots hold Python objects, so ``ty``
+    is non-null and is no SWIG type."""
     swig_object = type("SwigPyObject", (), {"__slots__": ("ptr", "ty")})
     fake = swig_object()
     fake.ptr = object()
@@ -150,112 +169,111 @@ def _unreadable_swig_object():
 
 
 def test_a_descriptor_in_no_readable_runtime_is_unreadable():
-    """Pins steps 3 and 4: a ``ty`` that neither runtime 5 nor runtime 4
-    holds answers 3, whatever ``ptr`` holds, with both runtimes loaded."""
-    assert {"swig_runtime_data4", "swig_runtime_data5"} <= set(sys.modules)
-    assert native._swig_cast_verdict(
-        _Holder(_unreadable_swig_object()), _MOLBASE) == 3
+    """oecluster answered 3 here, for a ``ty`` no SWIG runtime holds. The
+    conversion refuses the object before it reads ``ty``, because its class
+    is garbage-collected, so the item is refused as no OEMolBase."""
+    item = _Holder(_unreadable_swig_object())
+    assert _conversion_outcome(native.FingerprintComparison, item) == (
+        _NOT_A_MOLBASE)
 
 
-_RETRY_RUNTIME_4 = textwrap.dedent("""
+_RETRY_IMPORT = textwrap.dedent("""
     import sys
 
-    import oecluster
-    from oecluster import oecluster as native
+    sys.modules["openeye.oechem"] = None
 
-    loaded = sorted(name for name in sys.modules
-                    if name.startswith(("openeye", "swig_runtime_data4")))
-    assert not loaded, loaded
+    from vallis.chem import _distance as native
 
-    swig_object = type("SwigPyObject", (), {"__slots__": ("ptr", "ty")})
-    fake = swig_object()
-    fake.ptr = object()
-    fake.ty = object()
-    holder = type("Holder", (), {})()
-    holder.this = fake
-    print(native._swig_cast_verdict(holder, "_p_OEChem__OEMolBase"))
+    try:
+        native.FingerprintComparison([object()])
+    except TypeError as error:
+        print("refused")
 
+    del sys.modules["openeye.oechem"]
     from openeye import oechem
 
     mol = oechem.OEGraphMol()
     oechem.OESmilesToMol(mol, "c1ccccc1")
-    print(native._swig_cast_verdict(mol, "_p_OEChem__OEMolBase"))
-    oecluster.FingerprintComparison([mol, mol])
+    native.FingerprintComparison([mol, mol])
     print("converted")
 """)
 
 
 def test_a_failed_runtime_4_import_is_retried():
-    """Pins step 3's rule that a failed lookup of runtime 4 is never cached.
+    """Pins that a failed import of ``openeye.oechem`` is never cached.
 
-    In a fresh interpreter that has not imported OpenEye, a ``ty`` outside
-    runtime 5 makes the helper look for runtime 4, which is absent, so the
-    verdict is 3. Once ``openeye.oechem`` is imported, the next lookup must
-    find runtime 4: a molecule converts, and a comparison accepts molecules.
-    A helper that kept the first failure would answer 3 for the molecule.
+    In a fresh interpreter where ``openeye.oechem`` cannot be imported, a
+    conversion cannot load the class it checks against and refuses the
+    item. Once the module imports, the next conversion must load it, and a
+    comparison accepts molecules. A conversion that kept the first failure
+    would refuse the molecules.
     """
     result = subprocess.run(
-        [sys.executable, "-X", "faulthandler", "-c", _RETRY_RUNTIME_4],
+        [sys.executable, "-X", "faulthandler", "-c", _RETRY_IMPORT],
         check=False, capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, (result.returncode, result.stderr[-2000:])
-    assert result.stdout.split() == ["3", "1", "converted"]
+    assert result.stdout.split() == ["refused", "converted"]
 
 
-class _FreshThis:
-    """Each read of ``this`` builds a benzene and returns its SwigPyObject,
-    which owns the molecule and which nothing else refers to."""
+class _FreshThis(oechem.OEGraphMol):
+    """Once constructed, each read of ``this`` builds a benzene and returns
+    its SwigPyObject, which owns the molecule and which nothing else refers
+    to."""
+
+    def __init__(self):
+        super().__init__()
+        self.__dict__["_ready"] = True
 
     @property
     def this(self):
-        fresh = oechem.OEGraphMol()
-        oechem.OESmilesToMol(fresh, "c1ccccc1")
-        return fresh.this
+        if "_ready" not in self.__dict__:
+            raise AttributeError("this")
+        return _benzene().this
+
+    @this.setter
+    def this(self, value):
+        self.__dict__["_own_this"] = value
 
 
 def test_a_this_produced_on_each_read_is_held():
-    """Pins that the hook's path through the helper nets zero references.
+    """Pins that the conversion's path nets zero references.
 
-    A ``this`` made on each read, which only the helper's reference keeps
-    alive, gives 1 on every one of many reads. A molecule's ``this`` keeps
-    its reference count across many calls, so nothing leaks and nothing is
-    released twice, and the molecule is still usable afterwards. The
-    hand-over in ``*held`` itself is not visible here: the hook discards the
-    converted pointer and releases ``*held`` at once, so a helper that
-    dropped ``this`` early would pass too.
-    ``test_a_this_produced_on_each_read_is_computed_on`` is where the
-    hand-over is visible, through the list conversions.
+    A ``this`` made on each read, which only the conversion's reference
+    keeps alive, converts on every one of many conversions. A molecule's
+    ``this`` keeps its reference count across many conversions, so nothing
+    leaks and nothing is released twice, and the molecule is still usable
+    afterwards. ``test_a_this_produced_on_each_read_is_computed_on`` is where
+    computing on the held molecule is visible.
     """
     fresh = _FreshThis()
     for _ in range(200):
-        assert native._swig_cast_verdict(fresh, _MOLBASE) == 1
+        assert _conversion_outcome(native.FingerprintComparison, fresh) is None
 
-    mol = oechem.OEGraphMol()
-    oechem.OESmilesToMol(mol, "c1ccccc1")
+    mol = _benzene()
     this = mol.this
     before = sys.getrefcount(this)
     for _ in range(1000):
-        assert native._swig_cast_verdict(mol, _MOLBASE) == 1
+        native.FingerprintComparison([mol])
     assert sys.getrefcount(this) == before
     assert oechem.OEMolToSmiles(mol) == "c1ccccc1"
 
 
-# ---- The molecule and design-unit list conversions ----
+# ---- The molecule list conversions ----
 
 # Run ahead of each child's own body. Each class is an object whose own
-# account of itself a conversion must not trust: ``Spoof``'s ``__class__``
-# names a type it is not, a ``Borrowing`` item's ``this`` is another
-# object's, and ``Producing``'s ``this`` is a new object on each read, which
-# nothing but the reader keeps alive. OpenEye's own ``__init__`` reads
-# ``this`` while it constructs, and a ``this`` that answered another object
-# then would be linked to the new one, so ``Borrowing`` and ``Producing``
+# account of itself a conversion must not trust: a ``Borrowing`` item's
+# ``this`` is another object's, and ``Producing``'s ``this`` is a new object
+# on each read, which nothing but the reader keeps alive. OpenEye's own
+# ``__init__`` reads ``this`` while it constructs, and a ``this`` that
+# answered another object then would be linked to the new one, so both
 # raise AttributeError for ``this``, as an instance with none does, until
 # that ``__init__`` has stored its own.
 _CHILD_PRELUDE = textwrap.dedent(r'''
     import sys
 
-    import oecluster
-    from oecluster import oecluster as native
     from openeye import oechem
+    from vallis.chem import _distance as native
+    from vallis.chem import distance
 
 
     def report(label, call):
@@ -282,13 +300,6 @@ _CHILD_PRELUDE = textwrap.dedent(r'''
         return mols
 
 
-    class Spoof(oechem.OEGraphMol):
-        """``isinstance`` calls it an OEMol, since its ``__class__`` answers
-        OEMol, while its ``this`` wraps the OEGraphMol it really is."""
-
-        __class__ = property(lambda self: oechem.OEMol)
-
-
     class Borrowing:
         """Once constructed, ``this`` answers the object given instead."""
 
@@ -313,10 +324,6 @@ _CHILD_PRELUDE = textwrap.dedent(r'''
 
 
     class BorrowingMol(Borrowing, oechem.OEMol):
-        pass
-
-
-    class BorrowingUnit(Borrowing, oechem.OEDesignUnit):
         pass
 
 
@@ -362,8 +369,7 @@ def _run_child(body, *args, imports_first=""):
 @pytest.fixture(scope="module")
 def shaped_pair(tmp_path_factory):
     """The path of an OEB file holding two single-conformer molecules with
-    3D coordinates, which ROCS requires, so every child reads the same two.
-    The two have different Murcko frameworks."""
+    3D coordinates, which ROCS requires, so every child reads the same two."""
     oeomega = pytest.importorskip("openeye.oeomega")
     path = tmp_path_factory.mktemp("shaped") / "pair.oeb"
     stream = oechem.oemolostream(str(path))
@@ -377,69 +383,6 @@ def shaped_pair(tmp_path_factory):
         oechem.OEWriteMolecule(stream, mol)
     stream.close()
     return path
-
-
-# Every way a list reaches a comparison: the class, pdist, cdist with the
-# list's first element as set A, and the raw constructor in both forms, since
-# SWIG emits a separate dispatch case for the defaulted options argument.
-_ROUTES = ("class", "pdist", "cdist", "native", "native with options")
-
-_SPOOF_SCORES = r'''
-    comparison, name, path = sys.argv[1:4]
-    native_class = getattr(native, comparison)
-    options = getattr(native, comparison.replace("Comparison", "Options"))
-    first, second = read(path)
-    for label, items in (("plain", [first, second]),
-                         ("spoof", [Spoof(first), second])):
-        report(label + " class",
-               lambda: getattr(oecluster, comparison)(items).Compare(0, 1))
-        report(label + " pdist",
-               lambda: oecluster.pdist(items, name).condensed[0])
-        report(label + " cdist",
-               lambda: oecluster.cdist(items[:1], items[1:], name).matrix[0][0])
-        report(label + " native", lambda: native_class(items).Compare(0, 1))
-        report(label + " native with options",
-               lambda: native_class(items, options()).Compare(0, 1))
-'''
-
-
-@pytest.mark.parametrize("comparison, name", [
-    ("ROCSComparison", "rocs"), ("MCSComparison", "mcs")], ids=["rocs", "mcs"])
-def test_rocs_and_mcs_read_a_spoof_as_the_molecule_it_wraps(
-        comparison, name, shaped_pair):
-    """A spoof passes both of the conversion's ``isinstance`` checks, as an
-    OEMolBase and as an OEMCMolBase, but wraps an OEGraphMol, which does not
-    convert to OEMCMolBase. It is copied as the one-conformer molecule it is,
-    so every route scores it exactly as the plain OEGraphMol."""
-    outcomes = _run_child(_SPOOF_SCORES, comparison, name, shaped_pair)
-    for route in _ROUTES:
-        assert outcomes[f"plain {route}"].startswith("returned "), outcomes
-        assert outcomes[f"spoof {route}"] == outcomes[f"plain {route}"], route
-
-
-_RMSD_SPOOF = r'''
-    first = read(sys.argv[1])[0]
-    items = [oechem.OEMol(first), Spoof(first)]
-    report("class", lambda: oecluster.RMSDComparison(items))
-    report("pdist", lambda: oecluster.pdist(items, "rmsd"))
-    report("cdist", lambda: oecluster.cdist(items, [items[0]], "rmsd"))
-    report("native", lambda: native.RMSDComparison(items))
-    report("native with options",
-           lambda: native.RMSDComparison(items, native.RMSDOptions()))
-'''
-
-
-def test_rmsd_refuses_a_spoof_by_position(shaped_pair):
-    """RMSD's ``isinstance(OEMol)`` accepts the spoof, which wraps an
-    OEGraphMol, so the conversion refuses it as not an OEMol. ``cdist``
-    names the set the spoof is in. The pose is the same molecule as the
-    OEMol beside it, so a conversion that accepted the spoof would build a
-    comparison."""
-    outcomes = _run_child(_RMSD_SPOOF, shaped_pair)
-    refused = "raised TypeError: {} item 1 is a Spoof, not an OEMol"
-    assert outcomes == {
-        route: refused.format("items_a" if route == "cdist" else "molecule list")
-        for route in _ROUTES}
 
 
 _REFUSAL = r'''
@@ -463,9 +406,9 @@ _REFUSAL = r'''
 # Per comparison: the holder class, whose OpenEye base passes the
 # conversion's isinstance check; the kind of a good item; the list's name;
 # and the type the conversion requires, as its message names it.
-# Fingerprint uses the OEMolBase list conversion, ROCS and MCS their own,
-# RMSD the strict OEMol one and Superpose, given design units, the
-# design-unit one.
+# Fingerprint uses the OEMolBase list conversion, ROCS and MCS the one
+# that copies any molecule, and RMSD the strict OEMol one. Superpose, which
+# takes design units, is in vallis-bio.
 _HOLDERS = {
     "FingerprintComparison": (
         "BorrowingGraphMol", "OEGraphMol", "molecule list", "OEMolBase"),
@@ -474,8 +417,6 @@ _HOLDERS = {
     "MCSComparison": (
         "BorrowingGraphMol", "OEGraphMol", "molecule list", "OEMolBase"),
     "RMSDComparison": ("BorrowingMol", "OEMol", "molecule list", "OEMol"),
-    "SuperposeComparison": (
-        "BorrowingUnit", "OEDesignUnit", "design unit list", "OEDesignUnit"),
 }
 
 
@@ -492,13 +433,11 @@ def _assert_refused_by_position(comparison, donor):
     ("ROCSComparison", "OEDesignUnit"),
     ("MCSComparison", "OEDesignUnit"),
     ("RMSDComparison", "OEDesignUnit"),
-    ("SuperposeComparison", "OEGraphMol"),
-], ids=["fingerprint", "rocs", "mcs", "rmsd", "superpose"])
+], ids=["fingerprint", "rocs", "mcs", "rmsd"])
 def test_an_item_holding_another_object_s_this_is_refused(comparison, donor):
     """An item whose class passes the conversion's ``isinstance`` check, but
     whose ``this`` is another object's genuine SwigPyObject, is refused as
-    the wrong type: a molecule holding a design unit, and a design unit
-    holding a molecule."""
+    the wrong type: a molecule holding a design unit."""
     _assert_refused_by_position(comparison, donor)
 
 
@@ -508,62 +447,15 @@ def test_an_item_whose_this_is_a_plain_object_is_refused(comparison):
     _assert_refused_by_position(comparison, "int")
 
 
-_PDIST_LABELS = r'''
-    donor = sys.argv[1]
-    borrowed = 5 if donor == "int" else oechem.OEDesignUnit().this
-    items = [parsed(oechem.OEGraphMol, "c1ccccc1"), BorrowingGraphMol(borrowed)]
-    report("pdist", lambda: oecluster.pdist(items, "fingerprint"))
-'''
-
-
-@pytest.mark.parametrize("donor", ["OEDesignUnit", "int"])
-def test_pdist_converts_before_it_reads_a_label(donor):
-    """pdist builds the comparison, whose conversion verifies each item,
-    before it reads any title: an item that only claims to be a molecule is
-    refused by oecluster's conversion rather than reaching OEChem's own
-    binding first."""
-    outcomes = _run_child(_PDIST_LABELS, donor)
-    assert outcomes == {"pdist": (
-        "raised TypeError: molecule list item 1 is a BorrowingGraphMol, "
-        "not an OEMolBase")}
-
-
-_EXPAND_RMSD = r'''
-    donor = sys.argv[1]
-    borrowed = 5 if donor == "int" else oechem.OEDesignUnit().this
-    items = [parsed(oechem.OEMol, "c1ccccc1"), BorrowingMol(borrowed)]
-    report("pdist", lambda: oecluster.pdist(
-        items, "rmsd", expand_conformers=True))
-    report("cdist", lambda: oecluster.cdist(
-        items, items, "rmsd", expand_conformers=True))
-'''
-
-
-@pytest.mark.parametrize("donor", ["OEDesignUnit", "int"])
-def test_conformer_expansion_verifies_an_item_before_it_reads_it(donor):
-    """The expansion reads NumConfs and titles before the comparison is
-    built, so it must verify each item with the conversion's own check
-    rather than reach OEChem's binding with one that only claims to be a
-    molecule."""
-    outcomes = _run_child(_EXPAND_RMSD, donor)
-    assert outcomes == {
-        "pdist": ("raised TypeError: molecule list item 1 is a "
-                  "BorrowingMol, not an OEMol"),
-        "cdist": ("raised TypeError: items_a item 1 is a "
-                  "BorrowingMol, not an OEMol")}
-
-
 _PRODUCED = r'''
     call, path = sys.argv[1:3]
     calls = {
         "FingerprintComparison":
-            lambda items: oecluster.FingerprintComparison(items).Compare(0, 1),
-        "murcko_scaffolds":
-            lambda items: oecluster.murcko_scaffolds(items, num_threads=2),
+            lambda items: distance.FingerprintComparison(items).compare(0, 1),
         "ROCSComparison":
-            lambda items: oecluster.ROCSComparison(items).Compare(0, 1),
+            lambda items: distance.ROCSComparison(items).compare(0, 1),
         "MCSComparison":
-            lambda items: oecluster.MCSComparison(items).Compare(0, 1),
+            lambda items: distance.MCSComparison(items).compare(0, 1),
     }
     first, second = read(path)
     report("plain", lambda: calls[call]([first, second] * 40))
@@ -573,28 +465,17 @@ _PRODUCED = r'''
 
 
 @pytest.mark.parametrize("call", [
-    "FingerprintComparison", "murcko_scaffolds", "ROCSComparison",
-    "MCSComparison"])
+    "FingerprintComparison", "ROCSComparison", "MCSComparison"])
 def test_a_this_produced_on_each_read_is_computed_on(call, shaped_pair):
     """Each read of a ``Producing`` item's ``this`` makes a molecule that
     only that ``this`` keeps alive. The conversion holds the ``this`` it
     verified until it has no further use for the pointer: until the call
-    returns for the OEMolBase list, which Fingerprint and Murcko take, and
-    until the element is copied for ROCS and MCS. So each computes on the
-    molecules the reads produced, as on the plain molecules they copy.
+    returns for the OEMolBase list, which Fingerprint takes, and until the
+    element is copied for ROCS and MCS. So each computes on the molecules
+    the reads produced, as on the plain molecules they copy.
 
-    The list repeats two items 40 times each. The OEMolBase list reads each
-    element's ``this`` once, so 80 molecules are produced; ROCS and MCS read
-    it twice, once per cast, so 160 are.
-
-    What this pins for Fingerprint and Murcko is that the verified ``this``
-    objects outlive the call, which reads the molecules with the GIL
-    released. Eighty items make two of Murcko's 64-item chunks, and with
-    ``num_threads=2`` it may start two workers, which it does when
-    OpenEye's memory pool mode allows threads, as the default does. Workers
-    claim chunks as they become free, so which worker reads which chunk is
-    not fixed, and one may read both. The test therefore allows two workers
-    to read at once but does not claim that they do."""
+    The list repeats two items 40 times each, and each conversion reads an
+    element's ``this`` once, so 80 molecules are produced."""
     outcomes = _run_child(_PRODUCED, call, shaped_pair)
     assert outcomes["plain"].startswith("returned "), outcomes
     assert outcomes["produced"] == outcomes["plain"]
@@ -607,9 +488,9 @@ def test_converting_one_list_repeatedly_gives_one_answer(shaped_pair):
     stream = oechem.oemolistream(str(shaped_pair))
     mols = [oechem.OEGraphMol(mol) for mol in stream.GetOEGraphMols()]
     stream.close()
-    for comparison in (oecluster.FingerprintComparison,
-                       oecluster.ROCSComparison):
-        scores = {comparison(mols).Compare(0, 1) for _ in range(50)}
+    for comparison in (distance.FingerprintComparison,
+                       distance.ROCSComparison):
+        scores = {comparison(mols).compare(0, 1) for _ in range(50)}
         assert len(scores) == 1, (comparison.__name__, scores)
 
 
@@ -619,20 +500,20 @@ _UNREADABLE = r'''
     fake.ptr = object()
     fake.ty = object()
     items = [parsed(oechem.OEGraphMol, "c1ccccc1"), BorrowingGraphMol(fake)]
-    report("class", lambda: oecluster.FingerprintComparison(items))
+    report("class", lambda: distance.FingerprintComparison(items))
     report("native", lambda: native.FingerprintComparison(items))
 '''
 
 
 def test_an_item_whose_descriptor_no_runtime_holds_is_refused():
-    """An item whose ``this`` passes as a SwigPyObject but carries a ``ty``
-    that neither runtime holds raises the list RuntimeError, which names
-    the runtimes loaded and no index."""
+    """An item whose ``this`` is really named ``SwigPyObject`` but carries a
+    ``ty`` that is no SWIG type is refused as no OEMolBase, by position.
+    oecluster raised a RuntimeError naming the SWIG runtimes it had looked
+    in; the conversion here refuses the object before it reads ``ty``,
+    since its class is garbage-collected."""
     outcomes = _run_child(_UNREADABLE)
-    refused = (
-        "raised RuntimeError: molecule list item is a BorrowingGraphMol whose "
-        "SWIG type is in no SWIG runtime oecluster can read (loaded: "
-        "swig_runtime_data4, swig_runtime_data5)")
+    refused = ("raised TypeError: molecule list item 1 is a BorrowingGraphMol, "
+               "not an OEMolBase")
     assert outcomes == {"class": refused, "native": refused}
 
 
@@ -673,156 +554,4 @@ def test_a_converted_list_releases_every_this_it_verified():
     before = sys.getrefcount(this)
     for _ in range(50):
         native.FingerprintComparison([good] * 200)
-    assert sys.getrefcount(this) == before
-
-
-_LATE_OECHEM = r'''
-    from openeye import oedepict
-
-
-    def conformers(oeomega, n):
-        mol = parsed(oechem.OEMol, "CCCCCC(=O)NCCc1ccccc1")
-        omega = oeomega.OEOmega()
-        omega.SetMaxConfs(n)
-        omega.SetStrictStereo(False)
-        assert omega(mol)
-        return mol
-
-
-    # The molecules live in a function, which frees them when it returns. In
-    # this import order, molecules still held by module globals at exit can
-    # make SWIG print "memory leak" lines on stdout, with or without
-    # oecluster imported.
-    def check():
-        mol = parsed(oechem.OEMol, "CCO")
-        # RMSD refuses a molecule with no coordinates; 2D ones are enough.
-        assert oedepict.OEPrepareDepiction(mol)
-        graph = parsed(oechem.OEGraphMol, "CCO")
-        report("OEMol", lambda: native._swig_cast_verdict(
-            mol, "_p_OEChem__OEMCMolBase"))
-        report("OEGraphMol", lambda: native._swig_cast_verdict(
-            graph, "_p_OEChem__OEMCMolBase"))
-        report("rmsd",
-               lambda: type(oecluster.RMSDComparison([mol, mol])).__name__)
-        try:
-            from openeye import oeomega
-        except ImportError:
-            print("rocs", "skipped", sep="\t")
-            return
-        query_graph = oechem.OEGraphMol(conformers(oeomega, 1))
-        flex = conformers(oeomega, 30)
-        # Each conformer's distance from the query, as a one-conformer copy.
-        alone = {
-            conf.GetIdx(): oecluster.ROCSComparison(
-                [query_graph, oechem.OEGraphMol(conf)]).Compare(0, 1)
-            for conf in flex.GetConfs()}
-        worst = max(alone, key=alone.get)
-        for conf in flex.GetConfs():
-            if conf.GetIdx() == worst:
-                flex.SetActive(conf)
-        report("best conformer", lambda: min(alone.values()))
-        report("active conformer", lambda: alone[worst])
-        report("rocs", lambda: float(oecluster.pdist(
-            [query_graph, flex], "rocs", num_threads=1).condensed[0]))
-
-
-    check()
-'''
-
-
-def test_casts_are_found_whatever_the_openeye_import_order():
-    """Runtime 4 merges a cast list that more than one OpenEye module
-    defines. A module that is not the first to register a type adds its
-    casts into that type by name, each still pointing at the module's own
-    copy of the type it casts from. So with ``openeye.oegraphsim`` and
-    ``openeye.oedepict`` imported before ``openeye.oechem``, OEMCMolBase's
-    entry for ``_p_OEMolWrapper`` is not the descriptor an OEMol's ``this``
-    carries, though it has its name. SWIG's own runtime-4 check matches
-    entries by name, and so must the helper. The rest of this suite imports
-    ``openeye.oechem`` first, so this child is the one place the other
-    order is tested.
-
-    An OEMol converts to OEMCMolBase and an OEGraphMol still does not, since
-    no entry in that list has its name. RMSD accepts OEMols. ROCS reads all
-    30 conformers of an OEMol whose active conformer is its worst overlay,
-    so it scores the best one. The ROCS part needs ``openeye.oeomega``; the
-    child skips it without Omega, and the test then reports a skip after
-    checking the rest.
-    """
-    outcomes = _run_child(
-        _LATE_OECHEM,
-        imports_first="from openeye import oedepict, oegraphsim\n")
-    assert outcomes["OEMol"] == "returned 1", outcomes
-    assert outcomes["OEGraphMol"] == "returned 0", outcomes
-    assert outcomes["rmsd"] == "returned 'RMSDComparison'", outcomes
-    if outcomes["rocs"] == "skipped":
-        pytest.skip("openeye.oeomega is unavailable, so the child did not "
-                    "check ROCS's conformer reading")
-    scores = {}
-    for label in ("best conformer", "active conformer", "rocs"):
-        assert outcomes[label].startswith("returned "), outcomes
-        scores[label] = float(outcomes[label].removeprefix("returned "))
-    assert scores["active conformer"] - scores["best conformer"] > 0.1, (
-        "fixture cannot discriminate")
-    assert scores["rocs"] == pytest.approx(scores["best conformer"], abs=1e-6)
-
-
-# ---- The fingerprint-batch conversion ----
-
-_BATCH_HOLDING_A_MOLECULE = r'''
-    import oefp
-    from oefp import _native as oefp_native
-
-
-    class Posing:
-        """``isinstance`` calls it ``kind``, since its ``__class__`` answers
-        ``kind``, and it carries the one attribute it is given."""
-
-        def __init__(self, kind, name, value):
-            self.kind = kind
-            setattr(self, name, value)
-
-        __class__ = property(lambda self: self.kind)
-
-
-    mol = parsed(oechem.OEGraphMol, "c1ccccc1")
-    report("high-level",
-           lambda: native.isim(Posing(oefp.OEFPBatch, "_native", mol)))
-    report("native",
-           lambda: native.isim(
-               Posing(oefp_native._NativeOEFPBatch, "this", mol.this)))
-'''
-
-
-def test_a_batch_that_wraps_a_molecule_is_refused():
-    """An object the batch check accepts, because its ``__class__`` answers
-    a batch type, but which wraps a molecule, is refused as no batch: a
-    high-level batch whose ``_native`` is a molecule, and a native batch
-    whose ``this`` is a molecule's."""
-    pytest.importorskip("oefp")
-    outcomes = _run_child(_BATCH_HOLDING_A_MOLECULE)
-    refused = "raised TypeError: Expected an oefp.OEFPBatch."
-    assert outcomes == {"high-level": refused, "native": refused}
-
-
-def test_a_batch_conversion_releases_the_this_it_verified():
-    """Guards the new reference handling, so it is not red before it: the
-    batch conversion used to keep no reference to ``this`` at all.
-
-    The conversion holds the ``this`` it verified until the call returns or
-    fails. A high-level batch and its native batch are each converted, by a
-    call that returns and by one that fails after the conversion, on a
-    metric ``isim`` refuses. A leak would add 800 references."""
-    oefp = pytest.importorskip("oefp")
-    batch = oefp.OEFPBatch.from_fingerprints(
-        [oefp.OEFP.from_on_bits(8, [1]), oefp.OEFP.from_on_bits(8, [1, 2])])
-    options = native.ISimOptions()
-    options.metric = "cosine"
-    this = batch._native.this
-    before = sys.getrefcount(this)
-    for _ in range(200):
-        for item in (batch, batch._native):
-            native.isim(item)
-            with pytest.raises(RuntimeError, match="metric must be"):
-                native.isim(item, options)
     assert sys.getrefcount(this) == before

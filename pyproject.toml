@@ -61,6 +61,7 @@ build.targets = [
     "_desalt_python",
     "_geometry_python",
     "_hierarchy_python",
+    "_distance_python",
     "vallis_chem_sdk",
 ]
 install.components = ["python"]
@@ -149,6 +150,7 @@ extend-exclude = [
     "python/vallis/chem/_desalt.py",
     "python/vallis/chem/_geometry.py",
     "python/vallis/chem/_hierarchy.py",
+    "python/vallis/chem/_distance.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
 ]
@@ -188,6 +190,7 @@ exclude = [
     '^python/vallis/chem/_desalt\.py$',
     '^python/vallis/chem/_geometry\.py$',
     '^python/vallis/chem/_hierarchy\.py$',
+    '^python/vallis/chem/_distance\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
 ]
@@ -207,6 +210,7 @@ module = [
     "vallis.chem._grid",
     "vallis.chem._geometry",
     "vallis.chem._hierarchy",
+    "vallis.chem._distance",
     "vallis.chem._grid_ext",
     "vallis.chem._desalt",
     "vallis.chem._desalt_ext",

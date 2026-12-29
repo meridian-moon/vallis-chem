@@ -8,7 +8,8 @@ import subprocess
 import sys
 
 import pytest
-from oecluster import oecluster as native
+
+from vallis.chem import _distance as native
 
 OPTIONS = [native.PDistOptions, native.CDistOptions]
 
@@ -64,13 +65,13 @@ def test_progress_holds_one_reference_to_the_callable(options_type):
 @pytest.mark.parametrize("options_type", OPTIONS)
 def test_setting_progress_on_a_null_self_is_refused(options_type):
     """SWIG accepts None as a null self, and the null-self check typemap in
-    swig/oecluster.i refuses it with TypeError before any assignment. The
+    swig/distance.i refuses it with TypeError before any assignment. The
     message is pinned as well: without the check the setter assigns through a
     null pointer, which can crash or, where the compiler drops
     SWIG_ConvertPtr's None branch, raise a TypeError of its own. Run in a
     child process, since the failure can be a crash."""
     script = (
-        "from oecluster import oecluster as n\n"
+        "from vallis.chem import _distance as n\n"
         f"setter = n.{options_type.__name__}.progress.fset\n"
         "try:\n"
         "    setter(None, lambda a, b: None)\n"
@@ -90,8 +91,8 @@ def test_setting_progress_on_a_null_self_is_refused(options_type):
 def test_a_cdist_progress_callable_is_called():
     """cdist builds its options through the same conversion, so a progress
     callable passed to it must still be called. pdist's is covered in
-    test_pdist.py."""
-    import oecluster
+    test_matrix_class.py."""
+    np = pytest.importorskip("numpy")
     oechem = pytest.importorskip("openeye.oechem")
     mols = []
     for smiles in ("CCO", "CCN", "CCC", "c1ccccc1"):
@@ -99,15 +100,18 @@ def test_a_cdist_progress_callable_is_called():
         oechem.OESmilesToMol(mol, smiles)
         mols.append(mol)
     calls = []
-    oecluster.cdist(mols[:2], mols[2:], "fingerprint",
-                    progress=lambda completed, total: calls.append((completed, total)))
+    options = native.CDistOptions()
+    options.progress = lambda completed, total: calls.append((completed, total))
+    output = np.zeros((2, 2), dtype=np.float64)
+    native._cdist_into_address(native.FingerprintComparison(mols), 2, output.ctypes.data,
+                               options)
     assert calls, "the progress callable was never called"
     assert calls[-1][0] == calls[-1][1]
 
 
 def test_reading_progress_leaks_nothing():
     script = (
-        "from oecluster import oecluster as n\n"
+        "from vallis.chem import _distance as n\n"
         "def run():\n"
         "    for t in (n.PDistOptions, n.CDistOptions):\n"
         "        o = t()\n"

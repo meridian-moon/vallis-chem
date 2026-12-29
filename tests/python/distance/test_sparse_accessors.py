@@ -7,23 +7,25 @@ import sys
 import tracemalloc
 
 import numpy as np
-import oecluster
 import pytest
-from oecluster import _cli_input, _gate, _sparse_columns, _sparse_dense, _stability
+
+from vallis.chem import distance
+from vallis.chem.distance import _facts
+from vallis.chem.distance._matrix import _sparse_columns, _sparse_dense
 
 
 def _storage(n, cutoff, entries):
-    storage = oecluster.SparseStorage(n, cutoff)
+    storage = distance.SparseStorage(n, cutoff)
     for i, j, value in entries:
-        storage.Set(i, j, value)
-    storage.Finalize()
+        storage.set(i, j, value)
+    storage.finalize()
     return storage
 
 
 def _old_densify(storage):
-    """The Python loop ``.condensed`` ran before release D."""
-    n = storage.NumSamples()
-    condensed = np.zeros(storage.NumPairs(), dtype=np.float64)
+    """The Python loop oecluster's ``.condensed`` ran before its release D."""
+    n = storage.num_samples()
+    condensed = np.zeros(storage.num_pairs(), dtype=np.float64)
     for i, j, val in storage._entries():
         if i < j:
             idx = n * i + j - ((i + 2) * (i + 1)) // 2
@@ -81,10 +83,10 @@ def test_entry_columns_carry_an_index_above_32_bits():
 
 
 def test_densify_refuses_a_pair_count_no_array_can_hold():
-    storage = oecluster.SparseStorage(2**32, 0.9)
-    storage.Finalize()
+    storage = distance.SparseStorage(2**32, 0.9)
+    storage.finalize()
     with pytest.raises(Exception) as expected:
-        np.zeros(storage.NumPairs(), dtype=np.float64)
+        np.zeros(storage.num_pairs(), dtype=np.float64)
     with pytest.raises(type(expected.value)):
         _sparse_dense(storage)
 
@@ -93,7 +95,7 @@ def test_densify_refuses_a_pair_count_no_array_can_hold():
 def test_densify_keeps_the_last_entry_for_a_pair(chunk, monkeypatch):
     # With a chunk of 2 the duplicates of each pair fall in different
     # chunks; with 1024 they share one.
-    monkeypatch.setattr(_gate, "_FINITE_SCAN_CHUNK", chunk)
+    monkeypatch.setattr(_facts, "_FINITE_SCAN_CHUNK", chunk)
     storage = _storage(4, 0.9, [(0, 1, math.nan), (2, 3, 0.2), (0, 1, 0.3),
                                 (1, 3, 0.4), (3, 2, 0.5)])
     dense = _sparse_dense(storage)
@@ -105,11 +107,11 @@ def test_densify_keeps_the_last_entry_for_a_pair(chunk, monkeypatch):
 def _refuse_entry_list(monkeypatch):
     def refuse(self):
         raise AssertionError("a caller built the per-entry Python list")
-    monkeypatch.setattr(oecluster.SparseStorage, "_entries", refuse)
+    monkeypatch.setattr(distance.SparseStorage, "_entries", refuse)
 
 
 def _matrix(storage):
-    return oecluster.SymmetricDistanceMatrix(storage, "test")
+    return distance.Matrix(storage, "test")
 
 
 @pytest.mark.parametrize("case", sorted(_CASES))
@@ -123,59 +125,6 @@ def test_condensed_densifies_without_the_entry_list(case, monkeypatch):
         condensed[0] = 1.0  # still writable, as it was
 
 
-@pytest.mark.parametrize("case", sorted(_CASES))
-def test_sparse_export_keeps_every_entry_without_the_entry_list(
-        case, monkeypatch):
-    pytest.importorskip("scipy")
-    storage = _storage(*_CASES[case])
-    entries = storage._entries()
-    _refuse_entry_list(monkeypatch)
-    coo = _matrix(storage).sparse
-    assert coo.shape == (storage.NumSamples(), storage.NumSamples())
-    assert coo.row.tolist() == [entry[0] for entry in entries]
-    assert coo.col.tolist() == [entry[1] for entry in entries]
-    np.testing.assert_array_equal(
-        coo.data, np.array([entry[2] for entry in entries], dtype=np.float64))
-
-
-def test_to_file_writes_the_entries_without_the_entry_list(
-        tmp_path, monkeypatch):
-    storage = _storage(*_CASES["superseded"])
-    entries = storage._entries()
-    path = tmp_path / "sparse.npz"
-    _refuse_entry_list(monkeypatch)
-    _matrix(storage).to_file(str(path))
-    with np.load(str(path), allow_pickle=False) as data:
-        assert data["sparse_i"].dtype == np.int64
-        assert data["sparse_j"].dtype == np.int64
-        assert data["sparse_v"].dtype == np.float64
-        assert data["sparse_i"].tolist() == [entry[0] for entry in entries]
-        assert data["sparse_j"].tolist() == [entry[1] for entry in entries]
-        np.testing.assert_array_equal(
-            data["sparse_v"],
-            np.array([entry[2] for entry in entries], dtype=np.float64))
-
-
-def test_the_cli_negative_check_reads_values_without_the_entry_list(
-        tmp_path, monkeypatch):
-    clean = _matrix(_storage(4, 0.9, [(0, 1, 0.1)]))
-    negative = _matrix(_storage(4, 0.9, [(0, 1, 0.1), (2, 3, -0.5)]))
-    _refuse_entry_list(monkeypatch)
-    _cli_input._refuse_negative(clean, str(tmp_path / "clean.npz"))
-    with pytest.raises(_cli_input.InputError, match="negative"):
-        _cli_input._refuse_negative(negative, str(tmp_path / "negative.npz"))
-
-
-def test_stability_scans_a_sparse_subset_without_the_entry_list(monkeypatch):
-    clean = _matrix(_storage(4, 0.9, [(0, 1, 0.1)]))
-    holed = _matrix(_storage(4, 0.9, [(0, 1, math.nan)]))
-    _refuse_entry_list(monkeypatch)
-    source = {"data_integrity": "nan_present", "metric_probe": "not_run"}
-    assert _stability._data_facts(holed, source)["data_integrity"] == "nan_present"
-    # A non-descriptor subset with no NaN left is complete.
-    assert _stability._data_facts(clean, source)["data_integrity"] == "complete"
-
-
 def test_densifying_a_sparse_matrix_allocates_its_output_columns_and_a_chunk(
         monkeypatch):
     # The default chunk holds more entries than this test stores, so the
@@ -183,7 +132,7 @@ def test_densifying_a_sparse_matrix_allocates_its_output_columns_and_a_chunk(
     # chunked scatter from an unchunked one. With 1024 entries, as in
     # test_bounded_scans.py, a chunk's scratch of about 65 bytes an entry
     # stays inside the 256 KiB allowance.
-    monkeypatch.setattr(_gate, "_FINITE_SCAN_CHUNK", 1024)
+    monkeypatch.setattr(_facts, "_FINITE_SCAN_CHUNK", 1024)
     n = 600
     rng = np.random.default_rng(0)
     pairs = set()
@@ -192,7 +141,7 @@ def test_densifying_a_sparse_matrix_allocates_its_output_columns_and_a_chunk(
         if i != j:
             pairs.add((i, j))
     storage = _storage(n, 0.9, [(i, j, 0.5) for i, j in sorted(pairs)])
-    output = storage.NumPairs() * 8
+    output = storage.num_pairs() * 8
     # The output, the int64 row and column and float64 value columns
     # _entry_columns() returns, and the scratch of one chunk.
     columns = len(pairs) * 24
@@ -219,7 +168,7 @@ import resource
 import sys
 
 import numpy as np
-import oecluster
+from vallis.chem import distance
 
 
 def peak():
@@ -235,15 +184,15 @@ def peak():
     return value if sys.platform == "darwin" else value * 1024
 
 
-storage = oecluster.SparseStorage({n}, 0.9)
+storage = distance.SparseStorage({n}, 0.9)
 for i, j in {pairs}:
-    storage.Set(i, j, 0.5)
-storage.Finalize()
-matrix = oecluster.SymmetricDistanceMatrix(storage, "test")
+    storage.set(i, j, 0.5)
+storage.finalize()
+matrix = distance.Matrix(storage, "test")
 m0 = peak()
 condensed = matrix.condensed
 m1 = peak()
-control = np.empty(storage.NumPairs(), dtype=np.float64)
+control = np.empty(storage.num_pairs(), dtype=np.float64)
 control.fill(0.0)
 m2 = peak()
 print(m0, m1, m2)

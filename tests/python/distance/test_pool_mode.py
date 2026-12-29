@@ -1,5 +1,5 @@
-"""Under an OpenEye memory-pool mode that is not thread-safe, oecluster runs
-OpenEye work one call and one thread at a time.
+"""Under an OpenEye memory-pool mode that is not thread-safe, vallis.chem.distance
+runs OpenEye work one call and one thread at a time.
 
 ``OESetMemPoolMode`` is fatal on a second call, so every case runs in a fresh
 child interpreter that sets the mode before it creates a molecule. Mode 8
@@ -23,8 +23,12 @@ import pytest
 
 pytest.importorskip("openeye.oechem")
 
+
 SAFE = 10
+
+
 UNSAFE = 8
+
 
 _PRELUDE = textwrap.dedent(r'''
     import hashlib
@@ -41,8 +45,9 @@ _PRELUDE = textwrap.dedent(r'''
     oechem.OESetMemPoolMode(mode)
 
     import numpy as np
-    import oecluster
-    from oecluster import oecluster as native
+
+    from vallis.chem import _distance as native
+    from vallis.chem import distance
 
     SMILES = ["c1ccc2ccccc2c1CCN", "C1CCC(CC1)c1ccncc1",
               "O=C(Nc1ccccc1)c1ccco1", "c1ccc(cc1)C1CCNCC1",
@@ -76,14 +81,22 @@ _PRELUDE = textwrap.dedent(r'''
         return hashlib.sha256(array.tobytes()).hexdigest()[:16]
 
 
-    def pdist_digest(mols, name, **kwargs):
-        matrix = oecluster.pdist(mols, name, num_threads=8, chunk_size=16, **kwargs)
-        return digest(matrix.condensed)
+    COMPARISONS = {"fingerprint": distance.FingerprintComparison,
+                   "descriptor": distance.DescriptorComparison,
+                   "rocs": distance.ROCSComparison,
+                   "rmsd": distance.RMSDComparison,
+                   "mcs": distance.MCSComparison}
 
 
-    def murcko_digest(mols):
-        found = oecluster.murcko_scaffolds(mols, num_threads=8)
-        return hashlib.sha256(repr(list(found)).encode()).hexdigest()[:16]
+    def pdist_digest(mols, name, progress=None):
+        """A direct native pdist, which is what distance.pdist runs."""
+        options = native.PDistOptions()
+        options.num_threads = 8
+        options.chunk_size = 16
+        options.progress = progress
+        storage = distance.DenseStorage(len(mols))
+        native._pdist(COMPARISONS[name](mols), storage, options)
+        return digest(distance.Matrix(storage, name).condensed)
 
 
     def two_at_once(mols):
@@ -102,8 +115,8 @@ _PRELUDE = textwrap.dedent(r'''
         def run(slot):
             comparison, storage, options = jobs[slot]
             barrier.wait()
-            native.pdist(comparison, storage, options)
-            results[slot] = digest([storage.Get(i, j)
+            native._pdist(comparison, storage, options)
+            results[slot] = digest([storage.get(i, j)
                                     for i in range(len(mols))
                                     for j in range(i + 1, len(mols))])
 
@@ -150,7 +163,7 @@ _PRELUDE = textwrap.dedent(r'''
         options.chunk_size = 64
         before = ticks[0]
         began = time.perf_counter()
-        native.pdist(comparison, storage, options)
+        native._pdist(comparison, storage, options)
         seconds = time.perf_counter() - began
         after = ticks[0]
         running[0] = False
@@ -173,8 +186,8 @@ _PRELUDE = textwrap.dedent(r'''
         "descriptor": (lambda: molecules(oechem.OEGraphMol, 2000),
                        lambda mols: pdist_digest(mols, "descriptor")),
         "descriptor-build": (lambda: molecules(oechem.OEGraphMol, 2000),
-                             lambda mols: oecluster.descriptor_statistics(mols)),
-        "murcko": (lambda: molecules(oechem.OEGraphMol, 5000), murcko_digest),
+                             lambda mols: native.descriptor_statistics(
+                                 mols, native.DescriptorStatisticsOptions()).num_rows),
         "two-at-once": (lambda: molecules(oechem.OEMol, 150, one_graph=True, three_d=True),
                         two_at_once),
         "progress-fingerprint": (lambda: molecules(oechem.OEGraphMol, 200),
@@ -187,16 +200,21 @@ _PRELUDE = textwrap.dedent(r'''
     prepare, execute = CASES[case]
 ''')
 
+
 _RUN = '''
 inputs = prepare()
 print(json.dumps(execute(inputs)))
 '''
 
+
 # The parent samples this child's thread count between its ready and done
 # lines. A sampler inside the child could not run while an unsafe-mode call
 # keeps the GIL, so it would pass without measuring anything.
-_READY = "__oecluster_sampled_ready__"
-_DONE = "__oecluster_sampled_done__"
+_READY = "__vallis_sampled_ready__"
+
+
+_DONE = "__vallis_sampled_done__"
+
 
 _SAMPLED = f'''
 inputs = prepare()
@@ -354,8 +372,7 @@ def _peak_workers(mode, case, deadline=600):
 
 
 @pytest.mark.parametrize("case", [
-    "rmsd", "mcs-graph", "mcs-mol", "rocs-graph", "rocs-mol", "descriptor",
-    "murcko"])
+    "rmsd", "mcs-graph", "mcs-mol", "rocs-graph", "rocs-mol", "descriptor"])
 def test_an_unsafe_pool_gives_the_default_pool_s_answer(case):
     assert _run(UNSAFE, case) == _run(SAFE, case)
 
@@ -383,13 +400,6 @@ def test_an_unsafe_pool_keeps_the_gil_for_the_call():
 
 @pytest.mark.skipif(_COUNT_THREADS is None,
                     reason="counts OS threads on Linux and macOS only")
-def test_murcko_runs_one_worker_under_an_unsafe_pool():
-    assert _peak_workers(SAFE, "murcko") >= 2
-    assert _peak_workers(UNSAFE, "murcko") <= 1
-
-
-@pytest.mark.skipif(_COUNT_THREADS is None,
-                    reason="counts OS threads on Linux and macOS only")
 def test_the_rocs_case_runs_in_parallel_under_the_default_pool():
     """Without this, the unsafe ROCS cases could pass by never running in
     parallel at all."""
@@ -406,5 +416,10 @@ def test_descriptor_calculation_follows_the_pool_mode():
 
 
 def test_runs_openeye_code_is_not_python_api():
-    from oecluster import oecluster as native
-    assert not hasattr(native.PairwiseComparison, "RunsOpenEyeCode")
+    from vallis.chem import _distance as native
+
+    for name in ("Comparison", "FingerprintComparison", "DescriptorComparison",
+                 "ROCSComparison", "RMSDComparison", "MCSComparison"):
+        cls = getattr(native, name)
+        assert not hasattr(cls, "RunsOpenEyeCode"), name
+        assert not hasattr(cls, "runs_open_eye_code"), name

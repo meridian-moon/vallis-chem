@@ -19,18 +19,25 @@ and proven probe violations -- is a soundness warning that
 
 import numpy as np
 
-from . import oecluster as _oecluster
+from vallis.chem import _distance
 
 _CAPABILITY = {
-    _oecluster.Capability_Unknown: "unknown",
-    _oecluster.Capability_No: False,
-    _oecluster.Capability_Yes: True,
+    _distance.Capability_UNKNOWN: "unknown",
+    _distance.Capability_NO: False,
+    _distance.Capability_YES: True,
 }
 
 _DATA_INTEGRITY = {
-    _oecluster.DataIntegrity_Complete: "complete",
-    _oecluster.DataIntegrity_NaNPresent: "nan_present",
-    _oecluster.DataIntegrity_SubsetScored: "subset_scored",
+    _distance.DataIntegrity_COMPLETE: "complete",
+    _distance.DataIntegrity_NAN_PRESENT: "nan_present",
+    _distance.DataIntegrity_SUBSET_SCORED: "subset_scored",
+    _distance.DataIntegrity_UNKNOWN: "unknown",
+}
+
+_METRIC_PROBE = {
+    _distance.MetricProbe_NOT_RUN: "not_run",
+    _distance.MetricProbe_NO_VIOLATIONS_FOUND: "no_violations_found",
+    _distance.MetricProbe_VIOLATIONS_FOUND: "violations_found",
 }
 
 
@@ -66,11 +73,11 @@ def facts_from_comparison(comparison_obj):
     Read this *after* the distances are computed: a comparison may only
     discover a non-finite value while scoring pairs.
 
-    :param comparison_obj: A C++ comparison exposing ``Facts()``.
-    :returns: Facts dictionary; all-unknown for an object without ``Facts()``.
+    :param comparison_obj: A C++ comparison exposing ``facts()``.
+    :returns: Facts dictionary; all-unknown for an object without ``facts()``.
     """
     facts = default_facts()
-    getter = getattr(comparison_obj, "Facts", None)
+    getter = getattr(comparison_obj, "facts", None)
     if getter is None:
         return facts
 
@@ -81,6 +88,71 @@ def facts_from_comparison(comparison_obj):
     facts['data_integrity'] = _DATA_INTEGRITY.get(
         native.data_integrity, "unknown")
     return facts
+
+
+def _native_value(table, key, value):
+    """Return the enum value a fact's Python value stands for.
+
+    :raises ValueError: If ``value`` is not one of the fact's values.
+    """
+    for native, python in table.items():
+        # ``is`` for the booleans, so 1 and 0 are not read as True and False.
+        if python is value or (isinstance(python, str) and python == value):
+            return native
+    raise ValueError(f"{key} must be one of {list(table.values())}, got {value!r}")
+
+
+def _count(key, value):
+    """Return a probe count as an int, refusing a bool or a negative number."""
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 0:
+        raise ValueError(f"{key} must be a non-negative integer, got {value!r}")
+    return int(value)
+
+
+def facts_to_native(facts):
+    """
+    Convert a facts dictionary to the ``MatrixFacts`` a matrix stores.
+
+    Keys left out keep their :func:`default_facts` value.
+
+    :param facts: Facts dictionary, or None for no claims.
+    :returns: A ``MatrixFacts``.
+    :raises ValueError: For an unknown key or a value the fact cannot take.
+    """
+    merged = default_facts()
+    if facts:
+        unknown = sorted(set(facts) - set(merged))
+        if unknown:
+            raise ValueError(f"unknown fact keys: {unknown}")
+        merged.update(facts)
+    native = _distance.MatrixFacts()
+    native.is_distance = _native_value(_CAPABILITY, 'is_distance', merged['is_distance'])
+    native.zero_self = _native_value(_CAPABILITY, 'zero_self', merged['zero_self'])
+    native.triangle = _native_value(_CAPABILITY, 'triangle', merged['triangle'])
+    native.data_integrity = _native_value(
+        _DATA_INTEGRITY, 'data_integrity', merged['data_integrity'])
+    native.metric_probe = _native_value(_METRIC_PROBE, 'metric_probe', merged['metric_probe'])
+    native.probe_violations = _count('probe_violations', merged['probe_violations'])
+    native.probe_sampled = _count('probe_sampled', merged['probe_sampled'])
+    return native
+
+
+def facts_from_native(native):
+    """
+    Convert a stored ``MatrixFacts`` to a fresh facts dictionary.
+
+    :param native: A ``MatrixFacts``.
+    :returns: Facts dictionary with the seven keys of :func:`default_facts`.
+    """
+    return {
+        'is_distance': _CAPABILITY[native.is_distance],
+        'zero_self': _CAPABILITY[native.zero_self],
+        'triangle': _CAPABILITY[native.triangle],
+        'data_integrity': _DATA_INTEGRITY[native.data_integrity],
+        'metric_probe': _METRIC_PROBE[native.metric_probe],
+        'probe_violations': int(native.probe_violations),
+        'probe_sampled': int(native.probe_sampled),
+    }
 
 
 # The most elements one chunk from :func:`_chunks` holds. A module constant so
@@ -150,7 +222,7 @@ def _has_nonfinite(distance_matrix):
     This reads the data, not the recorded stamp, so it still answers for a
     matrix whose values changed after the stamp was taken.
 
-    :param distance_matrix: A :class:`SymmetricDistanceMatrix`.
+    :param distance_matrix: A :class:`Matrix`.
     :returns: True if any distance the algorithms would read is NaN or
         infinite.
     """
@@ -167,7 +239,7 @@ def _has_nonfinite(distance_matrix):
     # are deliberately out of scope for the same reason: until ``Finalize``
     # folds them in, they are invisible to ``Entries``, to ``Get`` and to the
     # algorithms, so refusing on them would be over-refusal.
-    if isinstance(distance_matrix.storage, _oecluster.SparseStorage):
+    if isinstance(distance_matrix.storage, _distance.SparseStorage):
         return distance_matrix.storage._has_nonfinite()
 
     # ``isfinite`` rather than ``isnan``: infinities break the algorithms the

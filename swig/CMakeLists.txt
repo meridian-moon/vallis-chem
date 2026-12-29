@@ -238,6 +238,21 @@ set_target_properties(_hierarchy_python PROPERTIES
     INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )
 
+openeye_add_swig_module(
+    NAME _distance
+    SWIG_FILE distance.i
+    LINK_LIBS vallis_chem
+    PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
+    STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_distance_ext"
+        "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
+)
+set_target_properties(_distance_python PROPERTIES
+    OUTPUT_NAME _distance_ext
+    INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
+)
+
 # openeye_add_swig_module writes _build_info.py at configure time but copies it
 # beside an extension only when that extension links, so a configure that changes
 # nothing else would leave the editable copy stale.
@@ -251,12 +266,12 @@ endif()
 # final names; the editable copies in python/vallis/chem are not used.
 install(TARGETS _io_python _health_python _select_python _annotation_python
     _fingerprint_python _descriptor_python _similarity_python _grid_python
-    _desalt_python _geometry_python _hierarchy_python
+    _desalt_python _geometry_python _hierarchy_python _distance_python
     LIBRARY DESTINATION vallis/chem COMPONENT python
     RUNTIME DESTINATION vallis/chem COMPONENT python
 )
 foreach(_module IN ITEMS io health select annotation fingerprint descriptor similarity grid desalt
-    geometry hierarchy)
+    geometry hierarchy distance)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/__${_module}.py"
         DESTINATION vallis/chem
         RENAME "_${_module}.py"

@@ -40,6 +40,7 @@ packages = [
     "vallis.chem.desalt",
     "vallis.chem.geometry",
     "vallis.chem.hierarchy",
+    "vallis.chem.distance",
 ]
 
 [tool.setuptools.package-data]
