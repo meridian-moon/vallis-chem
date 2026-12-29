@@ -1,7 +1,5 @@
-"""Run the OEMMPA command-line interface."""
+"""Run the mol_mmpa command line as ``python -m vallis.chem.mmpa.cli``."""
 
-from .cli import main
+from vallis.chem.mmpa.cli import main
 
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+raise SystemExit(main())

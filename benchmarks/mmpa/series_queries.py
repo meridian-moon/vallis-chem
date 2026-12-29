@@ -27,8 +27,8 @@ provenance, the linked DuckDB version and the host recorded.
 
 Usage::
 
-    python benchmarks/series_queries.py --size 10000 --repeats 5 --out benchmarks/results/series_queries.json
-    python benchmarks/series_queries.py --workload mcs --size 1000 --pairs 3
+    python benchmarks/mmpa/series_queries.py --size 10000 --repeats 5 --out benchmarks/results/series_queries.json
+    python benchmarks/mmpa/series_queries.py --workload mcs --size 1000 --pairs 3
 
 The ``mcs`` workload times a ``dmcss`` build without and with series
 enumeration, each in its own child process, alternating the two for
@@ -52,18 +52,20 @@ from collections import Counter
 from pathlib import Path
 from time import perf_counter
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-CHILD_RUSAGE_LAUNCHER = Path(__file__).resolve().parent / "_child_rusage.py"
+BENCHMARK_DIR = Path(__file__).resolve().parent
+REPO_ROOT = BENCHMARK_DIR.parents[1]
+CHILD_RUSAGE_LAUNCHER = BENCHMARK_DIR / "_child_rusage.py"
 if str(REPO_ROOT / "python") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "python"))
-if str(REPO_ROOT / "benchmarks") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "benchmarks"))
+if str(BENCHMARK_DIR) not in sys.path:
+    sys.path.insert(0, str(BENCHMARK_DIR))
 
 # The siblings below are reached as top-level modules because the block above
-# puts benchmarks/ on the path, which is what lets this run as a plain script and
-# the unit tests import it as ``series_queries``. mypy resolves this directory
-# only as the ``benchmarks`` package, so it cannot see those names.
-import oemmpa
+# puts benchmarks/mmpa/ on the path, which is what lets this run as a plain script
+# and the unit tests import it as ``series_queries``. mypy resolves this directory
+# only as the ``benchmarks.mmpa`` package, so it cannot see those names.
+from vallis.chem import mmpa
+
 from corpus import (  # type: ignore[import-not-found]
     ensure_corpus,
     read_provenance,
@@ -133,9 +135,9 @@ def open_store(store_path):
     """Open the benchmark store for querying.
 
     :param store_path: Path of a store already written by :func:`build_store`.
-    :returns: An :class:`oemmpa.DuckDBStore`.
+    :returns: An :class:`vallis.chem.mmpa.DuckDBStore`.
     """
-    return oemmpa.DuckDBStore(Path(store_path))
+    return mmpa.DuckDBStore(Path(store_path))
 
 
 def build_store(smiles_path, store_path, *, threads=1, force=False):
@@ -168,25 +170,25 @@ def build_store(smiles_path, store_path, *, threads=1, force=False):
     # Parsing and loading the property are part of building a store, so the clock
     # starts before them rather than at the analysis that follows.
     start = perf_counter()
-    analyzer = oemmpa.Analyzer()
-    analyzer.add_molecules_from_file(str(smiles_path))
+    analyzer = mmpa.Analyzer()
+    analyzer.add_molecules_from_smiles_file(str(smiles_path))
     values = synthetic_values(smiles_path)
     for identifier, value in values.items():
         analyzer.add_property(identifier, PROPERTY, value)
     analyzer.analyze(threads)
-    store = oemmpa.DuckDBStore(store_path)
+    store = mmpa.DuckDBStore(store_path)
     persist_start = perf_counter()
     store.save_analyzer(analyzer, max_variable_heavies=10)
     persist_seconds = perf_counter() - persist_start
     elapsed = perf_counter() - start
-    summary = store.summary()
+    summary = store.get_summary().to_dict()
     return {
         "molecules": len(values),
         "series": int(summary["series"]),
         "series_members": int(summary["series_members"]),
         "build_seconds": elapsed,
         "persist_seconds": persist_seconds,
-        "series_count_refresh_seconds": store.series_count_refresh_seconds(),
+        "series_count_refresh_seconds": store.get_last_series_count_refresh_seconds(),
     }
 
 
@@ -198,24 +200,24 @@ def commonest_rgroups(store, *, count=4):
     :returns: List of R-group SMILES.
     """
     tally = Counter()
-    for series in store.series(oemmpa.SeriesSelectionOptions(cut_count=1)):
-        for member in series.GetMembers():
-            tally[str(member.GetVariableSmiles())] += 1
+    for series in store.get_series(mmpa.SeriesSelection(cut_count=1)):
+        for member in series.get_members():
+            tally[str(member.get_variable_smiles())] += 1
     return [rgroup for rgroup, _ in tally.most_common(count)]
 
 
 def _member_values(store, series, property_name):
     """The median stored value of each member of one series, keyed by R-group."""
     values = {}
-    for member in series.GetMembers():
+    for member in series.get_members():
         observed = []
-        for molecule_id in member.GetMoleculeIds():
+        for molecule_id in member.get_molecule_ids():
             try:
                 observed.append(store.get_molecule_property(int(molecule_id), property_name))
-            except RuntimeError:
+            except mmpa.StorageError:
                 continue
         if observed:
-            values[str(member.GetVariableSmiles())] = statistics.median(observed)
+            values[str(member.get_variable_smiles())] = statistics.median(observed)
     return values
 
 
@@ -233,7 +235,7 @@ def _tally_orders(store, candidates, property_name):
     """
     tallies = {tuple(candidate): Counter() for candidate in candidates}
     examples = {tuple(candidate): {} for candidate in candidates}
-    for series in store.series(oemmpa.SeriesSelectionOptions(cut_count=1)):
+    for series in store.get_series(mmpa.SeriesSelection(cut_count=1)):
         values = _member_values(store, series, property_name)
         for candidate in candidates:
             if not all(rgroup in values for rgroup in candidate):
@@ -348,10 +350,10 @@ def select_shortening_query(store, property_name, *, length=SHORTENING_LENGTH,
     """
     check_shortening_length(length, min_query_length)
     valued = []
-    for series in store.series(oemmpa.SeriesSelectionOptions(cut_count=1)):
+    for series in store.get_series(mmpa.SeriesSelection(cut_count=1)):
         values = _member_values(store, series, property_name)
         if len(values) >= length:
-            valued.append((int(series.GetSeriesId()), str(series.GetConstantSmiles()), values))
+            valued.append((int(series.get_series_id()), str(series.get_constant_smiles()), values))
     valued.sort(key=lambda entry: (-len(entry[2]), entry[0]))
     tried = 0
     skipped_ties = 0
@@ -361,7 +363,7 @@ def select_shortening_query(store, property_name, *, length=SHORTENING_LENGTH,
         if len(set(query.values())) < length:
             skipped_ties += 1
             continue
-        ranking = oemmpa.rank_next_substituents(store, property_name, "higher", rgroups=query,
+        ranking = mmpa.rank_next_substituents(store, property_name, "higher", rgroups=query,
                                                 support_ladder=SUPPORT_LADDER, shorten=True,
                                                 min_query_length=min_query_length)
         tried += 1
@@ -383,10 +385,10 @@ def largest_series(store, *, count=3):
     :param count: How many series to return.
     :returns: List of ``{"series_id", "constant", "num_members"}`` mappings.
     """
-    ranked = sorted(store.series(oemmpa.SeriesSelectionOptions(cut_count=1)),
-                    key=lambda series: (-series.Size(), series.GetSeriesId()))
-    return [{"series_id": int(series.GetSeriesId()), "constant": str(series.GetConstantSmiles()),
-             "num_members": int(series.Size())} for series in ranked[:count]]
+    ranked = sorted(store.get_series(mmpa.SeriesSelection(cut_count=1)),
+                    key=lambda series: (-series.size(), series.get_series_id()))
+    return [{"series_id": int(series.get_series_id()), "constant": str(series.get_constant_smiles()),
+             "num_members": int(series.size())} for series in ranked[:count]]
 
 
 def time_query(run, *, repeats):
@@ -540,7 +542,7 @@ def run_series_query_benchmark(*, size, repeats, threads=1, smiles_path=None, st
         queries = []
         for order in orders:
             def run_rank(order=order):
-                return oemmpa.rank_next_substituents(store, PROPERTY, "higher", rgroups=order["values"],
+                return mmpa.rank_next_substituents(store, PROPERTY, "higher", rgroups=order["values"],
                                                      support_ladder=SUPPORT_LADDER)
             median_seconds, runs, ranking = time_query(run_rank, repeats=repeats)
             queries.append({
@@ -552,7 +554,7 @@ def run_series_query_benchmark(*, size, repeats, threads=1, smiles_path=None, st
             })
 
         def run_shortening():
-            return oemmpa.rank_next_substituents(store, PROPERTY, "higher", rgroups=shortening["values"],
+            return mmpa.rank_next_substituents(store, PROPERTY, "higher", rgroups=shortening["values"],
                                                  support_ladder=SUPPORT_LADDER, shorten=True,
                                                  min_query_length=SHORTENING_MIN_QUERY_LENGTH)
         median_seconds, runs, ranking = time_query(run_shortening, repeats=repeats)
@@ -575,7 +577,7 @@ def run_series_query_benchmark(*, size, repeats, threads=1, smiles_path=None, st
         largest = largest_series(store, count=3)
         for entry in largest:
             def run_similar(entry=entry):
-                return oemmpa.find_similar_series(store, PROPERTY, series_id=entry["series_id"], top=20)
+                return mmpa.find_similar_series(store, PROPERTY, series_id=entry["series_id"], top=20)
             median_seconds, runs, similar = time_query(run_similar, repeats=repeats)
             queries.append({
                 "kind": "similar", "series_id": entry["series_id"], "constant": entry["constant"],
@@ -591,7 +593,7 @@ def run_series_query_benchmark(*, size, repeats, threads=1, smiles_path=None, st
         pooled_order = orders[1]
 
         def run_rank_pooled():
-            return oemmpa.rank_next_substituents(store, PROPERTY, "higher", rgroups=pooled_order["values"],
+            return mmpa.rank_next_substituents(store, PROPERTY, "higher", rgroups=pooled_order["values"],
                                                  support_ladder=SUPPORT_LADDER, environment_radius=POOLED_RADIUS)
         median_seconds, runs, ranking = time_query(run_rank_pooled, repeats=repeats)
         queries.append({
@@ -604,7 +606,7 @@ def run_series_query_benchmark(*, size, repeats, threads=1, smiles_path=None, st
         widest = largest[0]
 
         def run_similar_pooled():
-            return oemmpa.find_similar_series(store, PROPERTY, series_id=widest["series_id"], top=20,
+            return mmpa.find_similar_series(store, PROPERTY, series_id=widest["series_id"], top=20,
                                               environment_radius=POOLED_RADIUS)
         median_seconds, runs, similar = time_query(run_similar_pooled, repeats=repeats)
         queries.append({
@@ -615,8 +617,8 @@ def run_series_query_benchmark(*, size, repeats, threads=1, smiles_path=None, st
         })
 
         def run_similar_variants():
-            return oemmpa.find_similar_series(store, PROPERTY, series_id=widest["series_id"], top=20,
-                                              selection=oemmpa.SeriesSelectionOptions(include_up_enumerated=True))
+            return mmpa.find_similar_series(store, PROPERTY, series_id=widest["series_id"], top=20,
+                                              selection=mmpa.SeriesSelection(include_up_enumerated=True))
         median_seconds, runs, similar = time_query(run_similar_variants, repeats=repeats)
         queries.append({
             "kind": "similar-variants", "series_id": widest["series_id"], "constant": widest["constant"],
@@ -626,7 +628,7 @@ def run_series_query_benchmark(*, size, repeats, threads=1, smiles_path=None, st
         })
 
         def run_network():
-            return oemmpa.series_network(store, PROPERTY, measure="spearman", min_overlap=3, top=NETWORK_TOP,
+            return mmpa.series_network(store, PROPERTY, measure="spearman", min_overlap=3, top=NETWORK_TOP,
                                          threads=NETWORK_THREADS)
         median_seconds, runs, network = time_query(run_network, repeats=NETWORK_WARM_RUNS)
         queries.append({
@@ -647,7 +649,7 @@ def run_series_query_benchmark(*, size, repeats, threads=1, smiles_path=None, st
                 "shortening_length": shortening_length,
                 "network_threads": NETWORK_THREADS, "pooled_radius": POOLED_RADIUS,
                 "corpus_provenance": _corpus_provenance(smiles),
-                "duckdb_library_version": oemmpa.duckdb_library_version(),
+                "duckdb_library_version": mmpa.duckdb_library_version(),
                 "duckdb_python_version": _duckdb_python_version(),
                 "git_revision": _git_revision(), "python": sys.version.split()[0],
                 "hostname": platform.node(), "machine": platform.machine(),
@@ -734,7 +736,7 @@ def mcs_build_order(pairs):
 
 
 def mcs_build_command(smiles_path, store_path, *, series, method=MCS_METHOD):
-    """The ``oemmpa build`` child command of one MCS workload build.
+    """The ``mol_mmpa build`` child command of one MCS workload build.
 
     No ``--force``: the workload vets the store path and removes an earlier
     store and its log itself before the child runs.
@@ -745,7 +747,7 @@ def mcs_build_command(smiles_path, store_path, *, series, method=MCS_METHOD):
     :param method: MCS analysis method.
     :returns: The argument vector.
     """
-    command = [sys.executable, "-m", "oemmpa", "build", "--smiles", str(smiles_path),
+    command = [sys.executable, "-m", "vallis.chem.mmpa.cli", "build", "--smiles", str(smiles_path),
                "--method", method, "--output", str(store_path)]
     if series:
         command.append("--series")
@@ -780,7 +782,7 @@ def remove_store(store_path):
 def run_child_build(command):
     """Run one build in a child process; return its wall seconds and peak resident bytes.
 
-    The build is spawned through :mod:`benchmarks._child_rusage`, which reaps it
+    The build is spawned through :mod:`benchmarks.mmpa._child_rusage`, which reaps it
     with ``os.wait4`` and so reads the build's own ``struct rusage`` rather than
     the ``RUSAGE_CHILDREN`` total: one build's peak cannot hide behind another's.
     The indirection buys the other half of that isolation. Linux copies the
@@ -822,16 +824,16 @@ def _store_summary(store_path):
     """Read the summary of a store a child build wrote, without the writer lock.
 
     :param store_path: Store the child wrote.
-    :returns: The store's ``DuckDBStore.summary()`` mapping.
+    :returns: The store's ``DuckDBStore.get_summary()`` mapping.
     """
-    return oemmpa.DuckDBStore(store_path, read_only=True).summary()
+    return mmpa.DuckDBStore(store_path, read_only=True).get_summary().to_dict()
 
 
 def run_mcs_series_workload(*, size=MCS_SIZE, smiles_path=None, parquet=None, out_path=DEFAULT_MCS_OUT,
                             method=MCS_METHOD, pairs=MCS_PAIRS, force=False, keep_store=False):
     """Time an MCS build without and with series enumeration and write the bundle.
 
-    Every build is a fresh ``oemmpa build`` child. The two modes alternate, plain
+    Every build is a fresh ``mol_mmpa build`` child. The two modes alternate, plain
     first in even pairs and series first in odd ones, so a drift in machine
     state over the run (thermal, caches, background load) favours neither; each
     mode reports the median of its build seconds and the maximum of its
@@ -911,7 +913,7 @@ def run_mcs_series_workload(*, size=MCS_SIZE, smiles_path=None, parquet=None, ou
                 "size": size, "smiles": str(smiles), "method": method, "pairs": pairs,
                 "order": ["series" if series else "plain" for series in order],
                 "corpus_provenance": _corpus_provenance(smiles),
-                "duckdb_library_version": oemmpa.duckdb_library_version(),
+                "duckdb_library_version": mmpa.duckdb_library_version(),
                 "git_revision": _git_revision(), "python": sys.version.split()[0],
                 "hostname": platform.node(), "machine": platform.machine(), "cpu_count": os.cpu_count() or 1,
                 "platform": sys.platform,

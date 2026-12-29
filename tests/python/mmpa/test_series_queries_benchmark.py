@@ -11,18 +11,21 @@ from types import SimpleNamespace
 
 import pytest
 
-BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
+BENCHMARKS = Path(__file__).resolve().parents[3] / "benchmarks" / "mmpa"
 if str(BENCHMARKS) not in sys.path:
     sys.path.insert(0, str(BENCHMARKS))
 
-import corpus
-import series_queries
+import corpus  # type: ignore[import-not-found]  # noqa: E402
+import series_queries  # type: ignore[import-not-found]  # noqa: E402
 
 CORES = ["C", "CC", "OC", "N", "C#N", "OCC", "C(F)(F)F", "C(C)C", "CCC", "OCCC", "CCl", "C(=O)C"]
 
 
 def _write_smiles(path, cores, groups):
-    """Write one molecule per core and group as ``SMILES id``; the empty fragment is the plain ring."""
+    """Write one molecule per core and group as ``SMILES id``.
+
+    The empty fragment is the plain ring.
+    """
     lines = []
     for core in cores:
         for fragment, name in groups.items():
@@ -63,7 +66,7 @@ def test_synthetic_values_are_deterministic_and_cover_every_molecule(tiny_smiles
     assert values == series_queries.synthetic_values(tiny_smiles)
     assert all(0.0 <= value < 100.0 for value in values.values())
     assert values["C-H"] == series_queries.synthetic_value("C-H")
-    assert len(set(values.values())) > 60   # Hash values are spread, not clustered.
+    assert len(set(values.values())) > 60  # Hash values are spread, not clustered.
 
 
 def test_build_store_refuses_an_existing_path_unless_forced(tiny_smiles, tmp_path):
@@ -76,7 +79,9 @@ def test_build_store_refuses_an_existing_path_unless_forced(tiny_smiles, tmp_pat
     assert report["molecules"] == 72
 
 
-def test_force_takes_the_write_ahead_log_with_the_store_it_replaces(tiny_smiles, tmp_path, monkeypatch):
+def test_force_takes_the_write_ahead_log_with_the_store_it_replaces(
+    tiny_smiles, tmp_path, monkeypatch
+):
     # DuckDB replays whatever log it finds beside the database it opens, so the log a
     # run killed mid-persist left behind has to be gone before the rebuilt store is
     # opened. Looking once the build has finished proves nothing, because a clean
@@ -93,7 +98,7 @@ def test_force_takes_the_write_ahead_log_with_the_store_it_replaces(tiny_smiles,
         seen["wal"] = wal.exists()
         raise RuntimeError("the build stops once the force cleanup is observed")
 
-    monkeypatch.setattr(series_queries, "oemmpa", SimpleNamespace(Analyzer=probe_then_stop))
+    monkeypatch.setattr(series_queries, "mmpa", SimpleNamespace(Analyzer=probe_then_stop))
     with pytest.raises(RuntimeError, match="force cleanup"):
         series_queries.build_store(tiny_smiles, target, threads=1, force=True)
     assert seen == {"store": False, "wal": False}
@@ -153,8 +158,13 @@ def test_the_query_workload_keeps_the_store_name_lexical(tiny_smiles, tmp_path, 
     monkeypatch.setattr(series_queries, "build_store", probe)
     with pytest.raises(Stop):
         series_queries.run_series_query_benchmark(
-            size=5, repeats=1, smiles_path=tiny_smiles, store_path=link,
-            out_path=tmp_path / "results" / "queries.json", force=True)
+            size=5,
+            repeats=1,
+            smiles_path=tiny_smiles,
+            store_path=link,
+            out_path=tmp_path / "results" / "queries.json",
+            force=True,
+        )
     assert seen["store"] == link
     assert sentinel.read_bytes() == b"a file this run does not own"
 
@@ -176,13 +186,15 @@ def test_build_store_and_query_selection(tiny_smiles, tmp_path):
         series_queries.frequent_orders(store, commonest, "synthetic", count=30)
     asked, selected, selected_orders = series_queries.select_query_rgroups(store, "synthetic")
     assert asked == commonest
-    assert selected == commonest   # Four R-groups order here, so nothing is dropped.
+    assert selected == commonest  # Four R-groups order here, so nothing is dropped.
     assert [order["rgroups"] for order in selected_orders] == [order["rgroups"] for order in orders]
     largest = series_queries.largest_series(store, count=3)
     assert len(largest) == 3 and largest[0]["num_members"] >= largest[-1]["num_members"]
 
 
-def test_the_query_set_drops_to_three_rgroups_when_four_cannot_be_ordered(three_group_smiles, tmp_path):
+def test_the_query_set_drops_to_three_rgroups_when_four_cannot_be_ordered(
+    three_group_smiles, tmp_path
+):
     series_queries.build_store(three_group_smiles, tmp_path / "three.duckdb", threads=1)
     store = series_queries.open_store(tmp_path / "three.duckdb")
     commonest = series_queries.commonest_rgroups(store, count=4)
@@ -191,16 +203,23 @@ def test_the_query_set_drops_to_three_rgroups_when_four_cannot_be_ordered(three_
         series_queries.frequent_orders(store, commonest, "synthetic", count=3)
     asked, selected, orders = series_queries.select_query_rgroups(store, "synthetic")
     assert asked == commonest
-    assert selected == commonest[:3]   # The least common member is the one dropped.
+    assert selected == commonest[:3]  # The least common member is the one dropped.
     assert len(orders) == 3
     assert all(order["rgroups"] and len(order["rgroups"]) == 3 for order in orders)
     assert len({tuple(order["rgroups"]) for order in orders}) == 3
     out = tmp_path / "three.json"
     bundle = series_queries.run_series_query_benchmark(
-        size=36, repeats=1, threads=1, smiles_path=three_group_smiles,
-        store_path=tmp_path / "bench.duckdb", out_path=out)
+        size=36,
+        repeats=1,
+        threads=1,
+        smiles_path=three_group_smiles,
+        store_path=tmp_path / "bench.duckdb",
+        out_path=out,
+    )
     meta = bundle["meta"]
-    assert meta["commonest_rgroups"] == commonest   # The set asked for is recorded beside the one used.
+    assert (
+        meta["commonest_rgroups"] == commonest
+    )  # The set asked for is recorded beside the one used.
     assert meta["query_rgroups"] == commonest[:3]
     assert meta["query_rgroup_count"] == 3
     ranks = [query for query in bundle["queries"] if query["kind"] == "rank"]
@@ -231,11 +250,11 @@ def _store_ordered_by_substituent(tmp_path):
     bond of its own, which would add smaller series of other halves that a
     query could match alone.
     """
-    import oemmpa
+    from vallis.chem import mmpa
 
     cores = ["C", "CC", "N", "C#N", "CCC", "C=C"]
     groups = ["", "F", "Cl", "Br", "I", "O", "S", "O=C"]
-    analyzer = oemmpa.Analyzer()
+    analyzer = mmpa.Analyzer()
     for core in cores:
         for index, fragment in enumerate(groups):
             identifier = f"{core}-{index}"
@@ -244,7 +263,7 @@ def _store_ordered_by_substituent(tmp_path):
             analyzer.add_property(identifier, "synthetic", float(index))
     analyzer.analyze()
     path = tmp_path / "ordered.duckdb"
-    oemmpa.DuckDBStore(path).save_analyzer(analyzer, max_variable_heavies=10)
+    mmpa.DuckDBStore(path).save_analyzer(analyzer, max_variable_heavies=10)
     return series_queries.open_store(path)
 
 
@@ -254,13 +273,17 @@ def test_the_shortening_selection_finds_a_query_that_drops_members(tiny_smiles, 
     selected = series_queries.select_shortening_query(store, "synthetic")
     assert selected["query_length"] == 6
     assert len(selected["rgroups"]) == 6 and set(selected["values"]) == set(selected["rgroups"])
-    assert len(set(selected["values"].values())) == 6   # Strictly ordered, as a ranking query must be.
+    assert (
+        len(set(selected["values"].values())) == 6
+    )  # Strictly ordered, as a ranking query must be.
     assert selected["dropped"] and set(selected["dropped"]) <= set(selected["rgroups"])
     # The walk starts at the series with the most valued members.
-    sizes = {int(series.GetSeriesId()): len(series_queries._member_values(store, series, "synthetic"))
-             for series in store.series(series_queries.oemmpa.SeriesSelectionOptions(cut_count=1))}
+    sizes = {
+        int(series.get_series_id()): len(series_queries._member_values(store, series, "synthetic"))
+        for series in store.get_series(series_queries.mmpa.SeriesSelection(cut_count=1))
+    }
     assert sizes[selected["series_id"]] == max(sizes.values())
-    assert series_queries.select_shortening_query(store, "synthetic") == selected   # Deterministic.
+    assert series_queries.select_shortening_query(store, "synthetic") == selected  # Deterministic.
     with pytest.raises(ValueError, match="longer than min_query_length"):
         series_queries.select_shortening_query(store, "synthetic", length=3)
 
@@ -275,8 +298,9 @@ def test_the_shortening_selection_names_the_count_tried_when_no_series_shortens(
 
 
 @pytest.mark.parametrize("smiles_given", [False, True], ids=["corpus", "smiles"])
-def test_a_shortening_length_that_cannot_shorten_is_refused_before_the_build(tiny_smiles, tmp_path, monkeypatch,
-                                                                            smiles_given):
+def test_a_shortening_length_that_cannot_shorten_is_refused_before_the_build(
+    tiny_smiles, tmp_path, monkeypatch, smiles_given
+):
     # The build takes minutes at 10k, so a query length no longer than
     # min_query_length has to be refused before the corpus or the store is touched.
     def fail_loudly(*args, **kwargs):
@@ -287,8 +311,14 @@ def test_a_shortening_length_that_cannot_shorten_is_refused_before_the_build(tin
     out = tmp_path / "results" / "out.json"
     with pytest.raises(ValueError, match="longer than min_query_length 3"):
         series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, smiles_path=tiny_smiles if smiles_given else None,
-            store_path=tmp_path / "bench.duckdb", out_path=out, shortening_length=3)
+            size=72,
+            repeats=1,
+            threads=1,
+            smiles_path=tiny_smiles if smiles_given else None,
+            store_path=tmp_path / "bench.duckdb",
+            out_path=out,
+            shortening_length=3,
+        )
     assert not out.parent.exists()
 
 
@@ -303,7 +333,9 @@ def test_the_cli_rejects_a_shortening_length_that_cannot_shorten(tmp_path, monke
     assert "--shortening-length" in capsys.readouterr().err
 
 
-def test_the_run_fails_closed_when_the_timed_shortening_query_drops_nothing(tiny_smiles, tmp_path, monkeypatch):
+def test_the_run_fails_closed_when_the_timed_shortening_query_drops_nothing(
+    tiny_smiles, tmp_path, monkeypatch
+):
     # A query no longer than min_query_length cannot shorten, so the timed run of
     # this doctored selection drops nothing and no bundle may be written.
     select = series_queries.select_shortening_query
@@ -311,15 +343,24 @@ def test_the_run_fails_closed_when_the_timed_shortening_query_drops_nothing(tiny
     def three_member_selection(store, property_name, **kwargs):
         selected = select(store, property_name, **kwargs)
         kept = selected["rgroups"][:3]
-        return {**selected, "rgroups": kept, "values": {rgroup: selected["values"][rgroup] for rgroup in kept},
-                "query_length": 3}
+        return {
+            **selected,
+            "rgroups": kept,
+            "values": {rgroup: selected["values"][rgroup] for rgroup in kept},
+            "query_length": 3,
+        }
 
     monkeypatch.setattr(series_queries, "select_shortening_query", three_member_selection)
     out = tmp_path / "out.json"
     with pytest.raises(RuntimeError, match="dropped nothing"):
         series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, smiles_path=tiny_smiles, store_path=tmp_path / "bench.duckdb",
-            out_path=out)
+            size=72,
+            repeats=1,
+            threads=1,
+            smiles_path=tiny_smiles,
+            store_path=tmp_path / "bench.duckdb",
+            out_path=out,
+        )
     assert not out.exists()
 
 
@@ -330,7 +371,8 @@ def test_the_query_workload_removes_its_store_when_it_finishes(tiny_smiles, tmp_
     store = tmp_path / "bench.duckdb"
     out = tmp_path / "out.json"
     bundle = series_queries.run_series_query_benchmark(
-        size=72, repeats=1, threads=1, smiles_path=tiny_smiles, store_path=store, out_path=out)
+        size=72, repeats=1, threads=1, smiles_path=tiny_smiles, store_path=store, out_path=out
+    )
     assert not store.exists()
     assert not store.with_name(store.name + ".wal").exists()
     assert out.exists()
@@ -342,8 +384,14 @@ def test_the_query_workload_removes_its_store_when_it_finishes(tiny_smiles, tmp_
 def test_keep_store_leaves_the_store_behind(tiny_smiles, tmp_path):
     store = tmp_path / "bench.duckdb"
     bundle = series_queries.run_series_query_benchmark(
-        size=72, repeats=1, threads=1, smiles_path=tiny_smiles, store_path=store,
-        out_path=tmp_path / "out.json", keep_store=True)
+        size=72,
+        repeats=1,
+        threads=1,
+        smiles_path=tiny_smiles,
+        store_path=store,
+        out_path=tmp_path / "out.json",
+        keep_store=True,
+    )
     assert store.exists()
     assert bundle["meta"]["store_removed"] is False
 
@@ -359,8 +407,13 @@ def test_a_run_that_fails_still_removes_its_store(tiny_smiles, tmp_path, monkeyp
     monkeypatch.setattr(series_queries, "select_query_rgroups", explode)
     with pytest.raises(RuntimeError, match="fell over"):
         series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, smiles_path=tiny_smiles, store_path=store,
-            out_path=tmp_path / "out.json")
+            size=72,
+            repeats=1,
+            threads=1,
+            smiles_path=tiny_smiles,
+            store_path=store,
+            out_path=tmp_path / "out.json",
+        )
     assert not store.exists()
 
 
@@ -377,7 +430,8 @@ def test_the_mcs_workload_removes_both_derived_stores(mcs_smiles, tmp_path):
 def test_the_mcs_workload_keeps_its_stores_when_asked(mcs_smiles, tmp_path):
     out = tmp_path / "mcs.json"
     series_queries.run_mcs_series_workload(
-        size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, keep_store=True)
+        size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, keep_store=True
+    )
     for series in (False, True):
         assert series_queries.mcs_store_path(out, 5, series=series).exists()
 
@@ -385,7 +439,13 @@ def test_the_mcs_workload_keeps_its_stores_when_asked(mcs_smiles, tmp_path):
 def test_run_writes_the_results_bundle_with_provenance(tiny_smiles, tmp_path):
     out = tmp_path / "series_queries.json"
     bundle = series_queries.run_series_query_benchmark(
-        size=72, repeats=1, threads=1, smiles_path=tiny_smiles, store_path=tmp_path / "bench.duckdb", out_path=out)
+        size=72,
+        repeats=1,
+        threads=1,
+        smiles_path=tiny_smiles,
+        store_path=tmp_path / "bench.duckdb",
+        out_path=out,
+    )
     assert out.exists()
     written = json.loads(out.read_text())
     assert written == bundle
@@ -393,13 +453,22 @@ def test_run_writes_the_results_bundle_with_provenance(tiny_smiles, tmp_path):
     assert meta["property"] == "synthetic"
     assert meta["duckdb_library_version"] and meta["duckdb_python_version"]
     assert meta["hostname"] and meta["machine"] and meta["cpu_count"] >= 1
-    assert "processor" in meta   # Reported even where the platform leaves it blank.
-    assert "corpus_provenance" in meta   # Unavailable for an ad-hoc SMILES file, but always reported.
+    assert "processor" in meta  # Reported even where the platform leaves it blank.
+    assert (
+        "corpus_provenance" in meta
+    )  # Unavailable for an ad-hoc SMILES file, but always reported.
     assert meta["query_rgroups"] == meta["commonest_rgroups"] and meta["query_rgroup_count"] == 4
     assert meta["shortening_length"] == 6
     assert bundle["target_seconds"] == 1.0
     assert {query["kind"] for query in bundle["queries"]} == {
-        "rank", "rank-shorten", "similar", "rank-pooled", "similar-pooled", "similar-variants", "network"}
+        "rank",
+        "rank-shorten",
+        "similar",
+        "rank-pooled",
+        "similar-pooled",
+        "similar-variants",
+        "network",
+    }
     assert sum(1 for query in bundle["queries"] if query["kind"] == "rank") == 3
     assert sum(1 for query in bundle["queries"] if query["kind"] == "similar") == 3
     [shortening] = [query for query in bundle["queries"] if query["kind"] == "rank-shorten"]
@@ -410,7 +479,9 @@ def test_run_writes_the_results_bundle_with_provenance(tiny_smiles, tmp_path):
     assert {"series_id", "candidates", "support_level", "matched_series"} <= set(shortening)
     for query in bundle["queries"]:
         assert query["median_seconds"] >= 0
-        assert len(query["runs"]) == (series_queries.NETWORK_WARM_RUNS if query["kind"] == "network" else 1)
+        assert len(query["runs"]) == (
+            series_queries.NETWORK_WARM_RUNS if query["kind"] == "network" else 1
+        )
         assert isinstance(query["under_target"], bool)
     ranks = [query for query in bundle["queries"] if query["kind"] == "rank"]
     assert all(rank["direction"] == "higher" and rank["ladder"] == [20, 10, 5] for rank in ranks)
@@ -420,11 +491,21 @@ def test_run_writes_the_results_bundle_with_provenance(tiny_smiles, tmp_path):
     [rank_pooled] = [query for query in bundle["queries"] if query["kind"] == "rank-pooled"]
     assert rank_pooled["environment_radius"] == 1 and rank_pooled["query"] == ranks[1]["query"]
     [similar_pooled] = [query for query in bundle["queries"] if query["kind"] == "similar-pooled"]
-    [similar_variants] = [query for query in bundle["queries"] if query["kind"] == "similar-variants"]
-    assert similar_pooled["environment_radius"] == 1 and similar_variants["include_up_enumerated"] is True
+    [similar_variants] = [
+        query for query in bundle["queries"] if query["kind"] == "similar-variants"
+    ]
+    assert (
+        similar_pooled["environment_radius"] == 1
+        and similar_variants["include_up_enumerated"] is True
+    )
     assert similar_pooled["series_id"] == similar_variants["series_id"] == similars[0]["series_id"]
     [network] = [query for query in bundle["queries"] if query["kind"] == "network"]
-    assert (network["measure"], network["top"], network["threads"], network["min_overlap"]) == ("spearman", 10, 8, 3)
+    assert (network["measure"], network["top"], network["threads"], network["min_overlap"]) == (
+        "spearman",
+        10,
+        8,
+        3,
+    )
     assert network["nodes"] > 0 and network["edges"] > 0
     assert network["target_seconds"] == 60.0
     assert network["under_target"] == (network["median_seconds"] < 60.0)
@@ -434,21 +515,31 @@ def test_run_writes_the_results_bundle_with_provenance(tiny_smiles, tmp_path):
     assert bundle["all_under_target"] == all(query["under_target"] for query in bundle["queries"])
     with pytest.raises(ValueError, match="differ"):
         series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, smiles_path=tiny_smiles, store_path=out, out_path=out, force=True)
+            size=72,
+            repeats=1,
+            threads=1,
+            smiles_path=tiny_smiles,
+            store_path=out,
+            out_path=out,
+            force=True,
+        )
 
 
-def test_the_default_store_is_built_beside_a_results_directory_that_does_not_exist_yet(tiny_smiles, tmp_path):
+def test_the_default_store_is_built_beside_a_results_directory_that_does_not_exist_yet(
+    tiny_smiles, tmp_path
+):
     # The default store sits beside the output, so a run that creates the results
     # directory only for the JSON write loses the whole build to a missing path.
     out = tmp_path / "results" / "series_queries.json"
     # keep_store, so the assertion below still has a file to find: a run
     # removes its store by default.
     bundle = series_queries.run_series_query_benchmark(
-        size=72, repeats=1, threads=1, smiles_path=tiny_smiles, out_path=out, keep_store=True)
+        size=72, repeats=1, threads=1, smiles_path=tiny_smiles, out_path=out, keep_store=True
+    )
     assert out.exists()
     default_store = out.parent / "series_queries_n72.duckdb"
     assert Path(bundle["meta"]["store"]) == default_store.resolve()
-    assert Path(bundle["meta"]["store"]).is_absolute()   # Recorded like the corpus path.
+    assert Path(bundle["meta"]["store"]).is_absolute()  # Recorded like the corpus path.
     assert default_store.exists()
 
 
@@ -462,7 +553,14 @@ def test_store_hard_linked_to_the_output_is_refused(tiny_smiles, tmp_path):
         pytest.skip(f"hard links unsupported here: {exc}")
     with pytest.raises(ValueError, match="differ"):
         series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, smiles_path=tiny_smiles, store_path=alias, out_path=out, force=True)
+            size=72,
+            repeats=1,
+            threads=1,
+            smiles_path=tiny_smiles,
+            store_path=alias,
+            out_path=out,
+            force=True,
+        )
     assert out.read_text(encoding="utf-8") == "{}\n"
 
 
@@ -470,12 +568,19 @@ def test_a_results_path_that_names_the_corpus_is_refused(tiny_smiles, tmp_path):
     corpus = tiny_smiles.read_bytes()
     with pytest.raises(ValueError, match="differ"):
         series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, smiles_path=tiny_smiles, out_path=tiny_smiles, force=True)
+            size=72, repeats=1, threads=1, smiles_path=tiny_smiles, out_path=tiny_smiles, force=True
+        )
     assert tiny_smiles.read_bytes() == corpus
     with pytest.raises(ValueError, match="differ"):
         series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, smiles_path=tiny_smiles, store_path=tiny_smiles,
-            out_path=tmp_path / "out.json", force=True)
+            size=72,
+            repeats=1,
+            threads=1,
+            smiles_path=tiny_smiles,
+            store_path=tiny_smiles,
+            out_path=tmp_path / "out.json",
+            force=True,
+        )
     assert tiny_smiles.read_bytes() == corpus
     assert not (tmp_path / "out.json").exists()
 
@@ -489,11 +594,14 @@ def test_a_results_path_hard_linked_to_the_corpus_is_refused(tiny_smiles, tmp_pa
         pytest.skip(f"hard links unsupported here: {exc}")
     with pytest.raises(ValueError, match="differ"):
         series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, smiles_path=tiny_smiles, out_path=alias, force=True)
+            size=72, repeats=1, threads=1, smiles_path=tiny_smiles, out_path=alias, force=True
+        )
     assert tiny_smiles.read_bytes() == corpus
 
 
-def test_a_results_path_that_names_the_parquet_is_refused_before_the_corpus_is_fetched(tmp_path, monkeypatch):
+def test_a_results_path_that_names_the_parquet_is_refused_before_the_corpus_is_fetched(
+    tmp_path, monkeypatch
+):
     parquet = tmp_path / "source.parquet"
     parquet.write_bytes(b"not really a parquet")
 
@@ -503,7 +611,8 @@ def test_a_results_path_that_names_the_parquet_is_refused_before_the_corpus_is_f
     monkeypatch.setattr(series_queries, "ensure_corpus", fail_loudly)
     with pytest.raises(ValueError, match="differ"):
         series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, parquet=str(parquet), out_path=parquet, force=True)
+            size=72, repeats=1, threads=1, parquet=str(parquet), out_path=parquet, force=True
+        )
     assert parquet.read_bytes() == b"not really a parquet"
 
 
@@ -514,7 +623,14 @@ def test_a_results_path_that_names_the_stores_write_ahead_log_is_refused(tiny_sm
     wal.write_bytes(b"the log that store needs")
     with pytest.raises(ValueError, match="differ"):
         series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, smiles_path=tiny_smiles, store_path=store, out_path=wal, force=True)
+            size=72,
+            repeats=1,
+            threads=1,
+            smiles_path=tiny_smiles,
+            store_path=store,
+            out_path=wal,
+            force=True,
+        )
     # --force would have unlinked both, so refusing has to come first.
     assert store.read_bytes() == b"a store mid-persist"
     assert wal.read_bytes() == b"the log that store needs"
@@ -532,12 +648,15 @@ def test_a_results_path_that_names_the_resolved_corpus_source_is_refused(tmp_pat
     monkeypatch.setattr(corpus, "DEFAULT_PARQUET", source)
     monkeypatch.setattr(series_queries, "ensure_corpus", fail_loudly)
     with pytest.raises(ValueError, match="differ"):
-        series_queries.run_series_query_benchmark(size=72, repeats=1, threads=1, out_path=source, force=True)
+        series_queries.run_series_query_benchmark(
+            size=72, repeats=1, threads=1, out_path=source, force=True
+        )
     assert source.read_bytes() == b"the parquet the resolver would find"
     out = tmp_path / "out.json"
     with pytest.raises(ValueError, match="differ"):
         series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, store_path=source, out_path=out, force=True)
+            size=72, repeats=1, threads=1, store_path=source, out_path=out, force=True
+        )
     # --force unlinks the store it is handed, so the refusal has to come first.
     assert source.read_bytes() == b"the parquet the resolver would find"
     assert not out.exists()
@@ -554,8 +673,13 @@ def test_a_file_at_the_predictable_staging_name_is_not_clobbered(tiny_smiles, tm
     previous_umask = os.umask(0o022)
     try:
         bundle = series_queries.run_series_query_benchmark(
-            size=72, repeats=1, threads=1, smiles_path=tiny_smiles, store_path=tmp_path / "bench.duckdb",
-            out_path=out)
+            size=72,
+            repeats=1,
+            threads=1,
+            smiles_path=tiny_smiles,
+            store_path=tmp_path / "bench.duckdb",
+            out_path=out,
+        )
     finally:
         os.umask(previous_umask)
     assert decoy.read_bytes() == b"an input parked at the staging name"
@@ -574,9 +698,25 @@ def test_cli_parses_arguments(tiny_smiles, tmp_path, monkeypatch):
         return {"queries": []}
 
     monkeypatch.setattr(series_queries, "run_series_query_benchmark", fake_run)
-    status = series_queries.main(["--size", "300", "--repeats", "2", "--threads", "4", "--force",
-                                  "--store", str(tmp_path / "s.duckdb"), "--parquet", str(tmp_path / "c.parquet"),
-                                  "--out", str(tmp_path / "o.json"), "--shortening-length", "7"])
+    status = series_queries.main(
+        [
+            "--size",
+            "300",
+            "--repeats",
+            "2",
+            "--threads",
+            "4",
+            "--force",
+            "--store",
+            str(tmp_path / "s.duckdb"),
+            "--parquet",
+            str(tmp_path / "c.parquet"),
+            "--out",
+            str(tmp_path / "o.json"),
+            "--shortening-length",
+            "7",
+        ]
+    )
     assert status == 0
     assert calls["size"] == 300 and calls["repeats"] == 2 and calls["threads"] == 4
     assert calls["shortening_length"] == 7
@@ -588,7 +728,10 @@ def test_cli_parses_arguments(tiny_smiles, tmp_path, monkeypatch):
     assert calls["shortening_length"] == 6
 
 
-MCS_SMILES = "c1ccccc1 benzene\nCc1ccccc1 toluene\nOc1ccccc1 phenol\nNc1ccccc1 aniline\nClc1ccccc1 chlorobenzene\n"
+MCS_SMILES = (
+    "c1ccccc1 benzene\nCc1ccccc1 toluene\nOc1ccccc1 phenol\nNc1ccccc1 aniline\n"
+    "Clc1ccccc1 chlorobenzene\n"
+)
 
 
 @pytest.fixture
@@ -603,14 +746,15 @@ def test_the_mcs_workload_times_both_modes_in_child_processes(mcs_smiles, tmp_pa
     # keep_store, so the per-build store assertions below still have files to
     # find: a run removes its stores by default.
     bundle = series_queries.run_mcs_series_workload(
-        size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, keep_store=True)
+        size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, keep_store=True
+    )
     assert json.loads(out.read_text()) == bundle
     plain, opted = bundle["builds"]["plain"], bundle["builds"]["series"]
     assert (plain["series"], opted["series"]) == (False, True)
     assert (plain["series_source"], plain["series_count"]) == ("none", 0)
     assert opted["series_source"] == "dmcss+fragmentation"
     assert opted["series_count"] > 0
-    assert plain["pairs"] == opted["pairs"]   # The auxiliary pass adds series, never pairs.
+    assert plain["pairs"] == opted["pairs"]  # The auxiliary pass adds series, never pairs.
     for build in (plain, opted):
         assert len(build["runs"]) == 1
         assert build["runs"][0]["build_seconds"] > 0
@@ -621,12 +765,21 @@ def test_the_mcs_workload_times_both_modes_in_child_processes(mcs_smiles, tmp_pa
     assert bundle["meta"]["order"] == ["plain", "series"]
     assert bundle["meta"]["method"] == "dmcss"
     assert bundle["meta"]["size"] == 5
-    assert bundle["meta"]["platform"] == sys.platform   # A Linux bundle's peaks carry the parent's floor.
-    assert bundle["series_seconds_ratio"] == opted["median_build_seconds"] / plain["median_build_seconds"]
-    assert bundle["series_peak_rss_ratio"] == opted["max_peak_rss_bytes"] / plain["max_peak_rss_bytes"]
+    assert (
+        bundle["meta"]["platform"] == sys.platform
+    )  # A Linux bundle's peaks carry the parent's floor.
+    assert (
+        bundle["series_seconds_ratio"]
+        == opted["median_build_seconds"] / plain["median_build_seconds"]
+    )
+    assert (
+        bundle["series_peak_rss_ratio"] == opted["max_peak_rss_bytes"] / plain["max_peak_rss_bytes"]
+    )
 
 
-def test_the_mcs_workload_alternates_the_modes_and_reports_medians_and_peaks(mcs_smiles, tmp_path, monkeypatch):
+def test_the_mcs_workload_alternates_the_modes_and_reports_medians_and_peaks(
+    mcs_smiles, tmp_path, monkeypatch
+):
     commands = []
     # Indexed by position. Within its own runs, plain's median seconds is its
     # first run and series' its last, and plain's peak is its middle run and
@@ -641,13 +794,28 @@ def test_the_mcs_workload_alternates_the_modes_and_reports_medians_and_peaks(mcs
         return seconds[position], peaks[position]
 
     monkeypatch.setattr(series_queries, "run_child_build", fake_child)
-    monkeypatch.setattr(series_queries, "_store_summary", lambda store_path: {
-        "pairs": 7, "series": 0 if "plain" in Path(store_path).name else 2, "series_members": 4,
-        "series_source": "none" if "plain" in Path(store_path).name else "dmcss+fragmentation"})
+    monkeypatch.setattr(
+        series_queries,
+        "_store_summary",
+        lambda store_path: {
+            "pairs": 7,
+            "series": 0 if "plain" in Path(store_path).name else 2,
+            "series_members": 4,
+            "series_source": "none" if "plain" in Path(store_path).name else "dmcss+fragmentation",
+        },
+    )
     bundle = series_queries.run_mcs_series_workload(
-        size=5, smiles_path=mcs_smiles, out_path=tmp_path / "mcs.json", pairs=3)
+        size=5, smiles_path=mcs_smiles, out_path=tmp_path / "mcs.json", pairs=3
+    )
     assert bundle["meta"]["order"] == ["plain", "series", "series", "plain", "plain", "series"]
-    assert ["--series" in command for command in commands] == [False, True, True, False, False, True]
+    assert ["--series" in command for command in commands] == [
+        False,
+        True,
+        True,
+        False,
+        False,
+        True,
+    ]
     plain, opted = bundle["builds"]["plain"], bundle["builds"]["series"]
     assert [run["position"] for run in plain["runs"]] == [0, 3, 4]
     assert [run["position"] for run in opted["runs"]] == [1, 2, 5]
@@ -671,11 +839,13 @@ def test_the_mcs_build_order_alternates_and_needs_a_pair():
 
 
 def test_the_mcs_build_command_adds_series_only_when_asked(tmp_path):
-    plain = series_queries.mcs_build_command(tmp_path / "c.smi", tmp_path / "s.duckdb", series=False)
+    plain = series_queries.mcs_build_command(
+        tmp_path / "c.smi", tmp_path / "s.duckdb", series=False
+    )
     opted = series_queries.mcs_build_command(tmp_path / "c.smi", tmp_path / "s.duckdb", series=True)
-    assert plain[:4] == [sys.executable, "-m", "oemmpa", "build"]
+    assert plain[:4] == [sys.executable, "-m", "vallis.chem.mmpa.cli", "build"]
     assert plain[plain.index("--method") + 1] == "dmcss"
-    assert "--force" not in plain   # The workload vets and replaces the store itself.
+    assert "--force" not in plain  # The workload vets and replaces the store itself.
     assert "--series" not in plain
     assert opted == [*plain, "--series"]
 
@@ -709,8 +879,22 @@ def test_the_cli_routes_the_mcs_workload_with_its_own_defaults(tmp_path, monkeyp
     assert calls["out_path"] == series_queries.DEFAULT_MCS_OUT
     assert calls["pairs"] == 3
     assert calls["force"] is False
-    assert series_queries.main(["--workload", "mcs", "--size", "50", "--pairs", "4", "--force",
-                                "--out", str(tmp_path / "m.json")]) == 0
+    assert (
+        series_queries.main(
+            [
+                "--workload",
+                "mcs",
+                "--size",
+                "50",
+                "--pairs",
+                "4",
+                "--force",
+                "--out",
+                str(tmp_path / "m.json"),
+            ]
+        )
+        == 0
+    )
     assert (calls["size"], calls["pairs"], calls["force"]) == (50, 4, True)
     assert calls["out_path"] == tmp_path / "m.json"
     with pytest.raises(SystemExit) as refused:
@@ -731,8 +915,12 @@ def _refuse_every_workload(monkeypatch):
 
 def test_the_cli_refuses_the_query_only_flags_under_the_mcs_workload(monkeypatch, capsys):
     _refuse_every_workload(monkeypatch)
-    for flag, value in (("--store", "s.duckdb"), ("--repeats", "2"), ("--threads", "4"),
-                        ("--shortening-length", "7")):
+    for flag, value in (
+        ("--store", "s.duckdb"),
+        ("--repeats", "2"),
+        ("--threads", "4"),
+        ("--shortening-length", "7"),
+    ):
         with pytest.raises(SystemExit) as refused:
             series_queries.main(["--workload", "mcs", flag, value])
         assert refused.value.code == 2
@@ -758,22 +946,29 @@ def test_an_mcs_store_hard_linked_to_the_output_is_refused(mcs_smiles, tmp_path,
     except OSError as exc:
         pytest.skip(f"hard links unsupported here: {exc}")
     with pytest.raises(ValueError, match="differ"):
-        series_queries.run_mcs_series_workload(size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, force=True)
+        series_queries.run_mcs_series_workload(
+            size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, force=True
+        )
     assert out.read_text(encoding="utf-8") == "{}\n"
 
 
 @pytest.mark.parametrize("series", [False, True])
-def test_an_mcs_results_path_or_derived_store_that_names_the_corpus_is_refused(mcs_smiles, tmp_path, series):
+def test_an_mcs_results_path_or_derived_store_that_names_the_corpus_is_refused(
+    mcs_smiles, tmp_path, series
+):
     corpus = mcs_smiles.read_bytes()
     with pytest.raises(ValueError, match="differ"):
         series_queries.run_mcs_series_workload(
-            size=5, smiles_path=mcs_smiles, out_path=mcs_smiles, pairs=1, force=True)
+            size=5, smiles_path=mcs_smiles, out_path=mcs_smiles, pairs=1, force=True
+        )
     assert mcs_smiles.read_bytes() == corpus
     out = tmp_path / "out.json"
     parked = series_queries.mcs_store_path(out, 5, series=series)
-    parked.write_bytes(corpus)   # The corpus sits where this mode's store would be built.
+    parked.write_bytes(corpus)  # The corpus sits where this mode's store would be built.
     with pytest.raises(ValueError, match="differ"):
-        series_queries.run_mcs_series_workload(size=5, smiles_path=parked, out_path=out, pairs=1, force=True)
+        series_queries.run_mcs_series_workload(
+            size=5, smiles_path=parked, out_path=out, pairs=1, force=True
+        )
     assert parked.read_bytes() == corpus
     assert not out.exists()
 
@@ -786,11 +981,15 @@ def test_an_mcs_results_path_hard_linked_to_the_corpus_is_refused(mcs_smiles, tm
     except OSError as exc:
         pytest.skip(f"hard links unsupported here: {exc}")
     with pytest.raises(ValueError, match="differ"):
-        series_queries.run_mcs_series_workload(size=5, smiles_path=mcs_smiles, out_path=alias, pairs=1, force=True)
+        series_queries.run_mcs_series_workload(
+            size=5, smiles_path=mcs_smiles, out_path=alias, pairs=1, force=True
+        )
     assert mcs_smiles.read_bytes() == corpus
 
 
-def test_an_mcs_results_path_that_names_the_parquet_is_refused_before_the_corpus_is_fetched(tmp_path, monkeypatch):
+def test_an_mcs_results_path_that_names_the_parquet_is_refused_before_the_corpus_is_fetched(
+    tmp_path, monkeypatch
+):
     parquet = tmp_path / "source.parquet"
     parquet.write_bytes(b"not really a parquet")
 
@@ -799,29 +998,39 @@ def test_an_mcs_results_path_that_names_the_parquet_is_refused_before_the_corpus
 
     monkeypatch.setattr(series_queries, "ensure_corpus", fail_loudly)
     with pytest.raises(ValueError, match="differ"):
-        series_queries.run_mcs_series_workload(size=5, parquet=str(parquet), out_path=parquet, pairs=1, force=True)
+        series_queries.run_mcs_series_workload(
+            size=5, parquet=str(parquet), out_path=parquet, pairs=1, force=True
+        )
     assert parquet.read_bytes() == b"not really a parquet"
 
 
 @pytest.mark.parametrize("series", [False, True])
-def test_an_mcs_results_path_that_names_a_stores_write_ahead_log_is_refused(mcs_smiles, tmp_path, series):
+def test_an_mcs_results_path_that_names_a_stores_write_ahead_log_is_refused(
+    mcs_smiles, tmp_path, series
+):
     store = series_queries.mcs_store_path(tmp_path / "anchor.json", 5, series=series)
     store.write_bytes(b"a store mid-persist")
     wal = store.with_name(store.name + ".wal")
     wal.write_bytes(b"the log that store needs")
     with pytest.raises(ValueError, match="differ"):
-        series_queries.run_mcs_series_workload(size=5, smiles_path=mcs_smiles, out_path=wal, pairs=1, force=True)
+        series_queries.run_mcs_series_workload(
+            size=5, smiles_path=mcs_smiles, out_path=wal, pairs=1, force=True
+        )
     # --force would have unlinked both, so refusing has to come first.
     assert store.read_bytes() == b"a store mid-persist"
     assert wal.read_bytes() == b"the log that store needs"
 
 
 @pytest.mark.parametrize("series", [False, True])
-def test_an_mcs_run_that_would_destroy_the_resolved_corpus_source_is_refused(tmp_path, monkeypatch, series):
+def test_an_mcs_run_that_would_destroy_the_resolved_corpus_source_is_refused(
+    tmp_path, monkeypatch, series
+):
     # Without --parquet the source is whatever the resolver finds; ``corpus`` is
     # the module series_queries imported from.
     out = tmp_path / "out.json"
-    source = series_queries.mcs_store_path(out, 72, series=series)   # Where this mode's store would go.
+    source = series_queries.mcs_store_path(
+        out, 72, series=series
+    )  # Where this mode's store would go.
     source.write_bytes(b"the parquet the resolver would find")
 
     def fail_loudly(*args, **kwargs):
@@ -837,14 +1046,18 @@ def test_an_mcs_run_that_would_destroy_the_resolved_corpus_source_is_refused(tmp
     assert not out.exists()
 
 
-def test_an_existing_mcs_store_is_refused_unless_forced_and_force_takes_its_log(mcs_smiles, tmp_path, monkeypatch):
+def test_an_existing_mcs_store_is_refused_unless_forced_and_force_takes_its_log(
+    mcs_smiles, tmp_path, monkeypatch
+):
     out = tmp_path / "mcs.json"
     store = series_queries.mcs_store_path(out, 5, series=False)
     wal = store.with_name(store.name + ".wal")
     store.write_bytes(b"an earlier store")
     wal.write_bytes(b"its leftover log")
     with pytest.raises(FileExistsError, match="force"):
-        series_queries.run_mcs_series_workload(size=5, smiles_path=mcs_smiles, out_path=out, pairs=1)
+        series_queries.run_mcs_series_workload(
+            size=5, smiles_path=mcs_smiles, out_path=out, pairs=1
+        )
     assert store.read_bytes() == b"an earlier store"
     assert wal.read_bytes() == b"its leftover log"
 
@@ -861,12 +1074,16 @@ def test_an_existing_mcs_store_is_refused_unless_forced_and_force_takes_its_log(
 
     monkeypatch.setattr(series_queries, "run_child_build", first_child)
     with pytest.raises(Stop):
-        series_queries.run_mcs_series_workload(size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, force=True)
+        series_queries.run_mcs_series_workload(
+            size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, force=True
+        )
     assert seen == {"store": False, "wal": False}
 
 
 @pytest.mark.parametrize("series", [False, True])
-def test_a_leftover_mcs_log_without_its_store_is_refused_unless_forced(mcs_smiles, tmp_path, monkeypatch, series):
+def test_a_leftover_mcs_log_without_its_store_is_refused_unless_forced(
+    mcs_smiles, tmp_path, monkeypatch, series
+):
     # DuckDB would replay the log into the store the child creates, so the log
     # is the run's to remove only under --force, like the store it belonged to.
     out = tmp_path / "mcs.json"
@@ -879,7 +1096,9 @@ def test_a_leftover_mcs_log_without_its_store_is_refused_unless_forced(mcs_smile
 
     monkeypatch.setattr(series_queries, "run_child_build", fail_loudly)
     with pytest.raises(FileExistsError, match="force"):
-        series_queries.run_mcs_series_workload(size=5, smiles_path=mcs_smiles, out_path=out, pairs=1)
+        series_queries.run_mcs_series_workload(
+            size=5, smiles_path=mcs_smiles, out_path=out, pairs=1
+        )
     assert wal.read_bytes() == b"the log of a store that is gone"
     assert not store.exists()
 
@@ -898,13 +1117,16 @@ def test_a_leftover_mcs_log_without_its_store_is_refused_unless_forced(mcs_smile
 
     monkeypatch.setattr(series_queries, "run_child_build", probe_this_mode)
     with pytest.raises(Stop):
-        series_queries.run_mcs_series_workload(size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, force=True)
+        series_queries.run_mcs_series_workload(
+            size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, force=True
+        )
     assert seen == {"wal": False}
 
 
 @pytest.mark.parametrize("target", ["plain", "series", "results"])
-def test_a_corpus_ensure_corpus_returns_at_a_derived_path_is_refused_before_any_build(tmp_path, monkeypatch,
-                                                                                      target):
+def test_a_corpus_ensure_corpus_returns_at_a_derived_path_is_refused_before_any_build(
+    tmp_path, monkeypatch, target
+):
     # The guard run before the fetch cannot know which file ensure_corpus will
     # return, so the one run with that file is all that stands between --force
     # (which unlinks each store before its child) and the corpus.
@@ -912,7 +1134,11 @@ def test_a_corpus_ensure_corpus_returns_at_a_derived_path_is_refused_before_any_
     parquet.write_bytes(b"not really a parquet")
     out = tmp_path / "results" / "out.json"
     out.parent.mkdir()
-    returned = out if target == "results" else series_queries.mcs_store_path(out, 5, series=target == "series")
+    returned = (
+        out
+        if target == "results"
+        else series_queries.mcs_store_path(out, 5, series=target == "series")
+    )
     returned.write_text(MCS_SMILES, encoding="utf-8")
 
     def fail_loudly(command):
@@ -921,7 +1147,9 @@ def test_a_corpus_ensure_corpus_returns_at_a_derived_path_is_refused_before_any_
     monkeypatch.setattr(series_queries, "ensure_corpus", lambda size, parquet=None: returned)
     monkeypatch.setattr(series_queries, "run_child_build", fail_loudly)
     with pytest.raises(ValueError, match="differ"):
-        series_queries.run_mcs_series_workload(size=5, parquet=str(parquet), out_path=out, pairs=1, force=True)
+        series_queries.run_mcs_series_workload(
+            size=5, parquet=str(parquet), out_path=out, pairs=1, force=True
+        )
     assert returned.read_text(encoding="utf-8") == MCS_SMILES
     # Nothing beside the corpus: no results file, no staged bundle, no store, no log.
     assert [path.name for path in out.parent.iterdir()] == [returned.name]
@@ -929,8 +1157,9 @@ def test_a_corpus_ensure_corpus_returns_at_a_derived_path_is_refused_before_any_
 
 @pytest.mark.parametrize("dangling", [False, True], ids=["target", "dangling"])
 @pytest.mark.parametrize("series", [False, True])
-def test_a_derived_mcs_store_name_that_is_a_link_is_replaced_never_followed(mcs_smiles, tmp_path, monkeypatch,
-                                                                            series, dangling):
+def test_a_derived_mcs_store_name_that_is_a_link_is_replaced_never_followed(
+    mcs_smiles, tmp_path, monkeypatch, series, dangling
+):
     # --force replaces whatever sits at the derived name; following a link there
     # would delete, and then build over, a file this run does not own. A link to
     # nothing still occupies the name, so it is refused like any other entry.
@@ -952,7 +1181,9 @@ def test_a_derived_mcs_store_name_that_is_a_link_is_replaced_never_followed(mcs_
 
     monkeypatch.setattr(series_queries, "run_child_build", fail_loudly)
     with pytest.raises(FileExistsError, match="force"):
-        series_queries.run_mcs_series_workload(size=5, smiles_path=mcs_smiles, out_path=out, pairs=1)
+        series_queries.run_mcs_series_workload(
+            size=5, smiles_path=mcs_smiles, out_path=out, pairs=1
+        )
     assert link.is_symlink() and link.readlink() == sentinel
     assert sentinel.exists() is not dangling
     if not dangling:
@@ -971,14 +1202,18 @@ def test_a_derived_mcs_store_name_that_is_a_link_is_replaced_never_followed(mcs_
 
     monkeypatch.setattr(series_queries, "run_child_build", probe_this_mode)
     with pytest.raises(Stop):
-        series_queries.run_mcs_series_workload(size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, force=True)
+        series_queries.run_mcs_series_workload(
+            size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, force=True
+        )
     assert seen == {"link": False, "sentinel": not dangling}
     if not dangling:
         assert sentinel.read_bytes() == b"a file this run does not own"
 
 
 @pytest.mark.parametrize("series", [False, True])
-def test_a_derived_mcs_store_name_linked_to_the_corpus_is_refused(mcs_smiles, tmp_path, monkeypatch, series):
+def test_a_derived_mcs_store_name_linked_to_the_corpus_is_refused(
+    mcs_smiles, tmp_path, monkeypatch, series
+):
     # A derived name kept lexical for --force must not hide an alias from the
     # guard, which compares resolved paths and so refuses a link to an input as
     # the query workload refuses any other alias of one.
@@ -996,7 +1231,9 @@ def test_a_derived_mcs_store_name_linked_to_the_corpus_is_refused(mcs_smiles, tm
 
     monkeypatch.setattr(series_queries, "run_child_build", fail_loudly)
     with pytest.raises(ValueError, match="differ"):
-        series_queries.run_mcs_series_workload(size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, force=True)
+        series_queries.run_mcs_series_workload(
+            size=5, smiles_path=mcs_smiles, out_path=out, pairs=1, force=True
+        )
     assert link.is_symlink() and link.readlink() == mcs_smiles
     assert mcs_smiles.read_bytes() == corpus
 
@@ -1009,7 +1246,7 @@ def test_a_child_build_reports_its_own_peak_and_not_this_process_s():
     # the lean trampoline the child is spawned through rather than the parent
     # being small by the time it spawns.
     ballast = bytearray(200 * 1024 * 1024)
-    ballast[::4096] = b"x" * len(ballast[::4096])   # Touched, so resident.
+    ballast[::4096] = b"x" * len(ballast[::4096])  # Touched, so resident.
     del ballast
     _, idle_peak = series_queries.run_child_build([sys.executable, "-c", "pass"])
     assert idle_peak < 100 * 1024 * 1024
@@ -1017,8 +1254,9 @@ def test_a_child_build_reports_its_own_peak_and_not_this_process_s():
 
 def test_each_child_build_reports_its_own_peak_not_the_largest_so_far():
     # RUSAGE_CHILDREN keeps the largest peak of every child reaped so far, so a
-    # figure read from it would hand the idle child the large child's peak.
-    allocate = "b = bytearray(100 * 1024 * 1024); b[::4096] = b'x' * len(b[::4096])"   # Touched, so resident.
+    # figure read from it would hand the idle child the large child's peak. The
+    # buffer is touched so it is resident.
+    allocate = "b = bytearray(100 * 1024 * 1024); b[::4096] = b'x' * len(b[::4096])"
     _, large_peak = series_queries.run_child_build([sys.executable, "-c", allocate])
     _, idle_peak = series_queries.run_child_build([sys.executable, "-c", "pass"])
     assert large_peak >= 100 * 1024 * 1024

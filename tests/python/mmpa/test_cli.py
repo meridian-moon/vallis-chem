@@ -1,17 +1,19 @@
-"""Tests for the oemmpa command surface."""
+"""Tests for the mol_mmpa command surface."""
 
 import gzip
-import os
-from pathlib import Path
+import shutil
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from vallis.chem import mmpa
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
-PYTHON_ROOT = Path(__file__).resolve().parents[2] / "python"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "mmpa"
+# The console script the editable install puts beside the interpreter.
+MOL_MMPA = shutil.which("mol_mmpa", path=str(Path(sys.executable).parent))
 
 
 # pairs is the physical pair-row count (one row per distinct pair). Normalized
@@ -147,14 +149,10 @@ EXPECTED_PERSISTED_GENERATION_ROWS = [
 
 
 def _run_cli(*args, check=True, input_text=None):
-    env = os.environ.copy()
-    env["PYTHONPATH"] = os.pathsep.join(
-        [str(PYTHON_ROOT), env.get("PYTHONPATH", "")]
-    )
+    assert MOL_MMPA is not None, "mol_mmpa is not installed beside the interpreter"
     return subprocess.run(
-        [sys.executable, "-m", "oemmpa", *args],
+        [MOL_MMPA, *args],
         check=check,
-        env=env,
         input=input_text,
         text=True,
         capture_output=True,
@@ -164,7 +162,7 @@ def _run_cli(*args, check=True, input_text=None):
 def _tsv_rows(output):
     lines = output.rstrip("\n").splitlines()
     header = lines[0].split("\t")
-    return [dict(zip(header, line.split("\t"))) for line in lines[1:]]
+    return [dict(zip(header, line.split("\t"), strict=True)) for line in lines[1:]]
 
 
 def _tsv_header(output):
@@ -184,10 +182,7 @@ def _gzip_tsv_rows(path):
 
 def _assert_generation_rows(rows):
     comparable_rows = [
-        {
-            key: row[key]
-            for key in EXPECTED_PERSISTED_GENERATION_ROWS[index]
-        }
+        {key: row[key] for key in EXPECTED_PERSISTED_GENERATION_ROWS[index]}
         for index, row in enumerate(rows)
     ]
     assert comparable_rows == EXPECTED_PERSISTED_GENERATION_ROWS
@@ -196,7 +191,7 @@ def _assert_generation_rows(rows):
 
 
 def _build_cli_store(tmp_path, *, smiles=None, properties=None):
-    output = tmp_path / "analysis.oemmpa.duckdb"
+    output = tmp_path / "analysis.mmpa.duckdb"
     _run_cli(
         "build",
         "--smiles",
@@ -212,7 +207,7 @@ def _build_cli_store(tmp_path, *, smiles=None, properties=None):
 
 
 def _build_cli_store_with_args(tmp_path, *args):
-    output = tmp_path / "analysis.oemmpa.duckdb"
+    output = tmp_path / "analysis.mmpa.duckdb"
     _run_cli(
         "build",
         "--smiles",
@@ -231,15 +226,12 @@ def _build_cli_store_with_args(tmp_path, *args):
 def _write_rgroup_cli_inputs(tmp_path):
     smiles = tmp_path / "rgroup_molecules.smi"
     smiles.write_text(
-        "Oc1ccccc1N aminophenol\n"
-        "Oc1ccccc1C cresol\n",
+        "Oc1ccccc1N aminophenol\nOc1ccccc1C cresol\n",
         encoding="utf-8",
     )
     properties = tmp_path / "rgroup_properties.csv"
     properties.write_text(
-        "id,pIC50\n"
-        "aminophenol,7.0\n"
-        "cresol,6.0\n",
+        "id,pIC50\naminophenol,7.0\ncresol,6.0\n",
         encoding="utf-8",
     )
     return smiles, properties
@@ -269,36 +261,31 @@ def _write_large_variable_cli_inputs(tmp_path):
 
 
 def _large_variable_transform():
-    import oemmpa
-    from oemmpa import _oemmpa
-
-    analyzer = oemmpa.Analyzer()
+    analyzer = mmpa.Analyzer()
     for smi, name, _ in _LARGE_VARIABLE_CLI_MOLECULES:
         analyzer.add_molecule(smi, id=name)
     analyzer.analyze()
-    unlimited = _oemmpa.QueryOptions()
-    unlimited.SetMaxVariableHeavies(-1)
+    unlimited = mmpa.QueryOptions()
+    unlimited.set_max_variable_heavies(-1)
     # Transforms are written source>>target, so the naphthyl-to-anthracenyl one
     # is the one whose string starts with the naphthyl fragment.
     matches = [
-        result.transform
-        for result in analyzer.transforms(unlimited)
-        if result.transform.startswith("[*:1]c1ccc2ccccc2c1>>")
+        result.get_transform_smiles()
+        for result in analyzer.get_transforms(unlimited)
+        if result.get_transform_smiles().startswith("[*:1]c1ccc2ccccc2c1>>")
     ]
     assert len(matches) == 1
     return matches[0]
 
 
 def _assert_rgroup_store_summary(database):
-    import oemmpa
-
     result = _run_cli("list", str(database))
     rows = _tsv_rows(result.stdout)
 
     # Cross-check series counts by opening the store after the CLI.
-    store = oemmpa.DuckDBStore(str(database))
-    assert int(rows[5]["value"]) == len(store.series())
-    assert int(rows[6]["value"]) == len(store.series().to_dicts())
+    store = mmpa.DuckDBStore(str(database), read_only=True)
+    assert int(rows[5]["value"]) == len(store.get_series())
+    assert int(rows[6]["value"]) == len(store.get_series().to_dicts())
 
     # Golden counts: 1 series (the [*:1]c1ccccc1 constant with cut-rgroup filter), 2 member rows.
     assert rows == [
@@ -316,6 +303,24 @@ def _assert_rgroup_store_summary(database):
     ]
 
 
+def test_console_script_is_installed():
+    # The editable install (and the wheel) puts the entry point beside the
+    # interpreter; _run_cli runs that script, so every test here goes through it.
+    assert shutil.which("mol_mmpa", path=str(Path(sys.executable).parent)) is not None
+    result = _run_cli("--help")
+    assert result.stdout.startswith("usage: mol_mmpa ")
+
+
+def test_python_module_runs_the_command_line():
+    result = subprocess.run(
+        [sys.executable, "-m", "vallis.chem.mmpa.cli", "--help"],
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+    assert result.stdout.startswith("usage: mol_mmpa ")
+
+
 def test_cli_build_creates_persistent_duckdb_store(tmp_path):
     database = _build_cli_store(tmp_path)
 
@@ -324,7 +329,7 @@ def test_cli_build_creates_persistent_duckdb_store(tmp_path):
 
 
 def test_cli_build_accepts_no_property_workflow(tmp_path):
-    database = tmp_path / "analysis.oemmpa.duckdb"
+    database = tmp_path / "analysis.mmpa.duckdb"
 
     _run_cli(
         "build",
@@ -349,7 +354,7 @@ def test_cli_build_accepts_no_property_workflow(tmp_path):
 
 def test_cli_build_accepts_cut_rgroup_option(tmp_path):
     smiles, properties = _write_rgroup_cli_inputs(tmp_path)
-    database = tmp_path / "analysis.oemmpa.duckdb"
+    database = tmp_path / "analysis.mmpa.duckdb"
 
     _run_cli(
         "build",
@@ -370,7 +375,7 @@ def test_cli_build_accepts_cut_rgroup_option(tmp_path):
 
 def test_cli_build_accepts_repeated_cut_rgroup_options(tmp_path):
     smiles, properties = _write_rgroup_cli_inputs(tmp_path)
-    database = tmp_path / "analysis.oemmpa.duckdb"
+    database = tmp_path / "analysis.mmpa.duckdb"
 
     _run_cli(
         "build",
@@ -395,7 +400,7 @@ def test_cli_build_accepts_cut_rgroup_file(tmp_path):
     smiles, properties = _write_rgroup_cli_inputs(tmp_path)
     rgroup_file = tmp_path / "rgroups.txt"
     rgroup_file.write_text("Oc1ccccc1*\n", encoding="utf-8")
-    database = tmp_path / "analysis.oemmpa.duckdb"
+    database = tmp_path / "analysis.mmpa.duckdb"
 
     _run_cli(
         "build",
@@ -441,11 +446,11 @@ def test_cli_build_defaults_to_non_symmetric(tmp_path):
     smiles = tmp_path / "m.smi"
     smiles.write_text("Cc1ccccc1 tol\nOc1ccccc1 phenol\n", encoding="utf-8")
 
-    default_db = tmp_path / "default.oemmpa.duckdb"
+    default_db = tmp_path / "default.mmpa.duckdb"
     _run_cli("build", "--smiles", str(smiles), "--output", str(default_db))
     default_pairs = _persisted_pair_count(default_db)
 
-    symmetric_db = tmp_path / "symmetric.oemmpa.duckdb"
+    symmetric_db = tmp_path / "symmetric.mmpa.duckdb"
     _run_cli("build", "--smiles", str(smiles), "--symmetric", "--output", str(symmetric_db))
     symmetric_pairs = _persisted_pair_count(symmetric_db)
 
@@ -500,12 +505,10 @@ def _build_alkylbenzene_store(tmp_path, *args):
     """
     smiles = tmp_path / "alkylbenzenes.smi"
     smiles.write_text(
-        "CCc1ccccc1 ethylbenzene\n"
-        "CCCc1ccccc1 propylbenzene\n"
-        "CCCCc1ccccc1 butylbenzene\n",
+        "CCc1ccccc1 ethylbenzene\nCCCc1ccccc1 propylbenzene\nCCCCc1ccccc1 butylbenzene\n",
         encoding="utf-8",
     )
-    output = tmp_path / f"alkyl-{abs(hash(args))}.oemmpa.duckdb"
+    output = tmp_path / f"alkyl-{abs(hash(args))}.mmpa.duckdb"
     _run_cli(
         "build",
         "--smiles",
@@ -518,9 +521,10 @@ def _build_alkylbenzene_store(tmp_path, *args):
 
 
 def _persisted_pair_count(database):
-    rows = {row["metric"]: row["value"] for row in _tsv_rows(
-        _run_cli("list", str(database), "--recount").stdout
-    )}
+    rows = {
+        row["metric"]: row["value"]
+        for row in _tsv_rows(_run_cli("list", str(database), "--recount").stdout)
+    }
     return int(rows["pairs"])
 
 
@@ -575,11 +579,11 @@ def test_cli_build_defaults_max_variable_heavies_to_ten(tmp_path):
         encoding="utf-8",
     )
 
-    default_db = tmp_path / "default.oemmpa.duckdb"
+    default_db = tmp_path / "default.mmpa.duckdb"
     _run_cli("build", "--smiles", str(smiles), "--output", str(default_db))
     default_pairs = _persisted_pair_count(default_db)
 
-    unlimited_db = tmp_path / "unlimited.oemmpa.duckdb"
+    unlimited_db = tmp_path / "unlimited.mmpa.duckdb"
     _run_cli(
         "build",
         "--smiles",
@@ -591,17 +595,16 @@ def test_cli_build_defaults_max_variable_heavies_to_ten(tmp_path):
     )
     unlimited_pairs = _persisted_pair_count(unlimited_db)
 
-    assert default_pairs == 0          # 14-heavy anthracenyl variable frag filtered
-    assert unlimited_pairs > 0         # escape hatch restores it
+    assert default_pairs == 0  # 14-heavy anthracenyl variable frag filtered
+    assert unlimited_pairs > 0  # escape hatch restores it
 
 
 def test_cli_build_max_variable_heavies_default_is_ten():
     # Assert the default value directly (defense in depth beyond the behavioral
     # test above): parsing a bare `build` argv yields max_variable_heavies == 10.
-    from oemmpa.cli import _build_parser
-    args = _build_parser().parse_args(
-        ["build", "--smiles", "x.smi", "--output", "y.duckdb"]
-    )
+    from vallis.chem.mmpa.cli import _build_parser
+
+    args = _build_parser().parse_args(["build", "--smiles", "x.smi", "--output", "y.duckdb"])
     assert args.max_variable_heavies == 10
 
 
@@ -642,22 +645,32 @@ def test_cli_build_applies_variable_heavies_default_to_mcs_method(tmp_path):
     # only under `--max-variable-heavies none`.
     smiles = tmp_path / "phenyl.smi"
     smiles.write_text(
-        "Oc1ccccc1 phenol\n"
-        "Cc1ccccc1 toluene\n"
-        "CCCCCCCCCCCCc1ccccc1 dodecylbenzene\n",
+        "Oc1ccccc1 phenol\nCc1ccccc1 toluene\nCCCCCCCCCCCCc1ccccc1 dodecylbenzene\n",
         encoding="utf-8",
     )
 
-    default_db = tmp_path / "default.oemmpa.duckdb"
+    default_db = tmp_path / "default.mmpa.duckdb"
     _run_cli(
-        "build", "--method", "dmcss", "--smiles", str(smiles),
-        "--output", str(default_db),
+        "build",
+        "--method",
+        "dmcss",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(default_db),
     )
 
-    unlimited_db = tmp_path / "unlimited.oemmpa.duckdb"
+    unlimited_db = tmp_path / "unlimited.mmpa.duckdb"
     _run_cli(
-        "build", "--method", "dmcss", "--smiles", str(smiles),
-        "--max-variable-heavies", "none", "--output", str(unlimited_db),
+        "build",
+        "--method",
+        "dmcss",
+        "--smiles",
+        str(smiles),
+        "--max-variable-heavies",
+        "none",
+        "--output",
+        str(unlimited_db),
     )
 
     unlimited_pairs = _persisted_pair_count(unlimited_db)
@@ -677,7 +690,7 @@ def test_cli_build_applies_variable_heavies_default_to_mcs_method(tmp_path):
 def test_cli_build_method_flag_selects_analysis_method(tmp_path):
     smiles = tmp_path / "molecules.smi"
     smiles.write_text("Cc1ccccc1 tol\nOc1ccccc1 phenol\n", encoding="utf-8")
-    database = tmp_path / "wizepairz.oemmpa.duckdb"
+    database = tmp_path / "wizepairz.mmpa.duckdb"
 
     result = _run_cli(
         "build",
@@ -702,7 +715,7 @@ def test_cli_build_wizepairz_config_flags_apply(tmp_path):
     # verification is in C++ tests; this confirms CLI wiring).
     smiles = tmp_path / "molecules.smi"
     smiles.write_text("Cc1ccccc1 tol\nOc1ccccc1 phenol\n", encoding="utf-8")
-    database = tmp_path / "wizepairz-config.oemmpa.duckdb"
+    database = tmp_path / "wizepairz-config.mmpa.duckdb"
 
     result = _run_cli(
         "build",
@@ -724,7 +737,7 @@ def test_cli_build_wizepairz_config_flags_apply(tmp_path):
 
 def test_cli_build_reports_missing_cut_rgroup_file(tmp_path):
     smiles, properties = _write_rgroup_cli_inputs(tmp_path)
-    database = tmp_path / "analysis.oemmpa.duckdb"
+    database = tmp_path / "analysis.mmpa.duckdb"
     missing_file = tmp_path / "missing-rgroups.txt"
 
     result = _run_cli(
@@ -751,8 +764,7 @@ def test_cli_rgroup2smarts_writes_recursive_smarts_for_arguments():
     result = _run_cli("rgroup2smarts", "*c1ccccc1O", "*F")
 
     assert result.stdout == (
-        "*-!@[$([cH0v4]1:[cHv4]:[cHv4]:[cHv4]:[cHv4]:[cH0v4]:1-[OHv2]),"
-        "$([FH0v1])]\n"
+        "*-!@[$([cH0v4]1:[cHv4]:[cHv4]:[cHv4]:[cHv4]:[cH0v4]:1-[OHv2]),$([FH0v1])]\n"
     )
     assert result.stderr == ""
 
@@ -774,9 +786,7 @@ def test_cli_rgroup2smarts_reads_file_and_writes_output(tmp_path):
     )
 
     assert result.stdout == ""
-    assert output_path.read_text(encoding="utf-8") == (
-        "*-!@[$([ClH0v1]),$([BrH0v1]),$([FH0v1])]\n"
-    )
+    assert output_path.read_text(encoding="utf-8") == ("*-!@[$([ClH0v1]),$([BrH0v1]),$([FH0v1])]\n")
 
 
 def test_cli_rgroup2smarts_output_dash_writes_stdout():
@@ -936,12 +946,12 @@ def test_cli_persisted_reports_open_the_store_read_only(tmp_path, command, optio
 
 
 def test_cli_list_reports_a_missing_database(tmp_path):
-    missing = tmp_path / "absent.oemmpa.duckdb"
+    missing = tmp_path / "absent.mmpa.duckdb"
 
     result = _run_cli("list", str(missing), check=False)
 
     assert result.returncode == 2
-    assert f"oemmpa: error: missing database: {missing}" in result.stderr
+    assert f"mol_mmpa: error: missing database: {missing}" in result.stderr
     assert not missing.exists()
 
 
@@ -1015,18 +1025,21 @@ def test_cli_property_load_reports_all_invalid_rows(tmp_path):
         "--property",
         "pIC50",
         "--output",
-        str(tmp_path / "out.oemmpa.duckdb"),
+        str(tmp_path / "out.mmpa.duckdb"),
         check=False,
     )
 
     assert result.returncode == 2
     assert "2 invalid row(s)" in result.stderr
-    assert "row 3: pIC50:" in result.stderr
-    assert "row 4: missing molecule id" in result.stderr
+    # The rows are read by the C++ property CSV reader, whose messages these are.
+    assert (
+        "row 3: property pIC50 value not-a-number cannot be converted to a number" in result.stderr
+    )
+    assert "row 4: CSV id value must not be blank" in result.stderr
 
 
 def test_cli_unexpected_runtime_error_exits_one_without_traceback(tmp_path):
-    corrupt = tmp_path / "corrupt.oemmpa.duckdb"
+    corrupt = tmp_path / "corrupt.mmpa.duckdb"
     corrupt.write_text("not a valid duckdb database", encoding="utf-8")
 
     result = _run_cli("list", str(corrupt), check=False)
@@ -1034,13 +1047,13 @@ def test_cli_unexpected_runtime_error_exits_one_without_traceback(tmp_path):
     # Unexpected runtime failures (here a C++/SWIG RuntimeError from DuckDB) use
     # the non-usage exit code 1, not the argparse usage code 2.
     assert result.returncode == 1
-    assert "oemmpa: runtime error:" in result.stderr
+    assert "mol_mmpa: runtime error:" in result.stderr
     assert "Re-run with --debug" in result.stderr
     assert "Traceback" not in result.stderr
 
 
 def test_cli_debug_flag_prints_traceback_for_runtime_error(tmp_path):
-    corrupt = tmp_path / "corrupt.oemmpa.duckdb"
+    corrupt = tmp_path / "corrupt.mmpa.duckdb"
     corrupt.write_text("not a valid duckdb database", encoding="utf-8")
 
     result = _run_cli("--debug", "list", str(corrupt), check=False)
@@ -1050,7 +1063,7 @@ def test_cli_debug_flag_prints_traceback_for_runtime_error(tmp_path):
 
 
 def test_cli_build_force_replaces_existing_output(tmp_path):
-    database = tmp_path / "analysis.oemmpa.duckdb"
+    database = tmp_path / "analysis.mmpa.duckdb"
     database.write_text("not a duckdb database", encoding="utf-8")
 
     _run_cli(
@@ -1095,8 +1108,8 @@ def test_cli_build_force_preserves_existing_store_when_rebuild_fails(tmp_path):
 
 
 def test_cli_build_does_not_remove_unrelated_tmp_sibling(tmp_path):
-    database = tmp_path / "analysis.oemmpa.duckdb"
-    unrelated_tmp = tmp_path / "analysis.oemmpa.duckdb.tmp"
+    database = tmp_path / "analysis.mmpa.duckdb"
+    unrelated_tmp = tmp_path / "analysis.mmpa.duckdb.tmp"
     unrelated_tmp.write_text("unrelated", encoding="utf-8")
 
     _run_cli(
@@ -1125,6 +1138,23 @@ def test_cli_build_accepts_gzip_inputs_and_list_writes_gzip_output(tmp_path):
     _run_cli("list", str(database), "--output", str(summary))
 
     assert _gzip_tsv_rows(summary) == EXPECTED_PERSISTED_SUMMARY
+
+
+def test_cli_build_sniffs_a_tab_separated_property_file(tmp_path):
+    # The C++ property reader takes commas only, so a sniffed tab-separated
+    # file is rewritten before it is read; its values have to arrive intact.
+    properties = tmp_path / "mmpa_properties.tsv"
+    comma_separated = (DATA_DIR / "mmpa_properties.csv").read_text(encoding="utf-8")
+    properties.write_text(comma_separated.replace(",", "\t"), encoding="utf-8")
+
+    database = _build_cli_store(tmp_path, properties=properties)
+    summary = _run_cli("list", str(database))
+    prediction = _run_cli(
+        "predict", str(database), "--property", "pIC50", "--transform", "[*:1]C>>[*:1]O"
+    )
+
+    assert _tsv_rows(summary.stdout) == EXPECTED_PERSISTED_SUMMARY
+    assert _tsv_rows(prediction.stdout)[0]["predicted_delta"] == "1"
 
 
 def test_cli_persisted_predict_outputs_selected_rule_environment_schema(tmp_path):
@@ -1568,8 +1598,7 @@ def test_cli_persisted_reports_reject_fragmentation_options(
 
     assert result.returncode == 2
     assert (
-        f"{command} {option} requires stateless inputs or build-time configuration"
-        in result.stderr
+        f"{command} {option} requires stateless inputs or build-time configuration" in result.stderr
     )
 
 
@@ -1608,10 +1637,7 @@ def test_cli_persisted_reports_reject_method_options(
     )
 
     assert result.returncode == 2
-    assert (
-        f"{command} {option} does not apply when reading a prebuilt store"
-        in result.stderr
-    )
+    assert f"{command} {option} does not apply when reading a prebuilt store" in result.stderr
 
 
 def test_cli_refresh_stats_stateless_accepts_method_flag():
@@ -1633,11 +1659,10 @@ def test_cli_refresh_stats_stateless_accepts_method_flag():
 
 
 def test_cli_list_formats_large_counts_exactly(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(PYTHON_ROOT))
-    from oemmpa import cli as cli_module
+    from vallis.chem.mmpa.cli import building as cli_module
 
-    class FakeStore:
-        def summary(self, recount=False):
+    class FakeSummary:
+        def to_dict(self):
             return {
                 "compounds": 3,
                 "rules": 4,
@@ -1650,9 +1675,13 @@ def test_cli_list_formats_large_counts_exactly(tmp_path, monkeypatch):
                 "series_source": "fragmentation",
             }
 
+    class FakeStore:
+        def get_summary(self, recount=False):
+            return FakeSummary()
+
     output = tmp_path / "summary.tsv"
     args = SimpleNamespace(
-        database=tmp_path / "analysis.oemmpa.duckdb",
+        database=tmp_path / "analysis.mmpa.duckdb",
         recount=False,
         output=output,
     )
@@ -1661,9 +1690,7 @@ def test_cli_list_formats_large_counts_exactly(tmp_path, monkeypatch):
     assert cli_module._list_store(args) == 0
 
     rows = _tsv_rows(output.read_text(encoding="utf-8"))
-    assert next(row for row in rows if row["metric"] == "pairs")[
-        "value"
-    ] == "12345678901234567890"
+    assert next(row for row in rows if row["metric"] == "pairs")["value"] == "12345678901234567890"
 
 
 def test_cli_refresh_stats_outputs_transform_statistics():
@@ -1679,13 +1706,8 @@ def test_cli_refresh_stats_outputs_transform_statistics():
 
     rows = _tsv_rows(result.stdout)
 
-    assert {
-        row["transform"]
-        for row in rows
-    } >= {"[*:1]C>>[*:1]O", "[*:1]O>>[*:1]C"}
-    assert next(
-        row for row in rows if row["transform"] == "[*:1]C>>[*:1]O"
-    )["avg"] == "1"
+    assert {row["transform"] for row in rows} >= {"[*:1]C>>[*:1]O", "[*:1]O>>[*:1]C"}
+    assert next(row for row in rows if row["transform"] == "[*:1]C>>[*:1]O")["avg"] == "1"
 
 
 def test_cli_stats_alias_outputs_transform_statistics():
@@ -1701,9 +1723,7 @@ def test_cli_stats_alias_outputs_transform_statistics():
 
     rows = _tsv_rows(result.stdout)
 
-    assert next(
-        row for row in rows if row["transform"] == "[*:1]C>>[*:1]O"
-    )["avg"] == "1"
+    assert next(row for row in rows if row["transform"] == "[*:1]C>>[*:1]O")["avg"] == "1"
 
 
 def test_cli_predict_outputs_property_delta_prediction():
@@ -1780,9 +1800,7 @@ def test_cli_generate_outputs_statistics_annotated_products():
     )
 
     rows = _tsv_rows(result.stdout)
-    phenol_row = next(
-        row for row in rows if row["transform"] == "[*:1]C>>[*:1]O"
-    )
+    phenol_row = next(row for row in rows if row["transform"] == "[*:1]C>>[*:1]O")
 
     assert phenol_row["smiles"] == "c1ccc(cc1)O"
     assert phenol_row["predicted_delta"] == "1"
@@ -1869,6 +1887,7 @@ def test_cli_stateless_generate_no_properties_outputs_products():
             "evidence_count": "1",
         },
     ]
+
 
 def test_cli_stateless_generate_uses_selected_aggregation(tmp_path):
     smiles = tmp_path / "aggregation.smi"
@@ -2004,9 +2023,7 @@ def test_cli_refresh_stats_writes_gzip_output(tmp_path):
 
     assert result.stdout == ""
     rows = _gzip_tsv_rows(output_path)
-    assert next(
-        row for row in rows if row["transform"] == "[*:1]C>>[*:1]O"
-    )["avg"] == "1"
+    assert next(row for row in rows if row["transform"] == "[*:1]C>>[*:1]O")["avg"] == "1"
 
 
 def test_cli_refresh_stats_accepts_cut_rgroup_option(tmp_path):
@@ -2080,23 +2097,33 @@ def test_cli_build_max_heavies_flag_filters(tmp_path):
     # Disable the orthogonal max-variable-heavies default so only max-heavies
     # decides. (7-heavy benzenes are well under the rotatable default.)
     smiles = tmp_path / "benzenes.smi"
-    smiles.write_text(
-        "Cc1ccccc1 tol\nOc1ccccc1 phenol\nNc1ccccc1 aniline\n", encoding="utf-8"
-    )
+    smiles.write_text("Cc1ccccc1 tol\nOc1ccccc1 phenol\nNc1ccccc1 aniline\n", encoding="utf-8")
 
-    drop_db = tmp_path / "drop.oemmpa.duckdb"
+    drop_db = tmp_path / "drop.mmpa.duckdb"
     _run_cli(
-        "build", "--smiles", str(smiles),
-        "--max-heavies", "6", "--max-variable-heavies", "none",
-        "--output", str(drop_db),
+        "build",
+        "--smiles",
+        str(smiles),
+        "--max-heavies",
+        "6",
+        "--max-variable-heavies",
+        "none",
+        "--output",
+        str(drop_db),
     )
     assert _persisted_pair_count(drop_db) == 0
 
-    keep_db = tmp_path / "keep.oemmpa.duckdb"
+    keep_db = tmp_path / "keep.mmpa.duckdb"
     _run_cli(
-        "build", "--smiles", str(smiles),
-        "--max-heavies", "8", "--max-variable-heavies", "none",
-        "--output", str(keep_db),
+        "build",
+        "--smiles",
+        str(smiles),
+        "--max-heavies",
+        "8",
+        "--max-variable-heavies",
+        "none",
+        "--output",
+        str(keep_db),
     )
     assert _persisted_pair_count(keep_db) > 0
 
@@ -2106,23 +2133,33 @@ def test_cli_build_max_rotatable_bonds_flag_filters(tmp_path):
     # --max-rotatable-bonds 1 drops both molecules -> 0 pairs; 5 keeps them.
     # Disable the orthogonal max-variable-heavies default.
     smiles = tmp_path / "alkylbenzenes.smi"
-    smiles.write_text(
-        "CCCc1ccccc1 propylbenzene\nCCCCc1ccccc1 butylbenzene\n", encoding="utf-8"
-    )
+    smiles.write_text("CCCc1ccccc1 propylbenzene\nCCCCc1ccccc1 butylbenzene\n", encoding="utf-8")
 
-    drop_db = tmp_path / "drop.oemmpa.duckdb"
+    drop_db = tmp_path / "drop.mmpa.duckdb"
     _run_cli(
-        "build", "--smiles", str(smiles),
-        "--max-rotatable-bonds", "1", "--max-variable-heavies", "none",
-        "--output", str(drop_db),
+        "build",
+        "--smiles",
+        str(smiles),
+        "--max-rotatable-bonds",
+        "1",
+        "--max-variable-heavies",
+        "none",
+        "--output",
+        str(drop_db),
     )
     assert _persisted_pair_count(drop_db) == 0
 
-    keep_db = tmp_path / "keep.oemmpa.duckdb"
+    keep_db = tmp_path / "keep.mmpa.duckdb"
     _run_cli(
-        "build", "--smiles", str(smiles),
-        "--max-rotatable-bonds", "5", "--max-variable-heavies", "none",
-        "--output", str(keep_db),
+        "build",
+        "--smiles",
+        str(smiles),
+        "--max-rotatable-bonds",
+        "5",
+        "--max-variable-heavies",
+        "none",
+        "--output",
+        str(keep_db),
     )
     assert _persisted_pair_count(keep_db) > 0
 
@@ -2132,10 +2169,9 @@ def test_cli_build_fragment_size_defaults_are_mmpdb_values():
     # filtering mechanism; exceeding 100/10 with real pairs is impractical).
     # Note: defaults are now _UNSET sentinel; _configure_fragmentation resolves
     # them to 100/10 at consumption time.
-    from oemmpa.cli import _build_parser, _UNSET
-    args = _build_parser().parse_args(
-        ["build", "--smiles", "x.smi", "--output", "y.duckdb"]
-    )
+    from vallis.chem.mmpa.cli import _UNSET, _build_parser
+
+    args = _build_parser().parse_args(["build", "--smiles", "x.smi", "--output", "y.duckdb"])
     assert args.max_heavies is _UNSET
     assert args.max_rotatable_bonds is _UNSET
 
@@ -2145,7 +2181,7 @@ def test_cli_build_max_heavies_is_distinct_from_max_heavies_transf():
     # string `--max-heavies` as a unique-prefix abbreviation of
     # --max-heavies-transf. Now --max-heavies is a distinct molecule-size cap.
     # Pin both spellings so a future edit cannot silently re-collide them.
-    from oemmpa.cli import _build_parser, _UNSET
+    from vallis.chem.mmpa.cli import _UNSET, _build_parser
 
     args = _build_parser().parse_args(
         ["build", "--smiles", "x.smi", "--output", "y.duckdb", "--max-heavies", "25"]
@@ -2155,8 +2191,13 @@ def test_cli_build_max_heavies_is_distinct_from_max_heavies_transf():
 
     args = _build_parser().parse_args(
         [
-            "build", "--smiles", "x.smi", "--output", "y.duckdb",
-            "--max-heavies-transf", "25",
+            "build",
+            "--smiles",
+            "x.smi",
+            "--output",
+            "y.duckdb",
+            "--max-heavies-transf",
+            "25",
         ]
     )
     assert args.max_heavies_transf == 25
@@ -2166,10 +2207,20 @@ def test_cli_build_max_heavies_is_distinct_from_max_heavies_transf():
 def test_cli_build_fragment_size_none_restores_no_limit():
     # 'none' escape hatch parses to None (mapped to clear_* in
     # _configure_fragmentation), matching --max-variable-heavies' convention.
-    from oemmpa.cli import _build_parser
+    from vallis.chem.mmpa.cli import _build_parser
+
     args = _build_parser().parse_args(
-        ["build", "--smiles", "x.smi", "--output", "y.duckdb",
-         "--max-heavies", "none", "--max-rotatable-bonds", "none"]
+        [
+            "build",
+            "--smiles",
+            "x.smi",
+            "--output",
+            "y.duckdb",
+            "--max-heavies",
+            "none",
+            "--max-rotatable-bonds",
+            "none",
+        ]
     )
     assert args.max_heavies is None
     assert args.max_rotatable_bonds is None
@@ -2183,10 +2234,14 @@ def test_cli_refresh_stats_does_not_accept_fragment_size_flags(tmp_path):
     props.write_text("id,pIC50\ntol,6.0\nphenol,7.5\n", encoding="utf-8")
     result = _run_cli(
         "refresh-stats",
-        "--smiles", str(smiles),
-        "--properties", str(props),
-        "--property", "pIC50",
-        "--max-heavies", "100",
+        "--smiles",
+        str(smiles),
+        "--properties",
+        str(props),
+        "--property",
+        "pIC50",
+        "--max-heavies",
+        "100",
         check=False,
     )
     assert result.returncode == 2
@@ -2198,11 +2253,13 @@ def test_configure_fragmentation_ignores_absent_size_args():
     # refresh-stats/predict/generate), _configure_fragmentation must not call
     # configure_fragmentation with any size guard -> stateless commands unchanged.
     import argparse
-    from oemmpa.cli import _configure_fragmentation
+
+    from vallis.chem.mmpa.cli.building import _configure_fragmentation
 
     class _RecordingAnalyzer:
         def __init__(self):
             self.calls = []
+
         def configure_fragmentation(self, **kwargs):
             self.calls.append(kwargs)
 
@@ -2214,27 +2271,28 @@ def test_configure_fragmentation_ignores_absent_size_args():
 
     # A build-style namespace WITH the size defaults (_UNSET sentinel) applies
     # the resolved defaults (100, 10).
-    from oemmpa.cli import _UNSET
+    from vallis.chem.mmpa.cli import _UNSET
+
     build_args = argparse.Namespace(
-        cut_rgroups=None, cut_rgroup_file=None,
-        max_heavies=_UNSET, max_rotatable_bonds=_UNSET,
+        cut_rgroups=None,
+        cut_rgroup_file=None,
+        max_heavies=_UNSET,
+        max_rotatable_bonds=_UNSET,
     )
     build_analyzer = _RecordingAnalyzer()
     _configure_fragmentation(build_analyzer, build_args)
-    assert build_analyzer.calls == [
-        {"max_heavy_atoms": 100, "max_rotatable_bonds": 10}
-    ]
+    assert build_analyzer.calls == [{"max_heavy_atoms": 100, "max_rotatable_bonds": 10}]
 
-    # 'none' -> None maps to the clear_* flags.
+    # 'none' -> None, which configure_fragmentation takes as "clear the bound".
     none_args = argparse.Namespace(
-        cut_rgroups=None, cut_rgroup_file=None,
-        max_heavies=None, max_rotatable_bonds=None,
+        cut_rgroups=None,
+        cut_rgroup_file=None,
+        max_heavies=None,
+        max_rotatable_bonds=None,
     )
     none_analyzer = _RecordingAnalyzer()
     _configure_fragmentation(none_analyzer, none_args)
-    assert none_analyzer.calls == [
-        {"clear_max_heavy_atoms": True, "clear_max_rotatable_bonds": True}
-    ]
+    assert none_analyzer.calls == [{"max_heavy_atoms": None, "max_rotatable_bonds": None}]
 
 
 def _stored_clean_smiles(database):
@@ -2265,7 +2323,7 @@ def _write_amine_salt_corpus(tmp_path):
 
 def test_cli_build_desalts_by_default(tmp_path):
     smiles = _write_amine_salt_corpus(tmp_path)
-    database = tmp_path / "default.oemmpa.duckdb"
+    database = tmp_path / "default.mmpa.duckdb"
     _run_cli("build", "--smiles", str(smiles), "--output", str(database))
     stored = _stored_clean_smiles(database)
     assert stored == {"propylamine": "CCCN", "butylamine": "CCCCN"}
@@ -2273,7 +2331,7 @@ def test_cli_build_desalts_by_default(tmp_path):
 
 def test_cli_build_no_desalt_preserves_salt(tmp_path):
     smiles = _write_amine_salt_corpus(tmp_path)
-    database = tmp_path / "raw.oemmpa.duckdb"
+    database = tmp_path / "raw.mmpa.duckdb"
     _run_cli("build", "--smiles", str(smiles), "--output", str(database), "--no-desalt")
     stored = _stored_clean_smiles(database)
     assert stored == {"propylamine": "CCCN.Cl", "butylamine": "CCCCN.Cl"}
@@ -2283,10 +2341,16 @@ def test_cli_build_no_desalt_conflicts_with_salt_file(tmp_path):
     # --no-desalt vs --salt-file is enforced by argparse's mutually-exclusive
     # group, so it fails at parse time with the usage exit code.
     smiles = _write_amine_salt_corpus(tmp_path)
-    database = tmp_path / "out.oemmpa.duckdb"
+    database = tmp_path / "out.mmpa.duckdb"
     result = _run_cli(
-        "build", "--smiles", str(smiles), "--output", str(database),
-        "--no-desalt", "--salt-file", str(tmp_path / "salts.smarts"),
+        "build",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database),
+        "--no-desalt",
+        "--salt-file",
+        str(tmp_path / "salts.smarts"),
         check=False,
     )
     assert result.returncode == 2
@@ -2298,10 +2362,15 @@ def test_cli_build_no_desalt_conflicts_with_strip_solvents(tmp_path):
     # (it must stay compatible with --salt-file), so _configure_desalting
     # rejects the combination and main() maps it to exit code 2.
     smiles = _write_amine_salt_corpus(tmp_path)
-    database = tmp_path / "out.oemmpa.duckdb"
+    database = tmp_path / "out.mmpa.duckdb"
     result = _run_cli(
-        "build", "--smiles", str(smiles), "--output", str(database),
-        "--no-desalt", "--strip-solvents",
+        "build",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database),
+        "--no-desalt",
+        "--strip-solvents",
         check=False,
     )
     assert result.returncode == 2
@@ -2310,10 +2379,15 @@ def test_cli_build_no_desalt_conflicts_with_strip_solvents(tmp_path):
 
 def test_cli_build_no_desalt_conflicts_with_aggressive(tmp_path):
     smiles = _write_amine_salt_corpus(tmp_path)
-    database = tmp_path / "out.oemmpa.duckdb"
+    database = tmp_path / "out.mmpa.duckdb"
     result = _run_cli(
-        "build", "--smiles", str(smiles), "--output", str(database),
-        "--no-desalt", "--aggressive",
+        "build",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database),
+        "--no-desalt",
+        "--aggressive",
         check=False,
     )
     assert result.returncode == 2
@@ -2330,14 +2404,19 @@ def test_cli_build_aggressive_strips_single_component_salt_former(tmp_path):
         encoding="utf-8",
     )
 
-    default_db = tmp_path / "default.oemmpa.duckdb"
+    default_db = tmp_path / "default.mmpa.duckdb"
     _run_cli("build", "--smiles", str(smiles), "--output", str(default_db))
     assert "tosylic" in _stored_clean_smiles(default_db)
 
-    aggressive_db = tmp_path / "aggressive.oemmpa.duckdb"
+    aggressive_db = tmp_path / "aggressive.mmpa.duckdb"
     result = _run_cli(
-        "build", "--smiles", str(smiles), "--output", str(aggressive_db),
-        "--aggressive", check=False,
+        "build",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(aggressive_db),
+        "--aggressive",
+        check=False,
     )
     assert result.returncode == 2
     assert "all fragments removed as salts" in result.stderr
@@ -2361,7 +2440,7 @@ def test_cli_generate_no_desalt_keeps_salted_source_unmatched(tmp_path):
 def test_configure_desalting_maps_cli_flags(tmp_path):
     import argparse
 
-    from oemmpa.cli import _configure_desalting
+    from vallis.chem.mmpa.cli.building import _configure_desalting
 
     class _RecordingAnalyzer:
         def __init__(self):
@@ -2372,22 +2451,31 @@ def test_configure_desalting_maps_cli_flags(tmp_path):
 
     # Default flags -> desalting on, salts only, non-aggressive.
     default_args = argparse.Namespace(
-        no_desalt=False, strip_solvents=False,
-        salt_file=None, solvent_file=None, aggressive=False,
+        no_desalt=False,
+        strip_solvents=False,
+        salt_file=None,
+        solvent_file=None,
+        aggressive=False,
     )
     default_analyzer = _RecordingAnalyzer()
     _configure_desalting(default_analyzer, default_args)
     assert default_analyzer.calls == [
         {
-            "enabled": True, "strip_solvents": False,
-            "salt_file": None, "solvent_file": None, "aggressive": False,
+            "enabled": True,
+            "strip_solvents": False,
+            "salt_file": None,
+            "solvent_file": None,
+            "aggressive": False,
         }
     ]
 
     # --no-desalt -> a single enabled=False call.
     off_args = argparse.Namespace(
-        no_desalt=True, strip_solvents=False,
-        salt_file=None, solvent_file=None, aggressive=False,
+        no_desalt=True,
+        strip_solvents=False,
+        salt_file=None,
+        solvent_file=None,
+        aggressive=False,
     )
     off_analyzer = _RecordingAnalyzer()
     _configure_desalting(off_analyzer, off_args)
@@ -2395,8 +2483,11 @@ def test_configure_desalting_maps_cli_flags(tmp_path):
 
     # --no-desalt with any configuration flag is rejected before configuring.
     conflict_args = argparse.Namespace(
-        no_desalt=True, strip_solvents=True,
-        salt_file=None, solvent_file=None, aggressive=False,
+        no_desalt=True,
+        strip_solvents=True,
+        salt_file=None,
+        solvent_file=None,
+        aggressive=False,
     )
     conflict_analyzer = _RecordingAnalyzer()
     with pytest.raises(ValueError, match="cannot be combined"):
@@ -2407,27 +2498,35 @@ def test_configure_desalting_maps_cli_flags(tmp_path):
 def test_resolve_desalter_returns_none_when_disabled():
     import argparse
 
-    from oemmpa.cli import _resolve_desalter
+    from vallis.chem.mmpa.cli.building import _resolve_desalter
 
     off_args = argparse.Namespace(
-        no_desalt=True, strip_solvents=False,
-        salt_file=None, solvent_file=None, aggressive=False,
+        no_desalt=True,
+        strip_solvents=False,
+        salt_file=None,
+        solvent_file=None,
+        aggressive=False,
     )
     assert _resolve_desalter(off_args) is None
 
     on_args = argparse.Namespace(
-        no_desalt=False, strip_solvents=False,
-        salt_file=None, solvent_file=None, aggressive=False,
+        no_desalt=False,
+        strip_solvents=False,
+        salt_file=None,
+        solvent_file=None,
+        aggressive=False,
     )
     assert _resolve_desalter(on_args) is not None
 
     conflict_args = argparse.Namespace(
-        no_desalt=True, strip_solvents=False,
-        salt_file=None, solvent_file="x.smarts", aggressive=False,
+        no_desalt=True,
+        strip_solvents=False,
+        salt_file=None,
+        solvent_file="x.smarts",
+        aggressive=False,
     )
     with pytest.raises(ValueError, match="cannot be combined"):
         _resolve_desalter(conflict_args)
-
 
 
 def test_resolve_desalter_solvent_file_requires_salt_file():
@@ -2436,11 +2535,14 @@ def test_resolve_desalter_solvent_file_requires_salt_file():
     # dropping the bundled salts.
     import argparse
 
-    from oemmpa.cli import _resolve_desalter
+    from vallis.chem.mmpa.cli.building import _resolve_desalter
 
     args = argparse.Namespace(
-        no_desalt=False, strip_solvents=True,
-        salt_file=None, solvent_file="s.smarts", aggressive=False,
+        no_desalt=False,
+        strip_solvents=True,
+        salt_file=None,
+        solvent_file="s.smarts",
+        aggressive=False,
     )
     with pytest.raises(ValueError, match="requires --salt-file"):
         _resolve_desalter(args)
@@ -2452,11 +2554,14 @@ def test_resolve_desalter_strip_solvents_with_salt_file_requires_solvent_file():
     # --solvent-file rather than falling back to a removed data file.
     import argparse
 
-    from oemmpa.cli import _resolve_desalter
+    from vallis.chem.mmpa.cli.building import _resolve_desalter
 
     args = argparse.Namespace(
-        no_desalt=False, strip_solvents=True,
-        salt_file="my.smarts", solvent_file=None, aggressive=False,
+        no_desalt=False,
+        strip_solvents=True,
+        salt_file="my.smarts",
+        solvent_file=None,
+        aggressive=False,
     )
     with pytest.raises(ValueError, match="requires --solvent-file"):
         _resolve_desalter(args)
@@ -2465,11 +2570,12 @@ def test_resolve_desalter_strip_solvents_with_salt_file_requires_solvent_file():
 def test_configure_desalting_bundled_default_uses_bundled_patterns():
     # The default facade configuration desalts a salted two-component molecule
     # with the compiled-in patterns — no data file on disk.
-    from oemmpa import Analyzer
-
-    analyzer = Analyzer()  # configure_desalting() runs in __init__
+    analyzer = mmpa.Analyzer()  # desalting with the bundled patterns is the default
     analyzer.add_molecule("CC(=O)Oc1ccccc1C(=O)O.Cl", id="aspirin")
-    assert "Halides" in analyzer.stripped_names("aspirin")
+    assert "Halides" in analyzer.get_stripped_names("aspirin")
+
+
+WIZEPAIRZ_ONLY = "--mcs-identity-fraction/--max-environment-radius require --method wizepairz"
 
 
 def test_wizepairz_flags_rejected_with_non_wizepairz_method(tmp_path):
@@ -2477,34 +2583,45 @@ def test_wizepairz_flags_rejected_with_non_wizepairz_method(tmp_path):
     # when --method wizepairz.
     result = _run_cli(
         "build",
-        "--smiles", str(DATA_DIR / "molecules.smi"),
-        "--output", str(tmp_path / "test.duckdb"),
-        "--method", "fragmentation",
-        "--mcs-identity-fraction", "0.8",
+        "--smiles",
+        str(DATA_DIR / "molecules.smi"),
+        "--output",
+        str(tmp_path / "test.duckdb"),
+        "--method",
+        "fragmentation",
+        "--mcs-identity-fraction",
+        "0.8",
         check=False,
     )
     assert result.returncode == 2
-    assert "--mcs-identity-fraction/--max-environment-radius require --method wizepairz" in result.stderr
+    assert WIZEPAIRZ_ONLY in result.stderr
 
     result = _run_cli(
         "build",
-        "--smiles", str(DATA_DIR / "molecules.smi"),
-        "--output", str(tmp_path / "test.duckdb"),
-        "--method", "dmcss",
-        "--max-environment-radius", "3",
+        "--smiles",
+        str(DATA_DIR / "molecules.smi"),
+        "--output",
+        str(tmp_path / "test.duckdb"),
+        "--method",
+        "dmcss",
+        "--max-environment-radius",
+        "3",
         check=False,
     )
     assert result.returncode == 2
-    assert "--mcs-identity-fraction/--max-environment-radius require --method wizepairz" in result.stderr
+    assert WIZEPAIRZ_ONLY in result.stderr
 
 
 def test_wizepairz_method_on_build_subcommand(tmp_path):
     # --method wizepairz should work on build (which calls _build_analyzer).
     result = _run_cli(
         "build",
-        "--smiles", str(DATA_DIR / "mmpa_smiles.smi"),
-        "--output", str(tmp_path / "test.duckdb"),
-        "--method", "wizepairz",
+        "--smiles",
+        str(DATA_DIR / "mmpa_smiles.smi"),
+        "--output",
+        str(tmp_path / "test.duckdb"),
+        "--method",
+        "wizepairz",
     )
     assert result.returncode == 0
     assert (tmp_path / "test.duckdb").exists()
@@ -2518,8 +2635,10 @@ def test_persisted_mode_rejects_explicit_method_fragmentation(tmp_path):
     result = _run_cli(
         "predict",
         str(database),
-        "--transform", "[*:1]C>>[*:1]O",
-        "--property", "pIC50",
+        "--transform",
+        "[*:1]C>>[*:1]O",
+        "--property",
+        "pIC50",
         check=False,
     )
     assert result.returncode == 0
@@ -2527,9 +2646,12 @@ def test_persisted_mode_rejects_explicit_method_fragmentation(tmp_path):
     result = _run_cli(
         "predict",
         str(database),
-        "--transform", "[*:1]C>>[*:1]O",
-        "--property", "pIC50",
-        "--method", "fragmentation",
+        "--transform",
+        "[*:1]C>>[*:1]O",
+        "--property",
+        "pIC50",
+        "--method",
+        "fragmentation",
         check=False,
     )
     assert result.returncode == 2
@@ -2541,15 +2663,19 @@ def test_fragmentation_flags_rejected_in_non_fragmentation_method(tmp_path):
     # should be rejected when --method is wizepairz/dmcss/oemedchem.
     smiles = tmp_path / "molecules.smi"
     smiles.write_text("Cc1ccccc1 tol\nOc1ccccc1 phenol\n", encoding="utf-8")
-    database = tmp_path / "test.oemmpa.duckdb"
+    database = tmp_path / "test.mmpa.duckdb"
 
     # --cut-rgroup with wizepairz should error
     result = _run_cli(
         "build",
-        "--smiles", str(smiles),
-        "--output", str(database),
-        "--method", "wizepairz",
-        "--cut-rgroup", "*F",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database),
+        "--method",
+        "wizepairz",
+        "--cut-rgroup",
+        "*F",
         check=False,
     )
     assert result.returncode == 2
@@ -2560,10 +2686,14 @@ def test_fragmentation_flags_rejected_in_non_fragmentation_method(tmp_path):
     rgroup_file.write_text("*F\n*Cl\n", encoding="utf-8")
     result = _run_cli(
         "build",
-        "--smiles", str(smiles),
-        "--output", str(database),
-        "--method", "dmcss",
-        "--cut-rgroup-file", str(rgroup_file),
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database),
+        "--method",
+        "dmcss",
+        "--cut-rgroup-file",
+        str(rgroup_file),
         check=False,
     )
     assert result.returncode == 2
@@ -2572,10 +2702,14 @@ def test_fragmentation_flags_rejected_in_non_fragmentation_method(tmp_path):
     # --max-heavies with wizepairz should error (space form)
     result = _run_cli(
         "build",
-        "--smiles", str(smiles),
-        "--output", str(database),
-        "--method", "wizepairz",
-        "--max-heavies", "50",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database),
+        "--method",
+        "wizepairz",
+        "--max-heavies",
+        "50",
         check=False,
     )
     assert result.returncode == 2
@@ -2584,9 +2718,12 @@ def test_fragmentation_flags_rejected_in_non_fragmentation_method(tmp_path):
     # --max-heavies= with wizepairz should error (= form)
     result = _run_cli(
         "build",
-        "--smiles", str(smiles),
-        "--output", str(database),
-        "--method", "wizepairz",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database),
+        "--method",
+        "wizepairz",
         "--max-heavies=50",
         check=False,
     )
@@ -2595,51 +2732,67 @@ def test_fragmentation_flags_rejected_in_non_fragmentation_method(tmp_path):
 
     # --max-heavies-transf with wizepairz should NOT be rejected by max-heavies guard
     # (it's a different flag; may still fail for other reasons, but not the guard)
-    database_transf = tmp_path / "test_transf.oemmpa.duckdb"
+    database_transf = tmp_path / "test_transf.mmpa.duckdb"
     result = _run_cli(
         "build",
-        "--smiles", str(smiles),
-        "--output", str(database_transf),
-        "--method", "wizepairz",
-        "--max-heavies-transf", "5",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database_transf),
+        "--method",
+        "wizepairz",
+        "--max-heavies-transf",
+        "5",
         check=False,
     )
     # Should NOT see the max-heavies guard error
     assert "--max-heavies requires --method fragmentation" not in result.stderr
 
     # --max-rotatable-bonds with oemedchem should error
-    database_rot = tmp_path / "test_rot.oemmpa.duckdb"
+    database_rot = tmp_path / "test_rot.mmpa.duckdb"
     result = _run_cli(
         "build",
-        "--smiles", str(smiles),
-        "--output", str(database_rot),
-        "--method", "oemedchem",
-        "--max-rotatable-bonds", "5",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database_rot),
+        "--method",
+        "oemedchem",
+        "--max-rotatable-bonds",
+        "5",
         check=False,
     )
     assert result.returncode == 2
     assert "--max-rotatable-bonds requires --method fragmentation" in result.stderr
 
     # --method fragmentation with --cut-rgroup should succeed
-    database_frag1 = tmp_path / "test_frag1.oemmpa.duckdb"
+    database_frag1 = tmp_path / "test_frag1.mmpa.duckdb"
     result = _run_cli(
         "build",
-        "--smiles", str(smiles),
-        "--output", str(database_frag1),
-        "--method", "fragmentation",
-        "--cut-rgroup", "*F",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database_frag1),
+        "--method",
+        "fragmentation",
+        "--cut-rgroup",
+        "*F",
     )
     assert result.returncode == 0
     assert database_frag1.exists()
 
     # --method fragmentation with --max-heavies should succeed (no regression)
-    database_frag2 = tmp_path / "test_frag2.oemmpa.duckdb"
+    database_frag2 = tmp_path / "test_frag2.mmpa.duckdb"
     result = _run_cli(
         "build",
-        "--smiles", str(smiles),
-        "--output", str(database_frag2),
-        "--method", "fragmentation",
-        "--max-heavies", "50",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database_frag2),
+        "--method",
+        "fragmentation",
+        "--max-heavies",
+        "50",
     )
     assert result.returncode == 0
     assert database_frag2.exists()
@@ -2650,11 +2803,16 @@ def test_stateless_mcs_rejection_does_not_suggest_series():
     # flag it would itself reject as unrecognized.
     result = _run_cli(
         "refresh-stats",
-        "--smiles", str(DATA_DIR / "mmpa_smiles.smi"),
-        "--properties", str(DATA_DIR / "mmpa_properties.csv"),
-        "--property", "pIC50",
-        "--method", "dmcss",
-        "--cut-rgroup", "*O",
+        "--smiles",
+        str(DATA_DIR / "mmpa_smiles.smi"),
+        "--properties",
+        str(DATA_DIR / "mmpa_properties.csv"),
+        "--property",
+        "pIC50",
+        "--method",
+        "dmcss",
+        "--cut-rgroup",
+        "*O",
         check=False,
     )
     assert result.returncode == 2
@@ -2674,66 +2832,87 @@ def test_fragmentation_flags_detected_from_parsed_args_not_sys_argv(tmp_path):
     After the fix, the flags use _UNSET sentinel defaults, so explicit-set
     detection works from the PARSED args (argv-independent).
     """
-    from oemmpa.cli import main
+    from vallis.chem.mmpa.cli import main
 
     smiles = tmp_path / "molecules.smi"
     smiles.write_text("Cc1ccccc1 tol\nOc1ccccc1 phenol\n", encoding="utf-8")
-    database = tmp_path / "test.oemmpa.duckdb"
+    database = tmp_path / "test.mmpa.duckdb"
 
     # In-process invocation with --max-heavies + wizepairz should ERROR
     # (not scan sys.argv, which may not have --max-heavies at all).
     with pytest.raises(SystemExit) as exc_info:
-        main([
-            "build",
-            "--smiles", str(smiles),
-            "--output", str(database),
-            "--method", "wizepairz",
-            "--max-heavies", "50",
-        ])
+        main(
+            [
+                "build",
+                "--smiles",
+                str(smiles),
+                "--output",
+                str(database),
+                "--method",
+                "wizepairz",
+                "--max-heavies",
+                "50",
+            ]
+        )
     assert exc_info.value.code == 2
 
     # Same test, --max-heavies= form
-    database2 = tmp_path / "test2.oemmpa.duckdb"
+    database2 = tmp_path / "test2.mmpa.duckdb"
     with pytest.raises(SystemExit) as exc_info:
-        main([
-            "build",
-            "--smiles", str(smiles),
-            "--output", str(database2),
-            "--method", "wizepairz",
-            "--max-heavies=50",
-        ])
+        main(
+            [
+                "build",
+                "--smiles",
+                str(smiles),
+                "--output",
+                str(database2),
+                "--method",
+                "wizepairz",
+                "--max-heavies=50",
+            ]
+        )
     assert exc_info.value.code == 2
 
     # In-process invocation with --max-rotatable-bonds + wizepairz should ERROR
-    database3 = tmp_path / "test3.oemmpa.duckdb"
+    database3 = tmp_path / "test3.mmpa.duckdb"
     with pytest.raises(SystemExit) as exc_info:
-        main([
-            "build",
-            "--smiles", str(smiles),
-            "--output", str(database3),
-            "--method", "wizepairz",
-            "--max-rotatable-bonds", "5",
-        ])
+        main(
+            [
+                "build",
+                "--smiles",
+                str(smiles),
+                "--output",
+                str(database3),
+                "--method",
+                "wizepairz",
+                "--max-rotatable-bonds",
+                "5",
+            ]
+        )
     assert exc_info.value.code == 2
 
     # Default fragmentation build (no --max-heavies) should work and apply
     # the default max_heavies=100 (verify via successful build).
-    database_default = tmp_path / "test_default.oemmpa.duckdb"
-    exit_code = main([
-        "build",
-        "--smiles", str(smiles),
-        "--output", str(database_default),
-    ])
+    database_default = tmp_path / "test_default.mmpa.duckdb"
+    exit_code = main(
+        [
+            "build",
+            "--smiles",
+            str(smiles),
+            "--output",
+            str(database_default),
+        ]
+    )
     assert exit_code == 0
     assert database_default.exists()
 
 
 def _is_case_insensitive(directory):
     """Whether `directory` holds one file under two spellings, probed directly."""
-    probe = directory / "OeMmPa_CaSe_PrObE"
+    probe = directory / "MoL_MmPa_CaSe_PrObE"
     probe.write_text("", encoding="utf-8")
     try:
-        return (directory / "oemmpa_case_probe").exists()
+        return (directory / "mol_mmpa_case_probe").exists()
     finally:
         probe.unlink()
 
@@ -2746,7 +2925,7 @@ def test_report_outputs_that_differ_only_in_case_are_refused_when_they_collide(t
     exists when the guard runs, so there is no inode to compare and the check
     has to decide from the names and the filesystem.
     """
-    from oemmpa.cli import _ensure_report_outputs_are_distinct
+    from vallis.chem.mmpa.cli._common import _ensure_report_outputs_are_distinct
 
     first = tmp_path / "edges.tsv"
     second = tmp_path / "EDGES.tsv"
@@ -2765,7 +2944,7 @@ def test_report_output_is_refused_for_the_database_sidecars(tmp_path):
     Writing a report over an uncheckpointed write-ahead log destroys committed
     transactions, and the guard compared only the main database path.
     """
-    from oemmpa.cli import _ensure_report_output_is_not_database
+    from vallis.chem.mmpa.cli._common import _ensure_report_output_is_not_database
 
     database = tmp_path / "analysis.duckdb"
 
@@ -2784,7 +2963,7 @@ def test_second_table_is_refused_on_standard_output_however_it_is_spelled(tmp_pa
     The guard tested the literal `-`, so a second table aimed at `/dev/stdout`
     joined the report on one stream and the two became unreadable.
     """
-    from oemmpa.cli import _ensure_evidence_stream_is_not_shared
+    from vallis.chem.mmpa.cli._common import _ensure_evidence_stream_is_not_shared
 
     for spelling in ("-", "/dev/stdout"):
         with pytest.raises(ValueError, match="cannot share standard output"):
@@ -2864,10 +3043,15 @@ def test_cli_generate_omits_large_variable_product_by_default(tmp_path):
 def test_cli_generate_without_property_reads_the_store_as_built(tmp_path):
     smiles, _ = _write_large_variable_cli_inputs(tmp_path)
     transform = _large_variable_transform()
-    database = tmp_path / "unlimited.oemmpa.duckdb"
+    database = tmp_path / "unlimited.mmpa.duckdb"
     _run_cli(
-        "build", "--smiles", str(smiles),
-        "--max-variable-heavies", "none", "--output", str(database),
+        "build",
+        "--smiles",
+        str(smiles),
+        "--max-variable-heavies",
+        "none",
+        "--output",
+        str(database),
     )
     # The store keeps one orientation (anthracenyl to naphthyl), so generate
     # from the anthracenyl molecule.

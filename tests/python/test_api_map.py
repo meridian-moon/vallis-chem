@@ -817,19 +817,7 @@ def test_python_destinations_exist(map_name: str):
     assert [name for name in destinations if not python_destination_exists(name)] == []
 
 
-@pytest.mark.parametrize(
-    "map_name",
-    [
-        FINGERPRINT_MAP,
-        pytest.param(
-            MMPA_MAP,
-            marks=pytest.mark.xfail(
-                strict=True, reason="mol_mmpa's entry point comes with the CLI (plan Task 27)"
-            ),
-        ),
-    ],
-    ids=lambda name: name[11:-12],
-)
+@by_map
 def test_console_script_destinations_exist(map_name: str):
     scripts = {script.name: script for script in entry_points(group="console_scripts")}
     rows = api_rows(map_name, language="Python", dispositions={"renamed", "replaced"})

@@ -25,6 +25,7 @@ view = ["cnotebook>=4.0"]
 
 [project.scripts]
 mol_doctor = "vallis.chem.health.cli:main"
+mol_mmpa = "vallis.chem.mmpa.cli:main"
 
 [tool.setuptools]
 packages = [

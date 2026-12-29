@@ -49,9 +49,9 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from benchmarks.corpus import ensure_corpus, read_provenance, _count_molecules
-    from benchmarks.head_to_head import (
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from benchmarks.mmpa.corpus import ensure_corpus, read_provenance, _count_molecules
+    from benchmarks.mmpa.head_to_head import (
         DEFAULT_MMPDB_EXE,
         MMPDB_DEFAULT_MAX_HEAVIES,
         MMPDB_DEFAULT_MAX_ROTATABLE_BONDS,
@@ -59,7 +59,7 @@ if __package__ in (None, ""):
         _min_over_repeats,
         _mmpdb_importable,
     )
-    from benchmarks.rdkit_compare import (
+    from benchmarks.mmpa.rdkit_compare import (
         _import_worktree_package,
         _rdkit_constant_records,
         _rdkit_pairs_from_constants,
