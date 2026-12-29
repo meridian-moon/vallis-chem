@@ -160,9 +160,9 @@ enum class MMapOpenMode {
     /// (O_CREAT | O_EXCL) that includes a dangling symbolic link, whose target
     /// is not created. On Windows (CREATE_NEW) an existing file is refused,
     /// but a dangling symbolic link or other reparse point may be followed
-    /// and its target created. The file is one this call made when it was
-    /// created; a caller that removes it after a failed run does so by name,
-    /// and takes whatever file holds the name then.
+    /// and its target created. This call made the file, but a caller that
+    /// removes it after a failed run does so by name, and takes whatever file
+    /// holds the name then.
     CREATE_EXCLUSIVE,
     /// Open an existing file, following a symbolic link; refuse a path that
     /// names no file, and create nothing.
