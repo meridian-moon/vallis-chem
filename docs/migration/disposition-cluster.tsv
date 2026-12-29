@@ -3413,7 +3413,7 @@ oecluster	tests/python/test_oecluster.py::TestPackageImports::test_core_symbols	
 oecluster	tests/python/test_oecluster.py::TestVersion::test_version_available	chem	tests/python/test_runtime.py::test_version	4	rewritten: vallis.chem has one version, tested by the package test
 oecluster	tests/python/test_oefp_abi_guard.py::test_matching_build_is_accepted	removed		4	oefp version check
 oecluster	tests/python/test_oefp_abi_guard.py::test_mismatched_build_is_rejected	removed		4	oefp version check
-oecluster	tests/python/test_package_imports.py::test_import_does_not_load_openeye_runtime_modules	chem	tests/python/distance/test_package_imports.py::test_import_does_not_load_openeye_runtime_modules	4	rewritten: a fresh interpreter imports vallis.chem.distance with no fake runtime
+oecluster	tests/python/test_package_imports.py::test_import_does_not_load_openeye_runtime_modules	chem	tests/python/distance/test_distance_package_imports.py::test_import_does_not_load_openeye_runtime_modules	4	rewritten: a fresh interpreter imports vallis.chem.distance with no fake runtime
 oecluster	tests/python/test_package_imports.py::test_import_uses_user_cache_for_broken_openeye_runtime_compat_symlink	removed		4	library loader and its cache
 oecluster	tests/python/test_parameter_selection.py::test_a_bound_leaving_only_nan_rows_gives_no_winner	chem	tests/python/cluster/test_parameter_selection.py::test_a_bound_leaving_only_nan_rows_gives_no_winner	5	
 oecluster	tests/python/test_parameter_selection.py::test_a_centroid_stage_criterion_switches_the_stage_on[davies_bouldin_medoid-0.32]	chem	tests/python/cluster/test_parameter_selection.py::test_a_centroid_stage_criterion_switches_the_stage_on[davies_bouldin_medoid-0.32]	5	
