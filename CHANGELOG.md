@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
+
+vallis-chem 0.10.0 adds solvent-accessible areas of spheres to `geometry`, and to
+`io` the renaming and removal of chains with the header records that name them,
+the biological assemblies of a header and the molecules they describe, and
+symmetry mates. Two changes can break callers, both listed under Changed:
+selections name a chain by its whole id, so `chain A` no longer takes the atoms
+of a chain `AA`, and the internal header `health/detail/sasa.h` is gone.
 
 ### Added
 
@@ -72,6 +79,11 @@
   `vallis/chem/geometry/sasa.h` and the namespace `vallis::chem::geometry`. The
   areas are the same, but a target without a sphere, no points, and a probe
   radius that is negative or not finite now throw `std::invalid_argument`.
+
+### Fixed
+
+- The README listed the operator aliases `!`, `&`, `|` and `^` for selections,
+  which the selection language has never had. They are gone from the list.
 
 ## 0.9.0
 

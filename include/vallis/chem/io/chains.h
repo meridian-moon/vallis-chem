@@ -50,9 +50,9 @@ enum class AttachedAnnotations {
 /// right name, and so has an mmCIF file. The block stays when a later call gives the chain a short
 /// name.
 ///
-/// A PDB file is no place for such a molecule. OEChem's PDB writer gives the atoms of ``A-2`` the
-/// chain ``A``, takes none of the data pairs as soon as one atom has an id longer than one
-/// character, and so writes hardly any header.
+/// A PDB file is no place for such a molecule. OEChem's PDB writer gives a chain with a longer id
+/// a free character of its own choosing, without a word, takes none of the data pairs as soon as
+/// one atom has an id longer than one character, and so writes hardly any header.
 ///
 /// A multi-conformer molecule changes with all its conformers, also when \p mol is one of them. The
 /// header of the molecule counts, and the conformers with a header get the same one. When only

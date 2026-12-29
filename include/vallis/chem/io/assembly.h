@@ -54,6 +54,9 @@ struct AssemblyInfo {
 /// A range of operators, such as ``(1-60)``, names only operators the file defines, and an
 /// expression gives at most 100000 operations (2BUK gives 60). A file with an expression beyond
 /// either is refused whole, before its operations are spelled out, as expand_assembly refuses it.
+/// These limits guard a file that the mmCIF reader of this library reads. OEChem's mmCIF reader
+/// spells out the ranges of an oper_expression itself while it reads the file, before this
+/// library sees it, so there a range such as ``(1-20000000)`` takes some 1.3 GB.
 ///
 /// \param mol A molecule with a header, or a multi-conformer molecule.
 /// \returns Nothing for a molecule without assemblies.
@@ -99,14 +102,17 @@ std::vector<AssemblyInfo> list_assemblies(const OEChem::OEMolBase& mol);
 /// that copied all the chains a row names, with the new chain ids, label ids and atom serials, and
 /// a row id of its own where the category has one. Rows that name a symmetry mate are left out.
 /// Anisotropic displacements kept in such rows hold for the frame of \p mol, so only copies that
-/// do not move have them. Rows that name no chain, or chains in text only, are there once.
+/// do not move have them. The ``_pdbx_refine_tls_group`` rows of a copy that moves keep their
+/// ``refine_tls_id``, so the origin and tensors of their TLS group are those of the frame of
+/// \p mol. Rows that name no chain, or chains in text only, are there once.
 /// Those that name an entity are there when a copied chain has that entity, whichever operation
 /// copied it.
 ///
 /// With CopyNames::NUMBERED the result has chain ids longer than one character, which PDB records
-/// cannot hold. Its header has an MMCIF block then, and an mmCIF file keeps every record. The PDB
-/// writers of OEChem and of this library cut ``A-2`` to ``A``, and Maestro files hold one character
-/// too, so CopyNames::SHORT is for those formats.
+/// cannot hold. Its header has an MMCIF block then, and an mmCIF file keeps every record. OEChem's
+/// PDB writer gives such a chain a free character of its own choosing and writes hardly any
+/// header, and a Maestro file keeps the first character only, so CopyNames::SHORT is for those
+/// formats.
 ///
 /// \param mol The molecule; it does not change. Of a multi-conformer molecule, the coordinates of
 ///     the active conformer are copied.

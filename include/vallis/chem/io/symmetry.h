@@ -128,7 +128,8 @@ std::vector<SymmetryImage> symmetry_images(const OEChem::OEMolBase& mol,
 /// triplet of the operation with the translation of the cell, such as ``-y+1,x-y,z``. Every atom
 /// counts, hydrogens and waters too, and so do images that fall on their own atom. A copy that
 /// lies on its own chain, with every atom within 0.2 angstroms of the atom it is a copy of, is
-/// left out: an ion on a symmetry axis has no copy.
+/// left out: an ion on a symmetry axis that is a chain of its own has no copy. The atoms on an
+/// axis of a larger chain are copied, and the copies lie on them.
 ///
 /// The copies follow the rules of expand_assembly: they have the atoms, bonds, charges, residue
 /// data, occupancies and B-factors of their sources, anisotropic B-factors rotated with them; a
@@ -154,8 +155,9 @@ std::vector<SymmetryImage> symmetry_images(const OEChem::OEMolBase& mol,
 /// F 4 3 2 cell of 70 angstroms 832 at 20 angstroms.
 ///
 /// With CopyNames::NUMBERED the copies have chain ids such as ``A-2``, which PDB records cannot
-/// hold. The PDB writers of OEChem and of this library cut ``A-2`` to ``A``, and Maestro files
-/// hold one character too, so CopyNames::SHORT is for those formats.
+/// hold. OEChem's PDB writer gives such a chain a free character of its own choosing and writes
+/// hardly any header, and a Maestro file keeps the first character only, so CopyNames::SHORT is
+/// for those formats.
 ///
 /// \param mol The molecule; it does not change. Of a multi-conformer molecule, the coordinates of
 ///     the active conformer count and are copied.

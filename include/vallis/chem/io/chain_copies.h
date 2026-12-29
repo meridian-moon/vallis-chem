@@ -21,8 +21,10 @@ enum class CopyNames {
     /// others get the free ones from A to Z, a to z and 0 to 9, in the order of the result. More
     /// than 62 chains cannot be named.
     ///
-    /// The PDB writers of OEChem and of this library cut ``A-2`` to ``A`` without a word, and
-    /// Maestro files hold one character too, so these names are for those formats.
+    /// PDB and Maestro files hold one character for a chain. OEChem's PDB writer gives a chain
+    /// with a longer id a free character of its own choosing, without a word, and then writes
+    /// hardly any header; a Maestro file keeps the first character, so ``A`` and ``A-2`` become
+    /// one chain. These names are for those formats.
     SHORT
 };
 

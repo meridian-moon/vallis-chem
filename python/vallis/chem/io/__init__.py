@@ -646,7 +646,10 @@ def list_assemblies(mol):
     A range of operators such as ``(1-60)`` names only operators the file
     defines, and an expression gives at most 100000 operations; a file with an
     expression beyond either is refused whole, before its operations are
-    spelled out, as :func:`expand_assembly` refuses it.
+    spelled out, as :func:`expand_assembly` refuses it. These limits guard a
+    file that :func:`read` reads. OEChem's ``oemolistream`` spells out the
+    ranges itself while it reads an mmCIF file, so there a range such as
+    ``(1-20000000)`` takes some 1.3 GB before this function is called.
 
     :param mol: A molecule with a header.
     :returns: A list of :class:`AssemblyInfo`; empty for a molecule without
@@ -681,10 +684,11 @@ def expand_assembly(mol, id="1", names="numbered"):
 
     With ``"numbered"`` the first copy of a chain keeps its id and the next ones
     are ``A-2``, ``A-3`` and so on, as in wwPDB's assembly files; a name that is
-    taken is passed over. PDB records hold one character for a chain, and the
-    PDB writers cut ``A-2`` to ``A``, as Maestro files do, so ``"short"`` gives
-    every chain one character (at most 62 chains) for those formats; an mmCIF
-    file keeps the long names.
+    taken is passed over. PDB and Maestro files hold one character for a chain:
+    OEChem's PDB writer gives a longer id a free character of its own choosing
+    and writes hardly any header, and a Maestro file keeps the first character,
+    so ``"short"`` gives every chain one character (at most 62 chains) for those
+    formats; an mmCIF file keeps the long names.
 
     :param mol: A molecule with a header; of a multi-conformer molecule the
         active conformer is copied.
@@ -718,7 +722,8 @@ def symmetry_mates(mol, distance, names="numbered"):
     the triplet with the translation, such as ``"-y+1,x-y,z"``. Every atom
     counts, hydrogens and waters too. A copy that lies on its own chain, every
     atom within 0.2 angstroms of its source, is left out, so an ion on a
-    symmetry axis has no copy.
+    symmetry axis that is a chain of its own has no copy. The atoms on an axis
+    of a larger chain are copied, and the copies lie on them.
 
     The copies follow the rules of :func:`expand_assembly`, and so does the
     header of the new molecule: the crystal, links to symmetry mates and the
@@ -727,10 +732,12 @@ def symmetry_mates(mol, distance, names="numbered"):
     transform has determinant -1 and whose stereo is mirrored. Copies by
     non-crystallographic symmetry (MTRIX) are not made.
 
-    With ``"numbered"`` the copies are ``A-2``, ``A-3`` and so on. PDB records
-    hold one character for a chain, and the PDB writers cut ``A-2`` to ``A``, as
-    Maestro files do, so ``"short"`` gives every chain one character (at most
-    62 chains) for those formats; an mmCIF file keeps the long names.
+    With ``"numbered"`` the copies are ``A-2``, ``A-3`` and so on. PDB and
+    Maestro files hold one character for a chain: OEChem's PDB writer gives a
+    longer id a free character of its own choosing and writes hardly any
+    header, and a Maestro file keeps the first character, so ``"short"`` gives
+    every chain one character (at most 62 chains) for those formats; an mmCIF
+    file keeps the long names.
 
     The search has fixed limits. Before it makes an image it counts the
     operations with cell translations it would visit, from the cell, the

@@ -11,6 +11,8 @@ namespace of ``vallis::chem`` in C++:
 io
    Reads and writes molecular file formats, with readers that iterate over
    molecules, writers, pipeline operators and support for new format handlers.
+   Renames and removes chains with their header records, and builds biological
+   assemblies and symmetry mates.
 
 health
    Checks molecules for atom clashes, invalid valence, coincident or duplicated
@@ -46,8 +48,8 @@ desalt
    Removes counterions, salts and crystallization solvents from molecules.
 
 geometry
-   Finds the points near a position with a uniform grid, and superposes one
-   set of points on another.
+   Finds the points near a position with a uniform grid, superposes one set of
+   points on another, and measures the solvent-accessible areas of spheres.
 
 hierarchy
    Groups a molecule's atoms into residues, looks residues up, and finds those
