@@ -2,7 +2,9 @@
 // The exception mapping, memory-pool gate and progress callbacks shared by the
 // interfaces that run comparisons: distance.i, cluster.i and vallis-bio's.
 //
-// Include this file before the interface's %import lines, so its support code
+// Include openeye_typemaps.i first: this file uses its
+// VALLIS_TYPEMAP_ALLOCATION_CATCH. Include this file before the interface's
+// %import lines, so its support code
 // is emitted into the including module (SWIG reads each file once, and a file
 // first read under %import contributes its macros and typemaps but not its
 // code). Then apply VALLIS_DISTANCE_EXCEPTION after the last %import, and
