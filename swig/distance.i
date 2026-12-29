@@ -311,9 +311,12 @@ public:
     std::size_t NumPairs() const override;
 };
 
+enum class MMapOpenMode { CREATE_OR_OPEN, CREATE_EXCLUSIVE, EXISTING_ONLY };
+
 class MMapStorage : public StorageBackend {
 public:
-    MMapStorage(const std::string& path, std::size_t n);
+    MMapStorage(const std::string& path, std::size_t n,
+                MMapOpenMode mode = MMapOpenMode::CREATE_OR_OPEN);
     ~MMapStorage() override;
     void Set(std::size_t i, std::size_t j, double value) override;
     double Get(std::size_t i, std::size_t j) const override;

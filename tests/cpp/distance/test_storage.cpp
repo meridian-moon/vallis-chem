@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -211,6 +212,68 @@ TEST(MMapStorageTest, ADanglingSymlinkIsNotReportedAsCreated) {
     }
     EXPECT_TRUE(std::filesystem::is_symlink(link.Path()));
     EXPECT_EQ(std::filesystem::file_size(target.Path()), 6 * sizeof(double));
+}
+#endif
+
+namespace {
+
+void write_bytes(const std::filesystem::path& path, const std::string& bytes) {
+    std::ofstream out(path, std::ios::binary);
+    out << bytes;
+}
+
+std::string read_bytes(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+} // namespace
+
+// pdist computes a new output under a hidden name it creates this way, and
+// removes that name after a failed run, so the open must never take a file
+// that was already there.
+TEST(MMapStorageTest, ACreateExclusiveOpenMakesANewFile) {
+    const TempFile file("mmap_exclusive_new.bin");
+    const MMapStorage storage(file.String(), 4, MMapOpenMode::CREATE_EXCLUSIVE);
+    EXPECT_TRUE(storage.Created());
+    EXPECT_EQ(std::filesystem::file_size(file.Path()), 6 * sizeof(double));
+}
+
+TEST(MMapStorageTest, ACreateExclusiveOpenRefusesAnExistingFileAndLeavesIt) {
+    const TempFile file("mmap_exclusive_existing.bin");
+    write_bytes(file.Path(), "kept");
+    EXPECT_THROW(MMapStorage(file.String(), 4, MMapOpenMode::CREATE_EXCLUSIVE), StorageError);
+    EXPECT_EQ(read_bytes(file.Path()), "kept");
+}
+
+// pdist opens an existing output this way, so a file that goes between its
+// check and the open is not created at the path behind its back.
+TEST(MMapStorageTest, AnExistingOnlyOpenRefusesAMissingFileAndCreatesNothing) {
+    const TempFile file("mmap_existing_missing.bin");
+    EXPECT_THROW(MMapStorage(file.String(), 4, MMapOpenMode::EXISTING_ONLY), StorageError);
+    EXPECT_FALSE(std::filesystem::exists(file.Path()));
+}
+
+TEST(MMapStorageTest, AnExistingOnlyOpenUsesTheFileInPlace) {
+    const TempFile file("mmap_existing_present.bin");
+    {
+        MMapStorage storage(file.String(), 4);
+        storage.Set(0, 1, 0.5);
+    }
+    const MMapStorage storage(file.String(), 4, MMapOpenMode::EXISTING_ONLY);
+    EXPECT_FALSE(storage.Created());
+    EXPECT_DOUBLE_EQ(storage.Get(0, 1), 0.5);
+}
+
+#ifndef _WIN32
+TEST(MMapStorageTest, NeitherStrictOpenCreatesTheTargetOfADanglingSymlink) {
+    const TempFile target("mmap_strict_symlink_target.bin");
+    const TempFile link("mmap_strict_symlink.bin");
+    std::filesystem::create_symlink(target.Path(), link.Path());
+    EXPECT_THROW(MMapStorage(link.String(), 4, MMapOpenMode::CREATE_EXCLUSIVE), StorageError);
+    EXPECT_THROW(MMapStorage(link.String(), 4, MMapOpenMode::EXISTING_ONLY), StorageError);
+    EXPECT_TRUE(std::filesystem::is_symlink(link.Path()));
+    EXPECT_FALSE(std::filesystem::exists(target.Path()));
 }
 #endif
 

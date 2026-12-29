@@ -1603,16 +1603,144 @@ def _failing_progress(error):
     return progress
 
 
+def _put_once(path, data):
+    """Return a progress callback that puts ``data`` at ``path`` on its first
+    call, replacing whatever the path names, as another process acting
+    mid-run would."""
+    done = []
+
+    def progress(completed, total):
+        if not done:
+            done.append(True)
+            path.unlink(missing_ok=True)
+            path.write_bytes(data)
+    return progress
+
+
+def _then(first, second):
+    def progress(completed, total):
+        first(completed, total)
+        second(completed, total)
+    return progress
+
+
 @pytest.mark.parametrize("error", [RuntimeError("stop"), KeyboardInterrupt()],
                          ids=["raises", "cancelled"])
-def test_pdist_removes_an_output_file_it_created_when_the_run_fails(
+def test_pdist_leaves_no_output_file_when_a_run_that_would_create_it_fails(
         tmp_path, error):
+    """The new file is computed under a hidden name, which the failure
+    removes; nothing is left at the path or beside it."""
     from vallis.chem import distance
     path = tmp_path / "matrix.bin"
     with pytest.raises(type(error)):
         distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
                        chunk_size=1, progress=_failing_progress(error))
-    assert not path.exists()
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.parametrize("error", [RuntimeError("stop"), KeyboardInterrupt()],
+                         ids=["raises", "cancelled"])
+def test_pdist_keeps_a_file_that_replaces_its_new_output_during_a_failed_run(
+        tmp_path, error):
+    """Another process replaces the output path after the storage is open,
+    then the run fails. The failure removes only pdist's own file, by a name
+    no one else uses, so the replacement survives."""
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    with pytest.raises(type(error)):
+        distance.pdist(
+            _titled(_JSON_SMILES), "fingerprint", output=str(path),
+            chunk_size=1,
+            progress=_then(_put_once(path, b"replacement"),
+                           _failing_progress(error)))
+    assert path.read_bytes() == b"replacement"
+    assert os.listdir(tmp_path) == ["matrix.bin"]
+
+
+def test_pdist_refuses_to_publish_over_a_file_that_appears_during_the_run(
+        tmp_path):
+    """The run finishes, but the path now names another file: publishing
+    never replaces it, the computed matrix is discarded, and the error names
+    the path."""
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    with pytest.raises(FileExistsError, match="appeared") as caught:
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
+                       chunk_size=1, progress=_put_once(path, b"newcomer"))
+    assert caught.value.filename == str(path)
+    assert path.read_bytes() == b"newcomer"
+    assert os.listdir(tmp_path) == ["matrix.bin"]
+
+
+def test_pdist_refuses_to_publish_where_the_file_system_cannot_link(
+        tmp_path, monkeypatch):
+    """Without a hard link pdist cannot publish without risking a
+    replacement, and it does not fall back to a rename that could replace a
+    file: it refuses, says how to have the file written in place, and keeps
+    nothing."""
+    import errno
+
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+
+    def no_link(source, destination):
+        raise OSError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", no_link)
+    with pytest.raises(PermissionError, match="create it first") as caught:
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path))
+    assert caught.value.filename == str(path)
+    assert os.listdir(tmp_path) == []
+
+
+def test_pdist_publishes_a_new_output_and_leaves_no_temporary_file(tmp_path):
+    """The returned matrix maps the published file, so it reads the same
+    values before and after the hidden name is gone, and so does the file
+    opened again by its path."""
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    mols = _titled(_JSON_SMILES)
+    expected = distance.pdist(mols, "fingerprint").condensed
+    mapped = distance.pdist(mols, "fingerprint", output=str(path))
+
+    assert os.listdir(tmp_path) == ["matrix.bin"]
+    assert isinstance(mapped.storage, distance.MMapStorage)
+    np.testing.assert_array_equal(mapped.condensed, expected)
+    np.testing.assert_array_equal(np.fromfile(path, dtype=np.float64), expected)
+    reopened = distance.MMapStorage(str(path), len(mols))
+    assert not reopened.created()
+    np.testing.assert_array_equal(
+        [reopened.get(i, j) for i, j in itertools.combinations(range(5), 2)],
+        expected)
+    saved = tmp_path / "saved.npz"
+    mapped.to_file(str(saved))
+    np.testing.assert_array_equal(distance.load(str(saved)).condensed, expected)
+    # The mapping and the file are one: a write through it reaches the path.
+    mapped.storage.set(0, 1, 7.5)
+    assert np.fromfile(path, dtype=np.float64)[0] == 7.5
+
+
+def test_pdist_writes_an_existing_output_file_in_place(tmp_path):
+    """An existing file is the same file afterwards, resized and holding the
+    matrix; no hidden file is made for it."""
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    path.write_bytes(b"\1" * 24)
+    inode = path.stat().st_ino
+    mols = _titled(_JSON_SMILES)
+    mapped = distance.pdist(mols, "fingerprint", output=str(path),
+                            chunk_size=1,
+                            progress=lambda done, total: _assert_alone(path))
+    assert path.stat().st_ino == inode
+    np.testing.assert_array_equal(
+        np.fromfile(path, dtype=np.float64),
+        distance.pdist(mols, "fingerprint").condensed)
+    np.testing.assert_array_equal(np.fromfile(path, dtype=np.float64),
+                                  mapped.condensed)
+
+
+def _assert_alone(path):
+    assert os.listdir(path.parent) == [path.name]
 
 
 def test_pdist_leaves_an_existing_output_file_when_the_run_fails(tmp_path):
@@ -1626,18 +1754,21 @@ def test_pdist_leaves_an_existing_output_file_when_the_run_fails(tmp_path):
                        chunk_size=1,
                        progress=_failing_progress(RuntimeError("stop")))
     assert path.exists()
+    assert os.listdir(tmp_path) == ["matrix.bin"]
     assert "left as it is" in distance.pdist.__doc__
 
 
-def _open_after(monkeypatch, before_open):
+def _open_after(monkeypatch, before_open, only=None):
     """Make pdist's MMapStorage run ``before_open(path)`` just before the
-    real open, as another process acting between a check and the open."""
+    real open, as another process acting between a check and the open.
+    With ``only``, it acts on the open of that path alone."""
     from vallis.chem import distance
     real = distance.MMapStorage
 
-    def storage(path, n):
-        before_open(path)
-        return real(path, n)
+    def storage(path, n, *mode):
+        if only is None or path == only:
+            before_open(path)
+        return real(path, n, *mode)
 
     monkeypatch.setattr(distance, "MMapStorage", storage)
 
@@ -1653,26 +1784,49 @@ def test_pdist_leaves_an_output_file_another_process_created_first(
         distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
                        chunk_size=1,
                        progress=_failing_progress(RuntimeError("stop")))
-    assert path.exists()
+    assert path.read_bytes() == b"\1" * 8
+    assert os.listdir(tmp_path) == ["matrix.bin"]
 
 
-def test_pdist_removes_an_output_file_it_created_after_another_removed_one(
+def test_pdist_refuses_to_publish_over_a_file_another_process_created_first(
         tmp_path, monkeypatch):
-    """A file that goes away before the open is one this call creates."""
+    """The same race with a run that finishes: the file that appeared after
+    the check is not replaced."""
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    _open_after(monkeypatch, lambda p: path.write_bytes(b"\1" * 8))
+    with pytest.raises(FileExistsError, match="appeared"):
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path))
+    assert path.read_bytes() == b"\1" * 8
+    assert os.listdir(tmp_path) == ["matrix.bin"]
+
+
+@pytest.mark.parametrize("finishes", [False, True], ids=["fails", "finishes"])
+def test_pdist_creates_a_new_output_when_an_existing_one_goes_before_the_open(
+        tmp_path, monkeypatch, finishes):
+    """The file was there at the check and is gone at the open. The in-place
+    open creates nothing, so pdist makes the file as a new one: published when
+    the run finishes, and nothing left when it fails."""
     from vallis.chem import distance
     path = tmp_path / "matrix.bin"
     path.write_bytes(b"\0" * 80)
-    _open_after(monkeypatch, lambda p: os.remove(p))
+    _open_after(monkeypatch, os.remove, only=str(path))
+    mols = _titled(_JSON_SMILES)
+    if finishes:
+        mapped = distance.pdist(mols, "fingerprint", output=str(path))
+        np.testing.assert_array_equal(
+            np.fromfile(path, dtype=np.float64), mapped.condensed)
+        assert os.listdir(tmp_path) == ["matrix.bin"]
+        return
     with pytest.raises(RuntimeError, match="stop"):
-        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
-                       chunk_size=1,
+        distance.pdist(mols, "fingerprint", output=str(path), chunk_size=1,
                        progress=_failing_progress(RuntimeError("stop")))
-    assert not path.exists()
+    assert os.listdir(tmp_path) == []
 
 
 def test_pdist_leaves_a_dangling_symlink_output_when_the_run_fails(tmp_path):
-    """The link was there before the call, so it stays; the open made its
-    target, which pdist cannot tell from a file another process made."""
+    """The link was there before the call, so it stays, and the file it
+    names is created only when the run finishes."""
     from vallis.chem import distance
     target = tmp_path / "target.bin"
     path = tmp_path / "matrix.bin"
@@ -1682,7 +1836,23 @@ def test_pdist_leaves_a_dangling_symlink_output_when_the_run_fails(tmp_path):
                        chunk_size=1,
                        progress=_failing_progress(RuntimeError("stop")))
     assert path.is_symlink()
-    assert target.stat().st_size == 10 * 8
+    assert not target.exists()
+    assert os.listdir(tmp_path) == ["matrix.bin"]
+
+
+def test_pdist_writes_through_a_dangling_symlink_output(tmp_path):
+    """As the open did before: the link stays a link and the file it names
+    holds the matrix."""
+    from vallis.chem import distance
+    target = tmp_path / "target.bin"
+    path = tmp_path / "matrix.bin"
+    path.symlink_to(target)
+    mols = _titled(_JSON_SMILES)
+    mapped = distance.pdist(mols, "fingerprint", output=str(path))
+    assert path.is_symlink()
+    assert sorted(os.listdir(tmp_path)) == ["matrix.bin", "target.bin"]
+    np.testing.assert_array_equal(np.fromfile(target, dtype=np.float64),
+                                  mapped.condensed)
 
 
 def test_pdist_keeps_an_output_file_after_a_finished_run(tmp_path):

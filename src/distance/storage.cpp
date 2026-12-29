@@ -309,11 +309,10 @@ DWORD write_zeros(HANDLE file, std::size_t begin, std::size_t end) {
 
 } // namespace
 
-MMapStorage::MMapStorage(const std::string& path, std::size_t n)
+MMapStorage::MMapStorage(const std::string& path, std::size_t n, MMapOpenMode mode)
     : n_(n),
       num_pairs_(detail::checked_pair_count(n, "MMapStorage")),
       file_size_(num_pairs_ * sizeof(double)),
-      path_(path),
       file_handle_(INVALID_HANDLE_VALUE) {
     // Ahead of CreateFileA, so a size this platform cannot represent leaves no
     // file behind.
@@ -321,8 +320,17 @@ MMapStorage::MMapStorage(const std::string& path, std::size_t n)
 
     // CREATE_ALWAYS would truncate; OPEN_ALWAYS keeps existing contents,
     // matching the POSIX O_RDWR|O_CREAT behavior used on other platforms.
-    HANDLE fh = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD disposition = OPEN_ALWAYS;
+    if (mode == MMapOpenMode::CREATE_EXCLUSIVE) {
+        disposition = CREATE_NEW;
+    } else if (mode == MMapOpenMode::EXISTING_ONLY) {
+        disposition = OPEN_EXISTING;
+    }
+    // FILE_SHARE_DELETE lets the file be renamed, linked and unlinked while it
+    // is mapped, as POSIX allows: pdist publishes a new output that way.
+    HANDLE fh =
+        CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                    nullptr, disposition, FILE_ATTRIBUTE_NORMAL, nullptr);
     // OPEN_ALWAYS sets the last error on success too, to say whether the file
     // was there.
     const DWORD open_error = GetLastError();
@@ -331,7 +339,9 @@ MMapStorage::MMapStorage(const std::string& path, std::size_t n)
                            win32_error_message(open_error));
     }
     file_handle_ = fh;
-    const bool created = open_error != ERROR_ALREADY_EXISTS;
+    const bool created =
+        mode == MMapOpenMode::CREATE_EXCLUSIVE ||
+        (mode == MMapOpenMode::CREATE_OR_OPEN && open_error != ERROR_ALREADY_EXISTS);
     created_ = created;
 
     std::size_t existing_size = 0;
@@ -456,21 +466,26 @@ int write_zeros(int fd, std::size_t begin, std::size_t end) {
 
 } // namespace detail
 
-MMapStorage::MMapStorage(const std::string& path, std::size_t n)
+MMapStorage::MMapStorage(const std::string& path, std::size_t n, MMapOpenMode mode)
     : n_(n),
       num_pairs_(detail::checked_pair_count(n, "MMapStorage")),
-      file_size_(num_pairs_ * sizeof(double)),
-      path_(path) {
+      file_size_(num_pairs_ * sizeof(double)) {
     // Ahead of open(O_CREAT), so a size this platform cannot represent leaves
     // no file behind.
     check_file_size_fits_offset(file_size_, n);
 
     // O_EXCL first, because only that tells a file this call created, which a
-    // failure below removes, from one that was there.
-    fd_ = open(path.c_str(), O_RDWR | O_CREAT | O_EXCL, 0644);
-    const bool created = fd_ != -1;
-    if (!created && errno == EEXIST) {
-        fd_ = open(path.c_str(), O_RDWR | O_CREAT, 0644);
+    // failure below removes, from one that was there. EXISTING_ONLY leaves out
+    // O_CREAT, so it cannot create a file, nor the target of a dangling link.
+    bool created = false;
+    if (mode == MMapOpenMode::EXISTING_ONLY) {
+        fd_ = open(path.c_str(), O_RDWR);
+    } else {
+        fd_ = open(path.c_str(), O_RDWR | O_CREAT | O_EXCL, 0644);
+        created = fd_ != -1;
+        if (!created && errno == EEXIST && mode == MMapOpenMode::CREATE_OR_OPEN) {
+            fd_ = open(path.c_str(), O_RDWR | O_CREAT, 0644);
+        }
     }
     if (fd_ == -1) {
         const int error = errno;

@@ -148,6 +148,24 @@ private:
 };
 
 /**
+ * @brief How MMapStorage opens its file.
+ *
+ * The names avoid CREATE_NEW and OPEN_EXISTING, which <windows.h> defines as
+ * macros.
+ */
+enum class MMapOpenMode {
+    /// Open the file, creating it when the path names nothing. The default.
+    CREATE_OR_OPEN,
+    /// Create the file; refuse a path that names anything, a dangling symbolic
+    /// link included. A caller that removes the file after a failed run can
+    /// then be sure it is the one this made.
+    CREATE_EXCLUSIVE,
+    /// Open an existing file, following a symbolic link; refuse a path that
+    /// names no file, and create nothing.
+    EXISTING_ONLY
+};
+
+/**
  * @brief Memory-mapped storage backend using condensed distance matrix indexing.
  *
  * MMapStorage uses the same condensed indexing as DenseStorage but backs the
@@ -190,14 +208,17 @@ public:
      *
      * :param path: File path for the memory-mapped file.
      * :param n: Number of items.
+     * :param mode: Whether the file may, must or must not exist already.
      * :raises std::overflow_error: If n names more pairs than size_t can hold,
      *     more pair bytes than size_t can address, or more bytes than this
      *     platform's file size limit. The message names n and which limit it
      *     crossed, and the refusal happens before the file is created.
      * :raises StorageError: If opening, sizing, mapping or filling the file
-     *     fails. The message names the path and the operating system's error.
+     *     fails, or the path names something that mode refuses. The message
+     *     names the path and the operating system's error.
      */
-    MMapStorage(const std::string& path, std::size_t n);
+    MMapStorage(const std::string& path, std::size_t n,
+                MMapOpenMode mode = MMapOpenMode::CREATE_OR_OPEN);
     ~MMapStorage() override;
 
     MMapStorage(const MMapStorage&) = delete;
@@ -213,10 +234,13 @@ public:
     /**
      * @brief Return whether the constructor created the file.
      *
-     * The answer comes from the open itself (O_EXCL on POSIX, OPEN_ALWAYS on
-     * Windows), so a file another process creates just before it, or a
-     * symbolic link at the path, is reported as existing. A caller that
-     * removes the file after a failed run removes only one this reports.
+     * The answer comes from the open itself (O_EXCL on POSIX, OPEN_ALWAYS or
+     * CREATE_NEW on Windows), so a file another process creates just before
+     * it, or a symbolic link at the path, is reported as existing. It is
+     * always true for MMapOpenMode::CREATE_EXCLUSIVE and always false for
+     * MMapOpenMode::EXISTING_ONLY. It says nothing about what the path names
+     * later: another process can replace the file, so a removal by path is
+     * safe only for a name no one else uses.
      *
      * :returns: True if the path named nothing when the file was opened.
      */
@@ -236,8 +260,9 @@ private:
     std::size_t n_;         ///< Number of items
     std::size_t num_pairs_; ///< Number of pairs
     std::size_t file_size_; ///< Size of the mapped file in bytes
-    std::string path_;      ///< File path
-    bool created_ = false;  ///< Whether the constructor created the file
+    // No path is kept: pdist publishes a new output under another name while
+    // the mapping stays open, so a stored path would name the wrong file.
+    bool created_ = false; ///< Whether the constructor created the file
 #ifdef _WIN32
     // HANDLE is void* in <windows.h>; use void* here so public consumers of
     // this header don't need to pull in <windows.h>.
