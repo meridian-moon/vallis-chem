@@ -160,8 +160,9 @@ enum class MMapOpenMode {
     /// (O_CREAT | O_EXCL) that includes a dangling symbolic link, whose target
     /// is not created. On Windows (CREATE_NEW) an existing file is refused,
     /// but a dangling symbolic link or other reparse point may be followed
-    /// and its target created. A caller that removes the file after a failed
-    /// run can then be sure it is the one this made.
+    /// and its target created. The file is one this call made when it was
+    /// created; a caller that removes it after a failed run does so by name,
+    /// and takes whatever file holds the name then.
     CREATE_EXCLUSIVE,
     /// Open an existing file, following a symbolic link; refuse a path that
     /// names no file, and create nothing.
@@ -203,11 +204,13 @@ public:
      * or copies blocks on write.
      *
      * When the constructor fails, it removes the file if it created it, and the
-     * message says so when the file cannot be removed. A file that existed
-     * before stays. One that was being extended gets its former
-     * size back, and its values are intact unless the failure came in the last
-     * step, which overwrites them with zeros; the message says so when the
-     * former size cannot be given back. One that was cut stays cut.
+     * message says so when the file cannot be removed. The removal is by name:
+     * a process that deletes the new file and creates its own under the same
+     * name before then loses that file. A file that existed before stays. One
+     * that was being extended gets its former size back, and its values are
+     * intact unless the failure came in the last step, which overwrites them
+     * with zeros; the message says so when the former size cannot be given
+     * back. One that was cut stays cut.
      *
      * :param path: File path for the memory-mapped file.
      * :param n: Number of items.

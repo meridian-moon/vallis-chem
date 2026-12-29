@@ -337,10 +337,13 @@ def _mapped_pdist(comparison_obj, path, n, options):
                               _distance.MMapOpenMode_CREATE_EXCLUSIVE)
     except StorageError as error:
         raise StorageError(str(error).replace(temporary, path)) from None
-    # The hidden name is this call's alone, so removing it by name cannot take
-    # another process's file, which a removal of ``path`` could once the path
-    # is replaced. BaseException, so a KeyboardInterrupt from a progress
-    # callback is cleaned up too; the mapping is released first.
+    # Only the hidden name is removed, never ``path``, so a file at ``path``
+    # is safe even when it appeared during the run. Removal is by name, here
+    # and in the constructor: a process that deletes the hidden file and
+    # creates its own under that name first loses it, an accepted limit that
+    # macOS offers no portable way to close. BaseException, so a
+    # KeyboardInterrupt from a progress callback is cleaned up too; the
+    # mapping is released first.
     try:
         # Before any pair is scored, so a volume that cannot publish the file
         # costs no computation.
@@ -402,7 +405,9 @@ def _check_hard_links(temporary, directory, path):
     Refuse a destination whose file system cannot publish ``temporary``.
 
     The probe links ``temporary`` to a second hidden name and removes it.
-    Both names are this call's, so the check touches no other file.
+    The check touches no file at the output path. It removes the probe by
+    name, so a process that deletes the probe and creates its own file under
+    that name in the meantime loses it.
 
     :param temporary: The new, still empty, hidden file.
     :param directory: The directory that holds it and the destination.
