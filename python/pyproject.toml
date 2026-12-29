@@ -42,6 +42,7 @@ packages = [
     "vallis.chem.hierarchy",
     "vallis.chem.distance",
     "vallis.chem.cluster",
+    "vallis.chem.cluster.cli",
 ]
 
 [tool.setuptools.package-data]

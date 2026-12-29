@@ -3,9 +3,11 @@
 import math
 
 import numpy as np
-import oecluster
 import pytest
 from openeye import oechem
+
+from vallis.chem import _cluster, cluster, distance
+from vallis.chem.cluster import _algorithms
 
 FP_SMILES = ["CCO", "CCCO", "CCCCO", "c1ccccc1", "Cc1ccccc1", "CCc1ccccc1",
              "CC(=O)O", "CC(=O)OC", "CCN", "CCCN", "C1CCCCC1", "c1ccncc1"]
@@ -34,31 +36,42 @@ def _mols(smiles_list):
     return mols
 
 
+def _empty_matrix(*, similarity=False):
+    """A zero-item matrix, built on its storage because pdist refuses no items.
+
+    The similarity form carries the facts pdist(similarity=True) stamps.
+    """
+    facts = ({"is_distance": False, "zero_self": False, "triangle": False,
+              "data_integrity": "complete"} if similarity else None)
+    return distance.Matrix(distance.DenseStorage(0), "fingerprint", facts=facts)
+
+
 def _square(points):
     return [[abs(a - b) for b in points] for a in points]
 
 
 def _dense_distance_matrix(square):
-    storage = oecluster.DenseStorage(len(square))
+    storage = distance.DenseStorage(len(square))
     for i in range(len(square)):
         for j in range(i + 1, len(square)):
-            storage.Set(i, j, float(square[i][j]))
-    return oecluster.SymmetricDistanceMatrix(
+            storage.set(i, j, float(square[i][j]))
+    return distance.Matrix(
         storage, "test", [f"item_{i}" for i in range(len(square))], {})
 
 
-def _sparse_distance_matrix(square, cutoff):
-    storage = oecluster.SparseStorage(len(square), cutoff)
+def _sparse_distance_matrix(square, cutoff, facts=None):
+    storage = distance.SparseStorage(len(square), cutoff)
     for i in range(len(square)):
         for j in range(i + 1, len(square)):
-            storage.Set(i, j, float(square[i][j]))
-    storage.Finalize()
-    return oecluster.SymmetricDistanceMatrix(
-        storage, "test", [f"item_{i}" for i in range(len(square))], {})
+            storage.set(i, j, float(square[i][j]))
+    storage.finalize()
+    return distance.Matrix(
+        storage, "test", [f"item_{i}" for i in range(len(square))], {},
+        facts)
 
 
 def test_a_hand_worked_example():
-    result = oecluster.leiden(_dense_distance_matrix(_square(_POINTS)), k=3)
+    result = cluster.leiden(_dense_distance_matrix(_square(_POINTS)), k=3)
     assert result.labels.tolist() == _BLOCKS
     assert result.clusters == ((0, 1, 2, 3), (4, 5, 6, 7))
     assert result.quality == 0.5
@@ -71,7 +84,7 @@ def test_a_hand_worked_example():
 
 
 def test_cpm_reports_its_own_quality():
-    result = oecluster.leiden(_dense_distance_matrix(_square(_POINTS)), k=3,
+    result = cluster.leiden(_dense_distance_matrix(_square(_POINTS)), k=3,
                               objective="cpm", resolution=0.5)
     assert result.labels.tolist() == _BLOCKS
     assert result.quality == 6.0
@@ -80,7 +93,7 @@ def test_cpm_reports_its_own_quality():
 
 
 def test_zero_iterations_return_singletons():
-    result = oecluster.leiden(_dense_distance_matrix(_square(_POINTS)), k=3,
+    result = cluster.leiden(_dense_distance_matrix(_square(_POINTS)), k=3,
                               n_iterations=0)
     assert result.labels.tolist() == list(range(8))
     assert result.iterations == 0
@@ -89,10 +102,10 @@ def test_zero_iterations_return_singletons():
 
 def test_every_input_path_agrees():
     square = _square(_POINTS)
-    dense = oecluster.leiden(_dense_distance_matrix(square), k=3)
-    sparse = oecluster.leiden(_sparse_distance_matrix(square, 100.0), k=3)
-    graph = oecluster.leiden(
-        oecluster.knn_graph(_dense_distance_matrix(square), 3))
+    dense = cluster.leiden(_dense_distance_matrix(square), k=3)
+    sparse = cluster.leiden(_sparse_distance_matrix(square, 100.0), k=3)
+    graph = cluster.leiden(
+        cluster.knn_graph(_dense_distance_matrix(square), 3))
     for result in (dense, sparse, graph):
         assert result.labels.tolist() == _BLOCKS
         assert result.quality == 0.5
@@ -100,11 +113,11 @@ def test_every_input_path_agrees():
 
 def test_the_three_call_styles_and_the_graph_agree():
     mols = _mols(FP_SMILES)
-    by_matrix = oecluster.leiden(oecluster.pdist(mols, "fingerprint"), k=3)
-    by_name = oecluster.leiden(mols, k=3, comparison="fingerprint")
-    prebuilt = oecluster.leiden(oecluster.FingerprintComparison(mols), k=3)
-    graph = oecluster.leiden(
-        oecluster.knn_graph(mols, 3, comparison="fingerprint"))
+    by_matrix = cluster.leiden(distance.pdist(mols, "fingerprint"), k=3)
+    by_name = cluster.leiden(mols, k=3, comparison="fingerprint")
+    prebuilt = cluster.leiden(distance.FingerprintComparison(mols), k=3)
+    graph = cluster.leiden(
+        cluster.knn_graph(mols, 3, comparison="fingerprint"))
     for other in (by_name, prebuilt, graph):
         assert other.clusters == by_matrix.clusters
         assert other.labels.tolist() == by_matrix.labels.tolist()
@@ -116,9 +129,9 @@ def test_the_same_seed_gives_the_same_result_and_threads_do_not_matter():
     rng = np.random.default_rng(7)
     points = rng.normal(size=40).tolist()
     matrix = _dense_distance_matrix(_square(points))
-    first = oecluster.leiden(matrix, k=6, seed=11, num_threads=1)
-    for other in (oecluster.leiden(matrix, k=6, seed=11, num_threads=1),
-                  oecluster.leiden(matrix, k=6, seed=11, num_threads=4,
+    first = cluster.leiden(matrix, k=6, seed=11, num_threads=1)
+    for other in (cluster.leiden(matrix, k=6, seed=11, num_threads=1),
+                  cluster.leiden(matrix, k=6, seed=11, num_threads=4,
                                    chunk_size=7)):
         assert other.labels.tolist() == first.labels.tolist()
         assert other.quality == first.quality
@@ -126,20 +139,20 @@ def test_the_same_seed_gives_the_same_result_and_threads_do_not_matter():
 
 
 def test_a_graph_ignores_valid_threading_options():
-    graph = oecluster.knn_graph(_dense_distance_matrix(_square(_POINTS)), 3)
-    expected = oecluster.leiden(graph)
-    other = oecluster.leiden(graph, k=3, num_threads=3, chunk_size=1)
+    graph = cluster.knn_graph(_dense_distance_matrix(_square(_POINTS)), 3)
+    expected = cluster.leiden(graph)
+    other = cluster.leiden(graph, k=3, num_threads=3, chunk_size=1)
     assert other.clusters == expected.clusters
     assert other.k == 3
 
 
 def test_positions_refer_to_the_callers_items_after_normalization_drops_one():
     mols = _mols(["O", *DESCRIPTOR_SMILES])
-    by_matrix = oecluster.leiden(oecluster.pdist(mols, "descriptor"), k=2)
+    by_matrix = cluster.leiden(distance.pdist(mols, "descriptor"), k=2)
     for by_name in (
-            oecluster.leiden(mols, k=2, comparison="descriptor"),
-            oecluster.leiden(
-                oecluster.knn_graph(mols, 2, comparison="descriptor"))):
+            cluster.leiden(mols, k=2, comparison="descriptor"),
+            cluster.leiden(
+                cluster.knn_graph(mols, 2, comparison="descriptor"))):
         assert by_name.excluded == [[0, "missing-descriptor"]]
         assert by_name.num_samples == 9
         assert by_name.labels[0] == -1
@@ -149,9 +162,9 @@ def test_positions_refer_to_the_callers_items_after_normalization_drops_one():
 
 
 def test_empty_input_gives_an_empty_result():
-    for items in (oecluster.pdist([], "fingerprint"),
-                  oecluster.FingerprintComparison([])):
-        result = oecluster.leiden(items, k=3, objective="cpm",
+    for items in (_empty_matrix(),
+                  distance.FingerprintComparison([])):
+        result = cluster.leiden(items, k=3, objective="cpm",
                                   resolution=0.25)
         assert result.num_samples == 0
         assert result.clusters == ()
@@ -160,8 +173,8 @@ def test_empty_input_gives_an_empty_result():
         assert result.objective == "cpm"
         assert result.resolution == 0.25
         assert result.k == 3
-        graph = oecluster.knn_graph(items, 3)
-        from_graph = oecluster.leiden(graph)
+        graph = cluster.knn_graph(items, 3)
+        from_graph = cluster.leiden(graph)
         assert from_graph.clusters == ()
         assert from_graph.k == 3
 
@@ -217,7 +230,7 @@ def test_empty_input_gives_an_empty_result():
 def test_invalid_options_are_value_errors(kwargs, match):
     matrix = _dense_distance_matrix(_square(_POINTS))
     with pytest.raises(ValueError, match=match):
-        oecluster.leiden(matrix, **kwargs)
+        cluster.leiden(matrix, **kwargs)
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -228,7 +241,7 @@ def test_invalid_options_are_value_errors(kwargs, match):
     {"prune": 0.0},
 ])
 def test_boundary_values_are_accepted(kwargs):
-    result = oecluster.leiden(_dense_distance_matrix(_square(_POINTS)), k=3,
+    result = cluster.leiden(_dense_distance_matrix(_square(_POINTS)), k=3,
                               **kwargs)
     assert result.labels.tolist() == _BLOCKS
     assert result.iterations == 2
@@ -238,90 +251,90 @@ def test_the_largest_iteration_count_is_accepted_and_converts():
     # Running 2**63 - 1 passes never finishes, so the validator and the
     # native conversion are checked separately.
     largest = 2**63 - 1
-    assert oecluster._leiden_int(largest, "n_iterations", -1, largest) == largest
-    options = oecluster.oecluster.LeidenOptions()
+    assert _algorithms._leiden_int(largest, "n_iterations", -1, largest) == largest
+    options = _cluster.LeidenOptions()
     options.n_iterations = largest
     assert options.n_iterations == largest
 
 
 def test_graph_specific_refusals():
-    graph = oecluster.knn_graph(_dense_distance_matrix(_square(_POINTS)), 3)
+    graph = cluster.knn_graph(_dense_distance_matrix(_square(_POINTS)), 3)
     with pytest.raises(ValueError, match="k=2 does not match the graph's k=3"):
-        oecluster.leiden(graph, k=2)
+        cluster.leiden(graph, k=2)
     with pytest.raises(ValueError, match="chunk_size must be at least 1"):
-        oecluster.leiden(graph, chunk_size=0)
+        cluster.leiden(graph, chunk_size=0)
     with pytest.raises(ValueError, match="seed must be between"):
-        oecluster.leiden(graph, seed=-1)
+        cluster.leiden(graph, seed=-1)
     with pytest.raises(TypeError, match="already fixes the neighbors"):
-        oecluster.leiden(graph, comparison="fingerprint")
+        cluster.leiden(graph, comparison="fingerprint")
     with pytest.raises(TypeError, match="already fixes the neighbors"):
-        oecluster.leiden(graph, radius=2)
+        cluster.leiden(graph, radius=2)
 
 
 def test_raw_input_requires_k():
     with pytest.raises(TypeError, match="requires k= unless items is a KNNGraph"):
-        oecluster.leiden(_dense_distance_matrix(_square(_POINTS)))
+        cluster.leiden(_dense_distance_matrix(_square(_POINTS)))
 
 
 def test_options_are_keyword_only():
     with pytest.raises(TypeError):
-        oecluster.leiden(_dense_distance_matrix(_square(_POINTS)), 3)
+        cluster.leiden(_dense_distance_matrix(_square(_POINTS)), 3)
 
 
 def test_more_than_int_max_items_are_refused():
-    oecluster._leiden_check_size(2147483647)
+    _algorithms._leiden_check_size(2147483647)
     with pytest.raises(ValueError,
                        match="supports at most 2147483647 items, got "
                              "2147483648"):
-        oecluster._leiden_check_size(2147483648)
+        _algorithms._leiden_check_size(2147483648)
 
 
 def test_a_single_item_is_refused():
     with pytest.raises(ValueError, match="a single item has no neighbors"):
-        oecluster.leiden(_dense_distance_matrix([[0.0]]), k=1)
+        cluster.leiden(_dense_distance_matrix([[0.0]]), k=1)
 
 
 def test_an_empty_sequence_is_refused():
     with pytest.raises(ValueError, match="requires at least one item"):
-        oecluster.leiden([], k=1, comparison="fingerprint")
+        cluster.leiden([], k=1, comparison="fingerprint")
 
 
 def test_a_sparse_short_item_is_a_runtime_error():
     matrix = _sparse_distance_matrix(_square(_POINTS), 1.0)
-    with pytest.raises(RuntimeError, match="raise the cutoff or lower k"):
-        oecluster.leiden(matrix, k=3)
+    with pytest.raises(ValueError, match="raise the cutoff or lower k"):
+        cluster.leiden(matrix, k=3)
 
 
 def test_matrices_the_gate_refuses_are_value_errors():
-    similarity = oecluster.pdist(_mols(FP_SMILES), "fingerprint",
+    similarity = distance.pdist(_mols(FP_SMILES), "fingerprint",
                                  similarity=True)
     with pytest.raises(ValueError, match="holds a similarity"):
-        oecluster.leiden(similarity, k=2)
-    stamped = _sparse_distance_matrix(_square(_POINTS), 100.0)
-    stamped._facts['is_distance'] = False
+        cluster.leiden(similarity, k=2)
+    stamped = _sparse_distance_matrix(_square(_POINTS), 100.0,
+                                      facts={"is_distance": False})
     with pytest.raises(ValueError, match="holds a similarity"):
-        oecluster.leiden(stamped, k=2)
+        cluster.leiden(stamped, k=2)
     square = _square(_POINTS)
     square[1][3] = square[3][1] = math.nan
     with pytest.raises(ValueError, match="non-finite"):
-        oecluster.leiden(_dense_distance_matrix(square), k=2)
+        cluster.leiden(_dense_distance_matrix(square), k=2)
     with pytest.raises(ValueError, match="non-finite"):
-        oecluster.leiden(_sparse_distance_matrix(square, 100.0), k=2)
+        cluster.leiden(_sparse_distance_matrix(square, 100.0), k=2)
 
 
 def test_a_similarity_comparison_is_refused():
-    prebuilt = oecluster.FingerprintComparison(_mols(FP_SMILES),
+    prebuilt = distance.FingerprintComparison(_mols(FP_SMILES),
                                                similarity=True)
     with pytest.raises(ValueError, match="requires distances"):
-        oecluster.leiden(prebuilt, k=2)
+        cluster.leiden(prebuilt, k=2)
 
 
 @pytest.mark.parametrize("call", [
-    lambda mols: oecluster.leiden(
-        oecluster.pdist(mols, "fingerprint"), k=2, comparison="fingerprint"),
-    lambda mols: oecluster.leiden(mols, k=2),
-    lambda mols: oecluster.leiden(
-        oecluster.cdist(mols[:2], mols[2:4], "fingerprint"), k=1),
+    lambda mols: cluster.leiden(
+        distance.pdist(mols, "fingerprint"), k=2, comparison="fingerprint"),
+    lambda mols: cluster.leiden(mols, k=2),
+    lambda mols: cluster.leiden(
+        distance.cdist(mols[:2], mols[2:4], "fingerprint"), k=1),
 ])
 def test_arguments_that_fit_no_path_are_type_errors(call):
     with pytest.raises(TypeError):
@@ -329,27 +342,27 @@ def test_arguments_that_fit_no_path_are_type_errors(call):
 
 
 def test_an_empty_similarity_matrix_returns_an_empty_result():
-    matrix = oecluster.pdist([], "fingerprint", similarity=True)
-    result = oecluster.leiden(matrix, k=7)
+    matrix = _empty_matrix(similarity=True)
+    result = cluster.leiden(matrix, k=7)
     assert result.num_samples == 0
     assert result.clusters == ()
     assert result.k == 7
 
 
 def test_an_empty_similarity_comparison_returns_an_empty_result():
-    comparison = oecluster.FingerprintComparison([], similarity=True)
-    result = oecluster.leiden(comparison, k=7)
+    comparison = distance.FingerprintComparison([], similarity=True)
+    result = cluster.leiden(comparison, k=7)
     assert result.num_samples == 0
     assert result.clusters == ()
     assert result.k == 7
 
 
 def test_the_result_type_defaults_and_stores_every_field():
-    default = oecluster.LeidenResult([], [])
+    default = cluster.LeidenResult([], [])
     assert (default.quality, default.iterations, default.objective,
             default.resolution, default.k, default.excluded) == (
         0.0, 0, "modularity", 0.0, 0, [])
-    result = oecluster.LeidenResult(
+    result = cluster.LeidenResult(
         [0, -1], [[0]], quality=0.25, iterations=3, objective="cpm",
         resolution=0.5, k=4, excluded=[[1, "missing-descriptor"]])
     assert (result.quality, result.iterations, result.objective,
@@ -359,6 +372,6 @@ def test_the_result_type_defaults_and_stores_every_field():
 
 
 def test_the_leiden_surface_is_exported():
-    assert "leiden" in oecluster.__all__
-    assert "LeidenResult" in oecluster.__all__
-    assert issubclass(oecluster.LeidenResult, oecluster.ClusteringResult)
+    assert "leiden" in cluster.__all__
+    assert "LeidenResult" in cluster.__all__
+    assert issubclass(cluster.LeidenResult, cluster.Result)

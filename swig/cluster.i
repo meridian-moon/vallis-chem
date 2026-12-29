@@ -25,6 +25,11 @@
 #include "vallis/chem/io.h"
 
 #include "vallis/chem/cluster/butina.h"
+#include "vallis/chem/cluster/dbscan.h"
+#include "vallis/chem/cluster/jarvis_patrick.h"
+#include "vallis/chem/cluster/knn_graph.h"
+#include "vallis/chem/cluster/leiden.h"
+#include "vallis/chem/cluster/sphere_exclusion.h"
 #include "vallis/chem/cluster/types.h"
 
 #include <climits>
@@ -73,9 +78,14 @@
 VALLIS_DISTANCE_EXCEPTION
 
 // Every function that runs a comparison goes through the memory-pool gate. The
-// storage overload of butina runs no OpenEye code, but shares the gate so
+// storage and graph overloads run no OpenEye code, but share the gate so
 // every long call in this module answers to one rule.
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::butina)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::dbscan)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::sphere_exclusion)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::knn_graph)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::jarvis_patrick)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::leiden)
 
 // ============================================================================
 // Conversions
@@ -156,6 +166,7 @@ PyObject* vallis_cluster_members_out(const vallis::chem::cluster::Clusters& clus
 
 VALLIS_VALUE_VECTOR(int, "int", vallis_cluster_label_from(item, value), PyLong_FromLong(value))
 VALLIS_VALUE_VECTOR(std::size_t, "int", vallis_cluster_index_from(item, value), PyLong_FromSize_t(value))
+VALLIS_VALUE_VECTOR(double, "float", vallis_double_from(item, value), PyFloat_FromDouble(value))
 
 // Clusters come in from any iterable of iterables of non-negative ints.
 %typemap(in) std::vector< std::vector< std::size_t > > {
@@ -196,32 +207,471 @@ VALLIS_VALUE_VECTOR(std::size_t, "int", vallis_cluster_index_from(item, value), 
 // ============================================================================
 // Results
 // ============================================================================
-// The accessors are wrapped under private names and presented as the
-// properties of oecluster's result classes in the %pythoncode below.
+// The Python members of a result are the values Python holds in the proxy's
+// __dict__, read from the C++ accessors (wrapped under private names) on the
+// first access and then kept, so `labels` is one writable numpy array that
+// every reader sees, edits included. A result built by hand in Python keeps
+// only its Python values and a default-constructed C++ object: oecluster
+// accepted any int as a member (2**70 included), which no C++ field holds, so
+// the C++ fields of such a result are never read.
+%pythoncode %{
+import numpy as _numpy
+
+
+def _cached(owner, key, build):
+    """Return ``owner.__dict__[key]``, storing ``build()`` there on the first read."""
+    try:
+        return owner.__dict__[key]
+    except KeyError:
+        pass
+    value = build()
+    owner.__dict__[key] = value
+    return value
+
+
+def _rebuilt(cls, args, keywords):
+    """Call ``cls(*args, **keywords)``; the reconstructor of a pickled result."""
+    return cls(*args, **keywords)
+%}
+
 %rename(_labels) vallis::chem::cluster::Result::Labels;
 %rename(_members) vallis::chem::cluster::Result::Members;
 %rename(_num_clusters) vallis::chem::cluster::Result::NumClusters;
 %rename(_num_samples) vallis::chem::cluster::Result::NumSamples;
 %rename(_method) vallis::chem::cluster::Result::Method;
 %rename(_method) vallis::chem::cluster::ButinaResult::Method;
+%rename(_method) vallis::chem::cluster::DBSCANResult::Method;
+%rename(_method) vallis::chem::cluster::SphereExclusionResult::Method;
+%rename(_method) vallis::chem::cluster::JarvisPatrickResult::Method;
+%rename(_method) vallis::chem::cluster::LeidenResult::Method;
+%rename(_core_sample_indices) vallis::chem::cluster::DBSCANResult::CoreSampleIndices;
+%rename(_centers) vallis::chem::cluster::SphereExclusionResult::Centers;
+%rename(_k) vallis::chem::cluster::JarvisPatrickResult::K;
+%rename(_kmin) vallis::chem::cluster::JarvisPatrickResult::KMin;
+%rename(_quality) vallis::chem::cluster::LeidenResult::Quality;
+%rename(_iterations) vallis::chem::cluster::LeidenResult::Iterations;
+%rename(_objective) vallis::chem::cluster::LeidenResult::Objective;
+%rename(_resolution) vallis::chem::cluster::LeidenResult::Resolution;
+%rename(_k) vallis::chem::cluster::LeidenResult::K;
+%rename(_num_items) vallis::chem::cluster::KNNGraph::NumItems;
+%rename(_k) vallis::chem::cluster::KNNGraph::K;
+%rename(_indices) vallis::chem::cluster::KNNGraph::Indices;
+%rename(_distances) vallis::chem::cluster::KNNGraph::Distances;
+// knn_graph() builds every graph Python sees; the %pythoncode constructor
+// below refuses a direct call with oecluster's message.
+%ignore vallis::chem::cluster::KNNGraph::KNNGraph;
 // Not a member of Result, and Python reads clusters from the result instead.
 %ignore vallis::chem::cluster::labels_to_clusters;
+
 %include "vallis/chem/cluster/types.h"
+%include "vallis/chem/cluster/butina.h"
+%include "vallis/chem/cluster/dbscan.h"
+%include "vallis/chem/cluster/sphere_exclusion.h"
+%include "vallis/chem/cluster/knn_graph.h"
+%include "vallis/chem/cluster/jarvis_patrick.h"
+%include "vallis/chem/cluster/leiden.h"
 
 %extend vallis::chem::cluster::Result {
 %pythoncode %{
-labels = property(lambda self: self._labels(), doc="Per-item integer labels; -1 is noise.")
-clusters = property(lambda self: self._members(),
-                    doc="Tuple of clusters, each a tuple of member indices.")
-method = property(lambda self: self._method(),
-                  doc="Clustering method that produced this result; '' if unknown.")
-num_clusters = property(lambda self: self._num_clusters(), doc="Number of clusters.")
-num_samples = property(lambda self: self._num_samples(),
-                       doc="Number of items (length of ``labels``).")
+def __init__(self, labels, clusters):
+    """Build a clustering result from labels and clusters.
+
+    Every label and member goes through ``operator.index``, so Python ints,
+    bools, numpy integers and objects with ``__index__`` are accepted and
+    stored as integers.
+
+    :param labels: Per-item integer labels. Noise is labeled -1.
+    :param clusters: Iterable of cluster member iterables.
+    :raises TypeError: If a label or member is refused by ``operator.index``
+        (a float, a str, None, a nested list or array, or on NumPy 2.3 and
+        later a ``numpy.bool_``), or if ``labels``, ``clusters`` or one
+        cluster is a mapping, a str, bytes or bytearray, or is not iterable.
+    :raises ValueError: If a label does not fit a numpy ``intp``.
+    """
+    from vallis.chem.cluster import _input
+
+    labels, clusters = _input.result_labels_and_clusters(labels, clusters)
+    _cluster_ext.Result_swiginit(self, _cluster_ext.new_Result())
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters)
+
+@property
+def labels(self):
+    """Per-item integer labels as a writable numpy ``intp`` array; -1 is noise.
+
+    The same array on each read, so a label changed in place is what every
+    reader of this result sees, pickling included.
+    """
+    return _cached(self, "_labels_array",
+                   lambda: _numpy.array(self._labels(), dtype=_numpy.intp))
+
+@property
+def clusters(self):
+    """Tuple of clusters, each a tuple of member indices."""
+    return _cached(self, "_clusters_tuple", self._members)
+
+@property
+def method(self):
+    """Clustering method that produced this result; '' if unknown."""
+    return self._method()
+
+@property
+def num_clusters(self):
+    """Number of clusters."""
+    return len(self.clusters)
+
+@property
+def num_samples(self):
+    """Number of items (length of ``labels``)."""
+    return len(self.labels)
+
+def __len__(self):
+    """Number of clusters."""
+    return self.num_clusters
+
+def __iter__(self):
+    """Iterate over clusters (each a tuple of member indices)."""
+    return iter(self.clusters)
+
+def __getitem__(self, index):
+    """Return the cluster at ``index``."""
+    return self.clusters[index]
+
+def __repr__(self):
+    return f"{type(self).__name__}(num_clusters={self.num_clusters}, num_samples={self.num_samples})"
+
+def _keywords(self):
+    """The constructor's keyword arguments that rebuild this result's own fields."""
+    return {}
+
+def __reduce__(self):
+    """Rebuild from the constructor's arguments, with the labels as they are now."""
+    return (_rebuilt, (type(self), (self.labels, self.clusters), self._keywords()))
+%}
+}
+
+%extend vallis::chem::cluster::ButinaResult {
+%pythoncode %{
+def __init__(self, labels, clusters):
+    """Build a Butina result by hand; see :class:`Result` for the arguments."""
+    from vallis.chem.cluster import _input
+
+    labels, clusters = _input.result_labels_and_clusters(labels, clusters)
+    _cluster_ext.ButinaResult_swiginit(self, _cluster_ext.new_ButinaResult())
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters)
+
+# SWIG gives every proxy class its own __repr__; this one is the base's.
+__repr__ = Result.__repr__
+%}
+}
+
+%extend vallis::chem::cluster::DBSCANResult {
+%pythoncode %{
+def __init__(self, labels, clusters, *, core_sample_indices=()):
+    """Build a DBSCAN result by hand.
+
+    :raises TypeError: If ``core_sample_indices`` is not a sequence of
+        integers, or ``labels`` or ``clusters`` is refused as
+        :class:`Result` describes.
+    :raises ValueError: If a label does not fit a numpy ``intp``.
+    """
+    from vallis.chem.cluster import _input
+
+    labels, clusters = _input.result_labels_and_clusters(labels, clusters)
+    core = tuple(_input.result_indices(core_sample_indices, "core_sample_indices"))
+    _cluster_ext.DBSCANResult_swiginit(self, _cluster_ext.new_DBSCANResult())
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
+                         _core_sample_indices_tuple=core)
+
+@property
+def core_sample_indices(self):
+    """Tuple of core sample indices (items with >= min_samples neighbors)."""
+    return _cached(self, "_core_sample_indices_tuple",
+                   lambda: tuple(self._core_sample_indices()))
+
+def _keywords(self):
+    return {"core_sample_indices": self.core_sample_indices}
+
+__repr__ = Result.__repr__
+%}
+}
+
+%extend vallis::chem::cluster::SphereExclusionResult {
+%pythoncode %{
+def __init__(self, labels, clusters, *, centers=(), excluded=()):
+    """Build a sphere-exclusion result by hand.
+
+    :raises TypeError: If ``centers`` is not a sequence of integers, or
+        ``labels`` or ``clusters`` is refused as :class:`Result` describes.
+    :raises ValueError: If a label does not fit a numpy ``intp``.
+    """
+    from vallis.chem.cluster import _input
+
+    labels, clusters = _input.result_labels_and_clusters(labels, clusters)
+    centers = tuple(_input.result_indices(centers, "centers"))
+    _cluster_ext.SphereExclusionResult_swiginit(
+        self, _cluster_ext.new_SphereExclusionResult())
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
+                         _centers_tuple=centers)
+    self._set_excluded(excluded)
+
+@property
+def centers(self):
+    """Center position per cluster, in cluster order."""
+    return _cached(self, "_centers_tuple", lambda: tuple(self._centers()))
+
+@property
+def excluded(self):
+    """``[position, reason]`` for each item normalization dropped; a copy."""
+    return [list(entry) for entry in self.__dict__.get("_excluded", ())]
+
+def _set_excluded(self, excluded):
+    self.__dict__["_excluded"] = [list(entry) for entry in excluded]
+
+def _keywords(self):
+    return {"centers": self.centers, "excluded": self.excluded}
+
+__repr__ = Result.__repr__
+%}
+}
+
+%extend vallis::chem::cluster::JarvisPatrickResult {
+%pythoncode %{
+def __init__(self, labels, clusters, *, k=0, kmin=0, excluded=()):
+    """Build a Jarvis-Patrick result by hand.
+
+    :raises TypeError: If ``k`` or ``kmin`` is not an integer, or ``labels``
+        or ``clusters`` is refused as :class:`Result` describes.
+    :raises ValueError: If a label does not fit a numpy ``intp``.
+    """
+    from vallis.chem.cluster import _input
+
+    labels, clusters = _input.result_labels_and_clusters(labels, clusters)
+    k = _input.result_index(k, "k")
+    kmin = _input.result_index(kmin, "kmin")
+    _cluster_ext.JarvisPatrickResult_swiginit(
+        self, _cluster_ext.new_JarvisPatrickResult())
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
+                         _k_value=k, _kmin_value=kmin)
+    self._set_excluded(excluded)
+
+@property
+def k(self):
+    """Neighbors per item in the graph."""
+    return _cached(self, "_k_value", self._k)
+
+@property
+def kmin(self):
+    """Shared neighbors required to link a mutual pair."""
+    return _cached(self, "_kmin_value", self._kmin)
+
+@property
+def excluded(self):
+    """``[position, reason]`` for each item normalization dropped; a copy."""
+    return [list(entry) for entry in self.__dict__.get("_excluded", ())]
+
+def _set_excluded(self, excluded):
+    self.__dict__["_excluded"] = [list(entry) for entry in excluded]
+
+def _keywords(self):
+    return {"k": self.k, "kmin": self.kmin, "excluded": self.excluded}
+
+__repr__ = Result.__repr__
+%}
+}
+
+%extend vallis::chem::cluster::LeidenResult {
+%pythoncode %{
+def __init__(self, labels, clusters, *, quality=0.0, iterations=0, objective="modularity",
+             resolution=0.0, k=0, excluded=()):
+    """Build a Leiden result by hand.
+
+    :raises TypeError: If ``iterations`` or ``k`` is not an integer,
+        ``objective`` is not a str, or ``labels`` or ``clusters`` is refused
+        as :class:`Result` describes.
+    :raises ValueError: If a label does not fit a numpy ``intp``.
+    """
+    from vallis.chem.cluster import _input
+
+    labels, clusters = _input.result_labels_and_clusters(labels, clusters)
+    fields = {
+        "_quality_value": float(quality),
+        "_iterations_value": _input.result_index(iterations, "iterations"),
+        "_objective_name": _input.result_str(objective, "objective"),
+        "_resolution_value": float(resolution),
+        "_k_value": _input.result_index(k, "k"),
+    }
+    _cluster_ext.LeidenResult_swiginit(self, _cluster_ext.new_LeidenResult())
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters, **fields)
+    self._set_excluded(excluded)
+
+@property
+def quality(self):
+    """Objective value of the partition on the SNN graph."""
+    return _cached(self, "_quality_value", self._quality)
+
+@property
+def iterations(self):
+    """Full passes run, including a final pass that changed nothing."""
+    return _cached(self, "_iterations_value", self._iterations)
+
+@property
+def objective(self):
+    """``"modularity"`` or ``"cpm"``."""
+    return _cached(self, "_objective_name",
+                   lambda: "cpm" if self._objective() == LeidenObjective_CPM else "modularity")
+
+@property
+def resolution(self):
+    """Resolution the objective used."""
+    return _cached(self, "_resolution_value", self._resolution)
+
+@property
+def k(self):
+    """Neighbors per item in the graph."""
+    return _cached(self, "_k_value", self._k)
+
+@property
+def excluded(self):
+    """``[position, reason]`` for each item normalization dropped; a copy."""
+    return [list(entry) for entry in self.__dict__.get("_excluded", ())]
+
+def _set_excluded(self, excluded):
+    self.__dict__["_excluded"] = [list(entry) for entry in excluded]
+
+def _keywords(self):
+    return {"quality": self.quality, "iterations": self.iterations,
+            "objective": self.objective, "resolution": self.resolution, "k": self.k,
+            "excluded": self.excluded}
+
+__repr__ = Result.__repr__
+%}
+}
+
+%extend vallis::chem::cluster::KNNGraph {
+%pythoncode %{
+def __init__(self):
+    raise TypeError("KNNGraph is built by knn_graph()")
+
+def _set_source(self, positions, num_positions, excluded):
+    """Record which caller items the graph's rows are.
+
+    :param positions: Caller position per row, or None when they coincide.
+    :param num_positions: The caller's item count.
+    :param excluded: ``[position, reason]`` for each item normalization dropped.
+    """
+    self.__dict__.update(_positions=None if positions is None else list(positions),
+                         _num_positions=num_positions,
+                         _excluded=[list(entry) for entry in excluded])
+
+def _source(self):
+    """Return ``(positions, num_positions, excluded)`` as :meth:`_set_source` recorded them."""
+    state = self.__dict__
+    return (state.get("_positions"), state.get("_num_positions", self._num_items()),
+            [list(entry) for entry in state.get("_excluded", ())])
+
+def _row_positions(self):
+    def build():
+        positions = self.__dict__.get("_positions")
+        if positions is None:
+            return _numpy.arange(self._num_items(), dtype=_numpy.int64)
+        return _numpy.asarray(positions, dtype=_numpy.int64)
+    return _cached(self, "_row_positions_array", build)
+
+def _shaped(self, values, dtype):
+    return _numpy.asarray(values, dtype=dtype).reshape(self._num_items(), self._k())
+
+@property
+def k(self):
+    """Neighbors per row."""
+    return self._k()
+
+@property
+def indices(self):
+    """``(rows, k)`` ``int64`` array of neighbor caller positions; a copy."""
+    native = _cached(self, "_indices_array",
+                     lambda: self._row_positions()[self._shaped(self._indices(), _numpy.int64)])
+    return native.copy()
+
+@property
+def distances(self):
+    """``(rows, k)`` ``float64`` array of neighbor distances; a copy."""
+    return _cached(self, "_distances_array",
+                   lambda: self._shaped(self._distances(), _numpy.float64)).copy()
+
+@property
+def positions(self):
+    """``(rows,)`` ``int64`` array: the caller position of each row; a copy."""
+    return self._row_positions().copy()
+
+@property
+def excluded(self):
+    """``[position, reason]`` for each item normalization dropped; a copy."""
+    return [list(entry) for entry in self.__dict__.get("_excluded", ())]
+
+def __len__(self):
+    """Number of rows."""
+    return self._num_items()
+
+def __repr__(self):
+    return f"KNNGraph(num_rows={len(self)}, k={self.k})"
 %}
 }
 
 // ============================================================================
-// Butina
+// Caller positions
 // ============================================================================
-%include "vallis/chem/cluster/butina.h"
+// A comparison that drops items (descriptor rows with missing values)
+// clusters only the items it kept; these give a result back at the caller's
+// positions, through the one mapping in cluster::detail.
+%{
+namespace vallis::chem::cluster::detail {
+// Declared here rather than included: the header is private to src/, and
+// libvallis_chem exports the definition. A declaration that drifted from it
+// would fail to link rather than misbehave.
+void map_to_positions(std::vector<Label>& labels, Clusters& members,
+                      const std::vector<std::size_t>& positions, std::size_t num_positions);
+}  // namespace vallis::chem::cluster::detail
+%}
+
+%rename(_at_positions) vallis_cluster_at_positions;
+%inline %{
+/** Return a sphere-exclusion result with its labels, members and centers at the caller's positions. */
+vallis::chem::cluster::SphereExclusionResult vallis_cluster_at_positions(
+    const vallis::chem::cluster::SphereExclusionResult& result,
+    const std::vector<std::size_t>& positions, std::size_t num_positions) {
+    std::vector<vallis::chem::cluster::Label> labels = result.Labels();
+    vallis::chem::cluster::Clusters members = result.Members();
+    vallis::chem::cluster::detail::map_to_positions(labels, members, positions, num_positions);
+    std::vector<std::size_t> centers;
+    centers.reserve(result.Centers().size());
+    for (const std::size_t center : result.Centers()) {
+        centers.push_back(positions.at(center));
+    }
+    return vallis::chem::cluster::SphereExclusionResult(std::move(labels), std::move(members),
+                                                        std::move(centers));
+}
+
+/** Return a Jarvis-Patrick result with its labels and members at the caller's positions. */
+vallis::chem::cluster::JarvisPatrickResult vallis_cluster_at_positions(
+    const vallis::chem::cluster::JarvisPatrickResult& result,
+    const std::vector<std::size_t>& positions, std::size_t num_positions) {
+    std::vector<vallis::chem::cluster::Label> labels = result.Labels();
+    vallis::chem::cluster::Clusters members = result.Members();
+    vallis::chem::cluster::detail::map_to_positions(labels, members, positions, num_positions);
+    return vallis::chem::cluster::JarvisPatrickResult(std::move(labels), std::move(members),
+                                                      result.K(), result.KMin());
+}
+
+/** Return a Leiden result with its labels and members at the caller's positions. */
+vallis::chem::cluster::LeidenResult vallis_cluster_at_positions(
+    const vallis::chem::cluster::LeidenResult& result,
+    const std::vector<std::size_t>& positions, std::size_t num_positions) {
+    std::vector<vallis::chem::cluster::Label> labels = result.Labels();
+    vallis::chem::cluster::Clusters members = result.Members();
+    vallis::chem::cluster::detail::map_to_positions(labels, members, positions, num_positions);
+    return vallis::chem::cluster::LeidenResult(std::move(labels), std::move(members),
+                                               result.Quality(), result.Iterations(),
+                                               result.Objective(), result.Resolution(),
+                                               result.K());
+}
+%}

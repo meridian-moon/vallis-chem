@@ -1,0 +1,174 @@
+"""The result classes are SWIG classes that behave as oecluster's Python ones did."""
+
+import copy
+import gc
+import pickle
+
+import numpy as np
+import pytest
+from openeye import oechem
+
+from vallis.chem import cluster, distance
+
+FP_SMILES = ["CCO", "CCCO", "CCCCO", "c1ccccc1", "Cc1ccccc1", "CCc1ccccc1",
+             "CC(=O)O", "CC(=O)OC", "CCN", "CCCN", "C1CCCCC1", "c1ccncc1"]
+
+# Prefixing water makes the descriptor complete-case mask drop position 0.
+DESCRIPTOR_SMILES = ["CCO", "CCC", "CCCC", "c1ccccc1", "CCN", "CCOC", "CC(=O)O", "CCCCCC"]
+
+
+def _mols(smiles_list):
+    mols = []
+    for index, smiles in enumerate(smiles_list):
+        mol = oechem.OEGraphMol()
+        oechem.OESmilesToMol(mol, smiles)
+        mol.SetTitle(f"mol{index}")
+        mols.append(mol)
+    return mols
+
+
+@pytest.fixture
+def mols():
+    return _mols(FP_SMILES)
+
+
+@pytest.fixture
+def matrix(mols):
+    return distance.pdist(mols, "fingerprint")
+
+
+def _descriptor_mols():
+    return _mols(["O", *DESCRIPTOR_SMILES])
+
+
+# Each builds one result of this task's classes, from a matrix where an
+# algorithm makes it, by hand for the base class, and once with an item that
+# normalization dropped, so `excluded` is not empty.
+_RESULTS = {
+    "Result": lambda: cluster.Result([0, -1, 1, 0], [[0, 3], [2]]),
+    "ButinaResult": lambda: cluster.butina(distance.pdist(_mols(FP_SMILES), "fingerprint"), 0.6),
+    "DBSCANResult": lambda: cluster.dbscan(distance.pdist(_mols(FP_SMILES), "fingerprint"), 0.6,
+                                           min_samples=2),
+    "SphereExclusionResult": lambda: cluster.sphere_exclusion(
+        _descriptor_mols(), 1.0, comparison="descriptor"),
+    "JarvisPatrickResult": lambda: cluster.jarvis_patrick(
+        _descriptor_mols(), k=3, kmin=1, comparison="descriptor"),
+    "LeidenResult": lambda: cluster.leiden(_descriptor_mols(), k=3, objective="cpm",
+                                           resolution=0.25, comparison="descriptor"),
+}
+
+
+def _public_properties(result):
+    return sorted(name for name in dir(type(result))
+                  if not name.startswith("_") and isinstance(getattr(type(result), name), property)
+                  and name != "thisown")
+
+
+def _assert_same_result(copied, original):
+    assert type(copied) is type(original)
+    for name in _public_properties(original):
+        expected, actual = getattr(original, name), getattr(copied, name)
+        if isinstance(expected, np.ndarray):
+            assert actual.dtype == expected.dtype, name
+            np.testing.assert_array_equal(actual, expected, err_msg=name)
+        else:
+            assert actual == expected, name
+    assert copied.labels is not original.labels
+
+
+def test_labels_is_one_writable_intp_array(matrix):
+    r = cluster.butina(matrix, 0.3)
+    assert r.labels is r.labels and r.labels.dtype == np.intp and r.labels.flags.writeable
+
+
+def test_an_edited_label_counts(matrix):
+    r = cluster.butina(matrix, 0.3)
+    r.labels[0] = 1
+    assert pickle.loads(pickle.dumps(r)).labels[0] == 1
+    assert copy.deepcopy(r).labels[0] == 1
+
+
+def test_labels_outlive_the_result(matrix):
+    result = cluster.butina(matrix, 0.3)
+    labels = result.labels
+    before = labels.copy()
+    del result
+    gc.collect()
+    np.testing.assert_array_equal(labels, before)
+
+
+@pytest.mark.parametrize("name", ["labels", "clusters", "method", "num_clusters",
+                                  "num_samples"])
+def test_properties_cannot_be_rebound(matrix, name):
+    with pytest.raises(AttributeError):
+        setattr(cluster.butina(matrix, 0.3), name, [])
+
+
+@pytest.mark.parametrize("name", ["centers", "excluded"])
+def test_subclass_properties_cannot_be_rebound(name):
+    result = cluster.SphereExclusionResult([0], [[0]], centers=[0])
+    with pytest.raises(AttributeError):
+        setattr(result, name, [])
+
+
+@pytest.mark.parametrize("name", list(_RESULTS))
+def test_pickle_and_deepcopy(name):
+    result = _RESULTS[name]()
+    assert type(result).__name__ == name
+    for copied in (pickle.loads(pickle.dumps(result)), copy.deepcopy(result),
+                   copy.copy(result)):
+        _assert_same_result(copied, result)
+
+
+def test_the_dropped_item_survives_pickling():
+    result = _RESULTS["SphereExclusionResult"]()
+    assert result.excluded == [[0, "missing-descriptor"]]
+    assert pickle.loads(pickle.dumps(result)).excluded == [[0, "missing-descriptor"]]
+
+
+def test_a_knn_graph_does_not_pickle(matrix):
+    graph = cluster.knn_graph(matrix, 2)
+    with pytest.raises(TypeError):
+        pickle.dumps(graph)
+
+
+def test_excluded_is_empty_unless_the_function_set_it(matrix):
+    assert cluster.sphere_exclusion(matrix, 0.5).excluded == []
+    assert cluster.JarvisPatrickResult([0], [[0]]).excluded == []
+    assert cluster.LeidenResult([0], [[0]]).excluded == []
+
+
+def test_a_hand_built_result_names_its_method():
+    assert cluster.Result([0], [[0]]).method == ""
+    assert cluster.ButinaResult([0], [[0]]).method == "butina"
+    assert cluster.DBSCANResult([0], [[0]]).method == "dbscan"
+    assert cluster.SphereExclusionResult([0], [[0]]).method == "sphere_exclusion"
+    assert cluster.JarvisPatrickResult([0], [[0]]).method == "jarvis_patrick"
+    assert cluster.LeidenResult([0], [[0]]).method == "leiden"
+
+
+def test_one_item(mols):
+    assert cluster.butina(mols[:1], 0.3, comparison="fingerprint").clusters == ((0,),)
+
+
+def test_dropped_items_keep_the_callers_positions():
+    mols = _descriptor_mols()
+    for result in (cluster.sphere_exclusion(mols, 1.0, comparison="descriptor"),
+                   cluster.jarvis_patrick(mols, k=3, kmin=1, comparison="descriptor"),
+                   cluster.leiden(mols, k=3, comparison="descriptor")):
+        assert result.num_samples == len(mols)
+        assert result.labels[0] == -1
+        assert all(0 not in members for members in result.clusters)
+        assert sorted(m for members in result.clusters for m in members) == list(
+            range(1, len(mols)))
+        assert result.excluded == [[0, "missing-descriptor"]]
+
+
+def test_matrix_from_distance_and_comparison_give_the_same_labels(mols):
+    comparison = distance.FingerprintComparison(mols)
+    matrix = distance.pdist(mols, "fingerprint")
+    for function, threshold in ((cluster.butina, 0.6), (cluster.dbscan, 0.6)):
+        from_matrix = function(matrix, threshold)
+        from_comparison = function(comparison, threshold)
+        assert from_comparison.labels.tolist() == from_matrix.labels.tolist()
+        assert from_comparison.clusters == from_matrix.clusters

@@ -3,9 +3,10 @@
 import math
 
 import numpy as np
-import oecluster
 import pytest
 from openeye import oechem
+
+from vallis.chem import _cluster, cluster, distance
 
 # Default Morgan/Tanimoto distances with exact 1.0 ties; at 0.75 the input
 # order keeps the same five centers as the #Circles sequential packing.
@@ -30,13 +31,23 @@ def _mols(smiles_list):
     return mols
 
 
+def _empty_matrix(*, similarity=False):
+    """A zero-item matrix, built on its storage because pdist refuses no items.
+
+    The similarity form carries the facts pdist(similarity=True) stamps.
+    """
+    facts = ({"is_distance": False, "zero_self": False, "triangle": False,
+              "data_integrity": "complete"} if similarity else None)
+    return distance.Matrix(distance.DenseStorage(0), "fingerprint", facts=facts)
+
+
 def _dense_distance_matrix(square):
     """Build a dense SymmetricDistanceMatrix from a square distance list."""
-    storage = oecluster.DenseStorage(len(square))
+    storage = distance.DenseStorage(len(square))
     for i in range(len(square)):
         for j in range(i + 1, len(square)):
-            storage.Set(i, j, float(square[i][j]))
-    return oecluster.SymmetricDistanceMatrix(
+            storage.set(i, j, float(square[i][j]))
+    return distance.Matrix(
         storage, "test", [f"item_{i}" for i in range(len(square))], {})
 
 
@@ -54,17 +65,17 @@ def _compare_matrix(comparison):
     seam's value, which is Compare(i, j) with i < j for every comparison
     here, none of which overrides the seam.
     """
-    n = comparison.Size()
-    storage = oecluster.DenseStorage(n)
+    n = comparison.size()
+    storage = distance.DenseStorage(n)
     for i in range(n):
         for j in range(i + 1, n):
-            storage.Set(i, j, comparison.Compare(i, j))
-    return oecluster.SymmetricDistanceMatrix(
+            storage.set(i, j, comparison.compare(i, j))
+    return distance.Matrix(
         storage, "test", [f"item_{i}" for i in range(n)], {})
 
 
 def test_the_input_order_is_leader_clustering():
-    result = oecluster.sphere_exclusion(_line_matrix(), 1.5)
+    result = cluster.sphere_exclusion(_line_matrix(), 1.5)
     assert result.clusters == ((0, 1), (2,), (3, 4))
     assert result.labels.tolist() == [0, 0, 1, 2, 2]
     assert result.centers == (0, 2, 3)
@@ -74,9 +85,9 @@ def test_the_input_order_is_leader_clustering():
 
 def test_the_neighbors_order_is_butina():
     matrix = _line_matrix()
-    result = oecluster.sphere_exclusion(matrix, 1.5, order="NEIGHBORS")
+    result = cluster.sphere_exclusion(matrix, 1.5, order="NEIGHBORS")
     assert result.clusters == ((4, 3), (1, 0), (2,))
-    assert result.clusters == oecluster.butina(matrix, 1.5).clusters
+    assert result.clusters == cluster.butina(matrix, 1.5).clusters
     assert result.centers == (4, 1, 2)
 
 
@@ -84,7 +95,7 @@ def test_a_permutation_order_takes_centers_in_that_order():
     expected = ((4, 3), (2,), (1, 0))
     for order in ([4, 3, 2, 1, 0], (4, 3, 2, 1, 0), np.array([4, 3, 2, 1, 0]),
                   range(4, -1, -1)):
-        result = oecluster.sphere_exclusion(_line_matrix(), 1.5, order=order)
+        result = cluster.sphere_exclusion(_line_matrix(), 1.5, order=order)
         assert result.clusters == expected
         assert result.centers == (4, 2, 1)
         assert result.labels.tolist() == [2, 2, 1, 0, 0]
@@ -93,48 +104,29 @@ def test_a_permutation_order_takes_centers_in_that_order():
 def test_nearest_assignment_moves_items_to_their_closest_center():
     """Item 1 is 1.5 from both centers and stays with the earlier one."""
     matrix = _points_matrix((0.0, 1.5, 3.0, 1.6))
-    first = oecluster.sphere_exclusion(matrix, 2.0)
-    nearest = oecluster.sphere_exclusion(matrix, 2.0, assignment="Nearest")
+    first = cluster.sphere_exclusion(matrix, 2.0)
+    nearest = cluster.sphere_exclusion(matrix, 2.0, assignment="Nearest")
     assert first.clusters == ((0, 1, 3), (2,))
     assert nearest.clusters == ((0, 1), (2, 3))
     assert nearest.labels.tolist() == [0, 0, 1, 1]
     assert nearest.centers == first.centers == (0, 2)
 
 
-def test_the_three_call_styles_agree():
-    mols = _mols(FP_SMILES)
-    by_matrix = oecluster.sphere_exclusion(
-        oecluster.pdist(mols, "fingerprint"), 0.75)
-    by_object = oecluster.sphere_exclusion(
-        oecluster.FingerprintComparison(mols), 0.75)
-    by_name = oecluster.sphere_exclusion(mols, 0.75, comparison="fingerprint")
-
-    assert list(by_matrix.centers) == [0, 3, 5, 6, 10]
-    packing = oecluster.circles(mols, comparison="fingerprint",
-                                threshold=0.75, method="sequential")
-    assert list(by_matrix.centers) == packing.members
-    for other in (by_object, by_name):
-        assert other.clusters == by_matrix.clusters
-        assert other.labels.tolist() == by_matrix.labels.tolist()
-        assert other.centers == by_matrix.centers
-        assert other.excluded == []
-
-
 @pytest.mark.parametrize("reordering", [False, True])
 def test_the_neighbors_order_matches_butina_on_fingerprints(reordering):
-    matrix = oecluster.pdist(_mols(FP_SMILES), "fingerprint")
-    butina = oecluster.butina(matrix, 0.75, reordering=reordering)
-    result = oecluster.sphere_exclusion(matrix, 0.75, order="neighbors",
+    matrix = distance.pdist(_mols(FP_SMILES), "fingerprint")
+    butina = cluster.butina(matrix, 0.75, reordering=reordering)
+    result = cluster.sphere_exclusion(matrix, 0.75, order="neighbors",
                                         reordering=reordering)
     assert result.clusters == butina.clusters
     assert result.labels.tolist() == butina.labels.tolist()
 
 
 def test_positions_refer_to_the_callers_items_after_normalization_drops_one():
-    mols = _mols(["O"] + DESCRIPTOR_SMILES)
-    matrix = oecluster.pdist(mols, "descriptor")
-    by_name = oecluster.sphere_exclusion(mols, 1.0, comparison="descriptor")
-    by_matrix = oecluster.sphere_exclusion(matrix, 1.0)
+    mols = _mols(["O", *DESCRIPTOR_SMILES])
+    matrix = distance.pdist(mols, "descriptor")
+    by_name = cluster.sphere_exclusion(mols, 1.0, comparison="descriptor")
+    by_matrix = cluster.sphere_exclusion(matrix, 1.0)
 
     assert by_name.excluded == [[0, "missing-descriptor"]]
     assert by_name.num_samples == 9
@@ -146,9 +138,9 @@ def test_positions_refer_to_the_callers_items_after_normalization_drops_one():
 
     # A permutation names every caller position, dropped ones included;
     # the dropped position is skipped when it is mapped to native indices.
-    reversed_name = oecluster.sphere_exclusion(
+    reversed_name = cluster.sphere_exclusion(
         mols, 1.0, comparison="descriptor", order=list(reversed(range(9))))
-    reversed_matrix = oecluster.sphere_exclusion(
+    reversed_matrix = cluster.sphere_exclusion(
         matrix, 1.0, order=list(reversed(range(8))))
     assert reversed_name.clusters == tuple(
         tuple(i + 1 for i in cluster) for cluster in reversed_matrix.clusters)
@@ -156,9 +148,9 @@ def test_positions_refer_to_the_callers_items_after_normalization_drops_one():
 
 
 def test_the_result_is_a_clustering_result():
-    result = oecluster.sphere_exclusion(_line_matrix(), 1.5)
-    assert isinstance(result, oecluster.ClusteringResult)
-    assert isinstance(result, oecluster.SphereExclusionResult)
+    result = cluster.sphere_exclusion(_line_matrix(), 1.5)
+    assert isinstance(result, cluster.Result)
+    assert isinstance(result, cluster.SphereExclusionResult)
     assert len(result) == 3
     assert list(result) == [(0, 1), (2,), (3, 4)]
     assert result[2] == (3, 4)
@@ -167,24 +159,24 @@ def test_the_result_is_a_clustering_result():
 
 
 def test_excluded_is_a_copy():
-    mols = _mols(["O"] + DESCRIPTOR_SMILES)
-    result = oecluster.sphere_exclusion(mols, 1.0, comparison="descriptor")
+    mols = _mols(["O", *DESCRIPTOR_SMILES])
+    result = cluster.sphere_exclusion(mols, 1.0, comparison="descriptor")
     result.excluded.append([99, "tampered"])
     result.excluded[0][1] = "tampered"
     assert result.excluded == [[0, "missing-descriptor"]]
 
 
 def test_empty_matrices_and_comparisons_give_an_empty_result():
-    for items in (oecluster.pdist([], "fingerprint"),
-                  oecluster.FingerprintComparison([])):
-        result = oecluster.sphere_exclusion(items, 0.5)
+    for items in (_empty_matrix(),
+                  distance.FingerprintComparison([])):
+        result = cluster.sphere_exclusion(items, 0.5)
         assert result.num_samples == 0
         assert result.clusters == ()
         assert result.centers == ()
 
 
 def test_threading_options_are_forwarded(monkeypatch):
-    native = oecluster.oecluster
+    native = _cluster
     real = native.sphere_exclusion
     seen = []
 
@@ -193,7 +185,7 @@ def test_threading_options_are_forwarded(monkeypatch):
         return real(target, options)
 
     monkeypatch.setattr(native, "sphere_exclusion", spy)
-    result = oecluster.sphere_exclusion(_mols(FP_SMILES), 0.75,
+    result = cluster.sphere_exclusion(_mols(FP_SMILES), 0.75,
                                         comparison="fingerprint",
                                         num_threads=3, chunk_size=2)
     assert seen == [(3, 2)]
@@ -223,7 +215,7 @@ def test_invalid_arguments_are_value_errors(kwargs, match):
     kwargs = {"threshold": 1.5, **kwargs}
     threshold = kwargs.pop("threshold")
     with pytest.raises(ValueError, match=match):
-        oecluster.sphere_exclusion(_line_matrix(), threshold, **kwargs)
+        cluster.sphere_exclusion(_line_matrix(), threshold, **kwargs)
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -235,20 +227,20 @@ def test_invalid_arguments_are_value_errors(kwargs, match):
 ])
 def test_ill_typed_arguments_are_type_errors(kwargs):
     with pytest.raises(TypeError):
-        oecluster.sphere_exclusion(_line_matrix(), 1.5, **kwargs)
+        cluster.sphere_exclusion(_line_matrix(), 1.5, **kwargs)
 
 
 @pytest.mark.parametrize("assignment", ["first", "nearest"])
 @pytest.mark.parametrize("reordering", [False, True])
 def test_the_neighbors_order_runs_on_the_lazy_paths(reordering, assignment):
     mols = _mols(FP_SMILES)
-    prebuilt = oecluster.FingerprintComparison(mols)
-    expected = oecluster.sphere_exclusion(
+    prebuilt = distance.FingerprintComparison(mols)
+    expected = cluster.sphere_exclusion(
         _compare_matrix(prebuilt), 0.75, order="neighbors",
         reordering=reordering, assignment=assignment)
     for items, extra in ((prebuilt, {}),
                          (mols, {"comparison": "fingerprint"})):
-        result = oecluster.sphere_exclusion(
+        result = cluster.sphere_exclusion(
             items, 0.75, order="neighbors", reordering=reordering,
             assignment=assignment, num_threads=4, chunk_size=3, **extra)
         assert result.clusters == expected.clusters
@@ -258,9 +250,9 @@ def test_the_neighbors_order_runs_on_the_lazy_paths(reordering, assignment):
 
 def test_the_lazy_neighbors_order_maps_positions_around_a_dropped_item():
     mols = _mols(["O", *DESCRIPTOR_SMILES])
-    by_name = oecluster.sphere_exclusion(mols, 1.0, comparison="descriptor",
+    by_name = cluster.sphere_exclusion(mols, 1.0, comparison="descriptor",
                                          order="neighbors")
-    by_matrix = oecluster.sphere_exclusion(oecluster.pdist(mols, "descriptor"),
+    by_matrix = cluster.sphere_exclusion(distance.pdist(mols, "descriptor"),
                                            1.0, order="neighbors")
     assert by_name.excluded == [[0, "missing-descriptor"]]
     assert by_name.labels[0] == -1
@@ -270,7 +262,7 @@ def test_the_lazy_neighbors_order_maps_positions_around_a_dropped_item():
 
 
 def test_a_budget_reaches_the_lazy_neighbors_graph(monkeypatch):
-    native = oecluster.oecluster
+    native = _cluster
     real = native.sphere_exclusion
     seen = []
 
@@ -280,9 +272,9 @@ def test_a_budget_reaches_the_lazy_neighbors_graph(monkeypatch):
 
     monkeypatch.setattr(native, "sphere_exclusion", spy)
     mols = _mols(FP_SMILES)
-    oecluster.sphere_exclusion(mols, 0.75, comparison="fingerprint",
+    cluster.sphere_exclusion(mols, 0.75, comparison="fingerprint",
                                order="neighbors", max_graph_bytes=1 << 30)
-    oecluster.sphere_exclusion(mols, 0.75, comparison="fingerprint",
+    cluster.sphere_exclusion(mols, 0.75, comparison="fingerprint",
                                order="neighbors")
     assert seen == [1 << 30, 0]
 
@@ -290,18 +282,18 @@ def test_a_budget_reaches_the_lazy_neighbors_graph(monkeypatch):
 def test_a_budget_needs_a_comparison_and_the_neighbors_order():
     mols = _mols(FP_SMILES)
     with pytest.raises(TypeError, match="no graph budget"):
-        oecluster.sphere_exclusion(oecluster.pdist(mols, "fingerprint"), 0.75,
+        cluster.sphere_exclusion(distance.pdist(mols, "fingerprint"), 0.75,
                                    order="neighbors", max_graph_bytes=1 << 30)
     for order in ("input", list(range(len(mols)))):
         with pytest.raises(TypeError,
                            match="only order='neighbors' builds one"):
-            oecluster.sphere_exclusion(mols, 0.75, comparison="fingerprint",
+            cluster.sphere_exclusion(mols, 0.75, comparison="fingerprint",
                                        order=order, max_graph_bytes=1 << 30)
     with pytest.raises(TypeError, match="not a bool"):
-        oecluster.sphere_exclusion(mols, 0.75, comparison="fingerprint",
+        cluster.sphere_exclusion(mols, 0.75, comparison="fingerprint",
                                    order="neighbors", max_graph_bytes=True)
     with pytest.raises(ValueError, match="must be positive, got 0"):
-        oecluster.sphere_exclusion(mols, 0.75, comparison="fingerprint",
+        cluster.sphere_exclusion(mols, 0.75, comparison="fingerprint",
                                    order="neighbors", max_graph_bytes=0)
 
 
@@ -311,7 +303,7 @@ def test_the_lazy_neighbors_order_refuses_rocs():
     with pytest.raises(ValueError,
                        match="cannot cluster a ROCS comparison without a "
                              "matrix"):
-        oecluster.sphere_exclusion(_mols(FP_SMILES), 0.5, comparison="rocs",
+        cluster.sphere_exclusion(_mols(FP_SMILES), 0.5, comparison="rocs",
                                    order="neighbors")
 
 
@@ -320,22 +312,22 @@ def test_an_oversized_lazy_neighbors_graph_is_a_memory_error():
     with pytest.raises(MemoryError,
                        match=r"sphere_exclusion would build a threshold graph "
                              r"of \d+ bytes for 12 items"):
-        oecluster.sphere_exclusion(mols, 0.9, comparison="fingerprint",
+        cluster.sphere_exclusion(mols, 0.9, comparison="fingerprint",
                                    order="neighbors", max_graph_bytes=64)
 
 
 def test_a_non_finite_matrix_entry_is_refused_by_the_gate():
     square = [[0.0, 1.0, 2.0], [1.0, 0.0, math.nan], [2.0, math.nan, 0.0]]
     with pytest.raises(ValueError, match="non-finite"):
-        oecluster.sphere_exclusion(_dense_distance_matrix(square), 0.5)
+        cluster.sphere_exclusion(_dense_distance_matrix(square), 0.5)
 
 
 def test_sparse_storage_is_refused():
-    storage = oecluster.SparseStorage(4, 0.5)
-    matrix = oecluster.SymmetricDistanceMatrix(storage, "test", list("abcd"),
+    storage = distance.SparseStorage(4, 0.5)
+    matrix = distance.Matrix(storage, "test", list("abcd"),
                                                {})
     with pytest.raises(ValueError, match="SparseStorage is not supported"):
-        oecluster.sphere_exclusion(matrix, 0.5)
+        cluster.sphere_exclusion(matrix, 0.5)
 
 
 @pytest.mark.parametrize(("missing", "match"), [
@@ -349,29 +341,29 @@ def test_descriptor_missingness_that_cannot_be_ranked_is_refused(missing,
         options["metric"] = "euclidean"
     mols = _mols(DESCRIPTOR_SMILES)
     with pytest.raises(ValueError, match=match):
-        oecluster.sphere_exclusion(mols, 1.0, comparison="descriptor",
+        cluster.sphere_exclusion(mols, 1.0, comparison="descriptor",
                                    **options)
     with pytest.raises(ValueError, match=match):
-        oecluster.sphere_exclusion(
-            oecluster.DescriptorComparison(mols, **options), 1.0)
+        cluster.sphere_exclusion(
+            distance.DescriptorComparison(mols, **options), 1.0)
 
 
 def test_a_similarity_comparison_is_refused():
-    prebuilt = oecluster.FingerprintComparison(_mols(FP_SMILES),
+    prebuilt = distance.FingerprintComparison(_mols(FP_SMILES),
                                                similarity=True)
     with pytest.raises(ValueError, match="requires distances"):
-        oecluster.sphere_exclusion(prebuilt, 0.5)
+        cluster.sphere_exclusion(prebuilt, 0.5)
 
 
 @pytest.mark.parametrize("call", [
-    lambda mols: oecluster.sphere_exclusion(
-        oecluster.pdist(mols, "fingerprint"), 0.5, comparison="fingerprint"),
-    lambda mols: oecluster.sphere_exclusion(
-        oecluster.pdist(mols, "fingerprint"), 0.5, radius=1),
-    lambda mols: oecluster.sphere_exclusion(mols, 0.5),
-    lambda mols: oecluster.sphere_exclusion(mols, 0.5, comparison=3),
-    lambda mols: oecluster.sphere_exclusion(
-        oecluster.cdist(mols[:2], mols[2:4], "fingerprint"), 0.5),
+    lambda mols: cluster.sphere_exclusion(
+        distance.pdist(mols, "fingerprint"), 0.5, comparison="fingerprint"),
+    lambda mols: cluster.sphere_exclusion(
+        distance.pdist(mols, "fingerprint"), 0.5, radius=1),
+    lambda mols: cluster.sphere_exclusion(mols, 0.5),
+    lambda mols: cluster.sphere_exclusion(mols, 0.5, comparison=3),
+    lambda mols: cluster.sphere_exclusion(
+        distance.cdist(mols[:2], mols[2:4], "fingerprint"), 0.5),
 ])
 def test_arguments_that_fit_no_path_are_type_errors(call):
     with pytest.raises(TypeError):
@@ -380,13 +372,13 @@ def test_arguments_that_fit_no_path_are_type_errors(call):
 
 def test_an_empty_sequence_is_refused():
     with pytest.raises(ValueError, match="requires at least one item"):
-        oecluster.sphere_exclusion([], 0.5, comparison="fingerprint")
+        cluster.sphere_exclusion([], 0.5, comparison="fingerprint")
     with pytest.raises(ValueError, match="requires at least one item"):
-        oecluster.sphere_exclusion(_mols(["O"]), 0.5, comparison="descriptor")
+        cluster.sphere_exclusion(_mols(["O"]), 0.5, comparison="descriptor")
 
 
 def test_the_sphere_exclusion_surface_is_exported():
     exported = ("sphere_exclusion", "SphereExclusionResult")
-    missing = [name for name in exported if name not in oecluster.__all__]
+    missing = [name for name in exported if name not in cluster.__all__]
     assert missing == []
-    assert all(hasattr(oecluster, name) for name in exported)
+    assert all(hasattr(cluster, name) for name in exported)

@@ -5,12 +5,12 @@ import pytest
 
 def _dense_distance_matrix(values, n):
     """Build a dense DistanceMatrix from explicit upper-triangle values."""
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     storage = DenseStorage(n)
     for (i, j), value in values.items():
-        storage.Set(i, j, value)
-    return SymmetricDistanceMatrix(storage, "test", [f"item_{i}" for i in range(n)], {})
+        storage.set(i, j, value)
+    return Matrix(storage, "test", [f"item_{i}" for i in range(n)], {})
 
 
 def _rdkit_butina(distance_matrix, threshold, *, reordering=False):
@@ -37,7 +37,7 @@ def _assert_labels_match_clusters(result, num_samples):
 
 def test_butina_matches_rdkit_without_reordering():
     """Match RDKit's greedy Butina clustering without count updates."""
-    import oecluster
+    from vallis.chem import cluster
 
     dm = _dense_distance_matrix(
         {
@@ -55,7 +55,7 @@ def test_butina_matches_rdkit_without_reordering():
         5,
     )
 
-    observed = oecluster.butina(dm, threshold=0.35, reordering=False)
+    observed = cluster.butina(dm, threshold=0.35, reordering=False)
     expected = _rdkit_butina(dm, 0.35, reordering=False)
 
     assert observed.clusters == expected
@@ -64,7 +64,7 @@ def test_butina_matches_rdkit_without_reordering():
 
 def test_butina_matches_rdkit_with_reordering():
     """Match RDKit's optional post-cluster count reordering."""
-    import oecluster
+    from vallis.chem import cluster
 
     dm = _dense_distance_matrix(
         {
@@ -87,7 +87,7 @@ def test_butina_matches_rdkit_with_reordering():
         6,
     )
 
-    observed = oecluster.butina(dm, threshold=0.2, reordering=True)
+    observed = cluster.butina(dm, threshold=0.2, reordering=True)
     expected = _rdkit_butina(dm, 0.2, reordering=True)
 
     assert observed.clusters == expected
@@ -99,11 +99,11 @@ def test_butina_fingerprint_distance_matrix_matches_rdkit(
     ethanol_mol,
 ):
     """Cluster a real fingerprint distance matrix with RDKit parity."""
-    import oecluster
+    from vallis.chem import cluster, distance
 
-    dm = oecluster.pdist([aspirin_mol, ethanol_mol], "fingerprint")
+    dm = distance.pdist([aspirin_mol, ethanol_mol], "fingerprint")
 
-    observed = oecluster.butina(dm, threshold=1.0)
+    observed = cluster.butina(dm, threshold=1.0)
     expected = _rdkit_butina(dm, 1.0)
 
     assert observed.clusters == expected
@@ -112,24 +112,24 @@ def test_butina_fingerprint_distance_matrix_matches_rdkit(
 
 def test_butina_rejects_negative_threshold():
     """Reject invalid thresholds before calling the C++ algorithm."""
-    import oecluster
+    from vallis.chem import cluster
 
     dm = _dense_distance_matrix({(0, 1): 0.1}, 2)
 
     with pytest.raises(ValueError, match="threshold"):
-        oecluster.butina(dm, threshold=-0.1)
+        cluster.butina(dm, threshold=-0.1)
 
 
 def test_butina_rejects_sparse_cutoff_below_threshold():
     """Reject sparse inputs that cannot contain all threshold neighbors."""
-    import oecluster
+    from vallis.chem import cluster, distance
 
-    storage = oecluster.SparseStorage(3, 0.2)
-    storage.Set(0, 1, 0.1)
-    storage.Set(0, 2, 0.3)
-    storage.Set(1, 2, 0.3)
-    storage.Finalize()
-    dm = oecluster.SymmetricDistanceMatrix(storage, "test", [], {})
+    storage = distance.SparseStorage(3, 0.2)
+    storage.set(0, 1, 0.1)
+    storage.set(0, 2, 0.3)
+    storage.set(1, 2, 0.3)
+    storage.finalize()
+    dm = distance.Matrix(storage, "test", [], {})
 
-    with pytest.raises(RuntimeError, match="cutoff"):
-        oecluster.butina(dm, threshold=0.3)
+    with pytest.raises(ValueError, match="cutoff"):
+        cluster.butina(dm, threshold=0.3)

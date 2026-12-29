@@ -41,6 +41,7 @@ _NON_BINARY = [
     "__init__.py", "_openeye_runtime.py", "py.typed", "_build.py", "_build_info.py",
     "_fingerprint_options.py", "_presentation.py",
     "distance/_comparisons.py", "distance/_facts.py", "distance/_matrix.py",
+    "cluster/_algorithms.py", "cluster/_input.py",
     *(f"{module}/__init__.py" for module in _MODULES),
     "health/cli/__init__.py", "health/cli/__main__.py",
     *(f"_{module}.py" for module in _MODULES),
