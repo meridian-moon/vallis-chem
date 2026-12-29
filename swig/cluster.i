@@ -155,6 +155,7 @@ PyObject* vallis_cluster_members_out(const vallis::chem::cluster::Clusters& clus
 %}
 
 VALLIS_VALUE_VECTOR(int, "int", vallis_cluster_label_from(item, value), PyLong_FromLong(value))
+VALLIS_VALUE_VECTOR(std::size_t, "int", vallis_cluster_index_from(item, value), PyLong_FromSize_t(value))
 
 // Clusters come in from any iterable of iterables of non-negative ints.
 %typemap(in) std::vector< std::vector< std::size_t > > {
