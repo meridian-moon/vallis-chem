@@ -1466,6 +1466,15 @@ NONFINITE_PARAMS = {
 }
 
 
+LONG_DOUBLE_PARAMS = {
+    "longdouble": np.longdouble("1.5"),
+    "longdouble-nan": np.longdouble("nan"),
+    "longdouble-inf": np.longdouble("inf"),
+    "clongdouble": np.clongdouble(1.5 + 2j),
+    "clongdouble-nan": np.clongdouble(complex("nan+nanj")),
+}
+
+
 def _cyclic_list():
     value = [1.0]
     value.append(value)
@@ -1487,6 +1496,13 @@ def _params_refusals():
                   r"params\['when'\]\[1\] is nan", "array-nan"))
     cases.append(({"when": {"deep": [0.5, float("inf")]}},
                   r"params\['when'\]\['deep'\]\[1\] is inf", "nested-inf"))
+    # .item() returns these as they are: no Python type holds them exactly.
+    for name, value in LONG_DOUBLE_PARAMS.items():
+        cases.append(({"when": value},
+                      r"params\['when'\] is a numpy c?longdouble", name))
+    cases.append(({"when": np.array([0.5, 1.5], dtype=np.longdouble)},
+                  r"params\['when'\]\[0\] is a numpy longdouble",
+                  "longdouble-array"))
     cases.append(({"when": _cyclic_list()},
                   r"params\['when'\]\[1\] is a list that holds itself",
                   "cyclic-list"))

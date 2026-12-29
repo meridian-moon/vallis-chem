@@ -429,7 +429,8 @@ def _plain_value(value, where, enclosing, allow_nonfinite):
     :returns: A ``dict``, ``list``, ``str``, ``int``, ``float``, ``bool`` or None.
     :raises TypeError: If JSON cannot hold the value, a NaN or infinity
         included, a container holds itself, or a nested dict has a key that is
-        not a string.
+        not a string. A numpy ``longdouble`` or ``clongdouble`` is refused even
+        when finite.
     """
     if value is None or isinstance(value, (bool, str)):
         return value
@@ -445,7 +446,19 @@ def _plain_value(value, where, enclosing, allow_nonfinite):
         # A subclass such as an IntEnum is written by its value, as json does.
         return int(value)
     if isinstance(value, np.generic):
-        return _plain_value(value.item(), where, enclosing, allow_nonfinite)
+        item = value.item()
+        if isinstance(item, np.generic):
+            # longdouble and clongdouble: no Python type holds them, so .item()
+            # returns the scalar itself. Rounding to a float here would store
+            # a value other than the one given, so the caller decides.
+            reason = ("JSON has no complex number"
+                      if isinstance(value, np.complexfloating) else
+                      "JSON numbers are doubles; pass float() of it to store "
+                      "it rounded")
+            raise TypeError(
+                f"{where} is a numpy {type(value).__name__}, which a matrix's "
+                f"params cannot hold: they are stored as JSON, and {reason}")
+        return _plain_value(item, where, enclosing, allow_nonfinite)
     if isinstance(value, np.ndarray):
         return _plain_value(value.tolist(), where, enclosing, allow_nonfinite)
     if isinstance(value, (list, tuple, dict)):

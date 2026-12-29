@@ -13,6 +13,7 @@ The ``Matrix`` and ``CrossMatrix`` members in ``vallis.chem._distance`` call
 these functions.
 """
 
+import errno
 import json
 import os
 import secrets
@@ -252,11 +253,13 @@ def _save_archive(path, arrays):
     so a failure or interrupt at any point leaves an existing file as it was
     and removes the temporary one. The file written is the one
     ``np.savez_compressed(path)`` writes: ``.npz`` is appended to a path
-    without that suffix. An existing file keeps its permission bits. A file
-    object is written directly, as ``np.savez_compressed`` does.
+    without that suffix. An existing file keeps its permission bits, and one
+    the caller may not write is refused, as ``np.savez_compressed`` refuses
+    it. A file object is written directly, as ``np.savez_compressed`` does.
 
     :param path: Output file path, or a writable binary file object.
     :param arrays: Mapping of member names to arrays, in archive order.
+    :raises PermissionError: If the file exists and may not be written.
     """
     if hasattr(path, "write"):
         np.savez_compressed(path, **arrays)
@@ -266,6 +269,11 @@ def _save_archive(path, arrays):
         mode = stat.S_IMODE(os.stat(final).st_mode)
     except FileNotFoundError:
         mode = None
+    # The directory would let the replace go through, but numpy opens the
+    # file itself and fails on a read-only one; a file made read-only to keep
+    # it is refused, as it was.
+    if mode is not None and not os.access(final, os.W_OK):
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), final)
     name, handle = _open_temporary(final)
     try:
         with handle:
@@ -298,6 +306,7 @@ def matrix_to_file(matrix, path):
     :param path: Output file path.
     :raises TypeError: If a params value cannot be written as JSON, naming
         its key, a NaN or infinity loaded from an oecluster file included.
+    :raises PermissionError: If the file exists and may not be written.
     :raises ValueError: If sparse storage holds an entry that could not be
         loaded back from the file.
     """
@@ -464,6 +473,7 @@ def cross_to_file(matrix, path):
     :param path: Output file path.
     :raises TypeError: If a params value cannot be written as JSON, naming
         its key, a NaN or infinity loaded from an oecluster file included.
+    :raises PermissionError: If the file exists and may not be written.
     """
     n_a, n_b = matrix.shape
     _save_archive(path, {

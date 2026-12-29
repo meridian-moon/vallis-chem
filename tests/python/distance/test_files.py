@@ -5,7 +5,9 @@ The files in ``tests/data/cluster`` were written by oecluster's own writers
 each must read back as.
 """
 
+import errno
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -157,6 +159,13 @@ _UNWRITABLE_PARAMS = [
     pytest.param(np.float32("inf"), r"params\['when'\] is inf", id="numpy-inf"),
     pytest.param(np.float64("-inf"), r"params\['when'\] is -inf",
                  id="numpy--inf"),
+    pytest.param(np.longdouble("1.5"),
+                 r"params\['when'\] is a numpy longdouble", id="longdouble"),
+    pytest.param(np.longdouble("nan"),
+                 r"params\['when'\] is a numpy longdouble",
+                 id="longdouble-nan"),
+    pytest.param(np.clongdouble(1.5 + 2j),
+                 r"params\['when'\] is a numpy clongdouble", id="clongdouble"),
     pytest.param(_cyclic_list(),
                  r"params\['when'\]\[1\] is a list that holds itself",
                  id="cyclic-list"),
@@ -289,6 +298,33 @@ def test_a_save_replaces_the_file_and_keeps_its_name_and_mode(tmp_path, name):
     assert stale.stat().st_mode & 0o777 == 0o640
     with np.load(str(stale)) as ours, np.load(str(DATA / name)) as theirs:
         assert ours.files == theirs.files
+
+
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: -1)() == 0,
+                    reason="root may write a read-only file, so numpy would too")
+@pytest.mark.parametrize("name", ["matrix_5_30_0.npz", "matrix_5_30_0_cross.npz"])
+@pytest.mark.parametrize("through_link", [False, True], ids=["file", "symlink"])
+def test_a_save_refuses_a_read_only_file(tmp_path, name, through_link):
+    """np.savez_compressed cannot open a read-only file to write it, so a
+    save does not replace one either, though the directory would allow it."""
+    protected = tmp_path / "ro.npz"
+    protected.write_bytes(b"protected")
+    protected.chmod(0o444)
+    path = protected
+    if through_link:
+        path = tmp_path / "link.npz"
+        path.symlink_to(protected)
+    matrix = distance.load(str(DATA / name))
+    try:
+        with pytest.raises(PermissionError) as raised:
+            matrix.to_file(str(path))
+        assert raised.value.errno == errno.EACCES
+        assert raised.value.filename == str(protected.resolve())
+        assert protected.read_bytes() == b"protected"
+        assert protected.stat().st_mode & 0o777 == 0o444
+        assert sorted(tmp_path.iterdir()) == sorted({protected, path})
+    finally:
+        protected.chmod(0o644)
 
 
 def test_a_save_through_a_symlink_replaces_its_target(tmp_path):

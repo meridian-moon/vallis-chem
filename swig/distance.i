@@ -1125,6 +1125,9 @@ def to_file(self, path):
     :raises TypeError: If a params value cannot be written as JSON, naming
         its key. That includes a NaN or infinity a file written by oecluster
         held, which :meth:`from_file` loads.
+    :raises PermissionError: If the file exists and may not be written, as
+        ``np.savez_compressed`` refuses it, though the directory would let
+        the replace go through.
     :raises ValueError: If sparse storage holds an entry that could not be
         loaded back from the file.
     """
@@ -1307,6 +1310,9 @@ def to_file(self, path):
     :raises TypeError: If a params value cannot be written as JSON, naming
         its key. That includes a NaN or infinity a file written by oecluster
         held, which :meth:`from_file` loads.
+    :raises PermissionError: If the file exists and may not be written, as
+        ``np.savez_compressed`` refuses it, though the directory would let
+        the replace go through.
     """
     from vallis.chem.distance import _files
 
