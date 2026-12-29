@@ -457,12 +457,130 @@ void move_atoms(st::Structure& s, const geometry::RigidTransform& transform) {
     }
 }
 
+// --- rows of the categories kept whole
+// -------------------------------------------------------------
+
+/// How an item of a category kept whole names a chain.
+enum class ChainItem { NONE, AUTHOR, LABEL };
+
+/// Items that hold an author chain (``auth_asym_id``, ``pdb_strand_id``, ...) or a label id
+/// (``label_asym_id``, ``asym_id``, ...), as the PDBx dictionary names them. Lists, and the chains
+/// a remediation or a remapping started from (``pre_``, ``orig_``), name no chain of the structure.
+ChainItem chain_item(const std::string& item) {
+    const std::string name = st::lower(item);
+    if (name.ends_with("_list") || name.starts_with("pre_") || name.starts_with("orig_"))
+        return ChainItem::NONE;
+    for (const char* author : {"auth_asym_id", "pdb_asym_id", "strand_id"}) {
+        if (name.find(author) != std::string::npos) return ChainItem::AUTHOR;
+    }
+    return name.find("asym_id") != std::string::npos ? ChainItem::LABEL : ChainItem::NONE;
+}
+
+/// Categories whose ``id`` is the `_atom_site.id` of an atom.
+bool id_names_atom(const std::string& category) {
+    return category == "_atom_site_anisotrop" || category == "_pdbx_atom_site_aniso_tls";
+}
+
+/// True for an item that holds the `_atom_site.id` of an atom, such as
+/// `_geom_bond.atom_site_id_1`.
+bool names_atom(const std::string& category, const std::string& item) {
+    const std::string name = st::lower(item);
+    return name.starts_with("atom_site_id") || (name == "id" && id_names_atom(category));
+}
+
+/// True for the categories whose values hold for the frame of the input, so for copies that do
+/// not move only: anisotropic displacements and their TLS parts.
+bool holds_for_frame(const std::string& category) { return id_names_atom(category); }
+
+/// True for the symmetry code of a mate, such as ``2_555`` or ``1565``; ``1_555`` is the input
+/// itself. Other symmetries, such as the ``C2`` of a point group, are no codes.
+bool is_mate_code(const std::string& code) {
+    std::string digits = code;
+    if (const std::size_t underscore = digits.find('_'); underscore != std::string::npos)
+        digits.erase(underscore, 1);
+    constexpr std::size_t CODE_DIGITS = 4;
+    if (digits.size() < CODE_DIGITS || digits.find_first_not_of("0123456789") != std::string::npos)
+        return false;
+    return code != "1_555" && code != "1555";
+}
+
+/// What the rows of the categories kept whole need to name the copies of one plan.
+struct KeptRowNames {
+    Names chains;                  ///< new author chains by those of the source
+    const Names* labels = nullptr; ///< new label ids by those of the source
+    const std::map<std::string, std::string>* label_chains = nullptr; ///< label id -> chain
+    const Chains* known = nullptr;                                    ///< every chain of the source
+    const Names* serials = nullptr; ///< `_atom_site.id` of the copies by those of the sources
+    bool moves = false;             ///< the copies are moved
+    bool first_plan = false;        ///< the plan whose header keeps the rows naming no chain
+};
+
+/// Gives the rows of the categories kept whole (`_pdbx_refine_tls_group`, `_pdbx_validate_*`,
+/// `_geom_*`, ...) to the copies of one plan, in its header \p s. A row is the copies' when every
+/// chain it names, by an author chain or a label id, is one they copy; it gets their chains, label
+/// ids and atom serials. A row that names a symmetry mate is left out, as links to mates are, and
+/// one that names no chain, or chains in text only, stays with the first plan.
+/// `_pdbx_branch_scheme` follows the chain edits instead.
+void give_kept_rows(st::Structure& s, const Plan& plan, const KeptRowNames& to) {
+    const Chains sources(plan.sources.begin(), plan.sources.end());
+    for (st::RawCategory& raw : s.extra_categories) {
+        const std::string category = st::lower(raw.name);
+        if (category == "_pdbx_branch_scheme") continue;
+        std::vector<ChainItem> kinds;
+        std::vector<bool> atoms;
+        std::vector<bool> symmetries;
+        for (const std::string& item : raw.items) {
+            kinds.push_back(chain_item(item));
+            atoms.push_back(names_atom(category, item));
+            symmetries.push_back(st::lower(item).find("symmetry") != std::string::npos);
+        }
+        std::vector<std::vector<std::string>> rows;
+        for (std::vector<std::string>& row : raw.rows) {
+            Chains named;
+            bool mate = false;
+            for (std::size_t i = 0; i < row.size() && i < raw.items.size(); ++i) {
+                if (st::raw_is_null(row[i])) continue;
+                const std::string value = trimmed(st::text_from_raw(row[i]));
+                if (symmetries[i]) mate = mate || is_mate_code(value);
+                if (kinds[i] == ChainItem::AUTHOR && to.known->count(value) != 0)
+                    named.insert(value);
+                if (kinds[i] != ChainItem::LABEL) continue;
+                // A label id that no atom has places the row nowhere.
+                if (const auto chain = to.label_chains->find(value);
+                    chain != to.label_chains->end())
+                    named.insert(chain->second);
+            }
+            if (named.empty()) {
+                if (to.first_plan) rows.push_back(std::move(row));
+                continue;
+            }
+            if (mate) continue;
+            if (!std::includes(sources.begin(), sources.end(), named.begin(), named.end()))
+                continue;
+            if (to.moves && holds_for_frame(category)) continue;
+            for (std::size_t i = 0; i < row.size() && i < raw.items.size(); ++i) {
+                if (st::raw_is_null(row[i])) continue;
+                const Names* names = kinds[i] == ChainItem::AUTHOR  ? &to.chains
+                                     : kinds[i] == ChainItem::LABEL ? to.labels
+                                     : atoms[i]                     ? to.serials
+                                                                    : nullptr;
+                if (names == nullptr) continue;
+                const auto renamed = names->find(trimmed(st::text_from_raw(row[i])));
+                if (renamed != names->end()) row[i] = st::raw_from_text(renamed->second);
+            }
+            rows.push_back(std::move(row));
+        }
+        raw.rows = std::move(rows);
+    }
+}
+
 /// The header of the copies of one plan: \p base with the chains of the plan only, under their new
 /// names. \p first is true when the plan makes only first copies, which keep the row ids of the
 /// source. \p alignments gets, for each sequence difference of the header, the alignment of the
-/// header that it names (named_alignments).
+/// header that it names (named_alignments). \p kept names the copies in the rows of the categories
+/// kept whole.
 st::Structure header_of_plan(const st::Structure& base, const Chains& known, const Plan& plan,
-                             const Names& labels, bool first,
+                             const Names& labels, bool first, KeptRowNames kept,
                              std::vector<std::optional<std::size_t>>& alignments) {
     st::Structure s = base;
     Chains others = known;
@@ -474,6 +592,11 @@ st::Structure header_of_plan(const st::Structure& base, const Chains& known, con
     }
     st::rename_chains(s, names);
     rename_labels(s, labels);
+    kept.chains = std::move(names);
+    kept.labels = &labels;
+    kept.known = &known;
+    kept.moves = !plan.application->identity;
+    give_kept_rows(s, plan, kept);
     // Read before the alignments of copies lose their ids.
     alignments = named_alignments(s, !first);
     if (!first) drop_positional_ids(s);
@@ -681,16 +804,35 @@ void rekey_identity_items(const st::Structure& before, st::Structure& s) {
 /// Gives \p item the value \p to where it is \p from in the rows of \p category kept whole.
 void rename_in_kept_rows(st::Structure& s, const std::string& category, const std::string& item,
                          const std::string& from, const std::string& to) {
-    for (st::RawCategory& raw : s.extra_rows) {
-        if (st::lower(raw.name) != category) continue;
-        const std::optional<std::size_t> column = column_of(raw, item);
-        if (!column) continue;
-        for (std::vector<std::string>& row : raw.rows) {
-            if (*column < row.size() && !st::raw_is_null(row[*column]) &&
-                st::text_from_raw(row[*column]) == from) {
-                row[*column] = st::raw_from_text(to);
+    for (std::vector<st::RawCategory>* categories : {&s.extra_rows, &s.extra_categories}) {
+        for (st::RawCategory& raw : *categories) {
+            if (st::lower(raw.name) != category) continue;
+            const std::optional<std::size_t> column = column_of(raw, item);
+            if (!column) continue;
+            for (std::vector<std::string>& row : raw.rows) {
+                if (*column < row.size() && !st::raw_is_null(row[*column]) &&
+                    st::text_from_raw(row[*column]) == from) {
+                    row[*column] = st::raw_from_text(to);
+                }
             }
         }
+    }
+}
+
+/// Gives each value of \p column of \p rows that an earlier row or \p taken has the next number of
+/// the same prefix that is free.
+void unique_values(std::vector<std::vector<std::string>>& rows, std::size_t column, Chains taken) {
+    for (std::vector<std::string>& row : rows) {
+        if (column >= row.size() || st::raw_is_null(row[column])) continue;
+        const std::string current = st::text_from_raw(row[column]);
+        if (taken.insert(current).second) continue;
+        const std::size_t digits = current.find_last_not_of("0123456789") + 1;
+        const std::string prefix = current.substr(0, digits);
+        long n = digits < current.size() ? std::strtol(current.c_str() + digits, nullptr, 10) : 1;
+        do {
+            ++n;
+        } while (!taken.insert(prefix + std::to_string(n)).second);
+        row[column] = st::raw_from_text(prefix + std::to_string(n));
     }
 }
 
@@ -713,20 +855,36 @@ void unique_kept_row_ids(st::Structure& s) {
                 }
             }
         }
-        for (std::vector<std::string>& row : raw.rows) {
-            if (*column >= row.size() || st::raw_is_null(row[*column])) continue;
-            const std::string current = st::text_from_raw(row[*column]);
-            if (taken.insert(current).second) continue;
-            const std::size_t digits = current.find_last_not_of("0123456789") + 1;
-            const std::string prefix = current.substr(0, digits);
-            long n =
-                digits < current.size() ? std::strtol(current.c_str() + digits, nullptr, 10) : 1;
-            do {
-                ++n;
-            } while (!taken.insert(prefix + std::to_string(n)).second);
-            row[*column] = st::raw_from_text(prefix + std::to_string(n));
-        }
+        unique_values(raw.rows, *column, std::move(taken));
     }
+}
+
+/// The item that identifies a row of \p raw, a category kept whole, when that item is the whole
+/// key: ``id``, ``ordinal`` or ``pdbx_ordinal``. In the categories listed here ``id`` is one item
+/// of a longer key or names an atom (the PDBx dictionary), so their rows keep it.
+std::optional<std::size_t> row_id_column(const st::RawCategory& raw) {
+    const std::string category = st::lower(raw.name);
+    if (category == "_pdbx_branch_scheme" || id_names_atom(category) ||
+        category == "_pdbx_nonstandard_list" || category == "_pdbx_struct_pack_gen") {
+        return std::nullopt;
+    }
+    for (const char* item : {"id", "ordinal", "pdbx_ordinal"}) {
+        if (const std::optional<std::size_t> column = column_of(raw, item)) return column;
+    }
+    return std::nullopt;
+}
+
+/// Gives the rows of the categories kept whole that their copies repeat ids of their own, and
+/// drops the categories left without rows.
+void unique_kept_category_ids(st::Structure& s) {
+    for (st::RawCategory& raw : s.extra_categories) {
+        if (const std::optional<std::size_t> column = row_id_column(raw))
+            unique_values(raw.rows, *column, {});
+    }
+    s.extra_categories.erase(
+        std::remove_if(s.extra_categories.begin(), s.extra_categories.end(),
+                       [](const st::RawCategory& raw) { return raw.rows.empty(); }),
+        s.extra_categories.end());
 }
 
 /// The categories whose rows are keyed by the id of their sheet.
@@ -754,6 +912,8 @@ void give_free_ids(const st::Structure& to, st::Structure& from) {
                                 std::string(category) == "_struct_sheet" ? "id" : "sheet_id",
                                 sheet.id, fresh);
         }
+        // The legacy hydrogen bonds of a sheet name chains, so the copies have rows of their own.
+        rename_in_kept_rows(from, "_struct_sheet_hbond", "sheet_id", sheet.id, fresh);
         sheet.id = fresh;
     }
 
@@ -845,6 +1005,7 @@ void finish_header(const st::Structure& source, st::Structure& s) {
     }
     rekey_identity_items(before, s);
     unique_kept_row_ids(s);
+    unique_kept_category_ids(s);
 
     const std::map<std::string, std::size_t> old_counts = molecule_counts(source);
     const std::map<std::string, std::size_t> counts = molecule_counts(s);
@@ -938,6 +1099,56 @@ OEChem::OEAnisoUij rotated(const OEChem::OEAnisoUij& u, const geometry::RigidTra
             whole(out[0][1]), whole(out[0][2]), whole(out[1][2])};
 }
 
+using AtomCopies = std::map<const OEChem::OEAtomBase*, OEChem::OEAtomBase*>;
+
+/// The first neighbour of \p atom other than \p other that has a copy in \p made, or nullptr.
+OEChem::OEAtomBase* copied_neighbour(const OEChem::OEAtomBase& atom,
+                                     const OEChem::OEAtomBase* other, const AtomCopies& made) {
+    for (OESystem::OEIter<OEChem::OEAtomBase> n = atom.GetAtoms(); n; ++n) {
+        const OEChem::OEAtomBase* neighbour = n;
+        if (neighbour != other && made.count(neighbour) != 0) return n;
+    }
+    return nullptr;
+}
+
+/// Gives the copies in \p made, atoms, and \p bonds, pairs of a bond and its copy, the stereo of
+/// their sources. OEChem keeps stereo relative to neighbour atoms, so a copy gets it seen from the
+/// copies of the neighbours; a rotation and a translation do not change it. A centre left with
+/// fewer than three neighbours, or a double bond left with none at one end, has none.
+void copy_stereo(
+    const AtomCopies& made,
+    const std::vector<std::pair<const OEChem::OEBondBase*, OEChem::OEBondBase*>>& bonds) {
+    constexpr unsigned int TETRAHEDRAL = OEChem::OEAtomStereo::Tetrahedral;
+    constexpr std::size_t CENTRE_NEIGHBOURS = 3;
+    for (const auto& [original, atom] : made) {
+        // NewAtom copied the data that holds the stereo of the source, which this replaces.
+        if (!original->HasStereoSpecified(TETRAHEDRAL)) continue;
+        std::vector<OEChem::OEAtomBase*> around;
+        std::vector<OEChem::OEAtomBase*> copies;
+        for (OESystem::OEIter<OEChem::OEAtomBase> n = original->GetAtoms(); n; ++n) {
+            const auto copy = made.find(n);
+            if (copy == made.end() || around.size() == CENTRE_NEIGHBOURS) continue;
+            around.push_back(n);
+            copies.push_back(copy->second);
+        }
+        const unsigned int value = around.size() == CENTRE_NEIGHBOURS
+                                       ? original->GetStereo(around, TETRAHEDRAL)
+                                       : OEChem::OEAtomStereo::Undefined;
+        atom->SetStereo(copies, TETRAHEDRAL, value);
+    }
+    constexpr unsigned int CIS_TRANS = OEChem::OEBondStereo::CisTrans;
+    for (const auto& [original, bond] : bonds) {
+        if (!original->HasStereoSpecified(CIS_TRANS)) continue;
+        OEChem::OEAtomBase* from_begin =
+            copied_neighbour(*original->GetBgn(), original->GetEnd(), made);
+        OEChem::OEAtomBase* from_end =
+            copied_neighbour(*original->GetEnd(), original->GetBgn(), made);
+        if (from_begin == nullptr || from_end == nullptr) continue;
+        const unsigned int value = original->GetStereo({from_begin, from_end}, CIS_TRANS);
+        bond->SetStereo({made.at(from_begin), made.at(from_end)}, CIS_TRANS, value);
+    }
+}
+
 /// Copies the atoms of one plan from \p mol into \p result.
 void copy_atoms(const OEChem::OEMolBase& mol, const Plan& plan, const Names& labels,
                 OEChem::OEMolBase& result) {
@@ -945,7 +1156,7 @@ void copy_atoms(const OEChem::OEMolBase& mol, const Plan& plan, const Names& lab
     for (std::size_t i = 0; i < plan.sources.size(); ++i)
         names.emplace(plan.sources[i], plan.names[i]);
     const geometry::RigidTransform& transform = plan.application->transform;
-    std::map<const OEChem::OEAtomBase*, OEChem::OEAtomBase*> made;
+    AtomCopies made;
     for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
         const std::string chain = chain_of(*a);
         const auto name = names.find(chain);
@@ -978,6 +1189,7 @@ void copy_atoms(const OEChem::OEMolBase& mol, const Plan& plan, const Names& lab
         residue.SetExtChainID(name->second.c_str());
         OEChem::OEAtomSetResidue(atom, residue);
     }
+    std::vector<std::pair<const OEChem::OEBondBase*, OEChem::OEBondBase*>> bonds;
     for (OESystem::OEIter<const OEChem::OEBondBase> b = mol.GetBonds(); b; ++b) {
         const auto begin = made.find(b->GetBgn());
         const auto end = made.find(b->GetEnd());
@@ -985,7 +1197,18 @@ void copy_atoms(const OEChem::OEMolBase& mol, const Plan& plan, const Names& lab
         OEChem::OEBondBase* bond = result.NewBond(begin->second, end->second, b->GetOrder());
         bond->SetAromatic(b->IsAromatic());
         bond->SetIntType(b->GetIntType());
+        // The data of a bond holds its type, perceived flags and what callers attached, as that of
+        // an atom does, which NewAtom copies. Stereo is data too, under the tag of its class, and
+        // names atoms of the source; copy_stereo sets it anew.
+        for (OESystem::OEIter<OESystem::OEBaseData> d = b->GetDataIter(); d; ++d) {
+            if (d->GetTag() != OEChem::OEBondStereo::CisTrans) bond->AddBaseData(d);
+        }
+        // Set only where the data did not carry them, which would hold them twice.
+        if (bond->IsInRing() != b->IsInRing()) bond->SetInRing(b->IsInRing());
+        if (bond->IsChiral() != b->IsChiral()) bond->SetChiral(b->IsChiral());
+        bonds.emplace_back(b, bond);
     }
+    copy_stereo(made, bonds);
 }
 
 void number_atoms(OEChem::OEMolBase& mol) {
@@ -1042,6 +1265,19 @@ std::vector<ChainCopy> copy_chains(const OEChem::OEMolBase& mol, OEChem::OEMolBa
         number_copies(plans, std::move(taken));
     }
     const std::vector<Names> labels = label_names(plans, source);
+    const std::map<std::string, std::string> label_chains = st::label_asym_chains(source);
+    // The atom serials of each plan's copies by those of their sources, as number_atoms counts
+    // them in the order copy_atoms makes the atoms.
+    std::vector<Names> serials(plans.size());
+    std::size_t serial = 0;
+    for (std::size_t p = 0; p < plans.size(); ++p) {
+        const Chains sources(plans[p].sources.begin(), plans[p].sources.end());
+        for (OESystem::OEIter<const OEChem::OEAtomBase> a = single.GetAtoms(); a; ++a) {
+            if (sources.count(chain_of(*a)) == 0) continue;
+            serials[p].emplace(std::to_string(OEChem::OEAtomGetResidue(a).GetSerialNumber()),
+                               std::to_string(++serial));
+        }
+    }
 
     const std::map<std::string, std::size_t> first = first_copies(plans);
     st::Structure header;
@@ -1052,7 +1288,12 @@ std::vector<ChainCopy> copy_chains(const OEChem::OEMolBase& mol, OEChem::OEMolBa
             std::all_of(plans[p].sources.begin(), plans[p].sources.end(),
                         [&first, p](const std::string& source) { return first.at(source) == p; });
         std::vector<std::optional<std::size_t>> named;
-        st::Structure copies = header_of_plan(base, known, plans[p], labels[p], only_first, named);
+        KeptRowNames kept;
+        kept.label_chains = &label_chains;
+        kept.serials = &serials[p];
+        kept.first_plan = p == 0;
+        st::Structure copies =
+            header_of_plan(base, known, plans[p], labels[p], only_first, kept, named);
         // append_header appends the alignments and differences of copies in their order.
         const std::size_t offset = header.dbrefs.size();
         for (const std::optional<std::size_t>& m : named)

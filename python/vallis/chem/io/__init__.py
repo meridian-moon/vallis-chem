@@ -622,7 +622,11 @@ def list_assemblies(mol):
     They are read from REMARK 350 of the PDB data pairs, or from the assembly
     categories of the MMCIF block, whose label ids become the author chains of
     their atoms. Sub-assemblies of point, helical and icosahedral entries are
-    left out, as REMARK 350 leaves them out.
+    left out, as REMARK 350 leaves them out. The order is the file's also where
+    the ids do not ascend, except for a file that mixes assemblies REMARK 350
+    can express with ones made by a product of operators, read by this
+    library's mmCIF reader: it keeps the two kinds apart, and numeric ids are
+    sorted then.
 
     :param mol: A molecule with a header.
     :returns: A list of :class:`AssemblyInfo`; empty for a molecule without
@@ -645,11 +649,12 @@ def expand_assembly(mol, id="1", names="numbered"):
 
     The input does not change. A copy has the atoms, bonds, charges, residue
     data, occupancies and B-factors of its source, anisotropic B-factors rotated
-    with it. Atoms on a symmetry axis are copied like all others, so copies can
-    lie on each other, as in the assembly files of wwPDB. The header of the new
-    molecule describes it: records that name chains are there for each copy
-    with the new names, and the crystal, links to symmetry mates and the
-    assemblies are left out.
+    with it, the data of its atoms and bonds, and its stereo. Atoms on a
+    symmetry axis are copied like all others, so copies can lie on each other,
+    as in the assembly files of wwPDB. The header of the new molecule describes
+    it: records, and rows of the mmCIF categories kept whole, that name chains
+    are there for each copy with the new names, and the crystal, links to
+    symmetry mates and the assemblies are left out.
 
     With ``"numbered"`` the first copy of a chain keeps its id and the next ones
     are ``A-2``, ``A-3`` and so on, as in wwPDB's assembly files; a name that is

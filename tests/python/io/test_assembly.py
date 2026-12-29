@@ -452,3 +452,122 @@ def test_links_of_copies(path, second_operator, assembly):
     if second_operator:
         differences = _values(blocks[0], "_struct_ref_seq_dif", ["pdbx_pdb_strand_id"])
         assert differences.count(("A-2",)) == differences.count(("A",)) > 0
+
+
+def _stereo_ligand_in_chain_a(mol):
+    """Adds to chain A a ligand C1/C2=C3\\[C4@@](O5)(N6)C7, with a cis bond and a centre; its bonds
+    have a type of their own."""
+    ligand = oechem.OEGraphMol()
+    assert oechem.OESmilesToMol(ligand, r"C/C=C\[C@@](O)(N)C")
+    for i, atom in enumerate(ligand.GetAtoms()):
+        residue = oechem.OEResidue()
+        residue.SetName("LIG")
+        residue.SetChainID("A")
+        residue.SetExtChainID("A")
+        residue.SetResidueNumber(101)
+        residue.SetHetAtom(True)
+        oechem.OEAtomSetResidue(atom, residue)
+        atom.SetName(["C1", "C2", "C3", "C4", "O5", "N6", "C7"][i])
+        ligand.SetCoords(atom, oechem.OEFloatArray([float(i), float(i % 2), 0.5 * (i % 3)]))
+    for bond in ligand.GetBonds():
+        bond.SetType("probe")
+    oechem.OEAddMols(mol, ligand)
+
+
+def _ligand_stereo(mol, chain):
+    """(cis/trans of C2=C3 from C1 and C4, stereo of C4 from C3, O5 and N6, types of the bonds)."""
+    atoms = {
+        atom.GetName(): atom
+        for atom in mol.GetAtoms()
+        if oechem.OEAtomGetResidue(atom).GetName() == "LIG"
+        and oechem.OEAtomGetResidue(atom).GetExtChainID() == chain
+    }
+    bond = atoms["C2"].GetBond(atoms["C3"])
+    cis = (
+        bond.GetStereo([atoms["C1"], atoms["C4"]], oechem.OEBondStereo_CisTrans)
+        if bond.HasStereoSpecified(oechem.OEBondStereo_CisTrans)
+        else None
+    )
+    centre = atoms["C4"]
+    tetra = (
+        centre.GetStereo([atoms["C3"], atoms["O5"], atoms["N6"]], oechem.OEAtomStereo_Tetra)
+        if centre.HasStereoSpecified(oechem.OEAtomStereo_Tetra)
+        else None
+    )
+    types = {b.GetType() for a in atoms.values() for b in a.GetBonds()}
+    return cis, tetra, types
+
+
+def test_copies_keep_stereo(insulin):
+    # A cis bond and a chiral centre of the source are those of every copy, seen from the copy's
+    # own neighbours; the bonds keep their data.
+    _stereo_ligand_in_chain_a(insulin)
+    source = _ligand_stereo(insulin, "A")
+    assert source[0] == oechem.OEBondStereo_Cis
+    assert source[1] is not None
+    molecule = io.expand_assembly(insulin, "3").molecule
+    for chain in ("A", "A-2", "A-3"):
+        assert _ligand_stereo(molecule, chain) == source, chain
+
+
+def test_tls_groups_of_copies():
+    # 2rh1's TLS groups name chain A; with a second operator they are there for A and A-2, with
+    # ids of their own and the label ids of their own atoms. The TLS parameters are there once.
+    gemmi = pytest.importorskip("gemmi")
+    text = _with_second_operator(gzip.open(DATA / "mmcif/2rh1.cif.gz", "rt").read())
+    expansion = io.expand_assembly(io.from_string(text, "cif"), "1")
+    written = io.to_string(expansion.molecule, "cif")
+    again = io.to_string(io.from_string(written, "cif"), "cif")
+    for block in (gemmi.cif.read_string(t).sole_block() for t in (written, again)):
+        labels = {}
+        for chain, label in _values(block, "_atom_site", ["auth_asym_id", "label_asym_id"]):
+            labels.setdefault(chain, set()).add(label)
+        groups = _values(
+            block,
+            "_pdbx_refine_tls_group",
+            ["id", "refine_tls_id", "beg_auth_asym_id", "beg_label_asym_id", "end_label_asym_id"],
+        )
+        assert len(groups) == 10
+        assert len({group[0] for group in groups}) == 10
+        by_chain = {}
+        for _, tls, chain, first, last in groups:
+            assert {first, last} <= labels[chain], chain
+            by_chain.setdefault(chain, []).append(tls)
+        assert by_chain.keys() == {"A", "A-2"}
+        assert by_chain["A-2"] == by_chain["A"]
+        assert len(_values(block, "_pdbx_refine_tls", ["id"])) == 3
+
+
+def _insulin_two_first(fmt, product=False):
+    """4INS with assembly 2 before assembly 1; with ``product``, assembly 2 is made by a product of
+    operators, which REMARK 350 cannot express (listing does not need X0 to be defined)."""
+    if fmt == "pdb":
+        text = (DATA / "4INS.pdb").read_text()
+        one = text.index("REMARK 350 BIOMOLECULE: 1 ")
+        two = text.index("REMARK 350 BIOMOLECULE: 2 ")
+        three = text.index("REMARK 350 BIOMOLECULE: 3 ")
+        return text[:one] + text[two:three] + text[one:two] + text[three:]
+    lines = (DATA / "mmcif/4INS.cif").read_text().splitlines(keepends=True)
+    first = next(i for i, x in enumerate(lines) if x.startswith("1 author_and_software"))
+    assert lines[first + 1].startswith("2 author_and_software")
+    lines[first], lines[first + 1] = lines[first + 1], lines[first]
+    text = "".join(lines)
+    if product:
+        assert "\n2 1     C,D,F,I,J" in text
+        text = text.replace("\n2 1     C,D,F,I,J", "\n2 '(X0)(1)' C,D,F,I,J")
+    return text
+
+
+def test_assembly_file_order():
+    # Assemblies are listed in the order of the file, also when their ids do not ascend.
+    two_first = ["2", "1", "3", "4", "5", "6", "7"]
+    for fmt in ("pdb", "cif"):
+        mol = io.from_string(_insulin_two_first(fmt), fmt)
+        assert [a.id for a in io.list_assemblies(mol)] == two_first, fmt
+    # A file that mixes assemblies REMARK 350 can express with one it cannot, as OEChem reads it.
+    ifs = oechem.oemolistream()
+    ifs.SetFormat(oechem.OEFormat_MMCIF)
+    assert ifs.openstring(_insulin_two_first("cif", product=True))
+    mol = oechem.OEGraphMol()
+    assert oechem.OEReadMolecule(ifs, mol)
+    assert [a.id for a in io.list_assemblies(mol)] == two_first

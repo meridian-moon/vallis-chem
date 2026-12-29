@@ -273,20 +273,51 @@ std::vector<Resolved> resolve(const st::Structure& s) {
         add_kept_parts(s, resolved.info.id, operators, label_chains, resolved);
         out.push_back(std::move(resolved));
     }
-    if (std::all_of(out.begin(), out.end(),
-                    [](const Resolved& r) { return integer(r.info.id).has_value(); })) {
-        std::stable_sort(out.begin(), out.end(), [](const Resolved& a, const Resolved& b) {
-            return *integer(a.info.id) < *integer(b.info.id);
-        });
-    }
     return out;
 }
 
-/// The structure whose header describes \p mol, with one model.
-st::Structure header_structure(const OEChem::OEMolBase& mol) {
+/// Puts \p assemblies, those of the model of \p s and then those kept whole, in the order of the
+/// file that \p single, the molecule of \p s, was read from.
+///
+/// Each kind is in file order already, REMARK 350 and the rows of `_pdbx_struct_assembly` alike.
+/// Where both are there, the order between them is that of the MMCIF block when the block is the
+/// file, as OEChem's mmCIF reader keeps it with its atom table. The reader of this library keeps
+/// the two kinds apart and writes the block without them mixed, so after it the order is not
+/// known, and numeric ids are sorted.
+void put_in_file_order(std::vector<Resolved>& assemblies, const st::Structure& s,
+                       const OEChem::OEMolBase& single) {
+    if (s.assemblies.empty() || assemblies.size() == s.assemblies.size()) return;
+    if (OEChem::OEHasMMCIFData(single)) {
+        const st::ParsedMetadata block(std::string(OEChem::OEGetMMCIFData(single)));
+        if (block.HasAtomTable()) {
+            const std::vector<std::string> ids = block.AssemblyIds();
+            const auto position = [&ids](const Resolved& r) {
+                return std::find(ids.begin(), ids.end(), r.info.id) - ids.begin();
+            };
+            std::stable_sort(assemblies.begin(), assemblies.end(),
+                             [&position](const Resolved& a, const Resolved& b) {
+                                 return position(a) < position(b);
+                             });
+            return;
+        }
+    }
+    if (std::all_of(assemblies.begin(), assemblies.end(),
+                    [](const Resolved& r) { return integer(r.info.id).has_value(); })) {
+        std::stable_sort(assemblies.begin(), assemblies.end(),
+                         [](const Resolved& a, const Resolved& b) {
+                             return *integer(a.info.id) < *integer(b.info.id);
+                         });
+    }
+}
+
+/// The assemblies of the header of \p mol, in the order of the file.
+std::vector<Resolved> resolve(const OEChem::OEMolBase& mol) {
     OEChem::OEGraphMol single;
     take_snapshot(mol, single);
-    return st::from_oemol(single);
+    const st::Structure s = st::from_oemol(single);
+    std::vector<Resolved> out = resolve(s);
+    put_in_file_order(out, s, single);
+    return out;
 }
 
 std::string listed(const std::vector<Resolved>& assemblies) {
@@ -299,7 +330,7 @@ std::string listed(const std::vector<Resolved>& assemblies) {
 
 std::vector<AssemblyInfo> list_assemblies(const OEChem::OEMolBase& mol) {
     std::vector<AssemblyInfo> out;
-    for (Resolved& r : resolve(header_structure(mol))) out.push_back(std::move(r.info));
+    for (Resolved& r : resolve(mol)) out.push_back(std::move(r.info));
     return out;
 }
 
@@ -312,7 +343,7 @@ std::vector<ChainCopy> expand_assembly(const OEChem::OEMolBase& mol, OEChem::OEM
     }
     if (names != CopyNames::NUMBERED && names != CopyNames::SHORT)
         throw std::invalid_argument(function + ": 'names' is no value of CopyNames");
-    const std::vector<Resolved> assemblies = resolve(header_structure(mol));
+    const std::vector<Resolved> assemblies = resolve(mol);
     if (assemblies.empty())
         throw std::invalid_argument(function + ": the molecule has no assemblies");
     const auto assembly = std::find_if(assemblies.begin(), assemblies.end(),

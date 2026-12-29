@@ -1025,4 +1025,361 @@ TEST(ExpandAssembly, DifferencesPointAtTheirOwnAlignment) {
     }
 }
 
+// --- stereo and the data of atoms and bonds
+// --------------------------------------------------------
+
+/// A ligand in chain A, C1/C2=C3\[C4@@](O5)(N6)CL, with a cis bond C2=C3 and a centre C4 whose
+/// chlorine is in chain B, so that copying chain A alone takes a neighbour from the centre. Every
+/// bond has a type and an integer of its own.
+void make_stereo_ligand(OEChem::OEGraphMol& mol) {
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "C/C=C\\[C@@](O)(N)Cl"));
+    const std::vector<std::string> names = {"C1", "C2", "C3", "C4", "O5", "N6", "CL"};
+    int i = 0;
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a, ++i) {
+        const bool chlorine = a->GetAtomicNum() == OEChem::OEElemNo::Cl;
+        OEChem::OEResidue residue;
+        residue.SetName(chlorine ? "CL" : "LIG");
+        residue.SetChainID(chlorine ? 'B' : 'A');
+        residue.SetExtChainID(chlorine ? "B" : "A");
+        residue.SetResidueNumber(chlorine ? 2 : 1);
+        residue.SetHetAtom(true);
+        residue.SetSerialNumber(i + 1);
+        OEChem::OEAtomSetResidue(a, residue);
+        a->SetName(names.at(static_cast<std::size_t>(i)).c_str());
+        const std::array<float, 3> xyz = {static_cast<float>(i), static_cast<float>(i % 2),
+                                          0.5F * static_cast<float>(i % 3)};
+        mol.SetCoords(a, xyz.data());
+    }
+    mol.SetDimension(3);
+    OEChem::OEFindRingAtomsAndBonds(mol);
+    OEChem::OEPerceiveChiral(mol);
+    for (OESystem::OEIter<OEChem::OEBondBase> b = mol.GetBonds(); b; ++b) {
+        b->SetType("probe");
+        b->SetIntData("probe", 7);
+    }
+}
+
+OEChem::OEAtomBase* atom_named(const OEChem::OEMolBase& mol, const std::string& chain,
+                               const std::string& name) {
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        if (chain_of(*a) == chain && name_of(*a) == name) return a;
+    }
+    ADD_FAILURE() << "no atom " << name << " in chain " << chain;
+    return nullptr;
+}
+
+/// The stereo of the centre C4 of the ligand copy in \p chain seen from the atoms \p around, with
+/// the chain of each, or 0 when it has none.
+unsigned int centre_stereo(const OEChem::OEMolBase& mol, const std::string& chain,
+                           const std::vector<std::pair<std::string, std::string>>& around) {
+    OEChem::OEAtomBase* centre = atom_named(mol, chain, "C4");
+    if (centre == nullptr || !centre->HasStereoSpecified(OEChem::OEAtomStereo::Tetrahedral))
+        return 0;
+    std::vector<OEChem::OEAtomBase*> neighbours;
+    neighbours.reserve(around.size());
+    for (const auto& [in, name] : around) neighbours.push_back(atom_named(mol, in, name));
+    return centre->GetStereo(neighbours, OEChem::OEAtomStereo::Tetrahedral);
+}
+
+/// The stereo of the bond C2=C3 of the ligand copy in \p chain seen from C1 and C4, or 0 when it
+/// has none.
+unsigned int bond_stereo(const OEChem::OEMolBase& mol, const std::string& chain) {
+    OEChem::OEAtomBase* c2 = atom_named(mol, chain, "C2");
+    OEChem::OEAtomBase* c3 = atom_named(mol, chain, "C3");
+    const OEChem::OEBondBase* bond = c2 != nullptr ? c2->GetBond(c3) : nullptr;
+    if (bond == nullptr || !bond->HasStereoSpecified(OEChem::OEBondStereo::CisTrans)) return 0;
+    return bond->GetStereo({atom_named(mol, chain, "C1"), atom_named(mol, chain, "C4")},
+                           OEChem::OEBondStereo::CisTrans);
+}
+
+TEST(CopyChains, CopiesKeepStereoAndBondData) {
+    OEChem::OEGraphMol mol;
+    make_stereo_ligand(mol);
+    const std::vector<std::pair<std::string, std::string>> heavy = {
+        {"A", "C3"}, {"A", "O5"}, {"A", "N6"}};
+    const unsigned int centre = centre_stereo(mol, "A", heavy);
+    ASSERT_NE(centre, 0u);
+    ASSERT_EQ(bond_stereo(mol, "A"), OEChem::OEBondStereo::Cis);
+    vallis::chem::geometry::RigidTransform turn;
+    turn.rotation = {{{0, -1, 0}, {1, 0, 0}, {0, 0, 1}}};
+    turn.translation = {20, 0, 0};
+    const auto in = [](const std::string& chain,
+                       std::vector<std::pair<std::string, std::string>> atoms) {
+        for (auto& atom : atoms) atom.first = chain;
+        return atoms;
+    };
+
+    // Both chains by two operations: every copy has the stereo of the source, seen from its own
+    // neighbours, and the bonds keep their data and the flags OEChem perceived.
+    OEChem::OEGraphMol result;
+    io::copy_chains(mol, result,
+                    {{"1", vallis::chem::geometry::RigidTransform(), true, {"A", "B"}},
+                     {"2", turn, false, {"A", "B"}}},
+                    io::CopyNames::NUMBERED);
+    ASSERT_EQ(result.NumBonds(), 2 * mol.NumBonds());
+    for (const std::string chain : {"A", "A-2"}) {
+        SCOPED_TRACE(chain);
+        const std::string mate = chain == "A" ? "B" : "B-2";
+        EXPECT_EQ(bond_stereo(result, chain), OEChem::OEBondStereo::Cis);
+        EXPECT_EQ(centre_stereo(result, chain, {{chain, "C3"}, {chain, "O5"}, {chain, "N6"}}),
+                  centre);
+        EXPECT_EQ(centre_stereo(result, chain, {{chain, "C3"}, {chain, "O5"}, {mate, "CL"}}),
+                  centre_stereo(mol, "A", {{"A", "C3"}, {"A", "O5"}, {"B", "CL"}}));
+    }
+    std::map<std::string, std::pair<bool, bool>> flags; // bond by atom names -> in ring, chiral
+    for (OESystem::OEIter<const OEChem::OEBondBase> b = mol.GetBonds(); b; ++b)
+        flags[name_of(*b->GetBgn()) + name_of(*b->GetEnd())] = {b->IsInRing(), b->IsChiral()};
+    for (OESystem::OEIter<const OEChem::OEBondBase> b = result.GetBonds(); b; ++b) {
+        const std::string name = name_of(*b->GetBgn()) + name_of(*b->GetEnd());
+        EXPECT_STREQ(b->GetType(), "probe") << name;
+        EXPECT_EQ(b->GetIntData("probe"), 7) << name;
+        EXPECT_EQ(std::make_pair(b->IsInRing(), b->IsChiral()), flags.at(name)) << name;
+    }
+
+    // Chain A alone: the centre keeps its stereo with the three neighbours it has left.
+    OEChem::OEGraphMol alone;
+    io::copy_chains(
+        mol, alone,
+        {{"1", vallis::chem::geometry::RigidTransform(), true, {"A"}}, {"2", turn, false, {"A"}}},
+        io::CopyNames::NUMBERED);
+    for (const std::string chain : {"A", "A-2"}) {
+        SCOPED_TRACE(chain + " alone");
+        EXPECT_EQ(centre_stereo(alone, chain, in(chain, heavy)), centre);
+        EXPECT_EQ(bond_stereo(alone, chain), OEChem::OEBondStereo::Cis);
+    }
+}
+
+// --- rows of categories kept whole
+// -----------------------------------------------------------------
+
+/// Rows of \p category as maps from item to value, nulls as "?".
+std::vector<std::map<std::string, std::string>> cif_maps(gemmi::cif::Block& block,
+                                                         const std::string& category) {
+    std::vector<std::map<std::string, std::string>> out;
+    gemmi::cif::Table table = block.find_mmcif_category(category + ".");
+    std::vector<std::string> items;
+    for (const std::string& tag : table.tags()) items.push_back(tag.substr(category.size() + 1));
+    for (const std::vector<std::string>& row : cif_rows(block, category, items)) {
+        std::map<std::string, std::string> values;
+        for (std::size_t i = 0; i < items.size(); ++i) values[items[i]] = row[i];
+        out.push_back(std::move(values));
+    }
+    return out;
+}
+
+/// Expects the values of \p item in \p rows to be different.
+void expect_unique(const std::vector<std::map<std::string, std::string>>& rows,
+                   const std::string& item) {
+    std::set<std::string> seen;
+    for (const auto& row : rows) EXPECT_TRUE(seen.insert(row.at(item)).second) << row.at(item);
+}
+
+TEST(ExpandAssembly, KeptRowsNamingChainsAreRepeated) {
+    // 2rh1 with a second operator: its TLS groups, close contacts and modification features name
+    // chain A and its label ids, so each is there for A and for A-2, with ids of its own. The TLS
+    // parameters name no chain and are there once.
+    OEChem::OEGraphMol mol;
+    load_cif(with_second_operator(structure::read_text_file(fixture_path("2rh1.cif.gz"))), mol);
+    OEChem::OEGraphMol result;
+    io::expand_assembly(mol, result, "1");
+    const std::string text = written_cif(result);
+    std::ostringstream again;
+    structure::write_mmcif_block(read_cif_text(text), again);
+    for (const std::string& written : {text, again.str()}) {
+        gemmi::cif::Document doc = parse_cif(written);
+        gemmi::cif::Block& block = doc.blocks.at(0);
+        const std::map<std::string, Chains> labels = atom_labels(block);
+        const auto groups = cif_maps(block, "_pdbx_refine_tls_group");
+        ASSERT_EQ(groups.size(), 10u);
+        expect_unique(groups, "id");
+        std::map<std::string, std::vector<std::string>> parameters; // chain -> refine_tls_id
+        for (const auto& group : groups) {
+            const std::string& chain = group.at("beg_auth_asym_id");
+            EXPECT_EQ(group.at("end_auth_asym_id"), chain);
+            EXPECT_EQ(labels.at(chain).count(group.at("beg_label_asym_id")), 1u) << chain;
+            EXPECT_EQ(labels.at(chain).count(group.at("end_label_asym_id")), 1u) << chain;
+            parameters[chain].push_back(group.at("refine_tls_id"));
+        }
+        ASSERT_EQ(parameters.size(), 2u);
+        EXPECT_EQ(parameters.at("A-2"), parameters.at("A"));
+        EXPECT_EQ(cif_maps(block, "_pdbx_refine_tls").size(), 3u);
+
+        const auto contacts = cif_maps(block, "_pdbx_validate_close_contact");
+        ASSERT_EQ(contacts.size(), 2u);
+        expect_unique(contacts, "id");
+        EXPECT_EQ((Chains{contacts[0].at("auth_asym_id_1"), contacts[1].at("auth_asym_id_1")}),
+                  (Chains{"A", "A-2"}));
+        const auto features = cif_maps(block, "_pdbx_modification_feature");
+        ASSERT_EQ(features.size(), 8u);
+        expect_unique(features, "ordinal");
+        for (const auto& feature : features) {
+            const std::string& chain = feature.at("modified_residue_auth_asym_id");
+            EXPECT_EQ(labels.at(chain).count(feature.at("modified_residue_label_asym_id")), 1u)
+                << chain;
+        }
+    }
+}
+
+TEST(ExpandAssembly, KeptRowsOfInsulin) {
+    // The angles at the zinc ions of 4INS: those within the asymmetric unit are there for each of
+    // the three operations of assembly 3, and those that reach a symmetry mate are left out, as
+    // links to mates are.
+    const std::string source_text = structure::read_text_file(fixture_path("4INS.cif"));
+    gemmi::cif::Document source_doc = parse_cif(source_text);
+    std::size_t within = 0;
+    for (const auto& angle : cif_maps(source_doc.blocks.at(0), "_pdbx_struct_conn_angle")) {
+        within += angle.at("ptnr1_symmetry") == "1_555" && angle.at("ptnr2_symmetry") == "1_555" &&
+                  angle.at("ptnr3_symmetry") == "1_555";
+    }
+    ASSERT_GT(within, 0u);
+    for (const std::string source : {"cif", "oechem"}) {
+        SCOPED_TRACE(source);
+        OEChem::OEGraphMol mol;
+        load_insulin(source, mol);
+        OEChem::OEGraphMol result;
+        io::expand_assembly(mol, result, "3");
+        gemmi::cif::Document doc = parse_cif(written_cif(result));
+        const auto angles = cif_maps(doc.blocks.at(0), "_pdbx_struct_conn_angle");
+        EXPECT_EQ(angles.size(), 3 * within);
+        expect_unique(angles, "id");
+        std::map<std::string, std::size_t> by_chain;
+        for (const auto& angle : angles) {
+            for (const char* partner : {"ptnr1", "ptnr2", "ptnr3"}) {
+                EXPECT_EQ(angle.at(std::string(partner) + "_symmetry"), "1_555");
+            }
+            ++by_chain[angle.at("ptnr2_auth_asym_id")];
+        }
+        EXPECT_GT(by_chain["B"] + by_chain["D"], 0u);
+        for (const std::string chain : {"B", "D"}) {
+            EXPECT_EQ(by_chain[chain + "-2"], by_chain[chain]) << chain;
+            EXPECT_EQ(by_chain[chain + "-3"], by_chain[chain]) << chain;
+        }
+    }
+}
+
+TEST(ExpandAssembly, KeptRowsNamingAtoms) {
+    // Rows that name atoms by `_atom_site.id` get the ids of the copy's atoms; one that names a
+    // symmetry mate is left out, those that name no chain are there once, and anisotropic factors,
+    // which hold for the frame of the input, stay with the copy that does not move.
+    const std::string opers = oper_row("1", 0, {0, 0, 0}) + oper_row("2", 0, {30, 0, 0});
+    std::string text = assembly_cif({"A", "B"}, opers, {{"1,2", "L1,L2"}});
+    text +=
+        "loop_\n_geom_bond.atom_site_id_1\n_geom_bond.atom_site_auth_asym_id_1\n"
+        "_geom_bond.atom_site_label_asym_id_1\n_geom_bond.atom_site_id_2\n"
+        "_geom_bond.atom_site_auth_asym_id_2\n_geom_bond.atom_site_label_asym_id_2\n"
+        "_geom_bond.site_symmetry_1\n_geom_bond.site_symmetry_2\n_geom_bond.dist\n"
+        "1 A L1 2 A L1 1_555 1_555 1.46\n3 B L2 4 B L2 . . 1.47\n1 A L1 4 B L2 1_555 2_555 3.10\n"
+        "#\n"
+        "loop_\n_struct_site_keywords.site_id\n_struct_site_keywords.text\nAC1 'no chain'\n#\n"
+        "_em_single_particle_entity.id 1\n_em_single_particle_entity.point_symmetry C2\n#\n"
+        "loop_\n_atom_site_anisotrop.id\n_atom_site_anisotrop.type_symbol\n"
+        "_atom_site_anisotrop.pdbx_auth_asym_id\n_atom_site_anisotrop.pdbx_label_asym_id\n"
+        "_atom_site_anisotrop.U[1][1]\n2 C A L1 0.1\n#\n";
+    OEChem::OEGraphMol mol;
+    load_cif(text, mol);
+    OEChem::OEGraphMol result;
+    io::expand_assembly(mol, result, "1");
+    gemmi::cif::Document doc = parse_cif(written_cif(result));
+    gemmi::cif::Block& block = doc.blocks.at(0);
+    std::map<std::string, std::string> atom_of; // _atom_site.id -> chain and name
+    for (const auto& atom : cif_maps(block, "_atom_site"))
+        atom_of[atom.at("id")] = atom.at("auth_asym_id") + " " + atom.at("auth_atom_id");
+    std::set<std::vector<std::string>> bonds;
+    for (const auto& bond : cif_maps(block, "_geom_bond")) {
+        bonds.insert({atom_of[bond.at("atom_site_id_1")], atom_of[bond.at("atom_site_id_2")],
+                      bond.at("atom_site_label_asym_id_1"), bond.at("dist")});
+    }
+    EXPECT_EQ(bonds, (std::set<std::vector<std::string>>{{"A N", "A CA", "L1", "1.46"},
+                                                         {"B N", "B CA", "L2", "1.47"},
+                                                         {"A-2 N", "A-2 CA", "L1-2", "1.46"},
+                                                         {"B-2 N", "B-2 CA", "L2-2", "1.47"}}));
+    EXPECT_EQ(cif_maps(block, "_struct_site_keywords").size(), 1u);
+    // A symmetry of a row that names no chain is no mate.
+    EXPECT_EQ(cif_maps(block, "_em_single_particle_entity").size(), 1u);
+    const auto factors = cif_maps(block, "_atom_site_anisotrop");
+    ASSERT_EQ(factors.size(), 1u);
+    EXPECT_EQ(atom_of[factors[0].at("id")], "A CA");
+}
+
+// --- the order of the assemblies
+// ------------------------------------------------------------------
+
+/// \p text with its line that starts with \p first moved before the one that starts with
+/// \p second, which comes before it.
+std::string with_line_first(const std::string& text, const std::string& first,
+                            const std::string& second) {
+    const std::size_t at = text.find("\n" + second) + 1;
+    const std::size_t from = text.find("\n" + first) + 1;
+    EXPECT_LT(at, from);
+    const std::size_t end = text.find('\n', from) + 1;
+    std::string out = text;
+    const std::string line = out.substr(from, end - from);
+    out.erase(from, end - from);
+    out.insert(at, line);
+    return out;
+}
+
+/// 4INS.pdb with its BIOMOLECULE 2 before BIOMOLECULE 1.
+std::string insulin_pdb_two_first() {
+    const std::string text =
+        structure::read_text_file(std::string(VALLIS_IO_TEST_DATA_DIR) + "/4INS.pdb");
+    const std::size_t one = text.find("REMARK 350 BIOMOLECULE: 1 ");
+    const std::size_t two = text.find("REMARK 350 BIOMOLECULE: 2 ");
+    const std::size_t three = text.find("REMARK 350 BIOMOLECULE: 3 ");
+    EXPECT_LT(one, two);
+    EXPECT_LT(two, three);
+    return text.substr(0, one) + text.substr(two, three - two) + text.substr(one, two - one) +
+           text.substr(three);
+}
+
+/// 4INS.cif with the row of assembly 2 before that of assembly 1; with \p product, assembly 2 is
+/// made by a product of operators, which REMARK 350 cannot express. Listing does not need X0
+/// to be defined.
+std::string insulin_cif_two_first(bool product) {
+    std::string text = structure::read_text_file(fixture_path("4INS.cif"));
+    text = with_line_first(text, "2 author_and_software_defined_assembly",
+                           "1 author_and_software_defined_assembly");
+    if (product) {
+        const std::string row = "\n2 1     C,D,F,I,J";
+        const std::size_t at = text.find(row);
+        EXPECT_NE(at, std::string::npos);
+        text.replace(at, row.size(), "\n2 '(X0)(1)' C,D,F,I,J");
+    }
+    return text;
+}
+
+std::vector<std::string> assembly_ids(const OEChem::OEMolBase& mol) {
+    std::vector<std::string> out;
+    for (const io::AssemblyInfo& a : io::list_assemblies(mol)) out.push_back(a.id);
+    return out;
+}
+
+void read_with_oechem(const std::string& text, unsigned int format, OEChem::OEMolBase& mol) {
+    OEChem::oemolistream ifs;
+    ifs.SetFormat(format);
+    ASSERT_TRUE(ifs.openstring(text));
+    ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol));
+}
+
+TEST(ListAssemblies, FileOrder) {
+    const std::vector<std::string> two_first = {"2", "1", "3", "4", "5", "6", "7"};
+    OEChem::OEGraphMol pdb;
+    read_with_oechem(insulin_pdb_two_first(), OEChem::OEFormat::PDB, pdb);
+    EXPECT_EQ(assembly_ids(pdb), two_first);
+    for (const bool product : {false, true}) {
+        SCOPED_TRACE(product ? "mixed" : "mmCIF");
+        const std::string text = insulin_cif_two_first(product);
+        OEChem::OEGraphMol read_by_oechem;
+        read_with_oechem(text, OEChem::OEFormat::MMCIF, read_by_oechem);
+        EXPECT_EQ(assembly_ids(read_by_oechem), two_first);
+        OEChem::OEGraphMol converted;
+        load_cif(text, converted);
+        // The mmCIF reader of this library keeps an assembly that REMARK 350 cannot express apart
+        // from the others, so the order of a file that mixes them is not known after it; the ids
+        // are sorted then.
+        const std::vector<std::string> sorted = {"1", "2", "3", "4", "5", "6", "7"};
+        EXPECT_EQ(assembly_ids(converted), product ? sorted : two_first);
+    }
+}
+
 } // namespace

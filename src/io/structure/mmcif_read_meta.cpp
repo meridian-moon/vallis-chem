@@ -1830,6 +1830,16 @@ bool ParsedMetadata::HasAtomTable() const {
            !find_table(impl_->doc.blocks[0], "_atom_site").columns.empty();
 }
 
+std::vector<std::string> ParsedMetadata::AssemblyIds() const {
+    if (impl_->doc.blocks.empty()) return {};
+    const Table assembly = find_table(impl_->doc.blocks[0], "_pdbx_struct_assembly");
+    std::vector<std::string> out;
+    out.reserve(assembly.Rows());
+    for (std::size_t row = 0; row < assembly.Rows(); ++row)
+        out.push_back(assembly.Str(row, "id", ""));
+    return out;
+}
+
 void read_metadata(const gemmi::cif::Block& block, Structure& s) {
     const ModelIndex index(s, find_table(block, "_struct_conn").Rows() > 0);
     const std::vector<CategoryItems> cats = categories_in_order(block);

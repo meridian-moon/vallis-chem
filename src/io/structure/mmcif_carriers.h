@@ -439,6 +439,9 @@ public:
     /// does.
     bool HasAtomTable() const;
 
+    /// \brief The ids of `_pdbx_struct_assembly`, in the order of the block.
+    std::vector<std::string> AssemblyIds() const;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

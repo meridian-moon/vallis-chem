@@ -45,8 +45,11 @@ struct AssemblyInfo {
 /// point, helical and icosahedral entries, such as "icosahedral pentamer", are left out, as REMARK
 /// 350 leaves them out.
 ///
-/// A file with assemblies of both kinds, one that REMARK 350 can express and one that has a product
-/// of operators, gives them in the order of their ids when these are numbers.
+/// The order is that of REMARK 350 or of the rows of ``_pdbx_struct_assembly``, also where the ids
+/// do not ascend. One case is not known: a file that mixes assemblies REMARK 350 can express with
+/// ones that have a product of operators, read by the mmCIF reader of this library, which keeps the
+/// two kinds apart. Their numeric ids are sorted then. Read by OEChem's mmCIF reader, which keeps
+/// the file in the MMCIF block, the same file gives its own order.
 ///
 /// \param mol A molecule with a header, or a multi-conformer molecule.
 /// \returns Nothing for a molecule without assemblies.
@@ -61,10 +64,12 @@ std::vector<AssemblyInfo> list_assemblies(const OEChem::OEMolBase& mol);
 /// of the chains in \p mol, and the operations come in the order the parts give them first.
 ///
 /// A copy has the atoms, bonds, charges, residue data, occupancies, B-factors and anisotropic
-/// B-factors of its source, the last rotated with it. A bond between two chains is copied when one
-/// operation copies both. Atom serial numbers are counted anew. Atoms on a symmetry axis are copied
-/// like all others, so copies can lie on each other: assembly 3 of 4INS has three zinc ions at each
-/// of two places, each with an occupancy of 0.33, as the assembly file of wwPDB has them.
+/// B-factors of its source, the last rotated with it, and the data of its atoms and bonds. Its
+/// stereo, of centres and of double bonds, is that of the source, seen from its own neighbours. A
+/// bond between two chains is copied when one operation copies both. Atom serial numbers are
+/// counted anew. Atoms on a symmetry axis are copied like all others, so copies can lie on each
+/// other: assembly 3 of 4INS has three zinc ions at each of two places, each with an occupancy of
+/// 0.33, as the assembly file of wwPDB has them.
 ///
 /// The header of \p result describes \p result. Each record that names chains is there once for
 /// every operation that copied all of them, with the new names: SEQRES, DBREF, SEQADV, MODRES, HET,
@@ -74,8 +79,15 @@ std::vector<AssemblyInfo> list_assemblies(const OEChem::OEMolBase& mol);
 /// the rule of CopyNames::NUMBERED: ``E``, ``E-2``, ``E-3``. Left out are a link to a symmetry
 /// mate, the crystal cell, the space group, ORIGX, SCALE, MTRIX, REMARK 290 and every assembly,
 /// which are true of \p mol only: a second call would copy the copies. An annotation set attached
-/// to \p mol is not carried. Records that the library does not model and that name chains, such as
-/// text, are there once, with the old names.
+/// to \p mol is not carried.
+///
+/// The rows of mmCIF categories that the library keeps whole, such as
+/// ``_pdbx_refine_tls_group``, ``_pdbx_validate_close_contact`` or ``_geom_bond``, follow the same
+/// rule where they name chains by an author chain or a label id: there is one for every operation
+/// that copied all the chains a row names, with the new chain ids, label ids and atom serials, and
+/// a row id of its own where the category has one. Rows that name a symmetry mate are left out.
+/// Anisotropic displacements kept in such rows hold for the frame of \p mol, so only copies that
+/// do not move have them. Rows that name no chain, or chains in text only, are there once.
 ///
 /// With CopyNames::NUMBERED the result has chain ids longer than one character, which PDB records
 /// cannot hold. Its header has an MMCIF block then, and an mmCIF file keeps every record. The PDB
