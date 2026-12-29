@@ -33,7 +33,7 @@ double nan_value() { return std::numeric_limits<double>::quiet_NaN(); }
 void validate_isim_input(const std::string& metric, const fingerprint::Batch& fingerprints,
                          const char* caller) {
     if (metric != "tanimoto") {
-        throw std::invalid_argument(std::string(caller) + ": metric must be \"tanimoto\", got \"" +
+        throw std::invalid_argument(std::string(caller) + R"(: metric must be "tanimoto", got ")" +
                                     metric + "\"");
     }
     if (fingerprints.Size() > 0 && fingerprints.SizeBits() == 0) {

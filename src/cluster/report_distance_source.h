@@ -397,7 +397,7 @@ private:
                     const std::size_t filled = ComparisonSource::FillRow(
                         clone, rows_[r], block_.data() + offsets_[r], error);
                     if (error) {
-                        const std::lock_guard<std::mutex> lock(error_mutex);
+                        const std::scoped_lock lock(error_mutex);
                         const std::size_t position = offsets_[r] + filled;
                         if (position < earliest) {
                             earliest = position;

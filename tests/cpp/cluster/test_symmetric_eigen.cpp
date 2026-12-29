@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -119,7 +120,7 @@ TEST(SymmetricEigenTest, TridiagonalToeplitzMatchesItsKnownSpectrum) {
 }
 
 TEST(SymmetricEigenTest, AnIndefiniteMatrixKeepsItsNegativeEigenvalue) {
-    const double root2 = std::sqrt(2.0);
+    const double root2 = std::numbers::sqrt2;
     ExpectEigenvalues(symmetric_eigenvalues({1, 1, 1, 1, 1, 0, 1, 0, 1}, 3),
                       {1.0 - root2, 1.0, 1.0 + root2}, 1e-14);
 }

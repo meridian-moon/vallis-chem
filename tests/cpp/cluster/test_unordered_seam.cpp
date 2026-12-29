@@ -105,7 +105,7 @@ Result TwoClusters() {
     for (std::size_t i = N / 2; i < N; ++i) {
         labels[i] = 1;
     }
-    return Result(labels, labels_to_clusters(labels));
+    return {labels, labels_to_clusters(labels)};
 }
 
 std::vector<std::string> TwoClasses() {

@@ -13,6 +13,7 @@
 #ifndef VALLIS_CLUSTER_SRC_ISIM_KERNELS_H
 #define VALLIS_CLUSTER_SRC_ISIM_KERNELS_H
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -53,7 +54,7 @@ UInt128 multiply_u64(uint64_t lhs, uint64_t rhs);
 /// to compare cluster-to-cluster iSIM ratios exactly: their numerators and
 /// unions reach about 2^94, so a cross product needs up to 2^188.
 struct UInt256 {
-    uint64_t limb[4] = {0u, 0u, 0u, 0u};
+    std::array<uint64_t, 4> limb{0u, 0u, 0u, 0u};
 };
 
 bool operator==(const UInt256& lhs, const UInt256& rhs);

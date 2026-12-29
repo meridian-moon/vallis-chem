@@ -1,6 +1,7 @@
 #include "vallis/chem/cluster/sar_coherence.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -94,7 +95,7 @@ SARCoherence sar_coherence_impl(const std::vector<Label>& labels,
         for (const double value : group_values[id]) {
             sum += value;
         }
-        const double n = static_cast<double>(row.num_scored);
+        const auto n = static_cast<double>(row.num_scored);
         const double mean_0 = sum / n;
 
         // The same correction pass sums_of_squares applies to its group means.
@@ -107,18 +108,18 @@ SARCoherence sar_coherence_impl(const std::vector<Label>& labels,
         }
         row.mean_activity = mean_0 + correction / n;
         row.stddev_activity = detail::population_stddev(group_values[id]);
-        coherence.clusters.push_back(std::move(row));
+        coherence.clusters.push_back(row);
     }
 
     return coherence;
 }
 
 void validate_landscape_options(const ActivityLandscapeOptions& options) {
-    const std::pair<const char*, double> checks[] = {
+    const std::array<std::pair<const char*, double>, 3> checks{{
         {"distance_threshold", options.distance_threshold},
         {"activity_threshold", options.activity_threshold},
         {"rmodi_delta", options.rmodi_delta},
-    };
+    }};
     for (const auto& check : checks) {
         if (!std::isfinite(check.second)) {
             throw std::invalid_argument(std::string("activity_landscape: ") + check.first +
@@ -354,7 +355,7 @@ ActivityLandscape landscape_engine(const Sweep& sweep, const std::vector<double>
                 }
             }
         }
-        const std::lock_guard<std::mutex> lock(merge_mutex);
+        const std::scoped_lock lock(merge_mutex);
         for (std::size_t i = 0; i < n; ++i) {
             if (local_same[i] < same_min[i]) {
                 same_min[i] = local_same[i];

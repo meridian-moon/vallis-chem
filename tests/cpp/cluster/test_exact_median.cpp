@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
@@ -59,7 +60,7 @@ bool SameBits(double a, double b) {
 void ExpectAllBudgets(const std::vector<double>& values) {
     const std::size_t n = values.size();
     const double expected = Oracle(values);
-    const std::size_t budgets[] = {0, n == 0 ? 0 : n - 1, n, n + 1, SIZE_MAX};
+    const std::array<std::size_t, 5> budgets{0, n == 0 ? 0 : n - 1, n, n + 1, SIZE_MAX};
     for (const std::size_t budget : budgets) {
         const double got = RunMedian(values, budget);
         EXPECT_TRUE(SameBits(got, expected))
@@ -96,6 +97,8 @@ TEST(ExactMedianTest, OddAndEvenCounts) {
 }
 
 TEST(ExactMedianTest, RandomSetsMatchTheOracle) {
+    // A fixed seed keeps the sets, and so any failure, reproducible.
+    // NOLINTNEXTLINE(bugprone-random-generator-seed)
     std::mt19937 generator(20261001);
     std::uniform_real_distribution<double> uniform(-1.0, 1.0);
     for (const std::size_t n : {std::size_t{1000}, std::size_t{1001}}) {
@@ -119,7 +122,8 @@ TEST(ExactMedianTest, EvenRanksSplitAcrossEachDigit) {
     const double base = 0.3;
     for (int d = 0; d < 4; ++d) {
         const double lo = base;
-        const double hi = median_value(median_key(base) + (uint64_t{1} << (48 - 16 * d)));
+        const double hi = median_value(median_key(base) +
+                                       (uint64_t{1} << (48U - 16U * static_cast<unsigned>(d))));
         ASSERT_LT(lo, hi);
         ExpectAllBudgets({lo, lo, hi, hi});
         ExpectAllBudgets({hi, lo, hi, lo, lo, hi});

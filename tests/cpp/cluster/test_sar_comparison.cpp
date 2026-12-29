@@ -2,6 +2,7 @@
 
 #include <oechem.h>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -38,8 +39,8 @@ constexpr double NOT_A_NUMBER = std::numeric_limits<double>::quiet_NaN();
 // 150 rows is enough for activity_landscape's 64-row floor to leave several
 // units; 20000 is the one chunk_size here that lifts a unit above the floor.
 constexpr std::size_t N = 150;
-const std::size_t CHUNKS[] = {1, 7, 4096, 20000, UNBOUNDED};
-const std::size_t THREADS[] = {1, 2, 4, 0};
+constexpr std::array<std::size_t, 5> CHUNKS{1, 7, 4096, 20000, UNBOUNDED};
+constexpr std::array<std::size_t, 4> THREADS{1, 2, 4, 0};
 
 std::size_t CondensedIndex(std::size_t n, std::size_t i, std::size_t j) {
     return n * i - i * (i + 1) / 2 + j - i - 1;
@@ -56,7 +57,7 @@ std::vector<double> Activity(std::size_t n) {
 
 // Three classes, missing at 4, 13, 22, ...
 std::vector<std::string> Classes(std::size_t n) {
-    const char* names[] = {"a", "b", "c"};
+    constexpr std::array names{"a", "b", "c"};
     std::vector<std::string> classes(n);
     for (std::size_t i = 0; i < n; ++i) {
         classes[i] = i % 9 == 4 ? "" : names[(i * 7 + i / 5) % 3];
@@ -83,13 +84,13 @@ std::vector<std::vector<double>> Fixtures(std::size_t n) { return {Hashed(n), Qu
         a.num_zero_distance_pairs != b.num_zero_distance_pairs) {
         return ::testing::AssertionFailure() << "a count differs";
     }
-    const std::pair<const char*, std::pair<double, double>> reals[] = {
+    const std::array<std::pair<const char*, std::pair<double, double>>, 5> reals{{
         {"cliff_density", {a.cliff_density, b.cliff_density}},
         {"max_sali", {a.max_sali, b.max_sali}},
         {"mean_sali", {a.mean_sali, b.mean_sali}},
         {"rmodi", {a.rmodi, b.rmodi}},
         {"activity_stddev", {a.activity_stddev, b.activity_stddev}},
-    };
+    }};
     for (const auto& real : reals) {
         if (!SameDouble(real.second.first, real.second.second)) {
             return ::testing::AssertionFailure()

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -136,7 +137,7 @@ TEST(SetDiversityTest, EqualBlocksScoreTheBlockCount) {
 
 TEST(SetDiversityTest, AnIndefiniteKernelDropsWithoutRenormalizing) {
     const VendiResult result = vendi_score(MakeStorage(3, IndefiniteDistances()), Order(1));
-    const double root2 = std::sqrt(2.0);
+    const double root2 = std::numbers::sqrt2;
     EXPECT_NEAR(result.min_eigenvalue, 1.0 - root2, 1e-12);
     EXPECT_NEAR(result.negative_mass, (root2 - 1.0) / 3.0, 1e-12);
 

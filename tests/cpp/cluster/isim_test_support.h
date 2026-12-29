@@ -20,6 +20,7 @@
 #include <initializer_list>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "vallis/chem/fingerprint/batch.h"
@@ -184,7 +185,7 @@ inline OracleReport oracle_report(const vallis::chem::fingerprint::Batch& batch,
     OracleReport out;
     int max_label = -1;
     for (const int label : labels) max_label = std::max(max_label, label);
-    const std::size_t k_count = static_cast<std::size_t>(max_label + 1);
+    const std::size_t k_count = max_label < 0 ? 0 : static_cast<std::size_t>(max_label) + 1;
     std::vector<std::vector<std::size_t>> clusters(k_count);
     std::vector<std::size_t> clustered;
     std::size_t num_noise = 0;
@@ -257,7 +258,7 @@ inline OracleReport oracle_report(const vallis::chem::fingerprint::Batch& batch,
             uint64_t si = 0, su = 0;
             for (const std::size_t i : clusters[k])
                 for (const std::size_t j : clustered)
-                    if (labels[j] != static_cast<int>(k)) {
+                    if (std::cmp_not_equal(labels[j], k)) {
                         si += intersection(batch, i, j);
                         su += union_count(batch, i, j);
                     }

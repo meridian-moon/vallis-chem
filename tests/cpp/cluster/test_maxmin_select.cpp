@@ -42,7 +42,7 @@ MaxMinOptions CountOptions(std::size_t count, std::size_t seed = 0) {
 // to everything already selected, ties to the smaller index. It shares no
 // code with the kernel, so agreement is evidence rather than tautology.
 MaxMinSelection OracleSelect(std::size_t n, const std::vector<double>& condensed, std::size_t count,
-                             double threshold, std::vector<std::size_t> initial) {
+                             double threshold, const std::vector<std::size_t>& initial) {
     const auto distance = [&](std::size_t a, std::size_t b) {
         const std::size_t i = std::min(a, b);
         const std::size_t j = std::max(a, b);

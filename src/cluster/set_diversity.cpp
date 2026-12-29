@@ -212,7 +212,7 @@ double order_two_score(Pairs& pairs, std::size_t n) {
     for (const double row_sum : row_sums) {
         off_diagonal += row_sum;
     }
-    const double size = static_cast<double>(n);
+    const auto size = static_cast<double>(n);
     return size * size / (size + 2.0 * off_diagonal);
 }
 
@@ -241,7 +241,7 @@ VendiResult vendi(Pairs& pairs, std::size_t n, const VendiOptions& options) {
     validate_ceiling(n, options.max_exact, VENDI_NAME);
     const std::vector<double> eigenvalues = kernel_spectrum(pairs, n);
     const double tolerance = rank_tolerance(eigenvalues);
-    const double size = static_cast<double>(n);
+    const auto size = static_cast<double>(n);
     double entropy = 0.0;
     double negative = 0.0;
     // Eigenvalues at or below the tolerance are dropped and the rest are not

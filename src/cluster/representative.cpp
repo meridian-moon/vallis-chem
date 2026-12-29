@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -218,7 +219,7 @@ std::vector<Representative> select_representatives(const Cluster& cluster,
     const std::vector<Representative> ranked = rank_representatives(cluster, storage, options);
     const std::size_t limit = std::min(k, ranked.size());
     if (options.selection == RepresentativeSelection::SCORE || limit <= 1) {
-        return std::vector<Representative>(ranked.begin(), ranked.begin() + limit);
+        return {ranked.begin(), ranked.begin() + static_cast<std::ptrdiff_t>(limit)};
     }
 
     if (options.selection != RepresentativeSelection::DIVERSITY) {

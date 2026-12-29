@@ -33,6 +33,7 @@ std::vector<Pair> RecordPairs(const std::vector<cluster::detail::SizeMultiplicit
 std::vector<std::pair<uint64_t, uint32_t>> Flatten(
     const std::vector<cluster::detail::SizeMultiplicity>& histogram) {
     std::vector<std::pair<uint64_t, uint32_t>> flat;
+    flat.reserve(histogram.size());
     for (const cluster::detail::SizeMultiplicity& entry : histogram) {
         flat.emplace_back(entry.size, entry.multiplicity);
     }
@@ -176,7 +177,7 @@ namespace {
 // clustering tests build one.
 Result MakeResult(std::vector<Label> labels) {
     Clusters members = labels_to_clusters(labels);
-    return Result(std::move(labels), std::move(members));
+    return {std::move(labels), std::move(members)};
 }
 
 PartitionAgreementOptions WithNoise(NoiseHandling noise_handling) {
@@ -193,8 +194,11 @@ PartitionAgreementOptions WithAmi() {
 
 // 18 samples, cluster sizes {1,2,3,3,4,5} against {1,3,4,4,6}: 9 nonzero cells
 // of 30, so 21 zero cells contribute to E[MI].
+// Fixtures built before main; a throw here could only be an allocation failure.
+// NOLINTBEGIN(bugprone-throwing-static-initialization)
 const std::vector<Label> kAmiA{0, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 5};
 const std::vector<Label> kAmiB{0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4};
+// NOLINTEND(bugprone-throwing-static-initialization)
 
 /// A deliberately naive K_a x K_b E[MI]: every marginal pair visited on its
 /// own, with no grouping by marginal value. The per-pair term comes from
@@ -242,10 +246,13 @@ void ExpectSameAgreement(const PartitionAgreement& actual, const PartitionAgreem
     ExpectSameDouble(actual.adjusted_mutual_information, expected.adjusted_mutual_information);
 }
 
+// As kAmiA above.
+// NOLINTBEGIN(bugprone-throwing-static-initialization)
 const std::vector<Label> kMainA{0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2};
 const std::vector<Label> kMainB{0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3};
 const std::vector<Label> kNoiseA{0, 0, 0, -1, 1, 1, 1, -1, 2, 2, -1, 2};
 const std::vector<Label> kNoiseB{0, 0, 1, 1, 1, -1, 2, 2, 2, 3, 3, -1};
+// NOLINTEND(bugprone-throwing-static-initialization)
 
 } // namespace
 
@@ -447,8 +454,8 @@ TEST(PartitionAgreementTest, MismatchMessageNamesBothSizes) {
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& error) {
         const std::string message = error.what();
-        EXPECT_NE(message.find("2"), std::string::npos);
-        EXPECT_NE(message.find("3"), std::string::npos);
+        EXPECT_NE(message.find('2'), std::string::npos);
+        EXPECT_NE(message.find('3'), std::string::npos);
         EXPECT_NE(message.find("scaffold_labels"), std::string::npos);
     }
 }

@@ -42,7 +42,9 @@ inline ::testing::AssertionResult SameReport(const vallis::chem::cluster::Report
             diff += name + ": " + Hex(x) + " vs " + Hex(y) + "\n";
         }
     };
-    auto whole = [&](const std::string& name, long long x, long long y) {
+    // Each pair of integers is compared in its own type, so no count is
+    // narrowed on the way to the comparison.
+    auto whole = [&]<typename T>(const std::string& name, T x, T y) {
         if (x != y) {
             diff += name + ": " + std::to_string(x) + " vs " + std::to_string(y) + "\n";
         }

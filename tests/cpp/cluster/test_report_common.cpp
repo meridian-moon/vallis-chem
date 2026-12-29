@@ -14,7 +14,7 @@ namespace cluster = vallis::chem::cluster;
 namespace {
 Result make_result(std::vector<Label> labels) {
     Clusters members = labels_to_clusters(labels);
-    return Result(std::move(labels), std::move(members));
+    return {std::move(labels), std::move(members)};
 }
 } // namespace
 

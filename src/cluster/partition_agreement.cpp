@@ -121,7 +121,7 @@ PartitionAgreement score(const detail::ContingencyTable& table,
     // count) determines both. The pair metrics above need no such treatment:
     // they are exact integer arithmetic. Cost is O(K log K + nnz log nnz),
     // the same order as building the table.
-    const double n = static_cast<double>(table.num_samples);
+    const auto n = static_cast<double>(table.num_samples);
     const auto entropy_of = [n](const std::vector<uint64_t>& marginals) {
         std::vector<uint64_t> sizes(marginals);
         std::sort(sizes.begin(), sizes.end());
@@ -160,9 +160,9 @@ PartitionAgreement score(const detail::ContingencyTable& table,
 
     double mutual_information = 0.0;
     for (const MutualInformationTerm& term : terms) {
-        const double count = static_cast<double>(term.count);
-        const double row = static_cast<double>(term.row_size);
-        const double col = static_cast<double>(term.col_size);
+        const auto count = static_cast<double>(term.count);
+        const auto row = static_cast<double>(term.row_size);
+        const auto col = static_cast<double>(term.col_size);
         mutual_information += (count / n) * std::log((count * n) / (row * col));
     }
 

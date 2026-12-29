@@ -45,7 +45,7 @@ void FillStorage(vallis::chem::distance::DenseStorage& storage,
 
 vallis::chem::cluster::Result MakeResult(std::vector<Label> labels) {
     vallis::chem::cluster::Clusters members = vallis::chem::cluster::labels_to_clusters(labels);
-    return vallis::chem::cluster::Result(std::move(labels), std::move(members));
+    return {std::move(labels), std::move(members)};
 }
 
 SARCoherence Coherence(const std::vector<Label>& labels, const std::vector<double>& activity,

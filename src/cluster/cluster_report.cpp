@@ -506,8 +506,8 @@ Report report_engine(const Result& result, const char* noun, Source& source,
                 violations += pair_violations;
                 min_inter = std::min(min_inter, pair_min);
 
-                const double size_a = static_cast<double>(members[a].size());
-                const double size_b = static_cast<double>(members[b].size());
+                const auto size_a = static_cast<double>(members[a].size());
+                const auto size_b = static_cast<double>(members[b].size());
                 const double cross_pair_count = size_a * size_b;
                 const double mean_cross =
                     cross_pair_count > 0.0 ? pair_total / cross_pair_count : 0.0;
@@ -792,9 +792,9 @@ Report report_engine(const Result& result, const char* noun, Source& source,
         if (within_moments.count == 0 || between_moments.count == 0 || spread == 0.0) {
             report.point_biserial = nan_value();
         } else {
-            const double within_pairs = static_cast<double>(within_moments.count);
-            const double between_pairs = static_cast<double>(between_moments.count);
-            const double total_pairs = static_cast<double>(all_moments.count);
+            const auto within_pairs = static_cast<double>(within_moments.count);
+            const auto between_pairs = static_cast<double>(between_moments.count);
+            const auto total_pairs = static_cast<double>(all_moments.count);
             report.point_biserial = ((between_moments.mean - within_moments.mean) / spread) *
                                     std::sqrt(within_pairs * between_pairs) / total_pairs;
         }

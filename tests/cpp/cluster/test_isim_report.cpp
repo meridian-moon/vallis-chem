@@ -20,12 +20,13 @@ namespace {
 
 Result make_result(std::vector<Label> labels) {
     Clusters members = labels_to_clusters(labels);
-    return Result(std::move(labels), std::move(members));
+    return {std::move(labels), std::move(members)};
 }
 
 // 40 rows over 70 bits (a tail word), six clusters plus noise and a singleton.
 std::vector<int> mixed_labels() {
     std::vector<int> labels;
+    labels.reserve(40);
     for (int i = 0; i < 40; ++i) labels.push_back(i % 7 - 1);
     labels[39] = 6;
     return labels;
@@ -203,6 +204,7 @@ TEST(ISimReportTest, WellSeparatedBeatsShuffledLabels) {
         }
     const auto batch = isim_test::make_batch(fps);
     std::vector<int> shuffled;
+    shuffled.reserve(labels.size());
     for (std::size_t i = 0; i < labels.size(); ++i) shuffled.push_back(static_cast<int>(i % 3));
     ISimReportOptions options;
     options.compute_centroid_indices = true;
@@ -407,6 +409,7 @@ TEST(ISimReportTest, WellSeparatedHasTheHigherSilhouette) {
         }
     const auto batch = isim_test::make_batch(fps);
     std::vector<int> shuffled;
+    shuffled.reserve(labels.size());
     for (std::size_t i = 0; i < labels.size(); ++i) shuffled.push_back(static_cast<int>(i % 3));
     ISimReportOptions options;
     options.compute_centroid_indices = true;

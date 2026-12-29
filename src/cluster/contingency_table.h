@@ -252,7 +252,7 @@ inline std::vector<double> log_factorials(uint64_t n) {
 inline double expected_term(uint64_t u, uint64_t w, uint64_t n,
                             const std::vector<double>& logfact) {
     const auto lf = [&logfact](uint64_t k) { return logfact[static_cast<std::size_t>(k)]; };
-    const double total = static_cast<double>(n);
+    const auto total = static_cast<double>(n);
     // The hypergeometric support: a cell cannot be emptier than u + w - n, and
     // count = 0 contributes nothing because 0 * log(...) is 0.
     const uint64_t lower = (u + w > n) ? (u + w - n) : 1;

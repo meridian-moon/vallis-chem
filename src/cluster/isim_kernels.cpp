@@ -5,72 +5,23 @@
 
 #include "isim_kernels.h"
 
+#include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
 
-#if defined(_MSC_VER)
-#include <intrin.h>
-#endif
-
 namespace vallis::chem::cluster::detail {
 namespace {
 
-// Copies of the helpers in bitbirch_kernels.cpp, kept separate because this
-// feature leaves BitBirch untouched. MSVC has no __builtin_* bit intrinsics.
-uint32_t popcount64(const uint64_t word) {
-#if defined(_MSC_VER)
-    return static_cast<uint32_t>(__popcnt64(word));
-#elif defined(__clang__) || defined(__GNUC__)
-    return static_cast<uint32_t>(__builtin_popcountll(static_cast<unsigned long long>(word)));
-#else
-    uint32_t count = 0;
-    uint64_t remaining = word;
-    while (remaining != 0u) {
-        remaining &= remaining - 1u;
-        ++count;
-    }
-    return count;
-#endif
-}
+// Integer bit counts from <bit>, as bitbirch_kernels.cpp takes them.
+uint32_t popcount64(const uint64_t word) { return static_cast<uint32_t>(std::popcount(word)); }
 
-// Undefined for word == 0; the only caller (ToDouble) excludes that case.
-uint32_t bit_length64(const uint64_t word) {
-#if defined(_MSC_VER)
-    unsigned long index = 0;
-    _BitScanReverse64(&index, word);
-    return static_cast<uint32_t>(index) + 1u;
-#elif defined(__clang__) || defined(__GNUC__)
-    return 64u - static_cast<uint32_t>(__builtin_clzll(static_cast<unsigned long long>(word)));
-#else
-    uint32_t count = 0;
-    uint64_t remaining = word;
-    while (remaining != 0u) {
-        remaining >>= 1;
-        ++count;
-    }
-    return count;
-#endif
-}
+uint32_t bit_length64(const uint64_t word) { return static_cast<uint32_t>(std::bit_width(word)); }
 
-// Undefined for word == 0; every caller tests the word first.
 uint32_t count_trailing_zeros64(const uint64_t word) {
-#if defined(_MSC_VER)
-    unsigned long index = 0;
-    _BitScanForward64(&index, word);
-    return static_cast<uint32_t>(index);
-#elif defined(__clang__) || defined(__GNUC__)
-    return static_cast<uint32_t>(__builtin_ctzll(static_cast<unsigned long long>(word)));
-#else
-    uint32_t count = 0;
-    uint64_t remaining = word;
-    while ((remaining & 1u) == 0u) {
-        remaining >>= 1;
-        ++count;
-    }
-    return count;
-#endif
+    return static_cast<uint32_t>(std::countr_zero(word));
 }
 
 uint64_t tail_mask(const std::size_t size_bits) { return (uint64_t{1} << (size_bits % 64u)) - 1u; }
@@ -99,7 +50,7 @@ void for_each_set_bit(const uint64_t* words, const std::size_t size_bits, Visit&
 // Adds value * 2^(64 * at) into result. The callers' products are below
 // 2^256, so no carry leaves limb 3.
 void add_shifted(UInt256& result, const std::size_t at, const UInt128& value) {
-    const uint64_t parts[2] = {value.low, value.high};
+    const std::array<uint64_t, 2> parts{value.low, value.high};
     uint64_t carry = 0;
     for (std::size_t i = 0; at + i < 4u; ++i) {
         const uint64_t part = i < 2u ? parts[i] : 0u;

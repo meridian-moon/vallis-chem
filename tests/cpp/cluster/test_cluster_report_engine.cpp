@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -30,7 +31,7 @@ constexpr std::size_t UNBOUNDED = std::numeric_limits<std::size_t>::max();
 
 Result MakeResult(std::vector<Label> labels) {
     Clusters members = labels_to_clusters(labels);
-    return Result(std::move(labels), std::move(members));
+    return {std::move(labels), std::move(members)};
 }
 
 // 24 samples with members interleaved: cluster 0 has 12 members (66 pairs),
@@ -59,7 +60,7 @@ Report Tuned(const Result& result, const StorageBackend& storage, const ReportOp
     return cluster::detail::cluster_report_tuned(result, storage, options, tuning);
 }
 
-const RepresentativeMethod METHODS[] = {
+constexpr std::array METHODS{
     RepresentativeMethod::MEDOID,
     RepresentativeMethod::MINIMAX,
     RepresentativeMethod::WEIGHTED_MEDOID,

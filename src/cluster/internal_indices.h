@@ -57,9 +57,9 @@ inline DistanceMoments merge_moments(const DistanceMoments& a, const DistanceMom
     }
     DistanceMoments merged;
     merged.count = a.count + b.count;
-    const double count_a = static_cast<double>(a.count);
-    const double count_b = static_cast<double>(b.count);
-    const double total = static_cast<double>(merged.count);
+    const auto count_a = static_cast<double>(a.count);
+    const auto count_b = static_cast<double>(b.count);
+    const auto total = static_cast<double>(merged.count);
     const double delta = b.mean - a.mean;
     merged.mean = a.mean + delta * count_b / total;
     merged.m2 = a.m2 + b.m2 + delta * delta * count_a * count_b / total;

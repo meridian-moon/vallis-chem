@@ -9,6 +9,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "vallis/chem/cluster/types.h"
@@ -52,6 +53,8 @@ std::vector<Read> Drain(Source& source, Plan plan) {
     return out;
 }
 
+// A fixture built before main; a throw here could only be an allocation failure.
+// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
 const Clusters CLUSTERS = {{0, 3, 5}, {1, 2}, {4}, {6, 7, 8, 9}};
 
 // Throws at chosen canonical pairs; otherwise a table.
@@ -88,13 +91,13 @@ public:
                     std::pair<std::size_t, std::size_t> early,
                     std::pair<std::size_t, std::size_t> late)
         : table_(n, std::move(condensed)),
-          early_(early),
-          late_(late),
+          early_(std::move(early)),
+          late_(std::move(late)),
           gate_(std::make_shared<Gate>()) {}
     double Compare(std::size_t i, std::size_t j) override {
         if (i == late_.first && j == late_.second) {
             {
-                const std::lock_guard<std::mutex> lock(gate_->mutex);
+                const std::scoped_lock lock(gate_->mutex);
                 gate_->late_thrown = true;
             }
             gate_->cv.notify_all();
@@ -115,7 +118,7 @@ public:
     std::string ComparisonName() const override { return "gated"; }
 
     bool LateFirst() const {
-        const std::lock_guard<std::mutex> lock(gate_->mutex);
+        const std::scoped_lock lock(gate_->mutex);
         return gate_->late_first;
     }
 

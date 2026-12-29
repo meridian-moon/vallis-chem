@@ -10,6 +10,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "distance_access.h"
@@ -85,8 +86,8 @@ double percentile(std::vector<double> values, const double q) {
         return values.front();
     }
     const double rank = q * static_cast<double>(values.size() - 1);
-    const std::size_t lo = static_cast<std::size_t>(std::floor(rank));
-    const std::size_t hi = static_cast<std::size_t>(std::ceil(rank));
+    const auto lo = static_cast<std::size_t>(std::floor(rank));
+    const auto hi = static_cast<std::size_t>(std::ceil(rank));
     const double frac = rank - static_cast<double>(lo);
     return values[lo] + frac * (values[hi] - values[lo]);
 }
@@ -140,18 +141,18 @@ ReportProfile report_profile(const Result& result, const bool treat_noise_as_sin
     }
     profile.num_singletons = num_singletons;
 
-    const double n = static_cast<double>(profile.num_samples);
+    const auto n = static_cast<double>(profile.num_samples);
     profile.noise_fraction = n > 0.0 ? static_cast<double>(num_noise) / n : 0.0;
     profile.largest_cluster_fraction = n > 0.0 ? static_cast<double>(largest) / n : 0.0;
 
     // Under the flag, each noise point counts as its own singleton cluster, so
     // it is folded into both the numerator and the denominator.
     if (treat_noise_as_singletons) {
-        const double denom = static_cast<double>(profile.num_clusters + num_noise);
+        const auto denom = static_cast<double>(profile.num_clusters + num_noise);
         profile.singleton_fraction =
             denom > 0.0 ? static_cast<double>(num_singletons + num_noise) / denom : 0.0;
     } else {
-        const double denom = static_cast<double>(profile.num_clusters);
+        const auto denom = static_cast<double>(profile.num_clusters);
         profile.singleton_fraction =
             denom > 0.0 ? static_cast<double>(num_singletons) / denom : 0.0;
     }
@@ -252,7 +253,7 @@ std::vector<std::size_t> validate_report_partition(const Result& result,
 
     for (std::size_t i = 0; i < labels.size(); ++i) {
         if (labels[i] >= 0) {
-            if (owner[i] != static_cast<std::size_t>(labels[i])) {
+            if (std::cmp_not_equal(owner[i], labels[i])) {
                 throw std::invalid_argument(
                     owner[i] == NO_OWNER
                         ? caller + ": sample " + std::to_string(i) + " has label " +

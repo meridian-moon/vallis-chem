@@ -202,7 +202,7 @@ TEST(ISimTest, RefusesAnyMetricButTanimoto) {
 
 TEST(ISimKernelsTest, RowDotColumnsSumsEveryClusterColumn) {
     // Two clusters' counts over 70 bits, stored column-major.
-    std::vector<uint32_t> columns(70 * 2, 0u);
+    std::vector<uint32_t> columns(std::size_t{70} * 2, 0u);
     columns[0 * 2 + 0] = 3u;
     columns[0 * 2 + 1] = 1u;
     columns[69 * 2 + 1] = 4u;

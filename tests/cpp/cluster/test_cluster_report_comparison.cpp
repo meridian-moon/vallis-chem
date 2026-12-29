@@ -3,6 +3,7 @@
 #include <oechem.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -40,7 +41,7 @@ constexpr std::size_t UNBOUNDED = std::numeric_limits<std::size_t>::max();
 
 Result MakeResult(std::vector<Label> labels) {
     Clusters members = labels_to_clusters(labels);
-    return Result(std::move(labels), std::move(members));
+    return {std::move(labels), std::move(members)};
 }
 
 // The engine test's interleaved partition: clusters of 12, 5, 3 and 1, and
@@ -82,7 +83,7 @@ public:
         return table_.Compare(i, j);
     }
 
-    vallis::chem::distance::Facts Facts() const override { return vallis::chem::distance::Facts(); }
+    vallis::chem::distance::Facts Facts() const override { return {}; }
     std::unique_ptr<Comparison> Clone() const override {
         return std::make_unique<FaultyComparison>(*this);
     }
@@ -95,7 +96,7 @@ private:
     bool throws_;
 };
 
-const RepresentativeMethod METHODS[] = {
+constexpr std::array METHODS{
     RepresentativeMethod::MEDOID,
     RepresentativeMethod::MINIMAX,
     RepresentativeMethod::WEIGHTED_MEDOID,
@@ -156,7 +157,7 @@ TEST(ReportComparisonTest, SmallBudgetsAndBlocksMatchTheMatrix) {
         tuning.median_direct_budget = 0;
         tuning.fill_block_distances = 16;
         tuning.on_block = [&](std::size_t distances, std::size_t) {
-            std::lock_guard<std::mutex> lock(guard);
+            std::scoped_lock lock(guard);
             ++blocks;
             largest_block = std::max(largest_block, distances);
         };

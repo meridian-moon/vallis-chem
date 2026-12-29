@@ -12,6 +12,7 @@
 #define VALLIS_CLUSTER_SRC_EXACT_MEDIAN_H
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -86,13 +87,13 @@ public:
             return;
         }
         const uint64_t key = median_key(value);
-        const int shift = 48 - 16 * digit_;
-        const std::size_t bucket = static_cast<std::size_t>((key >> shift) & 0xFFFF);
+        const unsigned shift = 48U - 16U * static_cast<unsigned>(digit_);
+        const auto bucket = static_cast<std::size_t>((key >> shift) & 0xFFFFU);
         // A key counts toward rank t's histogram only while it still shares
         // the digits already fixed for that rank.
         const int tracks = same_ ? 1 : 2;
         for (int t = 0; t < tracks; ++t) {
-            if (digit_ == 0 || (key >> (shift + 16)) == prefix_[t]) {
+            if (digit_ == 0 || (key >> (shift + 16U)) == prefix_[t]) {
                 ++hist_[static_cast<std::size_t>(t) * median_bits::DIGITS + bucket];
             }
         }
@@ -116,7 +117,7 @@ public:
             done_ = true;
             return;
         }
-        uint64_t next[2] = {0, 0};
+        std::array<uint64_t, 2> next{0, 0};
         for (int t = 0; t < 2; ++t) {
             const std::size_t* h =
                 &hist_[static_cast<std::size_t>(same_ ? 0 : t) * median_bits::DIGITS];
@@ -187,8 +188,8 @@ private:
     std::size_t visited_ = 0;
     // The two target ranks, low and high; equal for an odd count. Within a
     // radix pass each is the rank remaining inside its current prefix.
-    std::size_t rank_[2];
-    uint64_t prefix_[2] = {0, 0};
+    std::array<std::size_t, 2> rank_;
+    std::array<uint64_t, 2> prefix_{0, 0};
     bool same_ = true;
     int digit_ = 0;
     double low_ = 0.0;

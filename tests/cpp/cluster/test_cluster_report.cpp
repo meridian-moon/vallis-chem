@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -38,7 +39,7 @@ DenseStorage MakeTwoClusterStorage() {
 // A Result with explicit labels/members for testing.
 Result MakeResult(std::vector<Label> labels) {
     Clusters members = labels_to_clusters(labels);
-    return Result(std::move(labels), std::move(members));
+    return {std::move(labels), std::move(members)};
 }
 
 // Six points, clusters {0,1,2} and {3,4,5}. Every cross pair is 0.8, so each
@@ -1675,15 +1676,16 @@ TEST(ReportTest, CompoundInvalidResultsRefuseInAStableOrder) {
     // comment in cluster_report.cpp for what is deliberately NOT guaranteed
     // inside a single cluster.
     const std::vector<Label> one_clustered{0, -1, -1, -1};
-    const struct {
+    struct Arm {
         const char* what;
         Clusters clusters;
-    } structural_beats_ownership[] = {
+    };
+    const std::array<Arm, 4> structural_beats_ownership{{
         {"Cluster must contain at least one member", Clusters{{0}, {0}, {}}},
         {"Cluster must contain at least one member", Clusters{{}, {0}, {0}}},
         {"Cluster members must be unique", Clusters{{0}, {0}, {2, 2}}},
         {"Cluster members must be unique", Clusters{{2, 2}, {0}, {0}}},
-    };
+    }};
     for (const auto& arm : structural_beats_ownership) {
         const Result result(one_clustered, arm.clusters);
         try {
@@ -1743,13 +1745,14 @@ TEST(ReportTest, StructuralErrorSelectionIsNotCanonicalised) {
     const std::vector<Label> one_clustered{0, -1, -1, -1};
 
     // Same two errors, one per cluster, clusters swapped.
-    const struct {
+    struct Arm {
         const char* what;
         Clusters clusters;
-    } across_clusters[] = {
+    };
+    const std::array<Arm, 2> across_clusters{{
         {"Cluster members must be unique", Clusters{{0, 0}, {}}},
         {"Cluster must contain at least one member", Clusters{{}, {0, 0}}},
-    };
+    }};
     for (const auto& arm : across_clusters) {
         const Result result(one_clustered, arm.clusters);
         try {
@@ -2312,7 +2315,7 @@ TEST(ReportTest, RepresentativeSelectionRunsAfterTheFinitenessCheck) {
 // checked against the definition it implements rather than against itself.
 namespace {
 
-cluster::detail::PairRankIndices BruteForcePairRank(std::vector<double> within,
+cluster::detail::PairRankIndices BruteForcePairRank(const std::vector<double>& within,
                                                     std::vector<double> between) {
     unsigned long long s_plus = 0;
     unsigned long long s_minus = 0;
