@@ -64,6 +64,27 @@ def view(owner, ptr, shape):
     return np.asarray(_StorageView(owner, ptr, shape))
 
 
+def as_array(values, dtype=None, copy=None):
+    """
+    Answer numpy's ``__array__`` protocol for an array a matrix exposes.
+
+    numpy 2 trusts ``copy`` and does not copy again, so ``np.array(matrix)``
+    would write through to the matrix unless ``copy=True`` copies here.
+
+    :param values: The matrix's view or cached array.
+    :param dtype: Requested dtype, or None to keep float64.
+    :param copy: True for a new array, False for no copy (only numpy 2
+        passes it), None to copy only when ``dtype`` needs a conversion.
+    :returns: ``values`` itself, or a converted or copied array.
+    :raises ValueError: If ``copy`` is False and ``dtype`` needs a copy.
+    """
+    if copy:
+        return np.array(values, dtype=dtype, copy=True)
+    if copy is None:
+        return np.asarray(values, dtype=dtype)
+    return np.asarray(values, dtype=dtype, copy=False)
+
+
 def condensed(matrix):
     """
     Return a matrix's condensed distances.
@@ -75,6 +96,9 @@ def condensed(matrix):
     storage = matrix.storage
     if isinstance(storage, _distance.SparseStorage):
         return _sparse_dense(storage)
+    # The view holds the storage, not the matrix: the matrix caches the view,
+    # and the cyclic collector does not track numpy arrays, so a view holding
+    # the matrix would keep it alive for the life of the process.
     return view(storage, storage._data_ptr(), (storage.num_pairs(),))
 
 

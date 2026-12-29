@@ -22,12 +22,14 @@ SPEC.loader.exec_module(check)
 
 MODULES = [
     "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
-    "desalt", "geometry", "hierarchy",
+    "desalt", "geometry", "hierarchy", "distance",
 ]  # fmt: skip
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
     "vallis/chem/_build.py", "vallis/chem/_build_info.py",
     "vallis/chem/_fingerprint_options.py", "vallis/chem/_presentation.py",
+    "vallis/chem/distance/_comparisons.py", "vallis/chem/distance/_facts.py",
+    "vallis/chem/distance/_matrix.py",
     *(f"vallis/chem/{module}/__init__.py" for module in MODULES),
     "vallis/chem/health/cli/__init__.py", "vallis/chem/health/cli/__main__.py",
     *(f"vallis/chem/_{module}.py" for module in MODULES),
@@ -40,6 +42,7 @@ COMPLETE = [
     "vallis/chem/_sdk/swig/sequence_in.i", "vallis/chem/_sdk/swig/storage_buffer.i",
     "vallis/chem/_sdk/swig/arrow_in.i", "vallis/chem/_sdk/swig/build_in.i",
     "vallis/chem/_sdk/swig/common_in.i", "vallis/chem/_sdk/swig/std_optional.i",
+    "vallis/chem/_sdk/swig/distance_in.i",
     "vallis/chem/io/maestro.py", "vallis/chem/_sdk/swig/io_maestro.i",
     *(f"vallis/chem/{header}" for header in check.sdk_headers()),
 ]  # fmt: skip
@@ -111,6 +114,28 @@ def test_manifest_requires_grid_files(tmp_path, missing, pattern):
     ],
 )  # fmt: skip
 def test_manifest_requires_desalt_files(tmp_path, missing, pattern):
+    files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{pattern}"]
+
+
+@pytest.mark.parametrize(
+    ("missing", "pattern"),
+    [
+        ("distance/__init__.py", "distance/__init__.py"), ("_distance.py", "_distance.py"),
+        ("_distance_ext.abi3.so", "_distance_ext.*"),
+        ("distance/_comparisons.py", "distance/_comparisons.py"),
+        ("distance/_facts.py", "distance/_facts.py"),
+        ("distance/_matrix.py", "distance/_matrix.py"),
+        ("_sdk/swig/distance.i", "_sdk/swig/distance.i"),
+        ("_sdk/swig/distance_in.i", "_sdk/swig/distance_in.i"),
+        (
+            "_sdk/include/vallis/chem/distance/detail/pool_mode.h",
+            "_sdk/include/vallis/chem/distance/detail/pool_mode.h",
+        ),
+    ],
+)  # fmt: skip
+def test_manifest_requires_distance_files(tmp_path, missing, pattern):
     files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
     assert len(files) == len(COMPLETE) - 1
     assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{pattern}"]

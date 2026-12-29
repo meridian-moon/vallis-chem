@@ -1028,9 +1028,9 @@ def from_condensed(cls, values, *, labels=None, comparison_name="precomputed", p
                                   seed=seed)
 
 def __array__(self, dtype=None, copy=None):
-    import numpy as np
+    from vallis.chem.distance import _matrix
 
-    return np.asarray(self.condensed, dtype=dtype)
+    return _matrix.as_array(self.condensed, dtype, copy)
 
 def __len__(self):
     return self._num_pairs()
@@ -1071,14 +1071,17 @@ def __init__(self, matrix, comparison_name, labels_a=None, labels_b=None, params
 
 @property
 def matrix(self):
-    """The (n_a, n_b) distances, a read-write view that keeps this matrix alive."""
+    """The (n_a, n_b) distances, a read-write view that keeps the C++ matrix alive."""
     try:
         return self.__dict__["_matrix_array"]
     except KeyError:
         pass
     from vallis.chem.distance import _matrix
 
-    array = _matrix.view(self, self._data_ptr(), (self._num_rows(), self._num_columns()))
+    # The view's owner is the SWIG pointer object, not this proxy: the view is
+    # cached in this proxy's __dict__, and the cyclic collector does not track
+    # numpy arrays, so a proxy owner would form a cycle that is never freed.
+    array = _matrix.view(self.this, self._data_ptr(), (self._num_rows(), self._num_columns()))
     self.__dict__["_matrix_array"] = array
     return array
 
@@ -1164,9 +1167,9 @@ def probe_sampled(self):
     return self.facts["probe_sampled"]
 
 def __array__(self, dtype=None, copy=None):
-    import numpy as np
+    from vallis.chem.distance import _matrix
 
-    return np.asarray(self.matrix, dtype=dtype)
+    return _matrix.as_array(self.matrix, dtype, copy)
 
 def __len__(self):
     return self._num_rows()
