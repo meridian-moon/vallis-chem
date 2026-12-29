@@ -208,7 +208,7 @@ TEST(StreamingThresholdGraphTest, ZeroChunkSizeUsesTheDefault) {
     EXPECT_GT(expected[0].size(), 1u);
 }
 
-// chunk_size 1 keeps the scoring on the ThreadPool path.
+// chunk_size 1 keeps the scoring on the ParallelFor path.
 TEST(StreamingThresholdGraphTest, CapsAnAbsurdThreadCount) {
     const std::size_t n = 9;
     const std::vector<double> condensed = Positions({0, 1, 3, 7, 8, 12, 13, 20, 21});

@@ -582,7 +582,7 @@ TEST(SphereExclusionComparisonTest, MatchesTheMatrixAtEveryThreadCountAndChunkSi
     }
 }
 
-// chunk_size 1 keeps the comparisons on the ThreadPool path, as in
+// chunk_size 1 keeps the comparisons on the ParallelFor path, as in
 // CirclesComparisonTest.CapsAnAbsurdThreadCount.
 TEST(SphereExclusionComparisonTest, CapsAnAbsurdThreadCount) {
     const std::size_t n = 9;
