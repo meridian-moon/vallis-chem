@@ -132,8 +132,8 @@ def pdist(items, comparison, *, similarity=False, num_threads=0, chunk_size=256,
     ``n * (n - 1) / 2`` doubles. A file the call creates is removed again when
     the computation raises or a progress callback interrupts it. An existing
     file is resized and overwritten in place; when the computation fails it is
-    left as it is, holding the pairs scored so far and, elsewhere, what it
-    held before (zeros where it was extended), and
+    left as it is, holding the pairs scored so far; every other entry is zero
+    if the call extended the file, and otherwise what the file held before, and
     ``MMapStorage`` opens it later without complaint, so do not reuse such a
     file as a finished matrix.
 
