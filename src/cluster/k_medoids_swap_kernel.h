@@ -1,29 +1,30 @@
 /**
- * @file KMedoidsSwapKernel.h
+ * @file k_medoids_swap_kernel.h
  * @brief FastPAM1 swap scan, verification pass and the assignment cache they share.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_KMEDOIDSSWAPKERNEL_H
-#define OECLUSTER_SRC_CLUSTERING_KMEDOIDSSWAPKERNEL_H
+#ifndef VALLIS_CLUSTER_SRC_K_MEDOIDS_SWAP_KERNEL_H
+#define VALLIS_CLUSTER_SRC_K_MEDOIDS_SWAP_KERNEL_H
 
 #include <algorithm>
 #include <cstddef>
 #include <limits>
 #include <vector>
 
-#include "DistanceAccess.h"
-// Owns the pool and the partition these kernels used to build for themselves.
-#include "KMedoidsDistanceSource.h"
+#include "distance_access.h"
+// Owns the parallel loop and the partition these kernels used to build for
+// themselves.
+#include "k_medoids_distance_source.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /**
  * @brief Cached nearest and second-nearest medoid facts for one item.
  */
 struct Assignment {
-    size_t nearest_slot = 0;          ///< Slot index, not an item index.
+    std::size_t nearest_slot = 0; ///< Slot index, not an item index.
     double nearest_distance = 0.0;
-    double second_nearest_distance =  ///< Where the item lands if its own medoid leaves.
+    double second_nearest_distance = ///< Where the item lands if its own medoid leaves.
         std::numeric_limits<double>::infinity();
 };
 
@@ -36,10 +37,10 @@ struct Assignment {
  * :param slot_of: Item-indexed slot map, sized to the item count, overwritten.
  * :param medoids: Current medoid item indices, one per slot.
  */
-inline void refresh_slot_map(std::vector<size_t>& slot_of,
-                             const std::vector<size_t>& medoids) {
+inline void refresh_slot_map(std::vector<std::size_t>& slot_of,
+                             const std::vector<std::size_t>& medoids) {
     std::fill(slot_of.begin(), slot_of.end(), slot_of.size());
-    for (size_t slot = 0; slot < medoids.size(); ++slot) {
+    for (std::size_t slot = 0; slot < medoids.size(); ++slot) {
         slot_of[medoids[slot]] = slot;
     }
 }
@@ -62,14 +63,14 @@ inline void refresh_slot_map(std::vector<size_t>& slot_of,
  * :returns: A k * n table of distances to each medoid.
  */
 template <typename Runner>
-inline std::vector<double> build_medoid_columns(
-    Runner& distances, const std::vector<size_t>& medoids) {
-    const size_t n = distances.Size();
-    const size_t k = medoids.size();
+inline std::vector<double> build_medoid_columns(Runner& distances,
+                                                const std::vector<std::size_t>& medoids) {
+    const std::size_t n = distances.Size();
+    const std::size_t k = medoids.size();
     std::vector<double> columns(k * n);
-    distances.Run(n, [&](const auto& local, size_t begin, size_t end) {
-        for (size_t item = begin; item < end; ++item) {
-            for (size_t slot = 0; slot < k; ++slot) {
+    distances.Run(n, [&](const auto& local, std::size_t begin, std::size_t end) {
+        for (std::size_t item = begin; item < end; ++item) {
+            for (std::size_t slot = 0; slot < k; ++slot) {
                 columns[slot * n + item] = local(medoids[slot], item);
             }
         }
@@ -86,12 +87,11 @@ inline std::vector<double> build_medoid_columns(
  * :param medoid: Item index now occupying that slot.
  */
 template <typename Runner>
-inline void refresh_medoid_column(Runner& distances,
-                                  std::vector<double>& columns, size_t slot,
-                                  size_t medoid) {
-    const size_t n = distances.Size();
-    distances.Run(n, [&](const auto& local, size_t begin, size_t end) {
-        for (size_t item = begin; item < end; ++item) {
+inline void refresh_medoid_column(Runner& distances, std::vector<double>& columns, std::size_t slot,
+                                  std::size_t medoid) {
+    const std::size_t n = distances.Size();
+    distances.Run(n, [&](const auto& local, std::size_t begin, std::size_t end) {
+        for (std::size_t item = begin; item < end; ++item) {
             columns[slot * n + item] = local(medoid, item);
         }
     });
@@ -107,23 +107,22 @@ inline void refresh_medoid_column(Runner& distances,
  * :param medoids: Medoid item indices, sorted in place; must be distinct.
  * :param columns: Table from build_medoid_columns, permuted to match.
  */
-inline void sort_medoids_with_columns(std::vector<size_t>& medoids,
+inline void sort_medoids_with_columns(std::vector<std::size_t>& medoids,
                                       std::vector<double>& columns) {
-    const size_t k = medoids.size();
-    const size_t n = k == 0 ? 0 : columns.size() / k;
+    const std::size_t k = medoids.size();
+    const std::size_t n = k == 0 ? 0 : columns.size() / k;
 
-    std::vector<size_t> order(k);
-    for (size_t slot = 0; slot < k; ++slot) {
+    std::vector<std::size_t> order(k);
+    for (std::size_t slot = 0; slot < k; ++slot) {
         order[slot] = slot;
     }
-    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-        return medoids[a] < medoids[b];
-    });
+    std::sort(order.begin(), order.end(),
+              [&](std::size_t a, std::size_t b) { return medoids[a] < medoids[b]; });
 
-    std::vector<size_t> sorted(k);
+    std::vector<std::size_t> sorted(k);
     std::vector<double> permuted(columns.size());
-    for (size_t slot = 0; slot < k; ++slot) {
-        const size_t source = order[slot];
+    for (std::size_t slot = 0; slot < k; ++slot) {
+        const std::size_t source = order[slot];
         sorted[slot] = medoids[source];
         std::copy(columns.begin() + static_cast<std::ptrdiff_t>(source * n),
                   columns.begin() + static_cast<std::ptrdiff_t>((source + 1) * n),
@@ -142,19 +141,19 @@ inline void sort_medoids_with_columns(std::vector<size_t>& medoids,
  * :returns: One Assignment per item, indexed by item.
  */
 template <typename Runner>
-inline std::vector<Assignment> build_assignments(
-    Runner& distances, const std::vector<size_t>& medoids,
-    const std::vector<double>& columns) {
-    const size_t n = distances.Size();
-    const size_t k = medoids.size();
+inline std::vector<Assignment> build_assignments(Runner& distances,
+                                                 const std::vector<std::size_t>& medoids,
+                                                 const std::vector<double>& columns) {
+    const std::size_t n = distances.Size();
+    const std::size_t k = medoids.size();
     const double infinity = std::numeric_limits<double>::infinity();
 
-    std::vector<size_t> slot_of(n, n);
+    std::vector<std::size_t> slot_of(n, n);
     refresh_slot_map(slot_of, medoids);
 
     std::vector<Assignment> assignments(n);
-    distances.Run(n, [&](const auto&, size_t begin, size_t end) {
-        for (size_t j = begin; j < end; ++j) {
+    distances.Run(n, [&](const auto&, std::size_t begin, std::size_t end) {
+        for (std::size_t j = begin; j < end; ++j) {
             Assignment entry;
 
             if (slot_of[j] != n) {
@@ -165,7 +164,7 @@ inline std::vector<Assignment> build_assignments(
                 entry.nearest_slot = slot_of[j];
                 entry.nearest_distance = 0.0;
                 entry.second_nearest_distance = infinity;
-                for (size_t slot = 0; slot < k; ++slot) {
+                for (std::size_t slot = 0; slot < k; ++slot) {
                     if (slot == entry.nearest_slot) {
                         continue;
                     }
@@ -178,15 +177,14 @@ inline std::vector<Assignment> build_assignments(
                 entry.nearest_slot = 0;
                 entry.nearest_distance = infinity;
                 entry.second_nearest_distance = infinity;
-                for (size_t slot = 0; slot < k; ++slot) {
+                for (std::size_t slot = 0; slot < k; ++slot) {
                     const double distance = columns[slot * n + j];
                     // Slots are visited in slot order, but the tie rule ranks
                     // on the medoid's item index, so an equal distance only
                     // displaces the incumbent when its item index is smaller.
-                    const bool wins =
-                        distance < entry.nearest_distance ||
-                        (distance == entry.nearest_distance &&
-                         medoids[slot] < medoids[entry.nearest_slot]);
+                    const bool wins = distance < entry.nearest_distance ||
+                                      (distance == entry.nearest_distance &&
+                                       medoids[slot] < medoids[entry.nearest_slot]);
                     if (wins) {
                         entry.second_nearest_distance = entry.nearest_distance;
                         entry.nearest_distance = distance;
@@ -217,10 +215,9 @@ inline std::vector<Assignment> build_assignments(
  * :returns: One Assignment per item, indexed by item.
  */
 template <typename Runner>
-inline std::vector<Assignment> build_assignments(
-    Runner& distances, const std::vector<size_t>& medoids) {
-    return build_assignments(distances, medoids,
-                             build_medoid_columns(distances, medoids));
+inline std::vector<Assignment> build_assignments(Runner& distances,
+                                                 const std::vector<std::size_t>& medoids) {
+    return build_assignments(distances, medoids, build_medoid_columns(distances, medoids));
 }
 
 /**
@@ -248,9 +245,9 @@ inline double total_cost(const std::vector<Assignment>& assignments) {
  */
 struct SwapCandidate {
     double score = 0.0;
-    size_t entering_item = 0;
-    size_t leaving_item = 0;
-    size_t leaving_slot = 0;
+    std::size_t entering_item = 0;
+    std::size_t leaving_item = 0;
+    std::size_t leaving_slot = 0;
     bool valid = false;
 };
 
@@ -264,8 +261,7 @@ struct SwapCandidate {
  * :param incumbent: Current best; an invalid incumbent always loses.
  * :returns: True when the challenger should displace the incumbent.
  */
-inline bool is_better(const SwapCandidate& candidate,
-                      const SwapCandidate& incumbent) {
+inline bool is_better(const SwapCandidate& candidate, const SwapCandidate& incumbent) {
     if (!candidate.valid) {
         return false;
     }
@@ -304,21 +300,20 @@ inline bool is_better(const SwapCandidate& candidate,
  * :returns: The best candidate, or an invalid candidate when none exists.
  */
 template <typename Runner>
-inline SwapCandidate best_predicted_swap(
-    Runner& distances, const std::vector<size_t>& medoids,
-    const std::vector<Assignment>& assignments,
-    const std::vector<size_t>& slot_of) {
-    const size_t n = distances.Size();
-    const size_t k = medoids.size();
-    const size_t chunk = distances.ChunkSize(n);
-    const size_t total_chunks = (n + chunk - 1) / chunk;
+inline SwapCandidate best_predicted_swap(Runner& distances, const std::vector<std::size_t>& medoids,
+                                         const std::vector<Assignment>& assignments,
+                                         const std::vector<std::size_t>& slot_of) {
+    const std::size_t n = distances.Size();
+    const std::size_t k = medoids.size();
+    const std::size_t chunk = distances.ChunkSize(n);
+    const std::size_t total_chunks = (n + chunk - 1) / chunk;
     std::vector<SwapCandidate> chunk_best(total_chunks);
 
-    distances.Run(n, [&](const auto& distance_of, size_t begin, size_t end) {
+    distances.Run(n, [&](const auto& distance_of, std::size_t begin, std::size_t end) {
         std::vector<double> correction(k, 0.0);
         SwapCandidate local;
 
-        for (size_t h = begin; h < end; ++h) {
+        for (std::size_t h = begin; h < end; ++h) {
             if (slot_of[h] != n) {
                 continue;
             }
@@ -329,19 +324,17 @@ inline SwapCandidate best_predicted_swap(
             // order, so the summation order is fixed by the indexing rather
             // than by the schedule and every delta is bit-identical whatever
             // num_threads and chunk_size are.
-            for (size_t j = 0; j < n; ++j) {
+            for (std::size_t j = 0; j < n; ++j) {
                 const double d_hj = distance_of(h, j);
                 const Assignment& entry = assignments[j];
-                const double surviving =
-                    std::min(d_hj - entry.nearest_distance, 0.0);
+                const double surviving = std::min(d_hj - entry.nearest_distance, 0.0);
                 shared += surviving;
                 const double leaving =
-                    std::min(entry.second_nearest_distance, d_hj) -
-                    entry.nearest_distance;
+                    std::min(entry.second_nearest_distance, d_hj) - entry.nearest_distance;
                 correction[entry.nearest_slot] += leaving - surviving;
             }
 
-            for (size_t slot = 0; slot < k; ++slot) {
+            for (std::size_t slot = 0; slot < k; ++slot) {
                 SwapCandidate candidate;
                 candidate.score = shared + correction[slot];
                 candidate.entering_item = h;
@@ -388,15 +381,14 @@ inline SwapCandidate best_predicted_swap(
  * :returns: The objective of the resulting configuration.
  */
 template <typename Accessor>
-inline double recomputed_total(const Accessor& distance, size_t n,
-                               const std::vector<Assignment>& assignments,
-                               size_t leaving_slot, size_t entering_item) {
+inline double recomputed_total(const Accessor& distance, std::size_t n,
+                               const std::vector<Assignment>& assignments, std::size_t leaving_slot,
+                               std::size_t entering_item) {
     double total = 0.0;
-    for (size_t j = 0; j < n; ++j) {
+    for (std::size_t j = 0; j < n; ++j) {
         const Assignment& entry = assignments[j];
-        const double surviving = entry.nearest_slot == leaving_slot
-                                     ? entry.second_nearest_distance
-                                     : entry.nearest_distance;
+        const double surviving = entry.nearest_slot == leaving_slot ? entry.second_nearest_distance
+                                                                    : entry.nearest_distance;
         total += std::min(surviving, distance(j, entering_item));
     }
     return total;
@@ -421,26 +413,25 @@ inline double recomputed_total(const Accessor& distance, size_t n,
  *     candidate when the configuration is a verified local optimum.
  */
 template <typename Runner>
-inline SwapCandidate verification_pass(
-    Runner& distances, const std::vector<size_t>& medoids,
-    const std::vector<Assignment>& assignments,
-    const std::vector<size_t>& slot_of, double current_cost) {
-    const size_t n = distances.Size();
-    const size_t k = medoids.size();
-    const size_t chunk = distances.ChunkSize(n);
-    const size_t total_chunks = (n + chunk - 1) / chunk;
+inline SwapCandidate verification_pass(Runner& distances, const std::vector<std::size_t>& medoids,
+                                       const std::vector<Assignment>& assignments,
+                                       const std::vector<std::size_t>& slot_of,
+                                       double current_cost) {
+    const std::size_t n = distances.Size();
+    const std::size_t k = medoids.size();
+    const std::size_t chunk = distances.ChunkSize(n);
+    const std::size_t total_chunks = (n + chunk - 1) / chunk;
     std::vector<SwapCandidate> chunk_best(total_chunks);
 
-    distances.Run(n, [&](const auto& distance_of, size_t begin, size_t end) {
+    distances.Run(n, [&](const auto& distance_of, std::size_t begin, std::size_t end) {
         SwapCandidate local;
 
-        for (size_t h = begin; h < end; ++h) {
+        for (std::size_t h = begin; h < end; ++h) {
             if (slot_of[h] != n) {
                 continue;
             }
-            for (size_t slot = 0; slot < k; ++slot) {
-                const double total =
-                    recomputed_total(distance_of, n, assignments, slot, h);
+            for (std::size_t slot = 0; slot < k; ++slot) {
+                const double total = recomputed_total(distance_of, n, assignments, slot, h);
                 if (!(total < current_cost)) {
                     continue;
                 }
@@ -470,6 +461,6 @@ inline SwapCandidate verification_pass(
     return winner;
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_KMEDOIDSSWAPKERNEL_H
+#endif // VALLIS_CLUSTER_SRC_K_MEDOIDS_SWAP_KERNEL_H

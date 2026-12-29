@@ -24,9 +24,12 @@
 #include <vector>
 
 #include "cluster/streaming_core_distances.h"
+#include "vallis/chem/cluster/agglomerative.h"
 #include "vallis/chem/cluster/butina.h"
 #include "vallis/chem/cluster/dbscan.h"
+#include "vallis/chem/cluster/hdbscan.h"
 #include "vallis/chem/cluster/jarvis_patrick.h"
+#include "vallis/chem/cluster/k_medoids.h"
 #include "vallis/chem/cluster/knn_graph.h"
 #include "vallis/chem/cluster/leiden.h"
 #include "vallis/chem/cluster/sphere_exclusion.h"
@@ -94,11 +97,25 @@ constexpr std::size_t THREADS = 4;
 constexpr std::size_t CHUNK = 4;
 
 /// The peak overlap of one run under a caller-reported mode.
-int peak(unsigned int mode, const std::function<void(OverlapComparison&)>& run) {
+int peak(unsigned int mode, const std::function<void(OverlapComparison&)>& run, std::size_t n = N) {
     const CallerPoolModeScope scope(mode);
-    OverlapComparison comparison(N);
+    OverlapComparison comparison(n);
     run(comparison);
     return comparison.Peak();
+}
+
+/// Single linkage from a comparison: Prim's team, with no other pass before it.
+int prim_peak(unsigned int mode) {
+    return peak(
+        mode,
+        [](OverlapComparison& comparison) {
+            cluster::AgglomerativeOptions options;
+            options.linkage = cluster::AgglomerativeLinkageMethod::SINGLE;
+            options.n_clusters = 2;
+            options.num_threads = 4;
+            cluster::agglomerative(comparison, options);
+        },
+        48);
 }
 
 /// Every entry point of this module that scores a comparison on workers.
@@ -162,7 +179,42 @@ std::vector<std::pair<std::string, std::function<void(OverlapComparison&)>>> Run
     };
 }
 
+/// The other entry points that score a comparison on their own worker teams:
+/// HDBSCAN's core-distance pass and pruned Prim pass, and k-medoids' passes.
+std::vector<std::pair<std::string, std::function<void(OverlapComparison&)>>> TeamRuns() {
+    return {
+        {"hdbscan",
+         [](OverlapComparison& comparison) {
+             cluster::HDBSCANOptions options;
+             options.min_cluster_size = 3;
+             options.num_threads = THREADS;
+             cluster::hdbscan(comparison, options);
+         }},
+        {"k_medoids",
+         [](OverlapComparison& comparison) {
+             cluster::KMedoidsOptions options;
+             options.n_clusters = 2;
+             options.num_threads = THREADS;
+             options.chunk_size = CHUNK;
+             cluster::k_medoids(comparison, options);
+         }},
+    };
+}
+
 } // namespace
+
+TEST(WorkerGateTest, PrimComparesOneAtATimeUnderAnUnsafePool) {
+    EXPECT_EQ(prim_peak(UNSAFE), 1);
+    EXPECT_GT(prim_peak(SAFE), 1);
+}
+
+TEST(WorkerGateTest, HierarchicalAndMedoidClusteringsCompareOneAtATimeUnderAnUnsafePool) {
+    for (const auto& [name, run] : TeamRuns()) {
+        SCOPED_TRACE(name);
+        EXPECT_EQ(peak(UNSAFE, run), 1);
+        EXPECT_GT(peak(SAFE, run), 1);
+    }
+}
 
 TEST(WorkerGateTest, NeighborClusteringsCompareOneAtATimeUnderAnUnsafePool) {
     for (const auto& [name, run] : Runs()) {

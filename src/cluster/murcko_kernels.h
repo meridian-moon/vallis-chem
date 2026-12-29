@@ -1,15 +1,15 @@
 /**
- * @file MurckoKernels.h
+ * @file murcko_kernels.h
  * @brief Internal extraction kernel for Murcko scaffold assignment.
  *
- * src-private, following BitBirchKernels.h and KMedoidsSwapKernel.h: not
+ * src-private, following bitbirch_kernels.h and k_medoids_swap_kernel.h: not
  * installed and not in the umbrella header, but included directly by the C++
  * tests so extraction correctness is unit-tested without expanding the public
  * surface.
  */
 
-#ifndef OECLUSTER_CLUSTERING_MURCKO_KERNELS_H
-#define OECLUSTER_CLUSTERING_MURCKO_KERNELS_H
+#ifndef VALLIS_CLUSTER_SRC_MURCKO_KERNELS_H
+#define VALLIS_CLUSTER_SRC_MURCKO_KERNELS_H
 
 #include <algorithm>
 #include <cstddef>
@@ -19,16 +19,16 @@
 #include <utility>
 #include <vector>
 
-#include "oecluster/Error.h"
-#include "oecluster/PoolMode.h"
-#include "oecluster/ThreadPool.h"
-#include "oecluster/clustering/MurckoScaffold.h"
+#include "../detail/thread_pool.h"
+#include "vallis/chem/cluster/murcko_scaffold.h"
+#include "vallis/chem/distance/detail/pool_mode.h"
+#include "vallis/chem/distance/error.h"
 
 namespace OEChem {
 class OEMolBase;
 }
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /**
  * @brief Extract one molecule's Bemis-Murcko scaffold.
@@ -43,8 +43,7 @@ namespace OECluster::detail {
  *     ``std::nullopt`` when a ring-containing molecule yielded no framework or
  *     any SDK transformation step reported failure.
  */
-std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
-                                       ScaffoldType type) noexcept;
+std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol, ScaffoldType type) noexcept;
 
 /**
  * @brief Run an index-aware extraction callable over ``count`` items.
@@ -68,33 +67,30 @@ std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
  * :returns: One entry per item, in input order.
  */
 template <typename Extract>
-std::vector<std::optional<std::string>> extract_all(size_t count,
-                                                    size_t num_threads,
-                                                    size_t chunk,
-                                                    Extract extract) {
+std::vector<std::optional<std::string>> extract_all(std::size_t count, std::size_t num_threads,
+                                                    std::size_t chunk, Extract extract) {
     std::vector<std::optional<std::string>> raw(count);
     if (count == 0u) {
         return raw;
     }
-    // ParallelFor early-returns on a zero chunk size: no work would run and
-    // every slot would stay empty, so the failure scan would then blame index
-    // 0 -- a confidently wrong answer rather than a crash. A chunk wider than
-    // count is one chunk either way, so the cap at count does not change the
-    // schedule.
-    const size_t safe_chunk = std::min(chunk == 0u ? count : chunk, count);
-    ThreadPool pool(num_threads);
-    pool.ParallelFor(0u, count, safe_chunk, [&](size_t begin, size_t end) {
-        for (size_t i = begin; i < end; ++i) {
-            raw[i] = extract(i);
-        }
-    });
+    // ParallelFor would run a zero chunk size as chunks of one molecule; it is
+    // taken as one chunk of the whole input instead, as it always was here. A
+    // chunk wider than count is one chunk either way, so the cap at count does
+    // not change the schedule.
+    const std::size_t safe_chunk = std::min(chunk == 0u ? count : chunk, count);
+    chem::detail::ParallelFor(0u, count, safe_chunk, num_threads,
+                              [&](std::size_t begin, std::size_t end) {
+                                  for (std::size_t i = begin; i < end; ++i) {
+                                      raw[i] = extract(i);
+                                  }
+                              });
     return raw;
 }
 
 /** @brief Index of the first failed extraction in input order, else nullopt. */
-inline std::optional<size_t> first_failure(
-        const std::vector<std::optional<std::string>>& raw) {
-    for (size_t i = 0; i < raw.size(); ++i) {
+inline std::optional<std::size_t> first_failure(
+    const std::vector<std::optional<std::string>>& raw) {
+    for (std::size_t i = 0; i < raw.size(); ++i) {
         if (!raw[i].has_value()) {
             return i;
         }
@@ -117,16 +113,18 @@ inline std::optional<size_t> first_failure(
  * :raises ComparisonError: If any slot is disengaged, naming the first such
  *     index in input order rather than whichever worker failed first.
  */
-inline std::vector<std::string> finish_extraction(
-        std::vector<std::optional<std::string>>&& raw, const char* caller) {
-    if (const std::optional<size_t> bad = first_failure(raw)) {
-        throw ComparisonError(std::string(caller) +
-                              " could not extract a scaffold for molecule at index " +
-                              std::to_string(*bad));
+inline std::vector<std::string> finish_extraction(std::vector<std::optional<std::string>>&& raw,
+                                                  const char* caller) {
+    if (const std::optional<std::size_t> bad = first_failure(raw)) {
+        throw distance::ComparisonError(std::string(caller) +
+                                        " could not extract a scaffold for molecule at index " +
+                                        std::to_string(*bad));
     }
     std::vector<std::string> scaffolds;
     scaffolds.reserve(raw.size());
     for (std::optional<std::string>& value : raw) {
+        // first_failure found no disengaged slot, which the check cannot see.
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
         scaffolds.push_back(std::move(*value));
     }
     return scaffolds;
@@ -143,11 +141,11 @@ inline std::vector<std::string> finish_extraction(
  * does not bound it, because that bound only binds when the input is smaller
  * than the request, so the machine's own concurrency bounds it here.
  */
-inline size_t effective_thread_count(size_t requested, size_t n) {
+inline std::size_t effective_thread_count(std::size_t requested, std::size_t n) {
     if (requested == 0u) {
-        return 0u;  // 0 means "auto-detect"; ThreadPool resolves it.
+        return 0u; // 0 means "auto-detect"; ParallelFor resolves it.
     }
-    const size_t hw = std::max<size_t>(1u, std::thread::hardware_concurrency());
+    const std::size_t hw = std::max<std::size_t>(1u, std::thread::hardware_concurrency());
     // Extraction is CPU-bound, so oversubscribing far past the core count buys
     // nothing. The multiple rather than hw exactly leaves room for a caller who
     // knows their machine.
@@ -155,7 +153,7 @@ inline size_t effective_thread_count(size_t requested, size_t n) {
     // The max guards the n == 0 case, where the mins would otherwise return 0
     // and collide with the auto-detect sentinel above. For any n >= 1 the mins
     // already yield at least 1, so nothing reachable changes.
-    return std::max<size_t>(1u, std::min(requested, std::min(n, 4u * hw)));
+    return std::max<std::size_t>(1u, std::min({requested, n, 4u * hw}));
 }
 
 /**
@@ -172,13 +170,13 @@ inline size_t effective_thread_count(size_t requested, size_t n) {
  * :param n: Number of molecules.
  * :returns: 1 when the pool is not thread-safe, otherwise the clamped count.
  */
-inline size_t dispatch_thread_count(unsigned int mode, size_t requested, size_t n) {
-    if (!OECluster::pool_is_thread_safe(mode)) {
+inline std::size_t dispatch_thread_count(unsigned int mode, std::size_t requested, std::size_t n) {
+    if (!distance::detail::pool_is_thread_safe(mode)) {
         return 1u;
     }
     return effective_thread_count(requested, n);
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_CLUSTERING_MURCKO_KERNELS_H
+#endif // VALLIS_CLUSTER_SRC_MURCKO_KERNELS_H

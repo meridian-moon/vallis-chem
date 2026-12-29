@@ -274,6 +274,13 @@ if(NOT TARGET OpenEye::OEShape)
         "OpenEye OEShape library is required for the distance module's ROCS comparison.")
 endif()
 
+# The cluster module's Murcko scaffolds come from OEMedChem's Bemis-Murcko
+# regions.
+if(NOT TARGET OpenEye::OEMedChem)
+    message(FATAL_ERROR
+        "OpenEye OEMedChem library is required for the cluster module's Murcko scaffolds.")
+endif()
+
 # Private static Arrow for table I/O (io) and the descriptor module's Arrow code.
 include(cmake/VallisArrow.cmake)
 
@@ -475,13 +482,24 @@ set(VALLIS_CHEM_distance_SOURCES
 # Only the sources ported so far; the other imported files in src/cluster are
 # not built yet.
 set(VALLIS_CHEM_cluster_SOURCES
+    src/cluster/agglomerative.cpp
+    src/cluster/agglomerative_row_cache.cpp
+    src/cluster/bitbirch.cpp
+    src/cluster/bitbirch_kernels.cpp
+    src/cluster/bitbirch_tree.cpp
     src/cluster/butina.cpp
     src/cluster/dbscan.cpp
+    src/cluster/hdbscan.cpp
+    src/cluster/hdbscan_linkage.cpp
+    src/cluster/hdbscan_tree.cpp
     src/cluster/jarvis_patrick.cpp
+    src/cluster/k_medoids.cpp
     src/cluster/knn_graph.cpp
     src/cluster/leiden.cpp
     src/cluster/leiden_engine.cpp
+    src/cluster/murcko_scaffold.cpp
     src/cluster/positions.cpp
+    src/cluster/prim_mst.cpp
     src/cluster/snn_weights.cpp
     src/cluster/sphere_exclusion.cpp
     src/cluster/streaming_core_distances.cpp
@@ -698,6 +716,9 @@ target_link_libraries(vallis_chem
         # The distance module's ROCS comparison; no public header includes
         # oeshape.h.
         OpenEye::OEShape
+        # The cluster module's Murcko scaffolds; no public header includes
+        # oemedchem.h.
+        OpenEye::OEMedChem
         # The BUILD_INTERFACE wrapper keeps the header-only json target out of
         # the installed export set.
         $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>

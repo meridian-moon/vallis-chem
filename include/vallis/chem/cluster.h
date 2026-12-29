@@ -33,11 +33,16 @@
  * @brief Implementation helpers; not stable API.
  */
 
+#include "vallis/chem/cluster/agglomerative.h"
+#include "vallis/chem/cluster/bitbirch.h"
 #include "vallis/chem/cluster/butina.h"
 #include "vallis/chem/cluster/dbscan.h"
+#include "vallis/chem/cluster/hdbscan.h"
 #include "vallis/chem/cluster/jarvis_patrick.h"
+#include "vallis/chem/cluster/k_medoids.h"
 #include "vallis/chem/cluster/knn_graph.h"
 #include "vallis/chem/cluster/leiden.h"
+#include "vallis/chem/cluster/murcko_scaffold.h"
 #include "vallis/chem/cluster/sphere_exclusion.h"
 #include "vallis/chem/cluster/types.h"
 

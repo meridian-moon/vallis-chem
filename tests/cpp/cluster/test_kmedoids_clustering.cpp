@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -9,15 +10,17 @@
 #include <utility>
 #include <vector>
 
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/ClusterTypes.h"
-#include "oecluster/clustering/KMedoids.h"
+#include "vallis/chem/cluster/k_medoids.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/storage.h"
 
-#include "../../src/clustering/KMedoidsDistanceSource.h"
-#include "../../src/clustering/KMedoidsSwapKernel.h"
-#include "../../src/clustering/MaxMinKernel.h"
+#include "cluster/k_medoids_distance_source.h"
+#include "cluster/k_medoids_swap_kernel.h"
+#include "cluster/maxmin_kernel.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
+using namespace vallis::chem::cluster;
+namespace cluster = vallis::chem::cluster;
 
 namespace {
 
@@ -41,10 +44,10 @@ DenseStorage MakeLineStorage() {
     return storage;
 }
 
-DenseStorage MakeAllZeroStorage(size_t n) {
+DenseStorage MakeAllZeroStorage(std::size_t n) {
     DenseStorage storage(n);
-    for (size_t i = 0; i < n; ++i) {
-        for (size_t j = i + 1; j < n; ++j) {
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = i + 1; j < n; ++j) {
             storage.Set(i, j, 0.0);
         }
     }
@@ -74,10 +77,10 @@ DenseStorage MakeClusteredLineStorage() {
 // total is exactly representable: the interior items 2 and 3 tie at 30.0 on
 // total distance with no rounding for the tie rule to be at the mercy of.
 DenseStorage MakeTwoTriplesStorage() {
-    const double positions[6] = {0.0, 0.25, 0.5, 10.0, 10.25, 10.5};
+    const std::array<double, 6> positions = {0.0, 0.25, 0.5, 10.0, 10.25, 10.5};
     DenseStorage storage(6);
-    for (size_t i = 0; i < 6; ++i) {
-        for (size_t j = i + 1; j < 6; ++j) {
+    for (std::size_t i = 0; i < 6; ++i) {
+        for (std::size_t j = i + 1; j < 6; ++j) {
             storage.Set(i, j, std::abs(positions[i] - positions[j]));
         }
     }
@@ -91,25 +94,25 @@ DenseStorage MakeTwoTriplesStorage() {
 // six pure virtuals are overridden; Finalize() keeps its base no-op.
 class NullDataStorage : public StorageBackend {
 public:
-    explicit NullDataStorage(size_t n) : n_(n) {}
+    explicit NullDataStorage(std::size_t n) : n_(n) {}
 
-    void Set(size_t, size_t, double) override {}
-    double Get(size_t, size_t) const override { return 0.0; }
-    size_t NumSamples() const override { return n_; }
-    size_t NumPairs() const override { return n_ * (n_ - 1) / 2; }
+    void Set(std::size_t, std::size_t, double) override {}
+    double Get(std::size_t, std::size_t) const override { return 0.0; }
+    std::size_t NumSamples() const override { return n_; }
+    std::size_t NumPairs() const override { return n_ * (n_ - 1) / 2; }
     double* Data() override { return nullptr; }
     const double* Data() const override { return nullptr; }
 
 private:
-    size_t n_;
+    std::size_t n_;
 };
 
 // Three distinct items, each duplicated once, so three pairs sit at distance 0.
 DenseStorage MakeDuplicateRowStorage() {
-    const double positions[6] = {0.0, 0.0, 5.0, 5.0, 9.0, 9.0};
+    const std::array<double, 6> positions = {0.0, 0.0, 5.0, 5.0, 9.0, 9.0};
     DenseStorage storage(6);
-    for (size_t i = 0; i < 6; ++i) {
-        for (size_t j = i + 1; j < 6; ++j) {
+    for (std::size_t i = 0; i < 6; ++i) {
+        for (std::size_t j = i + 1; j < 6; ++j) {
             storage.Set(i, j, std::abs(positions[i] - positions[j]));
         }
     }
@@ -119,13 +122,12 @@ DenseStorage MakeDuplicateRowStorage() {
 // Textbook PAM, carried by the test so the production loop has something
 // independent to match: for every (medoid, non-medoid) pair, reassign every
 // item from scratch and recompute the total. No caching of any kind.
-double NaiveTotalCost(const double* data, size_t n,
-                      const std::vector<size_t>& medoids) {
+double NaiveTotalCost(const double* data, std::size_t n, const std::vector<std::size_t>& medoids) {
     double total = 0.0;
-    for (size_t j = 0; j < n; ++j) {
+    for (std::size_t j = 0; j < n; ++j) {
         double nearest = std::numeric_limits<double>::infinity();
-        for (const size_t medoid : medoids) {
-            const double distance = detail::dense_distance(data, n, j, medoid);
+        for (const std::size_t medoid : medoids) {
+            const double distance = cluster::detail::dense_distance(data, n, j, medoid);
             if (distance < nearest) {
                 nearest = distance;
             }
@@ -139,55 +141,54 @@ double NaiveTotalCost(const double* data, size_t n,
 // production assignment cache. ``medoids`` is ascending, as the production
 // result's is, so "the first slot at the minimum" is the smaller-medoid-item
 // tie rule and the two label vectors are comparable element by element.
-std::vector<ClusterLabel> NaiveLabels(const double* data, size_t n,
-                                      const std::vector<size_t>& medoids) {
-    const size_t k = medoids.size();
-    std::vector<ClusterLabel> labels(n, 0);
-    for (size_t j = 0; j < n; ++j) {
-        size_t chosen = k;
+std::vector<Label> NaiveLabels(const double* data, std::size_t n,
+                               const std::vector<std::size_t>& medoids) {
+    const std::size_t k = medoids.size();
+    std::vector<Label> labels(n, 0);
+    for (std::size_t j = 0; j < n; ++j) {
+        std::size_t chosen = k;
         double best = 0.0;
-        for (size_t slot = 0; slot < k; ++slot) {
+        for (std::size_t slot = 0; slot < k; ++slot) {
             // The self-assignment rule: a medoid belongs to its own slot even
             // when a duplicate medoid sits at distance zero from it.
             if (medoids[slot] == j) {
                 chosen = slot;
                 break;
             }
-            const double distance =
-                detail::dense_distance(data, n, j, medoids[slot]);
+            const double distance = cluster::detail::dense_distance(data, n, j, medoids[slot]);
             if (chosen == k || distance < best) {
                 chosen = slot;
                 best = distance;
             }
         }
-        labels[j] = static_cast<ClusterLabel>(chosen);
+        labels[j] = static_cast<Label>(chosen);
     }
     return labels;
 }
 
-std::vector<size_t> NaivePamSwapPhase(const double* data, size_t n,
-                                      std::vector<size_t> medoids) {
-    const size_t k = medoids.size();
+std::vector<std::size_t> NaivePamSwapPhase(const double* data, std::size_t n,
+                                           std::vector<std::size_t> medoids) {
+    const std::size_t k = medoids.size();
     double current = NaiveTotalCost(data, n, medoids);
 
-    for (size_t iteration = 0; iteration < 1000; ++iteration) {
+    for (std::size_t iteration = 0; iteration < 1000; ++iteration) {
         std::vector<bool> is_medoid(n, false);
-        for (const size_t medoid : medoids) {
+        for (const std::size_t medoid : medoids) {
             is_medoid[medoid] = true;
         }
 
         bool found = false;
         double best_total = 0.0;
-        size_t best_entering = 0;
-        size_t best_leaving_item = 0;
-        size_t best_slot = 0;
+        std::size_t best_entering = 0;
+        std::size_t best_leaving_item = 0;
+        std::size_t best_slot = 0;
 
-        for (size_t h = 0; h < n; ++h) {
+        for (std::size_t h = 0; h < n; ++h) {
             if (is_medoid[h]) {
                 continue;
             }
-            for (size_t slot = 0; slot < k; ++slot) {
-                std::vector<size_t> trial = medoids;
+            for (std::size_t slot = 0; slot < k; ++slot) {
+                std::vector<std::size_t> trial = medoids;
                 trial[slot] = h;
                 const double total = NaiveTotalCost(data, n, trial);
                 if (!(total < current)) {
@@ -195,11 +196,10 @@ std::vector<size_t> NaivePamSwapPhase(const double* data, size_t n,
                 }
                 // The same lexicographic key the production loop uses:
                 // (score, entering item, leaving medoid item).
-                const bool wins =
-                    !found || total < best_total ||
-                    (total == best_total &&
-                     (h < best_entering ||
-                      (h == best_entering && medoids[slot] < best_leaving_item)));
+                const bool wins = !found || total < best_total ||
+                                  (total == best_total &&
+                                   (h < best_entering ||
+                                    (h == best_entering && medoids[slot] < best_leaving_item)));
                 if (wins) {
                     found = true;
                     best_total = total;
@@ -222,19 +222,19 @@ std::vector<size_t> NaivePamSwapPhase(const double* data, size_t n,
 }
 
 // Euclidean distances over random 2-D points: metric and continuous.
-DenseStorage MakeEuclideanStorage(size_t n, uint32_t seed, double scale) {
+DenseStorage MakeEuclideanStorage(std::size_t n, uint32_t seed, double scale) {
     std::mt19937 engine(seed);
     std::uniform_real_distribution<double> coordinate(0.0, 1.0);
     std::vector<double> x(n);
     std::vector<double> y(n);
-    for (size_t i = 0; i < n; ++i) {
+    for (std::size_t i = 0; i < n; ++i) {
         x[i] = coordinate(engine);
         y[i] = coordinate(engine);
     }
 
     DenseStorage storage(n);
-    for (size_t i = 0; i < n; ++i) {
-        for (size_t j = i + 1; j < n; ++j) {
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = i + 1; j < n; ++j) {
             const double dx = x[i] - x[j];
             const double dy = y[i] - y[j];
             storage.Set(i, j, scale * std::sqrt(dx * dx + dy * dy));
@@ -245,13 +245,13 @@ DenseStorage MakeEuclideanStorage(size_t n, uint32_t seed, double scale) {
 
 // Random symmetric values with a zeroed diagonal, violating the triangle
 // inequality outright.
-DenseStorage MakeNonMetricStorage(size_t n, uint32_t seed, double scale) {
+DenseStorage MakeNonMetricStorage(std::size_t n, uint32_t seed, double scale) {
     std::mt19937 engine(seed);
     std::uniform_real_distribution<double> value(0.0, 1.0);
 
     DenseStorage storage(n);
-    for (size_t i = 0; i < n; ++i) {
-        for (size_t j = i + 1; j < n; ++j) {
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = i + 1; j < n; ++j) {
             storage.Set(i, j, scale * value(engine));
         }
     }
@@ -263,24 +263,23 @@ DenseStorage MakeNonMetricStorage(size_t n, uint32_t seed, double scale) {
 // this one is a theorem *and* a metric. MakeSmallIntegerStorage below is the
 // non-metric half -- unconstrained symmetric integers violate the triangle
 // inequality freely -- and the spec asks for both.
-DenseStorage MakeIntegerLatticeStorage(size_t n, uint32_t seed) {
+DenseStorage MakeIntegerLatticeStorage(std::size_t n, uint32_t seed) {
     std::mt19937 engine(seed);
     std::uniform_int_distribution<int> coordinate(0, 20);
     std::vector<int> x(n);
     std::vector<int> y(n);
-    for (size_t i = 0; i < n; ++i) {
+    for (std::size_t i = 0; i < n; ++i) {
         x[i] = coordinate(engine);
         y[i] = coordinate(engine);
     }
 
     DenseStorage storage(n);
-    for (size_t i = 0; i < n; ++i) {
-        for (size_t j = i + 1; j < n; ++j) {
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = i + 1; j < n; ++j) {
             // Differenced as doubles so <cmath>'s std::abs applies; the values
             // are small integers, so every step is exact.
-            const double distance =
-                std::abs(static_cast<double>(x[i] - x[j])) +
-                std::abs(static_cast<double>(y[i] - y[j]));
+            const double distance = std::abs(static_cast<double>(x[i] - x[j])) +
+                                    std::abs(static_cast<double>(y[i] - y[j]));
             storage.Set(i, j, distance);
         }
     }
@@ -291,13 +290,13 @@ DenseStorage MakeIntegerLatticeStorage(size_t n, uint32_t seed) {
 // representable, so both cost expressions agree bit for bit and parity is a
 // theorem rather than an observation. Unconstrained, so this is the non-metric
 // instance of the family.
-DenseStorage MakeSmallIntegerStorage(size_t n, uint32_t seed) {
+DenseStorage MakeSmallIntegerStorage(std::size_t n, uint32_t seed) {
     std::mt19937 engine(seed);
     std::uniform_int_distribution<int> value(0, 9);
 
     DenseStorage storage(n);
-    for (size_t i = 0; i < n; ++i) {
-        for (size_t j = i + 1; j < n; ++j) {
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = i + 1; j < n; ++j) {
             storage.Set(i, j, static_cast<double>(value(engine)));
         }
     }
@@ -310,9 +309,8 @@ DenseStorage MakeSmallIntegerStorage(size_t n, uint32_t seed) {
 // than the kernel. The seeds are therefore handed in explicitly, and the
 // production call runs with init = Explicit so it performs no initialization
 // of its own.
-void ExpectParityFromSeeds(const DenseStorage& storage,
-                           const std::vector<size_t>& seeds) {
-    const size_t n = storage.NumSamples();
+void ExpectParityFromSeeds(const DenseStorage& storage, const std::vector<std::size_t>& seeds) {
+    const std::size_t n = storage.NumSamples();
     const double* data = storage.Data();
 
     // The seed list is what distinguishes one call from the next within a
@@ -322,7 +320,7 @@ void ExpectParityFromSeeds(const DenseStorage& storage,
     // every caller inherits it.
     testing::Message seed_trace;
     seed_trace << "seeds = {";
-    for (size_t slot = 0; slot < seeds.size(); ++slot) {
+    for (std::size_t slot = 0; slot < seeds.size(); ++slot) {
         seed_trace << (slot == 0 ? "" : ", ") << seeds[slot];
     }
     seed_trace << "}";
@@ -330,11 +328,11 @@ void ExpectParityFromSeeds(const DenseStorage& storage,
 
     KMedoidsOptions options;
     options.n_clusters = seeds.size();
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = seeds;
 
-    const KMedoidsResult result = k_medoids_cluster(storage, options);
-    const std::vector<size_t> reference = NaivePamSwapPhase(data, n, seeds);
+    const KMedoidsResult result = cluster::k_medoids(storage, options);
+    const std::vector<std::size_t> reference = NaivePamSwapPhase(data, n, seeds);
 
     EXPECT_EQ(result.Medoids(), reference);
     // Labels as well as medoids: two runs can agree on the medoid set and still
@@ -378,25 +376,23 @@ void ExpectParityFromSeeds(const DenseStorage& storage,
 // cannot make a broken swap phase look correct; only the two swap phases are
 // under test. Two seed sets rather than one so the parity claim does not rest
 // on a single starting configuration.
-void ExpectParityWithNaivePam(const DenseStorage& storage, size_t k) {
-    SCOPED_TRACE(testing::Message()
-                 << "n = " << storage.NumSamples() << ", k = " << k);
+void ExpectParityWithNaivePam(const DenseStorage& storage, std::size_t k) {
+    SCOPED_TRACE(testing::Message() << "n = " << storage.NumSamples() << ", k = " << k);
 
-    std::vector<size_t> leading(k);
-    for (size_t slot = 0; slot < k; ++slot) {
+    std::vector<std::size_t> leading(k);
+    for (std::size_t slot = 0; slot < k; ++slot) {
         leading[slot] = slot;
     }
     ExpectParityFromSeeds(storage, leading);
 
     ExpectParityFromSeeds(
-        storage,
-        detail::maxmin_select_from(storage.Data(), storage.NumSamples(), k, 0));
+        storage, cluster::detail::maxmin_select_from(storage.Data(), storage.NumSamples(), k, 0));
 }
 
 // The KMedoidsOptions defaults, restated so a white-box call exercises the same
 // chunking the public entry point does.
-constexpr size_t KERNEL_THREADS = 0;
-constexpr size_t KERNEL_CHUNK = 4096;
+constexpr std::size_t KERNEL_THREADS = 0;
+constexpr std::size_t KERNEL_CHUNK = 4096;
 
 // Five items on a line at 0, 1, 2, 20, 21. The three-item group has an odd
 // size, so its median is the single item 1 rather than a tied pair -- which is
@@ -404,10 +400,10 @@ constexpr size_t KERNEL_CHUNK = 4096;
 // two optimal medians and every such swap ties, which is useful for the tie-rule
 // test and useless for a test that wants one winner.
 DenseStorage MakeSkewedLineStorage() {
-    const double positions[5] = {0.0, 1.0, 2.0, 20.0, 21.0};
+    const std::array<double, 5> positions = {0.0, 1.0, 2.0, 20.0, 21.0};
     DenseStorage storage(5);
-    for (size_t i = 0; i < 5; ++i) {
-        for (size_t j = i + 1; j < 5; ++j) {
+    for (std::size_t i = 0; i < 5; ++i) {
+        for (std::size_t j = i + 1; j < 5; ++j) {
             storage.Set(i, j, std::abs(positions[i] - positions[j]));
         }
     }
@@ -420,10 +416,10 @@ DenseStorage MakeSkewedLineStorage() {
 // highest-index non-medoid. Any candidate loop that stops early, or that prunes
 // by distance from the current medoids, misses precisely the winner here.
 DenseStorage MakeFarMedianStorage() {
-    const double positions[5] = {0.0, 1.0, 100.0, 106.0, 103.0};
+    const std::array<double, 5> positions = {0.0, 1.0, 100.0, 106.0, 103.0};
     DenseStorage storage(5);
-    for (size_t i = 0; i < 5; ++i) {
-        for (size_t j = i + 1; j < 5; ++j) {
+    for (std::size_t i = 0; i < 5; ++i) {
+        for (std::size_t j = i + 1; j < 5; ++j) {
             storage.Set(i, j, std::abs(positions[i] - positions[j]));
         }
     }
@@ -436,10 +432,10 @@ DenseStorage MakeFarMedianStorage() {
 // the end of the candidate range, since its winner is the highest-index item; this
 // one guards the start, which a loop beginning one past its chunk would skip.
 DenseStorage MakeLowIndexMedianStorage() {
-    const double positions[5] = {100.0, 0.0, 1.0, 99.0, 102.0};
+    const std::array<double, 5> positions = {100.0, 0.0, 1.0, 99.0, 102.0};
     DenseStorage storage(5);
-    for (size_t i = 0; i < 5; ++i) {
-        for (size_t j = i + 1; j < 5; ++j) {
+    for (std::size_t i = 0; i < 5; ++i) {
+        for (std::size_t j = i + 1; j < 5; ++j) {
             storage.Set(i, j, std::abs(positions[i] - positions[j]));
         }
     }
@@ -452,10 +448,10 @@ DenseStorage MakeLowIndexMedianStorage() {
 // stepped two at a time indistinguishable from one that stepped by one. Here
 // such a loop never evaluates the winner at all.
 DenseStorage MakeOddIndexMedianStorage() {
-    const double positions[5] = {0.0, 1.0, 100.0, 103.0, 106.0};
+    const std::array<double, 5> positions = {0.0, 1.0, 100.0, 103.0, 106.0};
     DenseStorage storage(5);
-    for (size_t i = 0; i < 5; ++i) {
-        for (size_t j = i + 1; j < 5; ++j) {
+    for (std::size_t i = 0; i < 5; ++i) {
+        for (std::size_t j = i + 1; j < 5; ++j) {
             storage.Set(i, j, std::abs(positions[i] - positions[j]));
         }
     }
@@ -477,10 +473,10 @@ constexpr double TWO_POW_54 = 18014398509481984.0;
 // out to witness the same contract on one of its trial configurations, as a
 // side effect of the arithmetic it was built for.
 DenseStorage MakeOrderSensitiveSumStorage() {
-    const size_t n = 6;
+    const std::size_t n = 6;
     DenseStorage storage(n);
-    for (size_t i = 0; i < n - 1; ++i) {
-        for (size_t j = i + 1; j < n - 1; ++j) {
+    for (std::size_t i = 0; i < n - 1; ++i) {
+        for (std::size_t j = i + 1; j < n - 1; ++j) {
             storage.Set(i, j, 1.0);
         }
         storage.Set(i, n - 1, TWO_POW_53);
@@ -514,8 +510,7 @@ DenseStorage MakeOrderSensitiveSumStorage() {
 //     favourable or the unfavourable side.
 // :param entrant_distance: d(2, 5) and d(3, 5), the entrant's pull on the two
 //     items it would capture.
-DenseStorage MakeCancellingSwapStorage(double medoid_gap,
-                                       double entrant_distance) {
+DenseStorage MakeCancellingSwapStorage(double medoid_gap, double entrant_distance) {
     DenseStorage storage(7);
     storage.Set(0, 1, TWO_POW_53);
     storage.Set(0, 2, 4.0);
@@ -551,49 +546,45 @@ DenseStorage MakeSpeculativeUndoStorage() {
 // The mirror image: from medoids {0, 6} no predicted delta is negative, yet
 // (enter 5, leave slot 1) does lower the recomputed total by two, so only the
 // verification pass can find it.
-DenseStorage MakeMissedImprovementStorage() {
-    return MakeCancellingSwapStorage(TWO_POW_53, 3.0);
-}
+DenseStorage MakeMissedImprovementStorage() { return MakeCancellingSwapStorage(TWO_POW_53, 3.0); }
 
-// The distance seam k_medoids_cluster builds for itself, so a white-box call
+// The distance seam k_medoids builds for itself, so a white-box call
 // reaches the kernels the way the production path does. The runner owns the
 // schedule, so a test that varies the chunking varies it here.
-detail::MatrixDistanceRunner Rows(const DenseStorage& storage,
-                                  size_t num_threads = KERNEL_THREADS,
-                                  size_t chunk_size = KERNEL_CHUNK) {
-    return detail::MatrixDistanceRunner(storage.Data(), storage.NumSamples(),
-                                        num_threads, chunk_size);
+cluster::detail::MatrixDistanceRunner Rows(const DenseStorage& storage,
+                                           std::size_t num_threads = KERNEL_THREADS,
+                                           std::size_t chunk_size = KERNEL_CHUNK) {
+    return {storage.Data(), storage.NumSamples(), num_threads, chunk_size};
 }
 
 // The accessor the runner hands a worker, for the serial helpers that take one
 // directly rather than running a pass.
-detail::MatrixDistances Reads(const DenseStorage& storage) {
-    return detail::MatrixDistances(storage.Data(), storage.NumSamples());
+cluster::detail::MatrixDistances Reads(const DenseStorage& storage) {
+    return {storage.Data(), storage.NumSamples()};
 }
 
 // The three inputs the swap kernels take together, bundled so a white-box test
 // states its starting configuration once instead of repeating the build ritual.
 struct KernelState {
-    std::vector<size_t> medoids;
-    std::vector<size_t> slot_of;
-    std::vector<detail::Assignment> assignments;
+    std::vector<std::size_t> medoids;
+    std::vector<std::size_t> slot_of;
+    std::vector<cluster::detail::Assignment> assignments;
     double cost = 0.0;
 };
 
 // Built through the production helpers on purpose: a hand-rolled Assignment
 // cache would be testing the test's own arithmetic, and the d2 field in
 // particular is easy to get subtly wrong.
-KernelState MakeKernelState(const DenseStorage& storage,
-                            std::vector<size_t> medoids) {
-    const size_t n = storage.NumSamples();
+KernelState MakeKernelState(const DenseStorage& storage, std::vector<std::size_t> medoids) {
+    const std::size_t n = storage.NumSamples();
 
     KernelState state;
     state.medoids = std::move(medoids);
     state.slot_of.assign(n, n);
-    detail::refresh_slot_map(state.slot_of, state.medoids);
-    detail::MatrixDistanceRunner distances = Rows(storage);
-    state.assignments = detail::build_assignments(distances, state.medoids);
-    state.cost = detail::total_cost(state.assignments);
+    cluster::detail::refresh_slot_map(state.slot_of, state.medoids);
+    cluster::detail::MatrixDistanceRunner distances = Rows(storage);
+    state.assignments = cluster::detail::build_assignments(distances, state.medoids);
+    state.cost = cluster::detail::total_cost(state.assignments);
     return state;
 }
 
@@ -602,33 +593,32 @@ KernelState MakeKernelState(const DenseStorage& storage,
 // other pair recomputes to a smaller total. EXPECT_EQ on the delta is only
 // legitimate on the exactly representable families -- see the long note in
 // ExpectParityFromSeeds -- so this helper takes integer fixtures only.
-void ExpectPredictedDeltaMatchesRecomputation(
-    const DenseStorage& storage, const std::vector<size_t>& medoids) {
-    const size_t n = storage.NumSamples();
-    detail::MatrixDistanceRunner distances = Rows(storage);
+void ExpectPredictedDeltaMatchesRecomputation(const DenseStorage& storage,
+                                              const std::vector<std::size_t>& medoids) {
+    const std::size_t n = storage.NumSamples();
+    cluster::detail::MatrixDistanceRunner distances = Rows(storage);
 
     SCOPED_TRACE(testing::Message() << "n = " << n << ", k = " << medoids.size());
 
     const KernelState state = MakeKernelState(storage, medoids);
-    const detail::SwapCandidate winner = detail::best_predicted_swap(
+    const cluster::detail::SwapCandidate winner = cluster::detail::best_predicted_swap(
         distances, state.medoids, state.assignments, state.slot_of);
     ASSERT_TRUE(winner.valid);
 
-    const double winning_total =
-        detail::recomputed_total(Reads(storage), n, state.assignments,
-                                 winner.leaving_slot, winner.entering_item);
+    const double winning_total = cluster::detail::recomputed_total(
+        Reads(storage), n, state.assignments, winner.leaving_slot, winner.entering_item);
     EXPECT_EQ(winner.score, winning_total - state.cost);
 
-    for (size_t slot = 0; slot < state.medoids.size(); ++slot) {
-        for (size_t h = 0; h < n; ++h) {
+    for (std::size_t slot = 0; slot < state.medoids.size(); ++slot) {
+        for (std::size_t h = 0; h < n; ++h) {
             if (state.slot_of[h] != n) {
                 continue;
             }
             SCOPED_TRACE(testing::Message()
                          << "leaving slot = " << slot << ", entering item = " << h);
-            EXPECT_GE(detail::recomputed_total(Reads(storage), n,
-                                               state.assignments, slot, h),
-                      winning_total);
+            EXPECT_GE(
+                cluster::detail::recomputed_total(Reads(storage), n, state.assignments, slot, h),
+                winning_total);
         }
     }
 }
@@ -639,50 +629,47 @@ void ExpectPredictedDeltaMatchesRecomputation(
 // bit-exact assertion above would measure the toolchain rather than the kernel.
 // What survives is the selection: whichever pair the kernel returns recomputes
 // to the exhaustive minimum, so a near-tie resolved the other way still passes.
-void ExpectSelectedPairIsAnExhaustiveMinimum(
-    const DenseStorage& storage, const std::vector<size_t>& medoids) {
-    const size_t n = storage.NumSamples();
-    detail::MatrixDistanceRunner distances = Rows(storage);
+void ExpectSelectedPairIsAnExhaustiveMinimum(const DenseStorage& storage,
+                                             const std::vector<std::size_t>& medoids) {
+    const std::size_t n = storage.NumSamples();
+    cluster::detail::MatrixDistanceRunner distances = Rows(storage);
 
     SCOPED_TRACE(testing::Message() << "n = " << n << ", k = " << medoids.size());
 
     const KernelState state = MakeKernelState(storage, medoids);
-    const detail::SwapCandidate winner = detail::best_predicted_swap(
+    const cluster::detail::SwapCandidate winner = cluster::detail::best_predicted_swap(
         distances, state.medoids, state.assignments, state.slot_of);
     ASSERT_TRUE(winner.valid);
 
     double exhaustive = std::numeric_limits<double>::infinity();
-    for (size_t slot = 0; slot < state.medoids.size(); ++slot) {
-        for (size_t h = 0; h < n; ++h) {
+    for (std::size_t slot = 0; slot < state.medoids.size(); ++slot) {
+        for (std::size_t h = 0; h < n; ++h) {
             if (state.slot_of[h] != n) {
                 continue;
             }
-            exhaustive = std::min(exhaustive,
-                                  detail::recomputed_total(
-                                      Reads(storage), n, state.assignments,
-                                      slot, h));
+            exhaustive = std::min(exhaustive, cluster::detail::recomputed_total(
+                                                  Reads(storage), n, state.assignments, slot, h));
         }
     }
 
-    EXPECT_DOUBLE_EQ(
-        detail::recomputed_total(Reads(storage), n, state.assignments,
-                                 winner.leaving_slot, winner.entering_item),
-        exhaustive);
+    EXPECT_DOUBLE_EQ(cluster::detail::recomputed_total(Reads(storage), n, state.assignments,
+                                                       winner.leaving_slot, winner.entering_item),
+                     exhaustive);
 }
 
 // Every (leaving slot, entering item) pair on one fixture, checking that the
 // cached shortcut and a full rebuild agree bit for bit.
 void ExpectRecomputedTotalMatchesARebuild(const DenseStorage& storage,
-                                          const std::vector<size_t>& medoids) {
-    const size_t n = storage.NumSamples();
-    detail::MatrixDistanceRunner distances = Rows(storage);
+                                          const std::vector<std::size_t>& medoids) {
+    const std::size_t n = storage.NumSamples();
+    cluster::detail::MatrixDistanceRunner distances = Rows(storage);
 
     SCOPED_TRACE(testing::Message() << "n = " << n << ", k = " << medoids.size());
 
     const KernelState state = MakeKernelState(storage, medoids);
 
-    for (size_t slot = 0; slot < state.medoids.size(); ++slot) {
-        for (size_t h = 0; h < n; ++h) {
+    for (std::size_t slot = 0; slot < state.medoids.size(); ++slot) {
+        for (std::size_t h = 0; h < n; ++h) {
             // Skipping existing medoids is not a shortcut: a trial set holding
             // the same item twice has fewer than k distinct medoids, which is
             // not a configuration the swap phase can ever reach.
@@ -692,14 +679,14 @@ void ExpectRecomputedTotalMatchesARebuild(const DenseStorage& storage,
             SCOPED_TRACE(testing::Message()
                          << "leaving slot = " << slot << ", entering item = " << h);
 
-            std::vector<size_t> trial = state.medoids;
+            std::vector<std::size_t> trial = state.medoids;
             trial[slot] = h;
-            const double rebuilt = detail::total_cost(
-                detail::build_assignments(distances, trial));
+            const double rebuilt =
+                cluster::detail::total_cost(cluster::detail::build_assignments(distances, trial));
 
-            EXPECT_EQ(detail::recomputed_total(Reads(storage), n,
-                                               state.assignments, slot, h),
-                      rebuilt);
+            EXPECT_EQ(
+                cluster::detail::recomputed_total(Reads(storage), n, state.assignments, slot, h),
+                rebuilt);
         }
     }
 }
@@ -707,23 +694,22 @@ void ExpectRecomputedTotalMatchesARebuild(const DenseStorage& storage,
 // No (leaving slot, entering item) pair may have a from-scratch recomputed
 // total below the reported cost. This asserts the convergence contract
 // directly rather than through a proxy.
-void ExpectVerifiedLocalOptimum(const DenseStorage& storage,
-                                const KMedoidsResult& result) {
-    const size_t n = storage.NumSamples();
+void ExpectVerifiedLocalOptimum(const DenseStorage& storage, const KMedoidsResult& result) {
+    const std::size_t n = storage.NumSamples();
     const double* data = storage.Data();
-    const std::vector<size_t>& medoids = result.Medoids();
+    const std::vector<std::size_t>& medoids = result.Medoids();
 
     std::vector<bool> is_medoid(n, false);
-    for (const size_t medoid : medoids) {
+    for (const std::size_t medoid : medoids) {
         is_medoid[medoid] = true;
     }
 
-    for (size_t h = 0; h < n; ++h) {
+    for (std::size_t h = 0; h < n; ++h) {
         if (is_medoid[h]) {
             continue;
         }
-        for (size_t slot = 0; slot < medoids.size(); ++slot) {
-            std::vector<size_t> trial = medoids;
+        for (std::size_t slot = 0; slot < medoids.size(); ++slot) {
+            std::vector<std::size_t> trial = medoids;
             trial[slot] = h;
             EXPECT_GE(NaiveTotalCost(data, n, trial), result.Cost())
                 << "swap (slot " << slot << ", item " << h << ") lowers the cost";
@@ -731,15 +717,13 @@ void ExpectVerifiedLocalOptimum(const DenseStorage& storage,
     }
 }
 
-DenseStorage PermuteStorage(const DenseStorage& storage,
-                            const std::vector<size_t>& order) {
-    const size_t n = storage.NumSamples();
+DenseStorage PermuteStorage(const DenseStorage& storage, const std::vector<std::size_t>& order) {
+    const std::size_t n = storage.NumSamples();
     DenseStorage permuted(n);
-    for (size_t i = 0; i < n; ++i) {
-        for (size_t j = i + 1; j < n; ++j) {
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = i + 1; j < n; ++j) {
             permuted.Set(i, j,
-                         detail::dense_distance(storage.Data(), n,
-                                                order[i], order[j]));
+                         cluster::detail::dense_distance(storage.Data(), n, order[i], order[j]));
         }
     }
     return permuted;
@@ -749,31 +733,31 @@ DenseStorage PermuteStorage(const DenseStorage& storage,
 // baseline. Held as a helper so more than one matrix can be put through it: the
 // kernel's reductions are documented as order-fixed, and how loudly a schedule
 // that broke that would show up depends on the matrix.
-void ExpectIdenticalAcrossSchedules(const DenseStorage& storage, size_t k) {
-    SCOPED_TRACE(testing::Message()
-                 << "n = " << storage.NumSamples() << ", k = " << k);
+void ExpectIdenticalAcrossSchedules(const DenseStorage& storage, std::size_t k) {
+    SCOPED_TRACE(testing::Message() << "n = " << storage.NumSamples() << ", k = " << k);
 
     KMedoidsOptions baseline_options;
     baseline_options.n_clusters = k;
     baseline_options.num_threads = 1;
     baseline_options.chunk_size = 4096;
-    const KMedoidsResult baseline = k_medoids_cluster(storage, baseline_options);
+    const KMedoidsResult baseline = cluster::k_medoids(storage, baseline_options);
 
     // SIZE_MAX is a legal chunk size -- validation only rejects zero -- and it
     // is the value that overflows an unguarded (n + chunk_size - 1) ceiling to
     // zero chunks, which the swap kernel's per-chunk staging would use. This
     // row is the one that exercises effective_chunk_size().
-    for (const size_t threads : {size_t{1}, size_t{2}, size_t{4}, size_t{8}}) {
-        for (const size_t chunk : {size_t{1}, size_t{7}, size_t{4096},
-                                   std::numeric_limits<size_t>::max()}) {
-            SCOPED_TRACE(testing::Message() << "num_threads = " << threads
-                                            << ", chunk_size = " << chunk);
+    for (const std::size_t threads :
+         {std::size_t{1}, std::size_t{2}, std::size_t{4}, std::size_t{8}}) {
+        for (const std::size_t chunk : {std::size_t{1}, std::size_t{7}, std::size_t{4096},
+                                        std::numeric_limits<std::size_t>::max()}) {
+            SCOPED_TRACE(testing::Message()
+                         << "num_threads = " << threads << ", chunk_size = " << chunk);
             KMedoidsOptions options;
             options.n_clusters = k;
             options.num_threads = threads;
             options.chunk_size = chunk;
 
-            const KMedoidsResult result = k_medoids_cluster(storage, options);
+            const KMedoidsResult result = cluster::k_medoids(storage, options);
 
             EXPECT_EQ(result.Medoids(), baseline.Medoids());
             EXPECT_EQ(result.Labels(), baseline.Labels());
@@ -785,33 +769,33 @@ void ExpectIdenticalAcrossSchedules(const DenseStorage& storage, size_t k) {
     }
 }
 
-}  // namespace
+} // namespace
 
 TEST(MaxMinKernelTest, SelectsFarthestFirstFromTheSeed) {
     const DenseStorage storage = MakeLineStorage();
 
-    const std::vector<size_t> selection =
-        detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 3, 0);
+    const std::vector<std::size_t> selection =
+        cluster::detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 3, 0);
 
-    EXPECT_EQ(selection, std::vector<size_t>({0, 3, 2}));
+    EXPECT_EQ(selection, std::vector<std::size_t>({0, 3, 2}));
 }
 
 TEST(MaxMinKernelTest, LowersTheNearestDistanceAfterEachSelection) {
     const DenseStorage storage = MakeClusteredLineStorage();
 
-    const std::vector<size_t> selection =
-        detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 3, 0);
+    const std::vector<std::size_t> selection =
+        cluster::detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 3, 0);
 
-    EXPECT_EQ(selection, std::vector<size_t>({0, 3, 1}));
+    EXPECT_EQ(selection, std::vector<std::size_t>({0, 3, 1}));
 }
 
 TEST(MaxMinKernelTest, HonorsTheSeed) {
     const DenseStorage storage = MakeLineStorage();
 
-    const std::vector<size_t> selection =
-        detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 2, 2);
+    const std::vector<std::size_t> selection =
+        cluster::detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 2, 2);
 
-    EXPECT_EQ(selection, std::vector<size_t>({2, 0}));
+    EXPECT_EQ(selection, std::vector<std::size_t>({2, 0}));
 }
 
 // On an all-zero matrix every candidate ties at every step. Without the
@@ -819,38 +803,35 @@ TEST(MaxMinKernelTest, HonorsTheSeed) {
 TEST(MaxMinKernelTest, ExcludesSelectedItemsWhenEveryDistanceTies) {
     const DenseStorage storage = MakeAllZeroStorage(5);
 
-    const std::vector<size_t> selection =
-        detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 3, 2);
+    const std::vector<std::size_t> selection =
+        cluster::detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 3, 2);
 
-    EXPECT_EQ(selection, std::vector<size_t>({2, 0, 1}));
+    EXPECT_EQ(selection, std::vector<std::size_t>({2, 0, 1}));
 }
 
 TEST(MaxMinKernelTest, SelectsEveryItemWhenCountEqualsTheItemCount) {
     const DenseStorage storage = MakeAllZeroStorage(3);
 
-    const std::vector<size_t> selection =
-        detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 3, 1);
+    const std::vector<std::size_t> selection =
+        cluster::detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 3, 1);
 
-    EXPECT_EQ(selection, std::vector<size_t>({1, 0, 2}));
+    EXPECT_EQ(selection, std::vector<std::size_t>({1, 0, 2}));
 }
 
 TEST(MaxMinKernelTest, RejectsAnOutOfRangeCount) {
     const DenseStorage storage = MakeLineStorage();
 
-    EXPECT_THROW(
-        detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 0, 0),
-        std::invalid_argument);
-    EXPECT_THROW(
-        detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 5, 0),
-        std::invalid_argument);
+    EXPECT_THROW(cluster::detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 0, 0),
+                 std::invalid_argument);
+    EXPECT_THROW(cluster::detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 5, 0),
+                 std::invalid_argument);
 }
 
 TEST(MaxMinKernelTest, RejectsAnOutOfRangeSeed) {
     const DenseStorage storage = MakeLineStorage();
 
-    EXPECT_THROW(
-        detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 2, 4),
-        std::invalid_argument);
+    EXPECT_THROW(cluster::detail::maxmin_select_from(storage.Data(), storage.NumSamples(), 2, 4),
+                 std::invalid_argument);
 }
 
 TEST(KMedoidsValidationTest, RefusesSparseStorage) {
@@ -859,7 +840,7 @@ TEST(KMedoidsValidationTest, RefusesSparseStorage) {
     options.n_clusters = 2;
 
     try {
-        k_medoids_cluster(storage, options);
+        cluster::k_medoids(storage, options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& error) {
         // The shared text from detail::validate_complete_distance_storage,
@@ -882,7 +863,7 @@ TEST(KMedoidsValidationTest, RefusesAPairCountingBackendWithNoBuffer) {
     options.n_clusters = 2;
 
     try {
-        k_medoids_cluster(storage, options);
+        cluster::k_medoids(storage, options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& error) {
         EXPECT_STREQ(error.what(),
@@ -897,7 +878,7 @@ TEST(KMedoidsValidationTest, RefusesAZeroChunkSize) {
     options.chunk_size = 0;
 
     try {
-        k_medoids_cluster(MakeTwoTriplesStorage(), options);
+        cluster::k_medoids(MakeTwoTriplesStorage(), options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& error) {
         EXPECT_STREQ(error.what(), "K-medoids chunk_size must be at least one");
@@ -910,11 +891,10 @@ TEST(KMedoidsValidationTest, RefusesZeroMaxIterations) {
     options.max_iterations = 0;
 
     try {
-        k_medoids_cluster(MakeTwoTriplesStorage(), options);
+        cluster::k_medoids(MakeTwoTriplesStorage(), options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& error) {
-        EXPECT_STREQ(error.what(),
-                     "K-medoids max_iterations must be at least one");
+        EXPECT_STREQ(error.what(), "K-medoids max_iterations must be at least one");
     }
 }
 
@@ -923,7 +903,7 @@ TEST(KMedoidsValidationTest, RefusesZeroClusters) {
     options.n_clusters = 0;
 
     try {
-        k_medoids_cluster(MakeTwoTriplesStorage(), options);
+        cluster::k_medoids(MakeTwoTriplesStorage(), options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& error) {
         EXPECT_STREQ(error.what(), "K-medoids n_clusters must be at least one");
@@ -935,59 +915,53 @@ TEST(KMedoidsValidationTest, RefusesMoreClustersThanItems) {
     options.n_clusters = 7;
 
     try {
-        k_medoids_cluster(MakeTwoTriplesStorage(), options);
+        cluster::k_medoids(MakeTwoTriplesStorage(), options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& error) {
-        EXPECT_STREQ(error.what(),
-                     "K-medoids n_clusters must be at most the item count");
+        EXPECT_STREQ(error.what(), "K-medoids n_clusters must be at most the item count");
     }
 }
 
 TEST(KMedoidsValidationTest, RefusesSeedsWithoutExplicitInitialization) {
     KMedoidsOptions options;
     options.n_clusters = 2;
-    options.init = KMedoidsInit::Build;
+    options.init = KMedoidsInit::BUILD;
     options.initial_medoids = {0, 3};
 
     try {
-        k_medoids_cluster(MakeTwoTriplesStorage(), options);
+        cluster::k_medoids(MakeTwoTriplesStorage(), options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& error) {
-        EXPECT_STREQ(
-            error.what(),
-            "K-medoids initial_medoids requires an explicit initialization");
+        EXPECT_STREQ(error.what(), "K-medoids initial_medoids requires an explicit initialization");
     }
 }
 
 TEST(KMedoidsValidationTest, RefusesTheWrongNumberOfSeeds) {
     KMedoidsOptions options;
     options.n_clusters = 2;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {0};
 
     try {
-        k_medoids_cluster(MakeTwoTriplesStorage(), options);
+        cluster::k_medoids(MakeTwoTriplesStorage(), options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& error) {
-        EXPECT_STREQ(
-            error.what(),
-            "K-medoids initial_medoids must hold exactly n_clusters indices");
+        EXPECT_STREQ(error.what(),
+                     "K-medoids initial_medoids must hold exactly n_clusters indices");
     }
 }
 
 TEST(KMedoidsValidationTest, RefusesAnOutOfRangeSeed) {
     KMedoidsOptions options;
     options.n_clusters = 2;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {0, 6};
 
     try {
-        k_medoids_cluster(MakeTwoTriplesStorage(), options);
+        cluster::k_medoids(MakeTwoTriplesStorage(), options);
         FAIL() << "expected std::out_of_range";
     } catch (const std::out_of_range& error) {
-        EXPECT_STREQ(
-            error.what(),
-            "K-medoids initial_medoids index is outside the storage range");
+        EXPECT_STREQ(error.what(), "K-medoids initial_medoids index is outside the storage range");
     }
 
     // Verify that range is reported before uniqueness regardless of which
@@ -997,23 +971,21 @@ TEST(KMedoidsValidationTest, RefusesAnOutOfRangeSeed) {
     options.initial_medoids = {3, 3, 9};
 
     try {
-        k_medoids_cluster(MakeTwoTriplesStorage(), options);
+        cluster::k_medoids(MakeTwoTriplesStorage(), options);
         FAIL() << "expected std::out_of_range";
     } catch (const std::out_of_range& error) {
-        EXPECT_STREQ(
-            error.what(),
-            "K-medoids initial_medoids index is outside the storage range");
+        EXPECT_STREQ(error.what(), "K-medoids initial_medoids index is outside the storage range");
     }
 }
 
 TEST(KMedoidsValidationTest, RefusesDuplicateSeeds) {
     KMedoidsOptions options;
     options.n_clusters = 2;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {3, 3};
 
     try {
-        k_medoids_cluster(MakeTwoTriplesStorage(), options);
+        cluster::k_medoids(MakeTwoTriplesStorage(), options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& error) {
         EXPECT_STREQ(error.what(), "K-medoids initial_medoids must be unique");
@@ -1026,7 +998,7 @@ TEST(KMedoidsValidationTest, RefusesAnUnknownInitializationMethod) {
     options.init = static_cast<KMedoidsInit>(99);
 
     try {
-        k_medoids_cluster(MakeTwoTriplesStorage(), options);
+        cluster::k_medoids(MakeTwoTriplesStorage(), options);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& error) {
         EXPECT_STREQ(error.what(), "Unknown k-medoids initialization method");
@@ -1040,11 +1012,11 @@ TEST(KMedoidsValidationTest, RefusesAnEmptyMatrix) {
     KMedoidsOptions options;
     options.n_clusters = 1;
 
-    EXPECT_THROW(k_medoids_cluster(storage, options), std::invalid_argument);
+    EXPECT_THROW(cluster::k_medoids(storage, options), std::invalid_argument);
 }
 
 // This row pins the RESULT contract at k == n, not the short circuit that
-// produces it. The n_clusters == n branch in k_medoids_cluster is a performance
+// produces it. The n_clusters == n branch in k_medoids is a performance
 // optimization whose output is bit-identical to what the general path returns:
 // with it deleted, build_initialize masks already-selected items and so
 // necessarily ends holding all n of them, both swap kernels then see an empty
@@ -1060,10 +1032,10 @@ TEST(KMedoidsDegenerateTest, ReturnsTheIdentityPartitionWhenEveryItemIsAMedoid) 
     KMedoidsOptions options;
     options.n_clusters = 6;
 
-    const KMedoidsResult result = k_medoids_cluster(MakeTwoTriplesStorage(), options);
+    const KMedoidsResult result = cluster::k_medoids(MakeTwoTriplesStorage(), options);
 
-    EXPECT_EQ(result.Medoids(), std::vector<size_t>({0, 1, 2, 3, 4, 5}));
-    EXPECT_EQ(result.Labels(), std::vector<ClusterLabel>({0, 1, 2, 3, 4, 5}));
+    EXPECT_EQ(result.Medoids(), std::vector<std::size_t>({0, 1, 2, 3, 4, 5}));
+    EXPECT_EQ(result.Labels(), std::vector<Label>({0, 1, 2, 3, 4, 5}));
     EXPECT_EQ(result.NumClusters(), 6u);
     EXPECT_DOUBLE_EQ(result.Cost(), 0.0);
     EXPECT_EQ(result.NumIterations(), 0u);
@@ -1074,21 +1046,19 @@ TEST(KMedoidsDegenerateTest, ReturnsTheIdentityPartitionWhenEveryItemIsAMedoid) 
 TEST(KMedoidsInitializationTest, BothInitializersAgreeOnTheGlobalMedoid) {
     KMedoidsOptions build_options;
     build_options.n_clusters = 1;
-    build_options.init = KMedoidsInit::Build;
+    build_options.init = KMedoidsInit::BUILD;
 
     KMedoidsOptions maxmin_options;
     maxmin_options.n_clusters = 1;
-    maxmin_options.init = KMedoidsInit::FarthestFirst;
+    maxmin_options.init = KMedoidsInit::FARTHEST_FIRST;
 
-    const KMedoidsResult from_build =
-        k_medoids_cluster(MakeTwoTriplesStorage(), build_options);
-    const KMedoidsResult from_maxmin =
-        k_medoids_cluster(MakeTwoTriplesStorage(), maxmin_options);
+    const KMedoidsResult from_build = cluster::k_medoids(MakeTwoTriplesStorage(), build_options);
+    const KMedoidsResult from_maxmin = cluster::k_medoids(MakeTwoTriplesStorage(), maxmin_options);
 
     EXPECT_EQ(from_build.Medoids(), from_maxmin.Medoids());
     // Items 2 and 3 are the two interior points and tie on total distance;
     // the smaller index wins.
-    EXPECT_EQ(from_build.Medoids(), std::vector<size_t>({2}));
+    EXPECT_EQ(from_build.Medoids(), std::vector<std::size_t>({2}));
 }
 
 // The k == 1 case above cannot tell the two initializers apart: BUILD never
@@ -1110,24 +1080,24 @@ TEST(KMedoidsInitializationTest, TheTwoInitializersDivergeOnTheSecondMedoid) {
 
     KMedoidsOptions build_options;
     build_options.n_clusters = 2;
-    build_options.init = KMedoidsInit::Build;
+    build_options.init = KMedoidsInit::BUILD;
 
     KMedoidsOptions maxmin_options;
     maxmin_options.n_clusters = 2;
-    maxmin_options.init = KMedoidsInit::FarthestFirst;
+    maxmin_options.init = KMedoidsInit::FARTHEST_FIRST;
 
-    const KMedoidsResult from_build = k_medoids_cluster(storage, build_options);
-    const KMedoidsResult from_maxmin = k_medoids_cluster(storage, maxmin_options);
+    const KMedoidsResult from_build = cluster::k_medoids(storage, build_options);
+    const KMedoidsResult from_maxmin = cluster::k_medoids(storage, maxmin_options);
 
-    EXPECT_EQ(from_build.Medoids(), std::vector<size_t>({1, 2}));
-    EXPECT_EQ(from_maxmin.Medoids(), std::vector<size_t>({1, 3}));
+    EXPECT_EQ(from_build.Medoids(), std::vector<std::size_t>({1, 2}));
+    EXPECT_EQ(from_maxmin.Medoids(), std::vector<std::size_t>({1, 3}));
     EXPECT_NE(from_build.Medoids(), from_maxmin.Medoids());
 
     // Equal cost, different medoids: the cost alone would not separate them.
     EXPECT_DOUBLE_EQ(from_build.Cost(), 1.5);
     EXPECT_DOUBLE_EQ(from_maxmin.Cost(), 1.5);
-    EXPECT_EQ(from_build.Labels(), std::vector<ClusterLabel>({0, 0, 1, 1}));
-    EXPECT_EQ(from_maxmin.Labels(), std::vector<ClusterLabel>({0, 0, 1, 1}));
+    EXPECT_EQ(from_build.Labels(), std::vector<Label>({0, 0, 1, 1}));
+    EXPECT_EQ(from_maxmin.Labels(), std::vector<Label>({0, 0, 1, 1}));
 }
 
 // The all-zero matrix ties every gain, every MaxMin distance and every delta
@@ -1135,17 +1105,15 @@ TEST(KMedoidsInitializationTest, TheTwoInitializersDivergeOnTheSecondMedoid) {
 // from either initializer: the medoid list comes back with duplicates and one
 // cluster is empty.
 TEST(KMedoidsDegenerateTest, AllZeroMatrixStillProducesDistinctMedoids) {
-    for (const KMedoidsInit init :
-         {KMedoidsInit::Build, KMedoidsInit::FarthestFirst}) {
-        for (const size_t k : {size_t{2}, size_t{3}, size_t{5}}) {
+    for (const KMedoidsInit init : {KMedoidsInit::BUILD, KMedoidsInit::FARTHEST_FIRST}) {
+        for (const std::size_t k : {std::size_t{2}, std::size_t{3}, std::size_t{5}}) {
             KMedoidsOptions options;
             options.n_clusters = k;
             options.init = init;
 
-            const KMedoidsResult result =
-                k_medoids_cluster(MakeAllZeroStorage(8), options);
+            const KMedoidsResult result = cluster::k_medoids(MakeAllZeroStorage(8), options);
 
-            std::vector<size_t> medoids = result.Medoids();
+            std::vector<std::size_t> medoids = result.Medoids();
             ASSERT_EQ(medoids.size(), k);
             EXPECT_TRUE(std::is_sorted(medoids.begin(), medoids.end()));
             EXPECT_EQ(std::unique(medoids.begin(), medoids.end()) - medoids.begin(),
@@ -1173,19 +1141,15 @@ TEST(KMedoidsDegenerateTest, AllZeroMatrixStillProducesDistinctMedoids) {
 TEST(KMedoidsTieRuleTest, EquidistantItemsTakeTheSmallestMedoidIndex) {
     KMedoidsOptions two_options;
     two_options.n_clusters = 2;
-    const KMedoidsResult two =
-        k_medoids_cluster(MakeAllZeroStorage(8), two_options);
-    EXPECT_EQ(two.Medoids(), std::vector<size_t>({0, 1}));
-    EXPECT_EQ(two.Labels(),
-              std::vector<ClusterLabel>({0, 1, 0, 0, 0, 0, 0, 0}));
+    const KMedoidsResult two = cluster::k_medoids(MakeAllZeroStorage(8), two_options);
+    EXPECT_EQ(two.Medoids(), std::vector<std::size_t>({0, 1}));
+    EXPECT_EQ(two.Labels(), std::vector<Label>({0, 1, 0, 0, 0, 0, 0, 0}));
 
     KMedoidsOptions three_options;
     three_options.n_clusters = 3;
-    const KMedoidsResult three =
-        k_medoids_cluster(MakeAllZeroStorage(8), three_options);
-    EXPECT_EQ(three.Medoids(), std::vector<size_t>({0, 1, 2}));
-    EXPECT_EQ(three.Labels(),
-              std::vector<ClusterLabel>({0, 1, 2, 0, 0, 0, 0, 0}));
+    const KMedoidsResult three = cluster::k_medoids(MakeAllZeroStorage(8), three_options);
+    EXPECT_EQ(three.Medoids(), std::vector<std::size_t>({0, 1, 2}));
+    EXPECT_EQ(three.Labels(), std::vector<Label>({0, 1, 2, 0, 0, 0, 0, 0}));
 }
 
 // Duplicates at distance 0 are what the self-assignment rule exists for:
@@ -1204,11 +1168,10 @@ TEST(KMedoidsTieRuleTest, EquidistantItemsTakeTheSmallestMedoidIndex) {
 TEST(KMedoidsDegenerateTest, DuplicateMedoidsStillYieldExactlyKNonEmptyClusters) {
     KMedoidsOptions options;
     options.n_clusters = 4;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {0, 1, 2, 4};
 
-    const KMedoidsResult result =
-        k_medoids_cluster(MakeDuplicateRowStorage(), options);
+    const KMedoidsResult result = cluster::k_medoids(MakeDuplicateRowStorage(), options);
 
     ASSERT_EQ(result.NumClusters(), 4u);
     for (const Cluster& cluster : result.Members()) {
@@ -1217,21 +1180,20 @@ TEST(KMedoidsDegenerateTest, DuplicateMedoidsStillYieldExactlyKNonEmptyClusters)
     // Items 0 and 1 are the duplicate pair, and both are medoids: without the
     // self-assignment rule item 1 would be absorbed into slot 0 at distance 0
     // and slot 1 would come back empty.
-    EXPECT_EQ(result.Medoids(), std::vector<size_t>({0, 1, 2, 4}));
+    EXPECT_EQ(result.Medoids(), std::vector<std::size_t>({0, 1, 2, 4}));
     EXPECT_DOUBLE_EQ(result.Cost(), 0.0);
 }
 
 TEST(KMedoidsAssemblyTest, MedoidsAreSortedAndLabelsFollowThem) {
     KMedoidsOptions options;
     options.n_clusters = 2;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {4, 1};
 
-    const KMedoidsResult result =
-        k_medoids_cluster(MakeTwoTriplesStorage(), options);
+    const KMedoidsResult result = cluster::k_medoids(MakeTwoTriplesStorage(), options);
 
-    EXPECT_EQ(result.Medoids(), std::vector<size_t>({1, 4}));
-    EXPECT_EQ(result.Labels(), std::vector<ClusterLabel>({0, 0, 0, 1, 1, 1}));
+    EXPECT_EQ(result.Medoids(), std::vector<std::size_t>({1, 4}));
+    EXPECT_EQ(result.Labels(), std::vector<Label>({0, 0, 0, 1, 1, 1}));
     EXPECT_EQ(result.Members()[0], Cluster({0, 1, 2}));
     EXPECT_EQ(result.Members()[1], Cluster({3, 4, 5}));
 }
@@ -1239,27 +1201,26 @@ TEST(KMedoidsAssemblyTest, MedoidsAreSortedAndLabelsFollowThem) {
 TEST(KMedoidsAssemblyTest, CostMatchesTheReturnedAssignment) {
     KMedoidsOptions options;
     options.n_clusters = 2;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {1, 4};
 
     const DenseStorage storage = MakeTwoTriplesStorage();
-    const KMedoidsResult result = k_medoids_cluster(storage, options);
+    const KMedoidsResult result = cluster::k_medoids(storage, options);
 
     double expected = 0.0;
-    for (size_t j = 0; j < storage.NumSamples(); ++j) {
-        const size_t medoid = result.Medoids()[static_cast<size_t>(result.Labels()[j])];
-        expected += detail::dense_distance(storage.Data(), storage.NumSamples(),
-                                           j, medoid);
+    for (std::size_t j = 0; j < storage.NumSamples(); ++j) {
+        const std::size_t medoid = result.Medoids()[static_cast<std::size_t>(result.Labels()[j])];
+        expected +=
+            cluster::detail::dense_distance(storage.Data(), storage.NumSamples(), j, medoid);
     }
     EXPECT_DOUBLE_EQ(result.Cost(), expected);
 }
 
 TEST(KMedoidsParityTest, MatchesNaivePamOnMetricContinuousMatrices) {
-    for (const size_t n : {size_t{20}, size_t{31}, size_t{40}}) {
-        for (const size_t k : {size_t{2}, size_t{3}, size_t{5}}) {
+    for (const std::size_t n : {std::size_t{20}, std::size_t{31}, std::size_t{40}}) {
+        for (const std::size_t k : {std::size_t{2}, std::size_t{3}, std::size_t{5}}) {
             ExpectParityWithNaivePam(
-                MakeEuclideanStorage(n, static_cast<uint32_t>(n * 31 + k), 1.0),
-                k);
+                MakeEuclideanStorage(n, static_cast<uint32_t>(n * 31 + k), 1.0), k);
         }
     }
 }
@@ -1269,11 +1230,10 @@ TEST(KMedoidsParityTest, MatchesNaivePamOnMetricContinuousMatrices) {
 // any pruning rule that appeals to the triangle inequality skips a candidate
 // naive PAM evaluates, and the two answers part company.
 TEST(KMedoidsParityTest, MatchesNaivePamOnNonMetricContinuousMatrices) {
-    for (const size_t n : {size_t{20}, size_t{31}, size_t{40}}) {
-        for (const size_t k : {size_t{2}, size_t{3}, size_t{5}}) {
+    for (const std::size_t n : {std::size_t{20}, std::size_t{31}, std::size_t{40}}) {
+        for (const std::size_t k : {std::size_t{2}, std::size_t{3}, std::size_t{5}}) {
             ExpectParityWithNaivePam(
-                MakeNonMetricStorage(n, static_cast<uint32_t>(n * 17 + k), 1.0),
-                k);
+                MakeNonMetricStorage(n, static_cast<uint32_t>(n * 17 + k), 1.0), k);
         }
     }
 }
@@ -1282,20 +1242,19 @@ TEST(KMedoidsParityTest, MatchesNaivePamOnNonMetricContinuousMatrices) {
 // Both instances of the family are covered -- lattice distances are metric,
 // unconstrained symmetric integers are not.
 TEST(KMedoidsParityTest, MatchesNaivePamOnSmallIntegerMetricMatrices) {
-    for (const size_t n : {size_t{20}, size_t{31}}) {
-        for (const size_t k : {size_t{2}, size_t{4}}) {
+    for (const std::size_t n : {std::size_t{20}, std::size_t{31}}) {
+        for (const std::size_t k : {std::size_t{2}, std::size_t{4}}) {
             ExpectParityWithNaivePam(
-                MakeIntegerLatticeStorage(n, static_cast<uint32_t>(n * 13 + k)),
-                k);
+                MakeIntegerLatticeStorage(n, static_cast<uint32_t>(n * 13 + k)), k);
         }
     }
 }
 
 TEST(KMedoidsParityTest, MatchesNaivePamOnSmallIntegerNonMetricMatrices) {
-    for (const size_t n : {size_t{20}, size_t{31}}) {
-        for (const size_t k : {size_t{2}, size_t{4}}) {
-            ExpectParityWithNaivePam(
-                MakeSmallIntegerStorage(n, static_cast<uint32_t>(n * 7 + k)), k);
+    for (const std::size_t n : {std::size_t{20}, std::size_t{31}}) {
+        for (const std::size_t k : {std::size_t{2}, std::size_t{4}}) {
+            ExpectParityWithNaivePam(MakeSmallIntegerStorage(n, static_cast<uint32_t>(n * 7 + k)),
+                                     k);
         }
     }
 }
@@ -1312,14 +1271,14 @@ TEST(KMedoidsSwapTest, ReachesTheOptimumFromADeliberatelyBadSeed) {
 
     KMedoidsOptions bad_seed;
     bad_seed.n_clusters = 2;
-    bad_seed.init = KMedoidsInit::Explicit;
+    bad_seed.init = KMedoidsInit::EXPLICIT;
     bad_seed.initial_medoids = {0, 1};
 
     KMedoidsOptions from_build;
     from_build.n_clusters = 2;
 
-    const KMedoidsResult recovered = k_medoids_cluster(storage, bad_seed);
-    const KMedoidsResult expected = k_medoids_cluster(storage, from_build);
+    const KMedoidsResult recovered = cluster::k_medoids(storage, bad_seed);
+    const KMedoidsResult expected = cluster::k_medoids(storage, from_build);
 
     EXPECT_EQ(recovered.Medoids(), expected.Medoids());
     EXPECT_TRUE(recovered.Converged());
@@ -1331,17 +1290,17 @@ TEST(KMedoidsSwapTest, PerformsNoIterationsWhenSeededAtTheOptimum) {
 
     KMedoidsOptions options;
     options.n_clusters = 2;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {1, 4};
 
-    const KMedoidsResult result = k_medoids_cluster(storage, options);
+    const KMedoidsResult result = cluster::k_medoids(storage, options);
 
-    EXPECT_EQ(result.Medoids(), std::vector<size_t>({1, 4}));
+    EXPECT_EQ(result.Medoids(), std::vector<std::size_t>({1, 4}));
     EXPECT_EQ(result.NumIterations(), 0u);
     EXPECT_TRUE(result.Converged());
 }
 
-// The rows below call the swap kernels directly. k_medoids_cluster runs the
+// The rows below call the swap kernels directly. k_medoids runs the
 // fast prediction and the verification pass one after the other, and either
 // alone reproduces the naive reference, so an end-to-end test cannot tell
 // whether the fast kernel ran at all -- disabling it costs a factor of k in
@@ -1357,8 +1316,8 @@ TEST(KMedoidsSwapKernelTest, PredictsTheExactDeltaForTheWinningSwap) {
     // 0 + 1 + 2 + 0 + 1 = 4.
     EXPECT_EQ(state.cost, 4.0);
 
-    detail::MatrixDistanceRunner distances = Rows(storage);
-    const detail::SwapCandidate candidate = detail::best_predicted_swap(
+    cluster::detail::MatrixDistanceRunner distances = Rows(storage);
+    const cluster::detail::SwapCandidate candidate = cluster::detail::best_predicted_swap(
         distances, state.medoids, state.assignments, state.slot_of);
 
     ASSERT_TRUE(candidate.valid);
@@ -1378,24 +1337,20 @@ TEST(KMedoidsSwapKernelTest, PredictsTheExactDeltaForTheWinningSwap) {
 TEST(KMedoidsSwapKernelTest, PredictedDeltaEqualsTheExactRecomputedDifference) {
     ExpectPredictedDeltaMatchesRecomputation(MakeSkewedLineStorage(), {0, 3});
     ExpectPredictedDeltaMatchesRecomputation(MakeFarMedianStorage(), {0, 1});
-    ExpectPredictedDeltaMatchesRecomputation(MakeSmallIntegerStorage(12, 3),
-                                             {0, 1, 2});
-    ExpectPredictedDeltaMatchesRecomputation(MakeIntegerLatticeStorage(12, 5),
-                                             {0, 1, 2});
+    ExpectPredictedDeltaMatchesRecomputation(MakeSmallIntegerStorage(12, 3), {0, 1, 2});
+    ExpectPredictedDeltaMatchesRecomputation(MakeIntegerLatticeStorage(12, 5), {0, 1, 2});
 
     const DenseStorage wide_integers = MakeSmallIntegerStorage(20, 9);
     ExpectPredictedDeltaMatchesRecomputation(
-        wide_integers, detail::maxmin_select_from(wide_integers.Data(), 20, 4, 0));
+        wide_integers, cluster::detail::maxmin_select_from(wide_integers.Data(), 20, 4, 0));
 
     const DenseStorage wide_lattice = MakeIntegerLatticeStorage(20, 21);
     ExpectPredictedDeltaMatchesRecomputation(
-        wide_lattice, detail::maxmin_select_from(wide_lattice.Data(), 20, 4, 0));
+        wide_lattice, cluster::detail::maxmin_select_from(wide_lattice.Data(), 20, 4, 0));
 
     // Continuous matrices get the selection claim without the bit-exact delta.
-    ExpectSelectedPairIsAnExhaustiveMinimum(MakeEuclideanStorage(16, 4, 1.0),
-                                            {0, 1, 2});
-    ExpectSelectedPairIsAnExhaustiveMinimum(MakeNonMetricStorage(16, 8, 1.0),
-                                            {0, 1, 2});
+    ExpectSelectedPairIsAnExhaustiveMinimum(MakeEuclideanStorage(16, 4, 1.0), {0, 1, 2});
+    ExpectSelectedPairIsAnExhaustiveMinimum(MakeNonMetricStorage(16, 8, 1.0), {0, 1, 2});
 }
 
 TEST(KMedoidsSwapKernelTest, ScoresEveryNonMedoidCandidate) {
@@ -1406,11 +1361,10 @@ TEST(KMedoidsSwapKernelTest, ScoresEveryNonMedoidCandidate) {
     // winner: entering it costs 7 against 10 for items 2 and 3. Chunk sizes 1
     // and 2 split the candidate range across several chunks, so the answer also
     // has to survive the serial reduction over chunk winners.
-    for (const size_t chunk : {size_t{1}, size_t{2}, KERNEL_CHUNK}) {
+    for (const std::size_t chunk : {std::size_t{1}, std::size_t{2}, KERNEL_CHUNK}) {
         SCOPED_TRACE(testing::Message() << "chunk_size = " << chunk);
-        detail::MatrixDistanceRunner distances =
-            Rows(storage, KERNEL_THREADS, chunk);
-        const detail::SwapCandidate candidate = detail::best_predicted_swap(
+        cluster::detail::MatrixDistanceRunner distances = Rows(storage, KERNEL_THREADS, chunk);
+        const cluster::detail::SwapCandidate candidate = cluster::detail::best_predicted_swap(
             distances, state.medoids, state.assignments, state.slot_of);
 
         ASSERT_TRUE(candidate.valid);
@@ -1421,11 +1375,11 @@ TEST(KMedoidsSwapKernelTest, ScoresEveryNonMedoidCandidate) {
     // The entering item is never one of the current medoids, on fixtures large
     // enough that an off-by-one in the candidate filter could hide.
     const DenseStorage integers = MakeSmallIntegerStorage(20, 9);
-    const std::vector<size_t> seeds =
-        detail::maxmin_select_from(integers.Data(), 20, 4, 0);
+    const std::vector<std::size_t> seeds =
+        cluster::detail::maxmin_select_from(integers.Data(), 20, 4, 0);
     const KernelState wide = MakeKernelState(integers, seeds);
-    detail::MatrixDistanceRunner wide_distances = Rows(integers);
-    const detail::SwapCandidate candidate = detail::best_predicted_swap(
+    cluster::detail::MatrixDistanceRunner wide_distances = Rows(integers);
+    const cluster::detail::SwapCandidate candidate = cluster::detail::best_predicted_swap(
         wide_distances, wide.medoids, wide.assignments, wide.slot_of);
 
     ASSERT_TRUE(candidate.valid);
@@ -1442,16 +1396,16 @@ TEST(KMedoidsSwapKernelTest, FindsAWinnerInAMiddleChunk) {
     const DenseStorage storage = MakeOddIndexMedianStorage();
     const KernelState state = MakeKernelState(storage, {0, 1});
 
-    detail::MatrixDistanceRunner whole = Rows(storage, 1, KERNEL_CHUNK);
-    const detail::SwapCandidate reference = detail::best_predicted_swap(
+    cluster::detail::MatrixDistanceRunner whole = Rows(storage, 1, KERNEL_CHUNK);
+    const cluster::detail::SwapCandidate reference = cluster::detail::best_predicted_swap(
         whole, state.medoids, state.assignments, state.slot_of);
     ASSERT_TRUE(reference.valid);
     EXPECT_EQ(reference.entering_item, 3u);
 
-    for (const size_t chunk : {size_t{1}, size_t{2}}) {
+    for (const std::size_t chunk : {std::size_t{1}, std::size_t{2}}) {
         SCOPED_TRACE(testing::Message() << "chunk_size = " << chunk);
-        detail::MatrixDistanceRunner distances = Rows(storage, 1, chunk);
-        const detail::SwapCandidate candidate = detail::best_predicted_swap(
+        cluster::detail::MatrixDistanceRunner distances = Rows(storage, 1, chunk);
+        const cluster::detail::SwapCandidate candidate = cluster::detail::best_predicted_swap(
             distances, state.medoids, state.assignments, state.slot_of);
         ASSERT_TRUE(candidate.valid);
         EXPECT_EQ(candidate.entering_item, reference.entering_item);
@@ -1468,13 +1422,12 @@ TEST(KMedoidsSwapKernelTest, ResolvesTiedDeltasToTheSmallestEnteringThenLeavingI
         // the smaller entering item has to win.
         const DenseStorage storage = MakeTwoTriplesStorage();
         const KernelState state = MakeKernelState(storage, {0, 3});
-        detail::MatrixDistanceRunner distances = Rows(storage);
+        cluster::detail::MatrixDistanceRunner distances = Rows(storage);
 
-        EXPECT_EQ(
-            detail::recomputed_total(Reads(storage), 6, state.assignments, 0, 1),
-            detail::recomputed_total(Reads(storage), 6, state.assignments, 1, 4));
+        EXPECT_EQ(cluster::detail::recomputed_total(Reads(storage), 6, state.assignments, 0, 1),
+                  cluster::detail::recomputed_total(Reads(storage), 6, state.assignments, 1, 4));
 
-        const detail::SwapCandidate candidate = detail::best_predicted_swap(
+        const cluster::detail::SwapCandidate candidate = cluster::detail::best_predicted_swap(
             distances, state.medoids, state.assignments, state.slot_of);
 
         ASSERT_TRUE(candidate.valid);
@@ -1491,13 +1444,12 @@ TEST(KMedoidsSwapKernelTest, ResolvesTiedDeltasToTheSmallestEnteringThenLeavingI
         // slot 0 while the required item rule answers slot 1.
         const DenseStorage storage = MakeFarMedianStorage();
         const KernelState state = MakeKernelState(storage, {1, 0});
-        detail::MatrixDistanceRunner distances = Rows(storage);
+        cluster::detail::MatrixDistanceRunner distances = Rows(storage);
 
-        EXPECT_EQ(
-            detail::recomputed_total(Reads(storage), 5, state.assignments, 0, 4),
-            detail::recomputed_total(Reads(storage), 5, state.assignments, 1, 4));
+        EXPECT_EQ(cluster::detail::recomputed_total(Reads(storage), 5, state.assignments, 0, 4),
+                  cluster::detail::recomputed_total(Reads(storage), 5, state.assignments, 1, 4));
 
-        const detail::SwapCandidate candidate = detail::best_predicted_swap(
+        const cluster::detail::SwapCandidate candidate = cluster::detail::best_predicted_swap(
             distances, state.medoids, state.assignments, state.slot_of);
 
         ASSERT_TRUE(candidate.valid);
@@ -1518,10 +1470,9 @@ TEST(KMedoidsSwapKernelTest, VerificationPassSelectsTheExhaustiveMinimumTotal) {
         // the starting total is 0 + 0 + 99 + 105 + 102 = 306.
         EXPECT_EQ(state.cost, 306.0);
 
-        detail::MatrixDistanceRunner distances = Rows(storage);
-        const detail::SwapCandidate verified = detail::verification_pass(
-            distances, state.medoids, state.assignments, state.slot_of,
-            state.cost);
+        cluster::detail::MatrixDistanceRunner distances = Rows(storage);
+        const cluster::detail::SwapCandidate verified = cluster::detail::verification_pass(
+            distances, state.medoids, state.assignments, state.slot_of, state.cost);
 
         ASSERT_TRUE(verified.valid);
         EXPECT_EQ(verified.entering_item, 4u);
@@ -1550,10 +1501,9 @@ TEST(KMedoidsSwapKernelTest, VerificationPassSelectsTheExhaustiveMinimumTotal) {
 
         EXPECT_EQ(state.cost, 306.0);
 
-        detail::MatrixDistanceRunner distances = Rows(storage);
-        const detail::SwapCandidate verified = detail::verification_pass(
-            distances, state.medoids, state.assignments, state.slot_of,
-            state.cost);
+        cluster::detail::MatrixDistanceRunner distances = Rows(storage);
+        const cluster::detail::SwapCandidate verified = cluster::detail::verification_pass(
+            distances, state.medoids, state.assignments, state.slot_of, state.cost);
 
         ASSERT_TRUE(verified.valid);
         EXPECT_EQ(verified.entering_item, 4u);
@@ -1571,8 +1521,8 @@ TEST(KMedoidsSwapKernelTest, VerificationPassConsidersTheLowestIndexedItemAsAnEn
 
     EXPECT_EQ(state.cost, 298.0);
 
-    detail::MatrixDistanceRunner distances = Rows(storage);
-    const detail::SwapCandidate verified = detail::verification_pass(
+    cluster::detail::MatrixDistanceRunner distances = Rows(storage);
+    const cluster::detail::SwapCandidate verified = cluster::detail::verification_pass(
         distances, state.medoids, state.assignments, state.slot_of, state.cost);
 
     // Item 0 is the unique best entrant, and it is item zero on purpose: a
@@ -1611,13 +1561,12 @@ TEST(KMedoidsSwapKernelTest, VerificationPassConsidersAnOddIndexedEntrantInEvery
     // Candidate stride: chunk size 1 holds one candidate per chunk, so a loop
     // stepping two at a time is invisible there; only chunk size 2 and
     // KERNEL_CHUNK witness it.
-    for (const size_t chunk : {size_t{1}, size_t{2}, KERNEL_CHUNK}) {
+    for (const std::size_t chunk : {std::size_t{1}, std::size_t{2}, KERNEL_CHUNK}) {
         SCOPED_TRACE(testing::Message() << "chunk_size = " << chunk);
 
-        detail::MatrixDistanceRunner distances = Rows(storage, 1, chunk);
-        const detail::SwapCandidate verified = detail::verification_pass(
-            distances, state.medoids, state.assignments, state.slot_of,
-            state.cost);
+        cluster::detail::MatrixDistanceRunner distances = Rows(storage, 1, chunk);
+        const cluster::detail::SwapCandidate verified = cluster::detail::verification_pass(
+            distances, state.medoids, state.assignments, state.slot_of, state.cost);
 
         // Item 3 is the unique best entrant, and its index is odd on purpose:
         // both other median fixtures put their winner at an even index, so a
@@ -1634,7 +1583,7 @@ TEST(KMedoidsSwapKernelTest, VerificationPassConsidersAnOddIndexedEntrantInEvery
 TEST(KMedoidsSwapKernelTest, VerificationPassReturnsNoCandidateAtALocalOptimum) {
     const DenseStorage storage = MakeFarMedianStorage();
     const KernelState state = MakeKernelState(storage, {0, 4});
-    detail::MatrixDistanceRunner distances = Rows(storage);
+    cluster::detail::MatrixDistanceRunner distances = Rows(storage);
 
     // {0, 4} is the exhaustive optimum over all ten pairs of these five items.
     EXPECT_EQ(state.cost, 7.0);
@@ -1642,11 +1591,9 @@ TEST(KMedoidsSwapKernelTest, VerificationPassReturnsNoCandidateAtALocalOptimum) 
     // {1, 4} recomputes to exactly 7 as well, which is what makes the strict
     // inequality observable: accepting an equal-cost swap here would send the
     // loop between two configurations of the same cost forever.
-    EXPECT_EQ(
-        detail::recomputed_total(Reads(storage), 5, state.assignments, 0, 1),
-        7.0);
+    EXPECT_EQ(cluster::detail::recomputed_total(Reads(storage), 5, state.assignments, 0, 1), 7.0);
 
-    const detail::SwapCandidate verified = detail::verification_pass(
+    const cluster::detail::SwapCandidate verified = cluster::detail::verification_pass(
         distances, state.medoids, state.assignments, state.slot_of, state.cost);
 
     EXPECT_FALSE(verified.valid);
@@ -1658,14 +1605,12 @@ TEST(KMedoidsSwapKernelTest, RecomputedTotalIsBitIdenticalToARebuiltAssignmentCo
     // rebuild to the bit, or an accepted swap could report a cost the returned
     // labels do not produce.
     ExpectRecomputedTotalMatchesARebuild(MakeFarMedianStorage(), {0, 1});
-    ExpectRecomputedTotalMatchesARebuild(MakeSmallIntegerStorage(12, 31),
-                                         {0, 1, 2});
-    ExpectRecomputedTotalMatchesARebuild(MakeIntegerLatticeStorage(12, 17),
-                                         {0, 1, 2, 3});
+    ExpectRecomputedTotalMatchesARebuild(MakeSmallIntegerStorage(12, 31), {0, 1, 2});
+    ExpectRecomputedTotalMatchesARebuild(MakeIntegerLatticeStorage(12, 17), {0, 1, 2, 3});
 
     const DenseStorage integers = MakeSmallIntegerStorage(14, 47);
     ExpectRecomputedTotalMatchesARebuild(
-        integers, detail::maxmin_select_from(integers.Data(), 14, 4, 0));
+        integers, cluster::detail::maxmin_select_from(integers.Data(), 14, 4, 0));
 
     // Degenerate matrices exercise the self-assignment rule inside the rebuild:
     // a medoid keeps its own slot even when a duplicate sits at distance zero,
@@ -1730,8 +1675,8 @@ TEST(KMedoidsDeterminismTest, IsIdenticalAcrossThreadCountsAndChunkSizes) {
 // num_threads is a size_t on a public options struct, so "more threads than
 // the machine could ever run" is a value a caller can simply pass. This row
 // pins that an absurd count gives the single-threaded answer, because
-// detail::launch_workers starts at most one worker per chunk whatever pool
-// size it is given. With six items and the default chunk_size every pass is
+// ParallelFor starts at most one worker per chunk whatever count it is
+// given. With six items and the default chunk_size every pass is
 // one chunk, so each pass runs on one worker, and nothing in the algorithm
 // depends on how many workers ran.
 TEST(KMedoidsThreadCountTest, AnAbsurdThreadCountGivesTheSingleThreadedAnswer) {
@@ -1740,12 +1685,12 @@ TEST(KMedoidsThreadCountTest, AnAbsurdThreadCountGivesTheSingleThreadedAnswer) {
     KMedoidsOptions single;
     single.n_clusters = 2;
     single.num_threads = 1;
-    const KMedoidsResult reference = k_medoids_cluster(storage, single);
+    const KMedoidsResult reference = cluster::k_medoids(storage, single);
 
     KMedoidsOptions absurd;
     absurd.n_clusters = 2;
     absurd.num_threads = std::size_t{1} << 61;
-    const KMedoidsResult result = k_medoids_cluster(storage, absurd);
+    const KMedoidsResult result = cluster::k_medoids(storage, absurd);
 
     EXPECT_EQ(result.Medoids(), reference.Medoids());
     EXPECT_EQ(result.Labels(), reference.Labels());
@@ -1759,22 +1704,20 @@ TEST(KMedoidsThreadCountTest, AnAbsurdThreadCountGivesTheSingleThreadedAnswer) {
 // something false.
 TEST(KMedoidsPermutationTest, TheMedoidSetSurvivesARowPermutation) {
     const DenseStorage storage = MakeEuclideanStorage(30, 909, 1.0);
-    const std::vector<size_t> order = {
-        7,  22, 3,  18, 11, 0,  25, 14, 5,  29,
-        1,  16, 9,  23, 12, 27, 4,  19, 8,  21,
-        2,  26, 15, 6,  28, 10, 24, 13, 20, 17};
+    const std::vector<std::size_t> order = {7, 22, 3,  18, 11, 0,  25, 14, 5,  29,
+                                            1, 16, 9,  23, 12, 27, 4,  19, 8,  21,
+                                            2, 26, 15, 6,  28, 10, 24, 13, 20, 17};
 
     KMedoidsOptions options;
     options.n_clusters = 4;
-    options.init = KMedoidsInit::FarthestFirst;
+    options.init = KMedoidsInit::FARTHEST_FIRST;
 
-    const KMedoidsResult original = k_medoids_cluster(storage, options);
-    const KMedoidsResult permuted =
-        k_medoids_cluster(PermuteStorage(storage, order), options);
+    const KMedoidsResult original = cluster::k_medoids(storage, options);
+    const KMedoidsResult permuted = cluster::k_medoids(PermuteStorage(storage, order), options);
 
-    std::vector<size_t> mapped;
+    std::vector<std::size_t> mapped;
     mapped.reserve(permuted.Medoids().size());
-    for (const size_t medoid : permuted.Medoids()) {
+    for (const std::size_t medoid : permuted.Medoids()) {
         mapped.push_back(order[medoid]);
     }
     std::sort(mapped.begin(), mapped.end());
@@ -1786,16 +1729,16 @@ TEST(KMedoidsPermutationTest, TheMedoidSetSurvivesARowPermutation) {
 // local and global coincide.
 TEST(KMedoidsGlobalOptimumTest, MatchesExhaustiveSearchOnWellSeparatedData) {
     const DenseStorage storage = MakeTwoTriplesStorage();
-    const size_t n = storage.NumSamples();
+    const std::size_t n = storage.NumSamples();
     const double* data = storage.Data();
 
     KMedoidsOptions options;
     options.n_clusters = 2;
-    const KMedoidsResult result = k_medoids_cluster(storage, options);
+    const KMedoidsResult result = cluster::k_medoids(storage, options);
 
     double best = std::numeric_limits<double>::infinity();
-    for (size_t a = 0; a < n; ++a) {
-        for (size_t b = a + 1; b < n; ++b) {
+    for (std::size_t a = 0; a < n; ++a) {
+        for (std::size_t b = a + 1; b < n; ++b) {
             const double total = NaiveTotalCost(data, n, {a, b});
             if (total < best) {
                 best = total;
@@ -1812,10 +1755,10 @@ TEST(KMedoidsKnownAnswerTest, FindsTheMedoidOfEachTightTriple) {
     KMedoidsOptions options;
     options.n_clusters = 2;
 
-    const KMedoidsResult result = k_medoids_cluster(MakeTwoTriplesStorage(), options);
+    const KMedoidsResult result = cluster::k_medoids(MakeTwoTriplesStorage(), options);
 
-    EXPECT_EQ(result.Medoids(), std::vector<size_t>({1, 4}));
-    EXPECT_EQ(result.Labels(), std::vector<ClusterLabel>({0, 0, 0, 1, 1, 1}));
+    EXPECT_EQ(result.Medoids(), std::vector<std::size_t>({1, 4}));
+    EXPECT_EQ(result.Labels(), std::vector<Label>({0, 0, 0, 1, 1, 1}));
     // 0.25 + 0 + 0.25 per triple, and every term is exactly representable.
     EXPECT_DOUBLE_EQ(result.Cost(), 1.0);
     EXPECT_TRUE(result.Converged());
@@ -1827,14 +1770,14 @@ TEST(KMedoidsCostTest, CostMatchesAnIndependentSumOverTheReturnedLabels) {
         KMedoidsOptions options;
         options.n_clusters = 3;
 
-        const KMedoidsResult result = k_medoids_cluster(storage, options);
+        const KMedoidsResult result = cluster::k_medoids(storage, options);
 
         double expected = 0.0;
-        for (size_t j = 0; j < storage.NumSamples(); ++j) {
-            const size_t medoid =
-                result.Medoids()[static_cast<size_t>(result.Labels()[j])];
-            expected += detail::dense_distance(
-                storage.Data(), storage.NumSamples(), j, medoid);
+        for (std::size_t j = 0; j < storage.NumSamples(); ++j) {
+            const std::size_t medoid =
+                result.Medoids()[static_cast<std::size_t>(result.Labels()[j])];
+            expected +=
+                cluster::detail::dense_distance(storage.Data(), storage.NumSamples(), j, medoid);
         }
         EXPECT_DOUBLE_EQ(result.Cost(), expected);
     }
@@ -1845,21 +1788,20 @@ TEST(KMedoidsCostTest, CostStrictlyDecreasesAcrossAcceptedIterations) {
 
     KMedoidsOptions options;
     options.n_clusters = 3;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {0, 1, 2};
 
-    const KMedoidsResult converged_result = k_medoids_cluster(storage, options);
+    const KMedoidsResult converged_result = cluster::k_medoids(storage, options);
     ASSERT_GT(converged_result.NumIterations(), 0u);
 
     // Seeded with the cost of the untouched seeds rather than with infinity, so
     // the cap == 1 comparison asserts that the first accepted iteration
     // decreased the cost instead of passing vacuously.
-    double previous = NaiveTotalCost(storage.Data(), storage.NumSamples(),
-                                     {0, 1, 2});
-    for (size_t cap = 1; cap <= converged_result.NumIterations(); ++cap) {
+    double previous = NaiveTotalCost(storage.Data(), storage.NumSamples(), {0, 1, 2});
+    for (std::size_t cap = 1; cap <= converged_result.NumIterations(); ++cap) {
         KMedoidsOptions capped = options;
         capped.max_iterations = cap;
-        const double cost = k_medoids_cluster(storage, capped).Cost();
+        const double cost = cluster::k_medoids(storage, capped).Cost();
         EXPECT_LT(cost, previous);
         previous = cost;
     }
@@ -1870,25 +1812,21 @@ TEST(KMedoidsCostTest, CostStrictlyDecreasesAcrossAcceptedIterations) {
 // optima -- PAM guarantees no more than that -- so the assertion is that each
 // result is a verified optimum, not that the two agree.
 TEST(KMedoidsConvergenceTest, EveryConvergedResultIsAVerifiedLocalOptimum) {
-    for (const KMedoidsInit init :
-         {KMedoidsInit::Build, KMedoidsInit::FarthestFirst}) {
+    for (const KMedoidsInit init : {KMedoidsInit::BUILD, KMedoidsInit::FARTHEST_FIRST}) {
         for (const uint32_t seed : {uint32_t{31}, uint32_t{32}, uint32_t{33}}) {
-            for (const size_t k : {size_t{2}, size_t{4}}) {
+            for (const std::size_t k : {std::size_t{2}, std::size_t{4}}) {
                 const DenseStorage metric = MakeEuclideanStorage(28, seed, 1.0);
-                const DenseStorage non_metric =
-                    MakeNonMetricStorage(28, seed, 1.0);
+                const DenseStorage non_metric = MakeNonMetricStorage(28, seed, 1.0);
 
                 KMedoidsOptions options;
                 options.n_clusters = k;
                 options.init = init;
 
-                const KMedoidsResult from_metric =
-                    k_medoids_cluster(metric, options);
+                const KMedoidsResult from_metric = cluster::k_medoids(metric, options);
                 ASSERT_TRUE(from_metric.Converged());
                 ExpectVerifiedLocalOptimum(metric, from_metric);
 
-                const KMedoidsResult from_non_metric =
-                    k_medoids_cluster(non_metric, options);
+                const KMedoidsResult from_non_metric = cluster::k_medoids(non_metric, options);
                 ASSERT_TRUE(from_non_metric.Converged());
                 ExpectVerifiedLocalOptimum(non_metric, from_non_metric);
             }
@@ -1917,7 +1855,7 @@ TEST(KMedoidsDynamicRangeTest, HoldsParityAndOptimalityAtExtremeScales) {
 
         KMedoidsOptions options;
         options.n_clusters = 3;
-        const KMedoidsResult result = k_medoids_cluster(metric, options);
+        const KMedoidsResult result = cluster::k_medoids(metric, options);
         ASSERT_TRUE(result.Converged());
         ExpectVerifiedLocalOptimum(metric, result);
     }
@@ -1927,10 +1865,10 @@ TEST(KMedoidsDynamicRangeTest, HoldsParityOnAMatrixMixingBothScales) {
     DenseStorage storage(24);
     const DenseStorage small = MakeEuclideanStorage(24, 6160, 1e-9);
     const DenseStorage large = MakeEuclideanStorage(24, 6161, 1e6);
-    for (size_t i = 0; i < 24; ++i) {
-        for (size_t j = i + 1; j < 24; ++j) {
+    for (std::size_t i = 0; i < 24; ++i) {
+        for (std::size_t j = i + 1; j < 24; ++j) {
             const DenseStorage& source = (i + j) % 2 == 0 ? small : large;
-            storage.Set(i, j, detail::dense_distance(source.Data(), 24, i, j));
+            storage.Set(i, j, cluster::detail::dense_distance(source.Data(), 24, i, j));
         }
     }
 
@@ -1938,7 +1876,7 @@ TEST(KMedoidsDynamicRangeTest, HoldsParityOnAMatrixMixingBothScales) {
 
     KMedoidsOptions options;
     options.n_clusters = 3;
-    const KMedoidsResult result = k_medoids_cluster(storage, options);
+    const KMedoidsResult result = cluster::k_medoids(storage, options);
     ASSERT_TRUE(result.Converged());
     ExpectVerifiedLocalOptimum(storage, result);
 }
@@ -1959,11 +1897,11 @@ TEST(KMedoidsDynamicRangeTest, HoldsParityOnAMatrixMixingBothScales) {
 // two partitions cost exactly the same; it is the accounting that breaks.
 TEST(KMedoidsDynamicRangeTest, HoldsParityWhenAPredictedImprovementIsUndone) {
     const DenseStorage storage = MakeSpeculativeUndoStorage();
-    const std::vector<size_t> seeds = {0, 6};
+    const std::vector<std::size_t> seeds = {0, 6};
 
     const KernelState state = MakeKernelState(storage, seeds);
-    detail::MatrixDistanceRunner distances = Rows(storage);
-    const detail::SwapCandidate predicted = detail::best_predicted_swap(
+    cluster::detail::MatrixDistanceRunner distances = Rows(storage);
+    const cluster::detail::SwapCandidate predicted = cluster::detail::best_predicted_swap(
         distances, state.medoids, state.assignments, state.slot_of);
     ASSERT_TRUE(predicted.valid);
     // The precondition for the branch under test: the fast path is entered
@@ -1981,21 +1919,20 @@ TEST(KMedoidsDynamicRangeTest, HoldsParityWhenAPredictedImprovementIsUndone) {
     // loop itself performs. The two agree on this matrix, and
     // RecomputedTotalIsBitIdenticalToARebuiltAssignmentCost pins that agreement
     // on this exact fixture rather than leaving it to the general claim.
-    EXPECT_EQ(detail::recomputed_total(Reads(storage), storage.NumSamples(),
-                                       state.assignments,
-                                       predicted.leaving_slot,
-                                       predicted.entering_item),
-              state.cost);
+    EXPECT_EQ(
+        cluster::detail::recomputed_total(Reads(storage), storage.NumSamples(), state.assignments,
+                                          predicted.leaving_slot, predicted.entering_item),
+        state.cost);
 
     ExpectParityFromSeeds(storage, seeds);
 
     KMedoidsOptions options;
     options.n_clusters = 2;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = seeds;
-    const KMedoidsResult result = k_medoids_cluster(storage, options);
+    const KMedoidsResult result = cluster::k_medoids(storage, options);
 
-    EXPECT_EQ(result.Medoids(), std::vector<size_t>({0, 6}));
+    EXPECT_EQ(result.Medoids(), std::vector<std::size_t>({0, 6}));
     EXPECT_EQ(result.Cost(), TWO_POW_53 + 10.0);
     // The undone swap must not be billed as progress.
     EXPECT_EQ(result.NumIterations(), 0u);
@@ -2008,11 +1945,11 @@ TEST(KMedoidsDynamicRangeTest, HoldsParityWhenAPredictedImprovementIsUndone) {
 // reports medoids {0, 6} at cost 2^53 + 10 and calls it converged.
 TEST(KMedoidsDynamicRangeTest, HoldsParityWhenTheVerificationPassAppliesTheSwap) {
     const DenseStorage storage = MakeMissedImprovementStorage();
-    const std::vector<size_t> seeds = {0, 6};
+    const std::vector<std::size_t> seeds = {0, 6};
 
     const KernelState state = MakeKernelState(storage, seeds);
-    detail::MatrixDistanceRunner distances = Rows(storage);
-    const detail::SwapCandidate predicted = detail::best_predicted_swap(
+    cluster::detail::MatrixDistanceRunner distances = Rows(storage);
+    const cluster::detail::SwapCandidate predicted = cluster::detail::best_predicted_swap(
         distances, state.medoids, state.assignments, state.slot_of);
     ASSERT_TRUE(predicted.valid);
     // The counterpart of the score assertion in the row above, and the other
@@ -2020,19 +1957,19 @@ TEST(KMedoidsDynamicRangeTest, HoldsParityWhenTheVerificationPassAppliesTheSwap)
     // inner loop turns this 0.0 into -2.0, and outside these two rows nothing in
     // the suite notices.
     EXPECT_EQ(predicted.score, 0.0);
-    EXPECT_EQ(detail::recomputed_total(Reads(storage), storage.NumSamples(),
-                                       state.assignments, 1, 5),
+    EXPECT_EQ(cluster::detail::recomputed_total(Reads(storage), storage.NumSamples(),
+                                                state.assignments, 1, 5),
               TWO_POW_53 + 8.0);
 
     ExpectParityFromSeeds(storage, seeds);
 
     KMedoidsOptions options;
     options.n_clusters = 2;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = seeds;
-    const KMedoidsResult result = k_medoids_cluster(storage, options);
+    const KMedoidsResult result = cluster::k_medoids(storage, options);
 
-    EXPECT_EQ(result.Medoids(), std::vector<size_t>({0, 5}));
+    EXPECT_EQ(result.Medoids(), std::vector<std::size_t>({0, 5}));
     EXPECT_EQ(result.Cost(), TWO_POW_53 + 8.0);
     EXPECT_EQ(result.NumIterations(), 1u);
     EXPECT_TRUE(result.Converged());
@@ -2044,15 +1981,13 @@ TEST(KMedoidsDynamicRangeTest, HoldsParityWhenTheVerificationPassAppliesTheSwap)
 // matrix where every candidate swap has a delta of exactly zero, no swap
 // improves, so the run must stop at its seeds and still claim convergence.
 TEST(KMedoidsDegenerateTest, AllZeroMatrixConvergesAtTheInitializationSeeds) {
-    for (const KMedoidsInit init :
-         {KMedoidsInit::Build, KMedoidsInit::FarthestFirst}) {
-        for (const size_t k : {size_t{2}, size_t{3}, size_t{5}}) {
+    for (const KMedoidsInit init : {KMedoidsInit::BUILD, KMedoidsInit::FARTHEST_FIRST}) {
+        for (const std::size_t k : {std::size_t{2}, std::size_t{3}, std::size_t{5}}) {
             KMedoidsOptions options;
             options.n_clusters = k;
             options.init = init;
 
-            const KMedoidsResult result =
-                k_medoids_cluster(MakeAllZeroStorage(8), options);
+            const KMedoidsResult result = cluster::k_medoids(MakeAllZeroStorage(8), options);
 
             EXPECT_EQ(result.NumIterations(), 0u);
             EXPECT_TRUE(result.Converged());
@@ -2065,11 +2000,11 @@ TEST(KMedoidsCapTest, ReachingTheCapReportsAValidUnconvergedPartition) {
 
     KMedoidsOptions options;
     options.n_clusters = 3;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {0, 1, 2};
     options.max_iterations = 1;
 
-    const KMedoidsResult result = k_medoids_cluster(storage, options);
+    const KMedoidsResult result = cluster::k_medoids(storage, options);
 
     EXPECT_FALSE(result.Converged());
     EXPECT_EQ(result.NumIterations(), 1u);
@@ -2077,24 +2012,22 @@ TEST(KMedoidsCapTest, ReachingTheCapReportsAValidUnconvergedPartition) {
     EXPECT_EQ(result.Medoids().size(), 3u);
 
     double expected = 0.0;
-    for (size_t j = 0; j < storage.NumSamples(); ++j) {
-        const size_t medoid =
-            result.Medoids()[static_cast<size_t>(result.Labels()[j])];
-        expected += detail::dense_distance(storage.Data(),
-                                           storage.NumSamples(), j, medoid);
+    for (std::size_t j = 0; j < storage.NumSamples(); ++j) {
+        const std::size_t medoid = result.Medoids()[static_cast<std::size_t>(result.Labels()[j])];
+        expected +=
+            cluster::detail::dense_distance(storage.Data(), storage.NumSamples(), j, medoid);
     }
     EXPECT_DOUBLE_EQ(result.Cost(), expected);
 
     // The cap skips the verification pass, so this input is deliberately one
     // that is not yet a local optimum: an improving swap still exists.
-    const std::vector<size_t>& medoids = result.Medoids();
+    const std::vector<std::size_t>& medoids = result.Medoids();
     bool improving_swap_exists = false;
-    for (size_t h = 0; h < storage.NumSamples(); ++h) {
-        for (size_t slot = 0; slot < medoids.size(); ++slot) {
-            std::vector<size_t> trial = medoids;
+    for (std::size_t h = 0; h < storage.NumSamples(); ++h) {
+        for (std::size_t slot = 0; slot < medoids.size(); ++slot) {
+            std::vector<std::size_t> trial = medoids;
             trial[slot] = h;
-            if (NaiveTotalCost(storage.Data(), storage.NumSamples(), trial) <
-                result.Cost()) {
+            if (NaiveTotalCost(storage.Data(), storage.NumSamples(), trial) < result.Cost()) {
                 improving_swap_exists = true;
             }
         }
@@ -2104,19 +2037,19 @@ TEST(KMedoidsCapTest, ReachingTheCapReportsAValidUnconvergedPartition) {
 
 TEST(KMedoidsDegenerateTest, SingleClusterReturnsTheGlobalMedoid) {
     const DenseStorage storage = MakeEuclideanStorage(25, 3131, 1.0);
-    const size_t n = storage.NumSamples();
+    const std::size_t n = storage.NumSamples();
     const double* data = storage.Data();
 
     KMedoidsOptions options;
     options.n_clusters = 1;
-    const KMedoidsResult result = k_medoids_cluster(storage, options);
+    const KMedoidsResult result = cluster::k_medoids(storage, options);
 
-    size_t expected = 0;
+    std::size_t expected = 0;
     double best = std::numeric_limits<double>::infinity();
-    for (size_t candidate = 0; candidate < n; ++candidate) {
+    for (std::size_t candidate = 0; candidate < n; ++candidate) {
         double sum = 0.0;
-        for (size_t j = 0; j < n; ++j) {
-            sum += detail::dense_distance(data, n, candidate, j);
+        for (std::size_t j = 0; j < n; ++j) {
+            sum += cluster::detail::dense_distance(data, n, candidate, j);
         }
         if (sum < best) {
             best = sum;
@@ -2124,7 +2057,7 @@ TEST(KMedoidsDegenerateTest, SingleClusterReturnsTheGlobalMedoid) {
         }
     }
 
-    EXPECT_EQ(result.Medoids(), std::vector<size_t>({expected}));
+    EXPECT_EQ(result.Medoids(), std::vector<std::size_t>({expected}));
     EXPECT_EQ(result.NumIterations(), 0u);
     EXPECT_TRUE(result.Converged());
     EXPECT_EQ(result.NumClusters(), 1u);
@@ -2134,10 +2067,10 @@ namespace {
 
 // Items on a line at their own index, d(i, j) = j - i. Every distance ties
 // with several others, so FarthestFirst's tie rule decides most picks.
-DenseStorage MakeUnitLineStorage(size_t n) {
+DenseStorage MakeUnitLineStorage(std::size_t n) {
     DenseStorage storage(n);
-    for (size_t i = 0; i < n; ++i) {
-        for (size_t j = i + 1; j < n; ++j) {
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = i + 1; j < n; ++j) {
             storage.Set(i, j, static_cast<double>(j - i));
         }
     }
@@ -2146,12 +2079,12 @@ DenseStorage MakeUnitLineStorage(size_t n) {
 
 struct FarthestFirstPin {
     const char* name;
-    size_t nan_i;  // SIZE_MAX leaves every distance finite.
-    size_t nan_j;
-    size_t k;
-    std::vector<size_t> medoids;
-    std::vector<ClusterLabel> labels;
-    size_t iterations;
+    std::size_t nan_i; // SIZE_MAX leaves every distance finite.
+    std::size_t nan_j;
+    std::size_t k;
+    std::vector<std::size_t> medoids;
+    std::vector<Label> labels;
+    std::size_t iterations;
     double cost;
 };
 
@@ -2160,7 +2093,7 @@ struct FarthestFirstPin {
 // single observable: the NaN rows pin the exact first-row assignment and
 // strict-improvement semantics a NaN exercises.
 std::vector<FarthestFirstPin> FarthestFirstPins() {
-    const size_t none = std::numeric_limits<size_t>::max();
+    const std::size_t none = std::numeric_limits<std::size_t>::max();
     return {
         {"ties", none, none, 4, {0, 1, 2, 5}, {0, 1, 2, 2, 3, 3}, 0, 2.0},
         {"nan_in_the_seed_row", 0, 3, 3, {0, 2, 5}, {0, 0, 1, 1, 2, 2}, 0, 3.0},
@@ -2169,21 +2102,20 @@ std::vector<FarthestFirstPin> FarthestFirstPins() {
     };
 }
 
-}  // namespace
+} // namespace
 
 TEST(KMedoidsFarthestFirstPinTest, MatchesThePreRefactorKernel) {
     for (const FarthestFirstPin& pin : FarthestFirstPins()) {
         SCOPED_TRACE(pin.name);
         DenseStorage storage = MakeUnitLineStorage(6);
-        if (pin.nan_i != std::numeric_limits<size_t>::max()) {
-            storage.Set(pin.nan_i, pin.nan_j,
-                        std::numeric_limits<double>::quiet_NaN());
+        if (pin.nan_i != std::numeric_limits<std::size_t>::max()) {
+            storage.Set(pin.nan_i, pin.nan_j, std::numeric_limits<double>::quiet_NaN());
         }
         KMedoidsOptions options;
         options.n_clusters = pin.k;
-        options.init = KMedoidsInit::FarthestFirst;
+        options.init = KMedoidsInit::FARTHEST_FIRST;
 
-        const KMedoidsResult result = k_medoids_cluster(storage, options);
+        const KMedoidsResult result = cluster::k_medoids(storage, options);
 
         EXPECT_EQ(result.Medoids(), pin.medoids);
         EXPECT_EQ(result.Labels(), pin.labels);
@@ -2199,24 +2131,24 @@ namespace {
 // can assert which rows the kernel folded and in what mode.
 class RecordingRowProvider {
 public:
-    RecordingRowProvider(const double* data, size_t n, bool refuse_non_finite)
+    RecordingRowProvider(const double* data, std::size_t n, bool refuse_non_finite)
         : rows_(data, n, refuse_non_finite) {}
 
-    void FoldRow(size_t p, const std::vector<bool>& selected,
-                 std::vector<double>& nearest, bool first) {
+    void FoldRow(std::size_t p, const std::vector<bool>& selected, std::vector<double>& nearest,
+                 bool first) {
         calls.emplace_back(p, first);
         rows_.FoldRow(p, selected, nearest, first);
     }
 
-    std::vector<std::pair<size_t, bool>> calls;
+    std::vector<std::pair<std::size_t, bool>> calls;
 
 private:
-    detail::MatrixRowProvider rows_;
+    cluster::detail::MatrixRowProvider rows_;
 };
 
-detail::MaxMinKernelRequest MakeKernelRequest(size_t count, double threshold,
-                                              std::vector<size_t> initial) {
-    detail::MaxMinKernelRequest request;
+cluster::detail::MaxMinKernelRequest MakeKernelRequest(std::size_t count, double threshold,
+                                                       std::vector<std::size_t> initial) {
+    cluster::detail::MaxMinKernelRequest request;
     request.count = count;
     request.threshold = threshold;
     request.initial = std::move(initial);
@@ -2225,10 +2157,9 @@ detail::MaxMinKernelRequest MakeKernelRequest(size_t count, double threshold,
 
 // Compares NaN-for-initial pick distances element by element: EXPECT_EQ on
 // the vectors would fail on NaN == NaN.
-void ExpectPickDistances(const std::vector<double>& actual,
-                         const std::vector<double>& expected) {
+void ExpectPickDistances(const std::vector<double>& actual, const std::vector<double>& expected) {
     ASSERT_EQ(actual.size(), expected.size());
-    for (size_t i = 0; i < expected.size(); ++i) {
+    for (std::size_t i = 0; i < expected.size(); ++i) {
         if (std::isnan(expected[i])) {
             EXPECT_TRUE(std::isnan(actual[i])) << "position " << i;
         } else {
@@ -2239,34 +2170,32 @@ void ExpectPickDistances(const std::vector<double>& actual,
 
 const double UNSET = std::numeric_limits<double>::quiet_NaN();
 
-}  // namespace
+} // namespace
 
 TEST(MaxMinKernelTest, GlobalMedoidMatchesThePinnedSeeds) {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     DenseStorage clean = MakeUnitLineStorage(6);
-    EXPECT_EQ(detail::global_medoid(clean.Data(), 6, 1, 1), 2u);
+    EXPECT_EQ(cluster::detail::global_medoid(clean.Data(), 6, 1, 1), 2u);
 
     // A NaN poisons two sums; neither is ever strictly smaller than anything,
     // so the argmin keeps whatever it held when it reached them.
     DenseStorage seed_row = MakeUnitLineStorage(6);
     seed_row.Set(0, 3, nan);
-    EXPECT_EQ(detail::global_medoid(seed_row.Data(), 6, 1, 1), 0u);
+    EXPECT_EQ(cluster::detail::global_medoid(seed_row.Data(), 6, 1, 1), 0u);
 
     DenseStorage later_row = MakeUnitLineStorage(6);
     later_row.Set(4, 5, nan);
-    EXPECT_EQ(detail::global_medoid(later_row.Data(), 6, 1, 1), 2u);
+    EXPECT_EQ(cluster::detail::global_medoid(later_row.Data(), 6, 1, 1), 2u);
 }
 
 TEST(MaxMinKernelTest, GlobalMedoidIgnoresThreadCountAndChunkSize) {
     const DenseStorage storage = MakeSmallIntegerStorage(23, 7);
-    const size_t expected =
-        detail::global_medoid(storage.Data(), 23, 1, 23);
+    const std::size_t expected = cluster::detail::global_medoid(storage.Data(), 23, 1, 23);
 
-    for (const size_t threads : {size_t{1}, size_t{2}, size_t{8}}) {
-        for (const size_t chunk : {size_t{1}, size_t{2},
-                                   std::numeric_limits<size_t>::max()}) {
-            EXPECT_EQ(detail::global_medoid(storage.Data(), 23, threads, chunk),
-                      expected)
+    for (const std::size_t threads : {std::size_t{1}, std::size_t{2}, std::size_t{8}}) {
+        for (const std::size_t chunk :
+             {std::size_t{1}, std::size_t{2}, std::numeric_limits<std::size_t>::max()}) {
+            EXPECT_EQ(cluster::detail::global_medoid(storage.Data(), 23, threads, chunk), expected)
                 << "threads " << threads << ", chunk " << chunk;
         }
     }
@@ -2276,79 +2205,78 @@ TEST(MaxMinKernelTest, StopsAtTheCountWithoutFoldingTheLastPick) {
     DenseStorage storage = MakeUnitLineStorage(6);
     RecordingRowProvider rows(storage.Data(), 6, true);
 
-    const detail::MaxMinKernelResult result =
-        detail::maxmin_run(rows, 6, MakeKernelRequest(3, UNSET, {0}));
+    const cluster::detail::MaxMinKernelResult result =
+        cluster::detail::maxmin_run(rows, 6, MakeKernelRequest(3, UNSET, {0}));
 
-    EXPECT_EQ(result.indices, std::vector<size_t>({0, 5, 2}));
+    EXPECT_EQ(result.indices, std::vector<std::size_t>({0, 5, 2}));
     ExpectPickDistances(result.pick_distances, {UNSET, 5.0, 2.0});
-    EXPECT_EQ(result.stop, detail::MaxMinKernelStop::Count);
+    EXPECT_EQ(result.stop, cluster::detail::MaxMinKernelStop::Count);
     // Row 2 completed the count and is never folded.
-    EXPECT_EQ(rows.calls, (std::vector<std::pair<size_t, bool>>{
-                              {0, true}, {5, false}}));
+    EXPECT_EQ(rows.calls, (std::vector<std::pair<std::size_t, bool>>{{0, true}, {5, false}}));
 }
 
 TEST(MaxMinKernelTest, NeverReadsTheRowOfThePickThatCompletesTheCount) {
     // Row 5 is poisoned everywhere except (0, 5), the one pair read before 5
     // is picked. With refusal on, any later read of row 5 would throw.
     DenseStorage storage = MakeUnitLineStorage(6);
-    for (size_t j = 1; j < 5; ++j) {
+    for (std::size_t j = 1; j < 5; ++j) {
         storage.Set(j, 5, std::numeric_limits<double>::quiet_NaN());
     }
-    detail::MatrixRowProvider rows(storage.Data(), 6, true);
+    cluster::detail::MatrixRowProvider rows(storage.Data(), 6, true);
 
-    const detail::MaxMinKernelResult result =
-        detail::maxmin_run(rows, 6, MakeKernelRequest(2, UNSET, {0}));
+    const cluster::detail::MaxMinKernelResult result =
+        cluster::detail::maxmin_run(rows, 6, MakeKernelRequest(2, UNSET, {0}));
 
-    EXPECT_EQ(result.indices, std::vector<size_t>({0, 5}));
+    EXPECT_EQ(result.indices, std::vector<std::size_t>({0, 5}));
 }
 
 TEST(MaxMinKernelTest, StopsBeforeACandidateAtTheThreshold) {
     DenseStorage storage = MakeUnitLineStorage(6);
-    detail::MatrixRowProvider rows(storage.Data(), 6, true);
+    cluster::detail::MatrixRowProvider rows(storage.Data(), 6, true);
 
-    const detail::MaxMinKernelResult result =
-        detail::maxmin_run(rows, 6, MakeKernelRequest(0, 2.0, {0}));
+    const cluster::detail::MaxMinKernelResult result =
+        cluster::detail::maxmin_run(rows, 6, MakeKernelRequest(0, 2.0, {0}));
 
     // After {0, 5} the best candidate is 2 at exactly 2.0: at the threshold
     // is not beyond it, so it is not added.
-    EXPECT_EQ(result.indices, std::vector<size_t>({0, 5}));
+    EXPECT_EQ(result.indices, std::vector<std::size_t>({0, 5}));
     ExpectPickDistances(result.pick_distances, {UNSET, 5.0});
-    EXPECT_EQ(result.stop, detail::MaxMinKernelStop::Threshold);
+    EXPECT_EQ(result.stop, cluster::detail::MaxMinKernelStop::Threshold);
 }
 
 TEST(MaxMinKernelTest, ReportsExhaustionWhenEveryItemIsSelected) {
     DenseStorage storage = MakeUnitLineStorage(3);
-    detail::MatrixRowProvider rows(storage.Data(), 3, true);
+    cluster::detail::MatrixRowProvider rows(storage.Data(), 3, true);
 
-    const detail::MaxMinKernelResult result =
-        detail::maxmin_run(rows, 3, MakeKernelRequest(0, 0.0, {0}));
+    const cluster::detail::MaxMinKernelResult result =
+        cluster::detail::maxmin_run(rows, 3, MakeKernelRequest(0, 0.0, {0}));
 
-    EXPECT_EQ(result.indices, std::vector<size_t>({0, 2, 1}));
+    EXPECT_EQ(result.indices, std::vector<std::size_t>({0, 2, 1}));
     ExpectPickDistances(result.pick_distances, {UNSET, 2.0, 1.0});
-    EXPECT_EQ(result.stop, detail::MaxMinKernelStop::Exhausted);
+    EXPECT_EQ(result.stop, cluster::detail::MaxMinKernelStop::Exhausted);
 }
 
 TEST(MaxMinKernelTest, ChecksTheCountBeforeExhaustion) {
     DenseStorage storage = MakeUnitLineStorage(3);
-    detail::MatrixRowProvider rows(storage.Data(), 3, true);
+    cluster::detail::MatrixRowProvider rows(storage.Data(), 3, true);
 
-    const detail::MaxMinKernelResult result =
-        detail::maxmin_run(rows, 3, MakeKernelRequest(3, UNSET, {1}));
+    const cluster::detail::MaxMinKernelResult result =
+        cluster::detail::maxmin_run(rows, 3, MakeKernelRequest(3, UNSET, {1}));
 
-    EXPECT_EQ(result.indices, std::vector<size_t>({1, 0, 2}));
-    EXPECT_EQ(result.stop, detail::MaxMinKernelStop::Count);
+    EXPECT_EQ(result.indices, std::vector<std::size_t>({1, 0, 2}));
+    EXPECT_EQ(result.stop, cluster::detail::MaxMinKernelStop::Count);
 }
 
 TEST(MaxMinKernelTest, AnInitialSetThatMeetsTheCountFoldsNothing) {
     DenseStorage storage = MakeUnitLineStorage(6);
     RecordingRowProvider rows(storage.Data(), 6, true);
 
-    const detail::MaxMinKernelResult result =
-        detail::maxmin_run(rows, 6, MakeKernelRequest(2, UNSET, {3, 1}));
+    const cluster::detail::MaxMinKernelResult result =
+        cluster::detail::maxmin_run(rows, 6, MakeKernelRequest(2, UNSET, {3, 1}));
 
-    EXPECT_EQ(result.indices, std::vector<size_t>({3, 1}));
+    EXPECT_EQ(result.indices, std::vector<std::size_t>({3, 1}));
     ExpectPickDistances(result.pick_distances, {UNSET, UNSET});
-    EXPECT_EQ(result.stop, detail::MaxMinKernelStop::Count);
+    EXPECT_EQ(result.stop, cluster::detail::MaxMinKernelStop::Count);
     EXPECT_TRUE(rows.calls.empty());
 }
 
@@ -2356,32 +2284,32 @@ TEST(MaxMinKernelTest, FoldsEveryInitialRowAssigningOnlyTheFirst) {
     DenseStorage storage = MakeUnitLineStorage(6);
     RecordingRowProvider rows(storage.Data(), 6, true);
 
-    const detail::MaxMinKernelResult result =
-        detail::maxmin_run(rows, 6, MakeKernelRequest(4, UNSET, {4, 1}));
+    const cluster::detail::MaxMinKernelResult result =
+        cluster::detail::maxmin_run(rows, 6, MakeKernelRequest(4, UNSET, {4, 1}));
 
-    EXPECT_EQ(result.indices, std::vector<size_t>({4, 1, 0, 2}));
+    EXPECT_EQ(result.indices, std::vector<std::size_t>({4, 1, 0, 2}));
     ExpectPickDistances(result.pick_distances, {UNSET, UNSET, 1.0, 1.0});
-    EXPECT_EQ(rows.calls, (std::vector<std::pair<size_t, bool>>{
-                              {4, true}, {1, false}, {0, false}}));
+    EXPECT_EQ(rows.calls,
+              (std::vector<std::pair<std::size_t, bool>>{{4, true}, {1, false}, {0, false}}));
 }
 
 TEST(MaxMinKernelTest, NeverReadsAPairBetweenTwoInitialEntries) {
     DenseStorage storage = MakeUnitLineStorage(6);
     storage.Set(1, 4, std::numeric_limits<double>::quiet_NaN());
-    detail::MatrixRowProvider rows(storage.Data(), 6, true);
+    cluster::detail::MatrixRowProvider rows(storage.Data(), 6, true);
 
-    const detail::MaxMinKernelResult result =
-        detail::maxmin_run(rows, 6, MakeKernelRequest(4, UNSET, {4, 1}));
+    const cluster::detail::MaxMinKernelResult result =
+        cluster::detail::maxmin_run(rows, 6, MakeKernelRequest(4, UNSET, {4, 1}));
 
-    EXPECT_EQ(result.indices, std::vector<size_t>({4, 1, 0, 2}));
+    EXPECT_EQ(result.indices, std::vector<std::size_t>({4, 1, 0, 2}));
 }
 
 TEST(MaxMinKernelTest, MatrixRowProviderRefusesANonFiniteReadWhenAsked) {
-    for (const double bad : {std::numeric_limits<double>::quiet_NaN(),
-                             std::numeric_limits<double>::infinity()}) {
+    for (const double bad :
+         {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
         DenseStorage storage = MakeUnitLineStorage(6);
         storage.Set(0, 3, bad);
-        detail::MatrixRowProvider rows(storage.Data(), 6, true);
+        cluster::detail::MatrixRowProvider rows(storage.Data(), 6, true);
         std::vector<bool> selected(6, false);
         selected[0] = true;
         std::vector<double> nearest(6, 0.0);
@@ -2402,7 +2330,7 @@ TEST(MaxMinKernelTest, MatrixRowProviderRefusesANonFiniteReadWhenAsked) {
 TEST(MaxMinKernelTest, MatrixRowProviderKeepsAFirstRowNaNWhenNotRefusing) {
     DenseStorage storage = MakeUnitLineStorage(6);
     storage.Set(0, 3, std::numeric_limits<double>::quiet_NaN());
-    detail::MatrixRowProvider rows(storage.Data(), 6, false);
+    cluster::detail::MatrixRowProvider rows(storage.Data(), 6, false);
     std::vector<bool> selected(6, false);
     selected[0] = true;
     selected[5] = true;
@@ -2419,48 +2347,48 @@ TEST(MaxMinKernelTest, MatrixRowProviderKeepsAFirstRowNaNWhenNotRefusing) {
 // Recorded from the pre-refactor kernel at commit 734bd43.
 TEST(MaxMinKernelTest, RawPickSequenceMatchesPreRefactorKernel) {
     const double nan = std::numeric_limits<double>::quiet_NaN();
-    const size_t n = 6;
+    const std::size_t n = 6;
 
     // Fixture: ties (k=4)
     {
         DenseStorage storage = MakeUnitLineStorage(n);
-        const size_t seed = detail::global_medoid(storage.Data(), n, 1, 1);
+        const std::size_t seed = cluster::detail::global_medoid(storage.Data(), n, 1, 1);
         EXPECT_EQ(seed, 2u);
-        const std::vector<size_t> sequence =
-            detail::maxmin_select_from(storage.Data(), n, 4, seed);
-        EXPECT_EQ(sequence, std::vector<size_t>({2, 5, 0, 1}));
+        const std::vector<std::size_t> sequence =
+            cluster::detail::maxmin_select_from(storage.Data(), n, 4, seed);
+        EXPECT_EQ(sequence, std::vector<std::size_t>({2, 5, 0, 1}));
     }
 
     // Fixture: nan_in_the_seed_row (k=3)
     {
         DenseStorage storage = MakeUnitLineStorage(n);
         storage.Set(0, 3, nan);
-        const size_t seed = detail::global_medoid(storage.Data(), n, 1, 1);
+        const std::size_t seed = cluster::detail::global_medoid(storage.Data(), n, 1, 1);
         EXPECT_EQ(seed, 0u);
-        const std::vector<size_t> sequence =
-            detail::maxmin_select_from(storage.Data(), n, 3, seed);
-        EXPECT_EQ(sequence, std::vector<size_t>({0, 5, 2}));
+        const std::vector<std::size_t> sequence =
+            cluster::detail::maxmin_select_from(storage.Data(), n, 3, seed);
+        EXPECT_EQ(sequence, std::vector<std::size_t>({0, 5, 2}));
     }
 
     // Fixture: nan_in_a_later_row (k=4)
     {
         DenseStorage storage = MakeUnitLineStorage(n);
         storage.Set(4, 5, nan);
-        const size_t seed = detail::global_medoid(storage.Data(), n, 1, 1);
+        const std::size_t seed = cluster::detail::global_medoid(storage.Data(), n, 1, 1);
         EXPECT_EQ(seed, 2u);
-        const std::vector<size_t> sequence =
-            detail::maxmin_select_from(storage.Data(), n, 4, seed);
-        EXPECT_EQ(sequence, std::vector<size_t>({2, 5, 0, 4}));
+        const std::vector<std::size_t> sequence =
+            cluster::detail::maxmin_select_from(storage.Data(), n, 4, seed);
+        EXPECT_EQ(sequence, std::vector<std::size_t>({2, 5, 0, 4}));
     }
 
     // Fixture: nan_beside_the_seed (k=3)
     {
         DenseStorage storage = MakeUnitLineStorage(n);
         storage.Set(0, 1, nan);
-        const size_t seed = detail::global_medoid(storage.Data(), n, 1, 1);
+        const std::size_t seed = cluster::detail::global_medoid(storage.Data(), n, 1, 1);
         EXPECT_EQ(seed, 0u);
-        const std::vector<size_t> sequence =
-            detail::maxmin_select_from(storage.Data(), n, 3, seed);
-        EXPECT_EQ(sequence, std::vector<size_t>({0, 1, 5}));
+        const std::vector<std::size_t> sequence =
+            cluster::detail::maxmin_select_from(storage.Data(), n, 3, seed);
+        EXPECT_EQ(sequence, std::vector<std::size_t>({0, 1, 5}));
     }
 }

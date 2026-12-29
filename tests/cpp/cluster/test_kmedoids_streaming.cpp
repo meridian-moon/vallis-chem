@@ -13,18 +13,20 @@
 #include <utility>
 #include <vector>
 
-#include "oecluster/Error.h"
-#include "oecluster/GateFacts.h"
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/KMedoids.h"
+#include "vallis/chem/cluster/k_medoids.h"
+#include "vallis/chem/distance/error.h"
+#include "vallis/chem/distance/facts.h"
+#include "vallis/chem/distance/storage.h"
 
-#include "../../src/clustering/KMedoidsBudget.h"
-#include "../../src/clustering/KMedoidsDistanceSource.h"
+#include "cluster/k_medoids_budget.h"
+#include "cluster/k_medoids_distance_source.h"
 #include "diversity_test_support.h"
 #include "mst_test_support.h"
 #include "streaming_test_support.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
+using namespace vallis::chem::cluster;
+namespace cluster = vallis::chem::cluster;
 using namespace diversity_test;
 using namespace mst_test;
 using namespace streaming_test;
@@ -33,23 +35,23 @@ using namespace streaming_test;
 // d(i, j) = j - i, condensed for pairs i < j.
 
 TEST(KMedoidsBudgetTest, ASweepIsEveryOrderedPairExceptTheDiagonal) {
-    EXPECT_EQ(detail::sweep_comparisons(1), 0u);
-    EXPECT_EQ(detail::sweep_comparisons(2), 2u);
-    EXPECT_EQ(detail::sweep_comparisons(100), 9900u);
+    EXPECT_EQ(cluster::detail::sweep_comparisons(1), 0u);
+    EXPECT_EQ(cluster::detail::sweep_comparisons(2), 2u);
+    EXPECT_EQ(cluster::detail::sweep_comparisons(100), 9900u);
 }
 
 // A verification candidate is rescored against every item, for every slot, so
 // the pass is k sweeps and not one. Pricing it as one is what let a budgeted
 // run overrun its limit by a factor of k.
 TEST(KMedoidsBudgetTest, AVerificationPassCostsOneSweepPerMedoid) {
-    EXPECT_EQ(detail::verification_comparisons(100, 5),
-              5 * detail::sweep_comparisons(100));
-    EXPECT_EQ(detail::verification_comparisons(100, 0), 0u);
+    EXPECT_EQ(cluster::detail::verification_comparisons(100, 5),
+              5 * cluster::detail::sweep_comparisons(100));
+    EXPECT_EQ(cluster::detail::verification_comparisons(100, 0), 0u);
     // Saturates for the reason the counts below do: a wrapped cost would read
     // as a pass cheap enough to start.
-    const size_t widest = size_t{1} << 32;
-    EXPECT_EQ(detail::verification_comparisons(widest, 2),
-              std::numeric_limits<size_t>::max());
+    const std::size_t widest = std::size_t{1} << 32;
+    EXPECT_EQ(cluster::detail::verification_comparisons(widest, 2),
+              std::numeric_limits<std::size_t>::max());
 }
 
 // The floor is the least work a run that converges at once can do: the
@@ -58,20 +60,20 @@ TEST(KMedoidsBudgetTest, AVerificationPassCostsOneSweepPerMedoid) {
 // the verification pass behind the initializer left no room for the scan that
 // has to come first, so a budget exactly at the floor could never converge.
 TEST(KMedoidsBudgetTest, UnavoidableWorkCountsInitTheCacheAndTheCheapestLoop) {
-    const size_t n = 100;
-    const size_t k = 5;
-    const size_t sweep = detail::sweep_comparisons(n);
+    const std::size_t n = 100;
+    const std::size_t k = 5;
+    const std::size_t sweep = cluster::detail::sweep_comparisons(n);
     // Build: k init sweeps -- the global-medoid pass that picks the first
     // seed, then k - 1 gain passes -- plus one predicted sweep, k verification
     // sweeps and one cache fill.
-    EXPECT_EQ(detail::unavoidable_comparisons(n, k, KMedoidsInit::Build),
+    EXPECT_EQ(cluster::detail::unavoidable_comparisons(n, k, KMedoidsInit::BUILD),
               k * sweep + sweep + k * sweep + n * k);
     // FarthestFirst: about one init sweep.
-    EXPECT_EQ(detail::unavoidable_comparisons(n, k, KMedoidsInit::FarthestFirst),
+    EXPECT_EQ(cluster::detail::unavoidable_comparisons(n, k, KMedoidsInit::FARTHEST_FIRST),
               sweep + sweep + k * sweep + n * k);
     // Explicit: no init sweep at all, so the loop's two passes are the whole
     // of it beside the cache.
-    EXPECT_EQ(detail::unavoidable_comparisons(n, k, KMedoidsInit::Explicit),
+    EXPECT_EQ(cluster::detail::unavoidable_comparisons(n, k, KMedoidsInit::EXPLICIT),
               sweep + k * sweep + n * k);
 }
 
@@ -80,25 +82,24 @@ TEST(KMedoidsBudgetTest, UnavoidableWorkCountsInitTheCacheAndTheCheapestLoop) {
 // passes the loop must be able to afford, handed to the loop to spend rather
 // than charged to it a second time.
 TEST(KMedoidsBudgetTest, SetupWorkIsTheFloorLessTheLoopsCheapestRun) {
-    const size_t n = 100;
-    const size_t k = 5;
-    const size_t sweep = detail::sweep_comparisons(n);
-    EXPECT_EQ(detail::setup_comparisons(n, k, KMedoidsInit::Build),
-              k * sweep + n * k);
-    EXPECT_EQ(detail::setup_comparisons(n, k, KMedoidsInit::FarthestFirst),
+    const std::size_t n = 100;
+    const std::size_t k = 5;
+    const std::size_t sweep = cluster::detail::sweep_comparisons(n);
+    EXPECT_EQ(cluster::detail::setup_comparisons(n, k, KMedoidsInit::BUILD), k * sweep + n * k);
+    EXPECT_EQ(cluster::detail::setup_comparisons(n, k, KMedoidsInit::FARTHEST_FIRST),
               sweep + n * k);
-    EXPECT_EQ(detail::setup_comparisons(n, k, KMedoidsInit::Explicit), n * k);
-    for (const KMedoidsInit init : {KMedoidsInit::Build, KMedoidsInit::FarthestFirst,
-                                    KMedoidsInit::Explicit}) {
-        EXPECT_EQ(detail::unavoidable_comparisons(n, k, init) -
-                      detail::setup_comparisons(n, k, init),
-                  sweep + detail::verification_comparisons(n, k));
+    EXPECT_EQ(cluster::detail::setup_comparisons(n, k, KMedoidsInit::EXPLICIT), n * k);
+    for (const KMedoidsInit init :
+         {KMedoidsInit::BUILD, KMedoidsInit::FARTHEST_FIRST, KMedoidsInit::EXPLICIT}) {
+        EXPECT_EQ(cluster::detail::unavoidable_comparisons(n, k, init) -
+                      cluster::detail::setup_comparisons(n, k, init),
+                  sweep + cluster::detail::verification_comparisons(n, k));
     }
     // Saturates as the floor does, so a wrapped setup cost can never leave
     // the loop an allowance the budget did not contain.
-    const size_t widest = size_t{1} << 32;
-    EXPECT_EQ(detail::setup_comparisons(widest + 1, 1, KMedoidsInit::FarthestFirst),
-              std::numeric_limits<size_t>::max());
+    const std::size_t widest = std::size_t{1} << 32;
+    EXPECT_EQ(cluster::detail::setup_comparisons(widest + 1, 1, KMedoidsInit::FARTHEST_FIRST),
+              std::numeric_limits<std::size_t>::max());
 }
 
 // The products below are the whole reason both budget functions saturate: a
@@ -106,36 +107,34 @@ TEST(KMedoidsBudgetTest, SetupWorkIsTheFloorLessTheLoopsCheapestRun) {
 // through exactly the runs it exists to refuse. Each case names what the
 // unguarded arithmetic would have answered instead.
 TEST(KMedoidsBudgetTest, ASweepSaturatesRatherThanWrapping) {
-    constexpr size_t LIMIT = std::numeric_limits<size_t>::max();
+    constexpr std::size_t LIMIT = std::numeric_limits<std::size_t>::max();
     // The widest item count whose sweep still fits: n * (n - 1) is one 2^32
     // short of 2^64.
-    const size_t widest = size_t{1} << 32;
-    EXPECT_EQ(detail::sweep_comparisons(widest), widest * (widest - 1));
+    const std::size_t widest = std::size_t{1} << 32;
+    EXPECT_EQ(cluster::detail::sweep_comparisons(widest), widest * (widest - 1));
     // One more item and the product passes 2^64, wrapping to a mere 2^32.
-    EXPECT_EQ(detail::sweep_comparisons(widest + 1), LIMIT);
+    EXPECT_EQ(cluster::detail::sweep_comparisons(widest + 1), LIMIT);
 }
 
 TEST(KMedoidsBudgetTest, UnavoidableWorkSaturatesOnEitherProduct) {
-    constexpr size_t LIMIT = std::numeric_limits<size_t>::max();
-    const size_t widest = size_t{1} << 32;
+    constexpr std::size_t LIMIT = std::numeric_limits<std::size_t>::max();
+    const std::size_t widest = std::size_t{1} << 32;
 
     // Sweeps product: Explicit's one predicted sweep plus one verification
     // sweep is twice a sweep that already fills most of the range. Unguarded
     // it would wrap to roughly 2^64 - 2^33, which is still far past any
     // budget and so would still be refused -- but on a figure the refusal
     // message would quote wrongly.
-    EXPECT_EQ(detail::unavoidable_comparisons(widest, 1, KMedoidsInit::Explicit),
-              LIMIT);
+    EXPECT_EQ(cluster::detail::unavoidable_comparisons(widest, 1, KMedoidsInit::EXPLICIT), LIMIT);
 
     // Cache-fill product: two items make a sweep of 2, so 2^62 medoids buy
     // 2^62 + 1 sweeps that still fit, and the n * k cache fill is what tips
     // the sum over. Unguarded it lands on 2^64 + 2 and wraps to 2 -- free
     // work. One medoid fewer and the sum is 2^64 - 2, which fits, so the
     // guard fires where the arithmetic breaks and not a step early.
-    const size_t quarter = size_t{1} << 62;
-    EXPECT_EQ(detail::unavoidable_comparisons(2, quarter, KMedoidsInit::Explicit),
-              LIMIT);
-    EXPECT_EQ(detail::unavoidable_comparisons(2, quarter - 1, KMedoidsInit::Explicit),
+    const std::size_t quarter = std::size_t{1} << 62;
+    EXPECT_EQ(cluster::detail::unavoidable_comparisons(2, quarter, KMedoidsInit::EXPLICIT), LIMIT);
+    EXPECT_EQ(cluster::detail::unavoidable_comparisons(2, quarter - 1, KMedoidsInit::EXPLICIT),
               LIMIT - 1);
 
     // The sweep count is a sum before it is a product, so it is guarded in
@@ -144,29 +143,25 @@ TEST(KMedoidsBudgetTest, UnavoidableWorkSaturatesOnEitherProduct) {
     // exactly that boundary the wrapped sum is one, and with a single item no
     // later guard would notice -- the answer would be a plain 2^63 rather
     // than a refusal.
-    const size_t half = size_t{1} << 63;
-    EXPECT_EQ(detail::unavoidable_comparisons(1, half, KMedoidsInit::Build),
-              LIMIT);
+    const std::size_t half = std::size_t{1} << 63;
+    EXPECT_EQ(cluster::detail::unavoidable_comparisons(1, half, KMedoidsInit::BUILD), LIMIT);
     // One medoid below the boundary 2k + 1 is exactly the limit and still
     // fits, so this guard too fires where the arithmetic breaks.
-    EXPECT_EQ(detail::unavoidable_comparisons(1, half - 1, KMedoidsInit::Build),
-              half - 1);
+    EXPECT_EQ(cluster::detail::unavoidable_comparisons(1, half - 1, KMedoidsInit::BUILD), half - 1);
 
     // A control on the same scale: still saturating would make the cases
     // above prove nothing, so check the guard is not simply always firing.
     // Zero medoids buys no verification and Explicit no init sweep, leaving
     // the lone predicted sweep.
-    EXPECT_EQ(detail::unavoidable_comparisons(widest, 0, KMedoidsInit::Explicit),
+    EXPECT_EQ(cluster::detail::unavoidable_comparisons(widest, 0, KMedoidsInit::EXPLICIT),
               widest * (widest - 1));
 }
 
 TEST(KMedoidsStreamingSourceTest, TheDiagonalIsZeroAndCostsNoComparison) {
-    CountingComparison comparison(4, GateFacts());
-    detail::StreamingDistanceRunner distances(comparison, "k_medoids",
-                                              /*num_threads=*/1, /*chunk_size=*/1);
-    distances.WithAccessor([](const auto& local) {
-        EXPECT_EQ(local(2, 2), 0.0);
-    });
+    CountingComparison comparison(4, Facts());
+    cluster::detail::StreamingDistanceRunner distances(comparison, "k_medoids",
+                                                       /*num_threads=*/1, /*chunk_size=*/1);
+    distances.WithAccessor([](const auto& local) { EXPECT_EQ(local(2, 2), 0.0); });
     EXPECT_EQ(comparison.Count(), 0u);
 }
 
@@ -174,8 +169,8 @@ TEST(KMedoidsStreamingSourceTest, ReadsTheSamePairInBothDirections) {
     // PairCountingComparison throws on any read with i >= j, so reaching the
     // second assertion at all is the proof that the source canonicalises.
     PairCountingComparison comparison(4, Line(4));
-    detail::StreamingDistanceRunner distances(comparison, "k_medoids",
-                                              /*num_threads=*/1, /*chunk_size=*/1);
+    cluster::detail::StreamingDistanceRunner distances(comparison, "k_medoids",
+                                                       /*num_threads=*/1, /*chunk_size=*/1);
     distances.WithAccessor([](const auto& local) {
         EXPECT_EQ(local(1, 3), 2.0);
         EXPECT_EQ(local(3, 1), 2.0);
@@ -186,35 +181,33 @@ TEST(KMedoidsStreamingSourceTest, ReadsTheSamePairInBothDirections) {
 TEST(KMedoidsStreamingSourceTest, RefusesANonFiniteValueNamingThePair) {
     const double nan_value = std::numeric_limits<double>::quiet_NaN();
     ScriptedPairComparison comparison(4, Line(4), 1, 2, {nan_value});
-    detail::StreamingDistanceRunner distances(comparison, "k_medoids",
-                                              /*num_threads=*/1, /*chunk_size=*/1);
+    cluster::detail::StreamingDistanceRunner distances(comparison, "k_medoids",
+                                                       /*num_threads=*/1, /*chunk_size=*/1);
     distances.WithAccessor([](const auto& local) {
         try {
             local(1, 2);
             FAIL() << "a non-finite distance must be refused";
         } catch (const std::runtime_error& error) {
             const std::string message = error.what();
-            EXPECT_NE(message.find("1"), std::string::npos);
-            EXPECT_NE(message.find("2"), std::string::npos);
+            EXPECT_NE(message.find('1'), std::string::npos);
+            EXPECT_NE(message.find('2'), std::string::npos);
         }
     });
 }
 
 TEST(KMedoidsStreamingSourceTest, RefusesAnotherPassAfterOneFailed) {
     ConstantComparison comparison(8, 1.0);
-    detail::StreamingDistanceRunner distances(comparison, "k_medoids",
-                                              /*num_threads=*/2, /*chunk_size=*/2);
-    EXPECT_THROW(distances.Run(8,
-                               [](const auto&, size_t, size_t) {
-                                   throw std::runtime_error("the body failed");
-                               }),
+    cluster::detail::StreamingDistanceRunner distances(comparison, "k_medoids",
+                                                       /*num_threads=*/2, /*chunk_size=*/2);
+    EXPECT_THROW(distances.Run(8, [](const auto&, std::size_t,
+                                     std::size_t) { throw std::runtime_error("the body failed"); }),
                  std::runtime_error);
 
-    // The pool is owned for the runner's lifetime and its cancelled flag is
-    // sticky, so without the guard this pass would run no chunk at all and the
-    // kernel would read its untouched output as a converged answer.
+    // The kernels never retry a pass, so a pass after a failed one would read
+    // the output the failure left half-written as a real answer; the guard
+    // refuses it before any chunk runs.
     bool ran = false;
-    EXPECT_THROW(distances.Run(8, [&](const auto&, size_t, size_t) { ran = true; }),
+    EXPECT_THROW(distances.Run(8, [&](const auto&, std::size_t, std::size_t) { ran = true; }),
                  std::logic_error);
     EXPECT_FALSE(ran);
 }
@@ -227,8 +220,8 @@ TEST(KMedoidsStreamingSourceTest, RefusesAnotherPassAfterOneFailed) {
 // skipped body is the one failure RunGuarded cannot catch: nothing throws.
 TEST(KMedoidsStreamingSourceTest, RunsSerialWorkEvenWithoutAUsableChunkSize) {
     ConstantComparison comparison(4, 1.0);
-    detail::StreamingDistanceRunner distances(comparison, "k_medoids",
-                                              /*num_threads=*/1, /*chunk_size=*/0);
+    cluster::detail::StreamingDistanceRunner distances(comparison, "k_medoids",
+                                                       /*num_threads=*/1, /*chunk_size=*/0);
     bool ran = false;
     distances.WithAccessor([&](const auto& local) {
         ran = true;
@@ -244,37 +237,35 @@ TEST(KMedoidsStreamingSourceTest, RunsSerialWorkEvenWithoutAUsableChunkSize) {
 // else in the suite would notice that, because every other test asks whether a
 // run is correct, not whether it is partitioned identically to the other input.
 TEST(KMedoidsStreamingSourceTest, PartitionsAPassExactlyAsTheMatrixRunnerDoes) {
-    const std::vector<size_t> sizes = {1, 2, 3, 5, 8, 13, 40};
-    const std::vector<size_t> threads = {0, 1, 2, 3, 8};
-    const std::vector<size_t> chunks = {1, 2, 3, 7, 4096,
-                                        std::numeric_limits<size_t>::max()};
-    size_t configs = 0;
-    for (const size_t n : sizes) {
+    const std::vector<std::size_t> sizes = {1, 2, 3, 5, 8, 13, 40};
+    const std::vector<std::size_t> threads = {0, 1, 2, 3, 8};
+    const std::vector<std::size_t> chunks = {1, 2,    3,
+                                             7, 4096, std::numeric_limits<std::size_t>::max()};
+    std::size_t configs = 0;
+    for (const std::size_t n : sizes) {
         const std::vector<double> condensed = Line(n);
-        for (const size_t num_threads : threads) {
-            for (const size_t chunk_size : chunks) {
-                for (const size_t range : {n, n / 2 + 1}) {
+        for (const std::size_t num_threads : threads) {
+            for (const std::size_t chunk_size : chunks) {
+                for (const std::size_t range : {n, n / 2 + 1}) {
                     SCOPED_TRACE(testing::Message()
                                  << "n=" << n << " num_threads=" << num_threads
-                                 << " chunk_size=" << chunk_size
-                                 << " range=" << range);
+                                 << " chunk_size=" << chunk_size << " range=" << range);
                     std::mutex chunk_mutex;
-                    std::vector<std::pair<size_t, size_t>> matrix_chunks;
-                    std::vector<std::pair<size_t, size_t>> stream_chunks;
+                    std::vector<std::pair<std::size_t, std::size_t>> matrix_chunks;
+                    std::vector<std::pair<std::size_t, std::size_t>> stream_chunks;
 
-                    detail::MatrixDistanceRunner matrix(
-                        condensed.empty() ? nullptr : condensed.data(), n,
-                        num_threads, chunk_size);
-                    matrix.Run(range, [&](const auto&, size_t begin, size_t end) {
-                        std::lock_guard<std::mutex> lock(chunk_mutex);
+                    cluster::detail::MatrixDistanceRunner matrix(
+                        condensed.empty() ? nullptr : condensed.data(), n, num_threads, chunk_size);
+                    matrix.Run(range, [&](const auto&, std::size_t begin, std::size_t end) {
+                        std::scoped_lock lock(chunk_mutex);
                         matrix_chunks.emplace_back(begin, end);
                     });
 
                     ConstantComparison comparison(n, 1.0);
-                    detail::StreamingDistanceRunner stream(comparison, "probe",
-                                                           num_threads, chunk_size);
-                    stream.Run(range, [&](const auto&, size_t begin, size_t end) {
-                        std::lock_guard<std::mutex> lock(chunk_mutex);
+                    cluster::detail::StreamingDistanceRunner stream(comparison, "probe",
+                                                                    num_threads, chunk_size);
+                    stream.Run(range, [&](const auto&, std::size_t begin, std::size_t end) {
+                        std::scoped_lock lock(chunk_mutex);
                         stream_chunks.emplace_back(begin, end);
                     });
 
@@ -294,22 +285,21 @@ TEST(KMedoidsStreamingSourceTest, PartitionsAPassExactlyAsTheMatrixRunnerDoes) {
 // The central claim: streamed equals the matrix filled through the same
 // Compare, bit for bit, at every thread count and chunk size.
 TEST(KMedoidsStreamingTest, MatchesTheMatrixPathBitwise) {
-    for (size_t n : {size_t{6}, size_t{17}, size_t{40}}) {
+    for (std::size_t n : {std::size_t{6}, std::size_t{17}, std::size_t{40}}) {
         // PairCountingComparison additionally throws on any i >= j read, so
         // this sweep doubles as the orientation proof.
         PairCountingComparison comparison(n, Line(n));
         const DenseStorage storage = CompareFilled(comparison);
-        for (size_t k : {size_t{1}, size_t{2}, size_t{5}}) {
+        for (std::size_t k : {std::size_t{1}, std::size_t{2}, std::size_t{5}}) {
             if (k >= n) {
                 continue;
             }
-            for (auto init : {KMedoidsInit::Build, KMedoidsInit::FarthestFirst}) {
-                for (size_t threads : {size_t{1}, size_t{4}}) {
-                    for (size_t chunk : {size_t{1}, size_t{4096}}) {
+            for (auto init : {KMedoidsInit::BUILD, KMedoidsInit::FARTHEST_FIRST}) {
+                for (std::size_t threads : {std::size_t{1}, std::size_t{4}}) {
+                    for (std::size_t chunk : {std::size_t{1}, std::size_t{4096}}) {
                         SCOPED_TRACE(testing::Message()
-                                     << "n=" << n << " k=" << k << " init="
-                                     << static_cast<int>(init)
-                                     << " threads=" << threads
+                                     << "n=" << n << " k=" << k
+                                     << " init=" << static_cast<int>(init) << " threads=" << threads
                                      << " chunk=" << chunk);
                         KMedoidsOptions options;
                         options.n_clusters = k;
@@ -317,10 +307,8 @@ TEST(KMedoidsStreamingTest, MatchesTheMatrixPathBitwise) {
                         options.num_threads = threads;
                         options.chunk_size = chunk;
 
-                        const KMedoidsResult expected =
-                            k_medoids_cluster(storage, options);
-                        const KMedoidsResult actual =
-                            k_medoids_cluster(comparison, options);
+                        const KMedoidsResult expected = cluster::k_medoids(storage, options);
+                        const KMedoidsResult actual = cluster::k_medoids(comparison, options);
 
                         EXPECT_EQ(actual.Labels(), expected.Labels());
                         EXPECT_EQ(actual.Medoids(), expected.Medoids());
@@ -335,10 +323,10 @@ TEST(KMedoidsStreamingTest, MatchesTheMatrixPathBitwise) {
 }
 
 TEST(KMedoidsStreamingTest, EveryItemItsOwnMedoidCostsNoComparison) {
-    CountingComparison comparison(5, GateFacts());
+    CountingComparison comparison(5, Facts());
     KMedoidsOptions options;
     options.n_clusters = 5;
-    const KMedoidsResult result = k_medoids_cluster(comparison, options);
+    const KMedoidsResult result = cluster::k_medoids(comparison, options);
     EXPECT_EQ(result.NumClusters(), 5u);
     EXPECT_EQ(comparison.Count(), 0u);
 }
@@ -347,15 +335,14 @@ TEST(KMedoidsStreamingTest, RefusesWhenUnavoidableWorkExceedsTheBudget) {
     ConstantComparison comparison(50, 1.0);
     KMedoidsOptions options;
     options.n_clusters = 4;
-    options.init = KMedoidsInit::Build;
+    options.init = KMedoidsInit::BUILD;
     // Unavoidable work is (2k + 1) sweeps + n * k; one below that refuses.
     options.max_comparisons =
-        detail::unavoidable_comparisons(50, 4, KMedoidsInit::Build) - 1;
-    EXPECT_THROW(k_medoids_cluster(comparison, options), std::invalid_argument);
+        cluster::detail::unavoidable_comparisons(50, 4, KMedoidsInit::BUILD) - 1;
+    EXPECT_THROW(cluster::k_medoids(comparison, options), std::invalid_argument);
 
-    options.max_comparisons =
-        detail::unavoidable_comparisons(50, 4, KMedoidsInit::Build);
-    EXPECT_NO_THROW(k_medoids_cluster(comparison, options));
+    options.max_comparisons = cluster::detail::unavoidable_comparisons(50, 4, KMedoidsInit::BUILD);
+    EXPECT_NO_THROW(cluster::k_medoids(comparison, options));
 }
 
 // Every other budget test supplies its own limit, so until this one existed
@@ -373,11 +360,11 @@ TEST(KMedoidsStreamingTest, RefusesWhenUnavoidableWorkExceedsTheBudget) {
 // is 8 GB. The first expectation below is that refusal, inverted.
 TEST(KMedoidsStreamingTest, TheDefaultBudgetAdmitsTheSizesItIsCalibratedFor) {
     // 8.3e10 comparisons: admitted now, refused under the old default.
-    EXPECT_LE(detail::unavoidable_comparisons(45000, 20, KMedoidsInit::Build),
-              detail::KMEDOIDS_DEFAULT_MAX_COMPARISONS);
+    EXPECT_LE(cluster::detail::unavoidable_comparisons(45000, 20, KMedoidsInit::BUILD),
+              cluster::detail::KMEDOIDS_DEFAULT_MAX_COMPARISONS);
     // 4.1e11: still refused, so the repair did not simply remove the brake.
-    EXPECT_GT(detail::unavoidable_comparisons(100000, 20, KMedoidsInit::Build),
-              detail::KMEDOIDS_DEFAULT_MAX_COMPARISONS);
+    EXPECT_GT(cluster::detail::unavoidable_comparisons(100000, 20, KMedoidsInit::BUILD),
+              cluster::detail::KMEDOIDS_DEFAULT_MAX_COMPARISONS);
 
     // Through the entry point rather than the arithmetic alone, and at the
     // one size where both halves of the bracket are observable in a single
@@ -389,18 +376,17 @@ TEST(KMedoidsStreamingTest, TheDefaultBudgetAdmitsTheSizesItIsCalibratedFor) {
     ConstantComparison huge(100000, 1.0);
     KMedoidsOptions defaulted;
     defaulted.n_clusters = 20;
-    defaulted.init = KMedoidsInit::Build;
+    defaulted.init = KMedoidsInit::BUILD;
     ASSERT_EQ(defaulted.max_comparisons, 0u) << "0 must still mean the default";
     try {
-        k_medoids_cluster(huge, defaulted);
+        cluster::k_medoids(huge, defaulted);
         FAIL() << "the default budget admitted a 4.1e11-comparison floor";
     } catch (const std::invalid_argument& error) {
-        const size_t farthest_first =
-            detail::unavoidable_comparisons(100000, 20, KMedoidsInit::FarthestFirst);
-        EXPECT_NE(std::string(error.what()).find(
-                      "init=farthest_first would need " +
-                      std::to_string(farthest_first) +
-                      " instead, which fits within this limit."),
+        const std::size_t farthest_first =
+            cluster::detail::unavoidable_comparisons(100000, 20, KMedoidsInit::FARTHEST_FIRST);
+        EXPECT_NE(std::string(error.what())
+                      .find("init=farthest_first would need " + std::to_string(farthest_first) +
+                            " instead, which fits within this limit."),
                   std::string::npos)
             << error.what();
     }
@@ -413,15 +399,15 @@ TEST(KMedoidsStreamingTest, TheDefaultBudgetAdmitsTheSizesItIsCalibratedFor) {
 // k actually asked for is what makes the advice answerable; suppressing it
 // where it saves nothing is what stops it sending a caller in a circle.
 TEST(KMedoidsStreamingTest, ARefusalPricesTheAlternativeForTheMedoidCountAsked) {
-    const size_t n = 50;
-    auto refusal = [n](size_t k, size_t limit) {
+    const std::size_t n = 50;
+    auto refusal = [n](std::size_t k, std::size_t limit) {
         ConstantComparison comparison(n, 1.0);
         KMedoidsOptions options;
         options.n_clusters = k;
-        options.init = KMedoidsInit::Build;
+        options.init = KMedoidsInit::BUILD;
         options.max_comparisons = limit;
         try {
-            k_medoids_cluster(comparison, options);
+            cluster::k_medoids(comparison, options);
             return std::string("no refusal");
         } catch (const std::invalid_argument& error) {
             return std::string(error.what());
@@ -431,15 +417,15 @@ TEST(KMedoidsStreamingTest, ARefusalPricesTheAlternativeForTheMedoidCountAsked) 
     // One medoid: the two floors are equal, so the switch would return this
     // very message unchanged and is not offered.
     const std::string single = refusal(1, 100);
-    EXPECT_NE(single.find(std::to_string(detail::unavoidable_comparisons(
-                  n, 1, KMedoidsInit::Build))),
+    EXPECT_NE(single.find(std::to_string(
+                  cluster::detail::unavoidable_comparisons(n, 1, KMedoidsInit::BUILD))),
               std::string::npos);
     EXPECT_EQ(single.find("farthest_first"), std::string::npos);
 
     // Four medoids, and a limit neither floor clears: the alternative is
     // named with its own number and reported as still out of reach.
-    const size_t cheaper =
-        detail::unavoidable_comparisons(n, 4, KMedoidsInit::FarthestFirst);
+    const std::size_t cheaper =
+        cluster::detail::unavoidable_comparisons(n, 4, KMedoidsInit::FARTHEST_FIRST);
     const std::string unreachable = refusal(4, 100);
     EXPECT_NE(unreachable.find(std::to_string(cheaper)), std::string::npos);
     EXPECT_NE(unreachable.find("still over it"), std::string::npos);
@@ -453,19 +439,19 @@ TEST(KMedoidsStreamingTest, ARefusalPricesTheAlternativeForTheMedoidCountAsked) 
 
 TEST(KMedoidsStreamingTest, AnExhaustedBudgetStopsTheSameWayAtEveryThreadCount) {
     KMedoidsResult first;
-    for (size_t threads : {size_t{1}, size_t{4}}) {
+    for (std::size_t threads : {std::size_t{1}, std::size_t{4}}) {
         PairCountingComparison comparison(40, Line(40));
         KMedoidsOptions options;
         options.n_clusters = 3;
-        options.init = KMedoidsInit::FarthestFirst;
+        options.init = KMedoidsInit::FARTHEST_FIRST;
         options.num_threads = threads;
         // One sweep past the floor. The line fixture accepts two swaps before
         // it verifies, so the third scan leaves too little for the
         // verification pass and the run stops ahead of it.
         options.max_comparisons =
-            detail::unavoidable_comparisons(40, 3, KMedoidsInit::FarthestFirst) +
-            detail::sweep_comparisons(40);
-        const KMedoidsResult result = k_medoids_cluster(comparison, options);
+            cluster::detail::unavoidable_comparisons(40, 3, KMedoidsInit::FARTHEST_FIRST) +
+            cluster::detail::sweep_comparisons(40);
+        const KMedoidsResult result = cluster::k_medoids(comparison, options);
         EXPECT_FALSE(result.Converged());
         EXPECT_LT(result.NumIterations(), options.max_iterations);
         if (threads == 1) {
@@ -487,37 +473,37 @@ TEST(KMedoidsStreamingTest, AnExhaustedBudgetStopsTheSameWayAtEveryThreadCount) 
 // stopped before the scan and could never converge however good its start.
 TEST(KMedoidsStreamingTest, AnOptimalExplicitStartConvergesAtItsFloor) {
     const std::vector<double> groups = Positions({0, 1, 2, 100, 101, 102});
-    const size_t n = 6;
-    const size_t k = 2;
+    const std::size_t n = 6;
+    const std::size_t k = 2;
     PairCountingComparison comparison(n, groups);
     KMedoidsOptions options;
     options.n_clusters = k;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {1, 4};
     options.max_comparisons =
-        detail::unavoidable_comparisons(n, k, KMedoidsInit::Explicit);
+        cluster::detail::unavoidable_comparisons(n, k, KMedoidsInit::EXPLICIT);
 
-    const KMedoidsResult result = k_medoids_cluster(comparison, options);
+    const KMedoidsResult result = cluster::k_medoids(comparison, options);
     EXPECT_TRUE(result.Converged());
     EXPECT_EQ(result.NumIterations(), 0u);
-    EXPECT_EQ(result.Medoids(), (std::vector<size_t>{1, 4}));
+    EXPECT_EQ(result.Medoids(), (std::vector<std::size_t>{1, 4}));
     // The other direction matters as much: a floor priced below what the run
     // spends would wave through runs it exists to refuse.
     EXPECT_LE(comparison.Total(), options.max_comparisons);
 }
 
 TEST(KMedoidsStreamingTest, OneComparisonBelowTheFloorIsRefused) {
-    const size_t n = 6;
-    const size_t k = 2;
+    const std::size_t n = 6;
+    const std::size_t k = 2;
     PairCountingComparison comparison(n, Positions({0, 1, 2, 100, 101, 102}));
     KMedoidsOptions options;
     options.n_clusters = k;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {1, 4};
     options.max_comparisons =
-        detail::unavoidable_comparisons(n, k, KMedoidsInit::Explicit) - 1;
+        cluster::detail::unavoidable_comparisons(n, k, KMedoidsInit::EXPLICIT) - 1;
 
-    EXPECT_THROW(k_medoids_cluster(comparison, options), std::invalid_argument);
+    EXPECT_THROW(cluster::k_medoids(comparison, options), std::invalid_argument);
     EXPECT_EQ(comparison.Total(), 0u);
 }
 
@@ -534,30 +520,30 @@ TEST(KMedoidsStreamingTest, OneComparisonBelowTheFloorIsRefused) {
 // the run stops between the two rather than starting a pass it cannot finish.
 TEST(KMedoidsStreamingTest, TheVerificationPassOnlyRunsWhenItsKSweepsFit) {
     const std::vector<double> groups = Positions({0, 1, 2, 100, 101, 102});
-    const size_t n = 6;
-    const size_t k = 2;
-    const size_t floor =
-        detail::unavoidable_comparisons(n, k, KMedoidsInit::Explicit);
-    const size_t sweep = detail::sweep_comparisons(n);
+    const std::size_t n = 6;
+    const std::size_t k = 2;
+    const std::size_t floor =
+        cluster::detail::unavoidable_comparisons(n, k, KMedoidsInit::EXPLICIT);
+    const std::size_t sweep = cluster::detail::sweep_comparisons(n);
 
     KMedoidsOptions options;
     options.n_clusters = k;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {0, 1};
 
     PairCountingComparison stopped(n, groups);
     options.max_comparisons = floor;
-    const KMedoidsResult early = k_medoids_cluster(stopped, options);
+    const KMedoidsResult early = cluster::k_medoids(stopped, options);
     EXPECT_FALSE(early.Converged());
     EXPECT_EQ(early.NumIterations(), 1u);
-    EXPECT_EQ(early.Medoids(), (std::vector<size_t>{1, 4}));
+    EXPECT_EQ(early.Medoids(), (std::vector<std::size_t>{1, 4}));
     EXPECT_LE(stopped.Total(), options.max_comparisons);
 
     // One sweep more and the pass runs. Convergence is the witness that it
     // did: only verification_pass can set it.
     PairCountingComparison verified(n, groups);
     options.max_comparisons = floor + sweep;
-    const KMedoidsResult full = k_medoids_cluster(verified, options);
+    const KMedoidsResult full = cluster::k_medoids(verified, options);
     EXPECT_TRUE(full.Converged());
     EXPECT_EQ(full.NumIterations(), 1u);
     EXPECT_LE(verified.Total(), options.max_comparisons);
@@ -575,33 +561,33 @@ TEST(KMedoidsStreamingTest, TheVerificationPassOnlyRunsWhenItsKSweepsFit) {
 // everything else -- the cache fill, the scan, the verification -- so the
 // difference between the two is BUILD's initializer alone.
 TEST(KMedoidsStreamingTest, ABuildFloorCoversItsInitPassesButNotItsRowBookkeeping) {
-    const size_t n = 50;
-    const size_t k = 1;
-    CountingComparison built(n, GateFacts());
+    const std::size_t n = 50;
+    const std::size_t k = 1;
+    CountingComparison built(n, Facts());
     KMedoidsOptions options;
     options.n_clusters = k;
-    options.init = KMedoidsInit::Build;
-    options.max_comparisons =
-        detail::unavoidable_comparisons(n, k, KMedoidsInit::Build);
-    const KMedoidsResult from_build = k_medoids_cluster(built, options);
+    options.init = KMedoidsInit::BUILD;
+    options.max_comparisons = cluster::detail::unavoidable_comparisons(n, k, KMedoidsInit::BUILD);
+    const KMedoidsResult from_build = cluster::k_medoids(built, options);
     EXPECT_TRUE(from_build.Converged());
     // Covered, where an init priced at k - 1 passes left it 48 over.
     EXPECT_LE(built.Count(), options.max_comparisons);
 
-    CountingComparison explicit_start(n, GateFacts());
-    options.init = KMedoidsInit::Explicit;
+    CountingComparison explicit_start(n, Facts());
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = from_build.Medoids();
     options.max_comparisons =
-        detail::unavoidable_comparisons(n, k, KMedoidsInit::Explicit);
-    const KMedoidsResult from_explicit = k_medoids_cluster(explicit_start, options);
+        cluster::detail::unavoidable_comparisons(n, k, KMedoidsInit::EXPLICIT);
+    const KMedoidsResult from_explicit = cluster::k_medoids(explicit_start, options);
     EXPECT_TRUE(from_explicit.Converged());
 
     // The global-medoid pass is the one sweep the formula prices for BUILD;
     // the nearest-table fill, one row with the diagonal answered free, is
     // the unpriced remainder.
-    const size_t init_priced = detail::setup_comparisons(n, k, KMedoidsInit::Build) -
-                               detail::setup_comparisons(n, k, KMedoidsInit::Explicit);
-    EXPECT_EQ(init_priced, detail::sweep_comparisons(n));
+    const std::size_t init_priced =
+        cluster::detail::setup_comparisons(n, k, KMedoidsInit::BUILD) -
+        cluster::detail::setup_comparisons(n, k, KMedoidsInit::EXPLICIT);
+    EXPECT_EQ(init_priced, cluster::detail::sweep_comparisons(n));
     EXPECT_EQ(built.Count() - explicit_start.Count() - init_priced, n - 1);
 }
 
@@ -613,26 +599,26 @@ TEST(KMedoidsStreamingTest, ABuildFloorCoversItsInitPassesButNotItsRowBookkeepin
 // swaps before it verifies, and the spend stays inside the limit at every
 // budget from the floor up.
 TEST(KMedoidsStreamingTest, AnAcceptedSwapRunStaysWithinEveryBudget) {
-    const size_t n = 40;
-    const size_t k = 3;
-    const size_t floor =
-        detail::unavoidable_comparisons(n, k, KMedoidsInit::FarthestFirst);
-    const size_t sweep = detail::sweep_comparisons(n);
+    const std::size_t n = 40;
+    const std::size_t k = 3;
+    const std::size_t floor =
+        cluster::detail::unavoidable_comparisons(n, k, KMedoidsInit::FARTHEST_FIRST);
+    const std::size_t sweep = cluster::detail::sweep_comparisons(n);
 
-    size_t swapping_runs = 0;
-    size_t stopped_after_swapping = 0;
-    size_t converged_runs = 0;
-    for (size_t passes = 0; passes <= 8; ++passes) {
+    std::size_t swapping_runs = 0;
+    std::size_t stopped_after_swapping = 0;
+    std::size_t converged_runs = 0;
+    for (std::size_t passes = 0; passes <= 8; ++passes) {
         SCOPED_TRACE(testing::Message() << "extra passes=" << passes);
         // Throws on any i >= j read, so the whole sweep is also the
         // orientation proof on a multi-iteration run.
         PairCountingComparison comparison(n, Line(n));
         KMedoidsOptions options;
         options.n_clusters = k;
-        options.init = KMedoidsInit::FarthestFirst;
+        options.init = KMedoidsInit::FARTHEST_FIRST;
         options.max_comparisons = floor + passes * sweep;
 
-        const KMedoidsResult result = k_medoids_cluster(comparison, options);
+        const KMedoidsResult result = cluster::k_medoids(comparison, options);
         EXPECT_LE(comparison.Total(), options.max_comparisons);
         if (result.NumIterations() > 0) {
             ++swapping_runs;
@@ -658,7 +644,7 @@ TEST(KMedoidsStreamingTest, RefusesAnUnrepeatableComparison) {
     NamedRocsComparison rocs(6, Line(6));
     KMedoidsOptions options;
     options.n_clusters = 2;
-    EXPECT_THROW(k_medoids_cluster(rocs, options), ComparisonError);
+    EXPECT_THROW(cluster::k_medoids(rocs, options), ComparisonError);
     // Refused on its missing IsRepeatable() declaration, before any pair is
     // scored.
     EXPECT_EQ(rocs.Total(), 0u);
@@ -668,7 +654,7 @@ TEST(KMedoidsStreamingTest, RefusesAnExplicitMedoidOutsideTheItems) {
     PairCountingComparison comparison(6, Line(6));
     KMedoidsOptions options;
     options.n_clusters = 2;
-    options.init = KMedoidsInit::Explicit;
+    options.init = KMedoidsInit::EXPLICIT;
     options.initial_medoids = {0, 99};
-    EXPECT_THROW(k_medoids_cluster(comparison, options), std::out_of_range);
+    EXPECT_THROW(cluster::k_medoids(comparison, options), std::out_of_range);
 }

@@ -1,16 +1,16 @@
 /**
- * @file KMedoidsBudget.h
+ * @file k_medoids_budget.h
  * @brief How much comparison work a streamed k-medoids run costs.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_KMEDOIDSBUDGET_H
-#define OECLUSTER_SRC_CLUSTERING_KMEDOIDSBUDGET_H
+#ifndef VALLIS_CLUSTER_SRC_K_MEDOIDS_BUDGET_H
+#define VALLIS_CLUSTER_SRC_K_MEDOIDS_BUDGET_H
 
 #include <cstddef>
 
-#include "oecluster/clustering/KMedoids.h"
+#include "vallis/chem/cluster/k_medoids.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /// Default ceiling on comparisons for a streamed run: about three hours of
 /// single-threaded comparison *work* at the measured rate of 0.0356
@@ -37,7 +37,7 @@ namespace OECluster::detail {
 /// runs finishing well inside half an hour on the very problems too large to
 /// hold a matrix for. The KMedoidsStreamingTest case named for this constant
 /// pins that repair in behaviour rather than in digits.
-constexpr size_t KMEDOIDS_DEFAULT_MAX_COMPARISONS = 300'000'000'000;
+constexpr std::size_t KMEDOIDS_DEFAULT_MAX_COMPARISONS = 300'000'000'000;
 
 /**
  * @brief Comparisons in one pass over every pair.
@@ -49,14 +49,14 @@ constexpr size_t KMEDOIDS_DEFAULT_MAX_COMPARISONS = 300'000'000'000;
  * :param n: Item count.
  * :returns: n * (n - 1), saturating rather than wrapping.
  */
-inline size_t sweep_comparisons(size_t n) {
+inline std::size_t sweep_comparisons(std::size_t n) {
     if (n < 2) {
         return 0;
     }
     // Saturate for the same reason unavoidable_comparisons() does, and it has
     // to happen here too: the product passes 2^64 just above n = 2^32, and a
     // wrap there would answer 2^32 -- cheap enough for any budget to accept.
-    const size_t limit = static_cast<size_t>(-1);
+    const auto limit = static_cast<std::size_t>(-1);
     return n > limit / (n - 1) ? limit : n * (n - 1);
 }
 
@@ -72,9 +72,9 @@ inline size_t sweep_comparisons(size_t n) {
  * :param k: Medoid count.
  * :returns: k sweeps, saturating rather than wrapping.
  */
-inline size_t verification_comparisons(size_t n, size_t k) {
-    const size_t sweep = sweep_comparisons(n);
-    const size_t limit = static_cast<size_t>(-1);
+inline std::size_t verification_comparisons(std::size_t n, std::size_t k) {
+    const std::size_t sweep = sweep_comparisons(n);
+    const auto limit = static_cast<std::size_t>(-1);
     if (sweep != 0 && k > limit / sweep) {
         return limit;
     }
@@ -88,15 +88,15 @@ inline size_t verification_comparisons(size_t n, size_t k) {
  * :param init: Initialization strategy.
  * :returns: The sweep count.
  */
-inline size_t initializer_sweeps(size_t k, KMedoidsInit init) {
+inline std::size_t initializer_sweeps(std::size_t k, KMedoidsInit init) {
     switch (init) {
-        case KMedoidsInit::Build:
+        case KMedoidsInit::BUILD:
             // k, not k - 1: build_initialize() opens with a global-medoid
             // pass to pick the first seed and only then loops k - 1 times.
             return k;
-        case KMedoidsInit::FarthestFirst:
+        case KMedoidsInit::FARTHEST_FIRST:
             return 1;
-        case KMedoidsInit::Explicit:
+        case KMedoidsInit::EXPLICIT:
             return 0;
     }
     return 0;
@@ -113,15 +113,15 @@ inline size_t initializer_sweeps(size_t k, KMedoidsInit init) {
  * :param sweeps: Sweep count.
  * :returns: ``sweeps * n * (n - 1) + n * k``, saturating rather than wrapping.
  */
-inline size_t sweeps_and_cache_fill(size_t n, size_t k, size_t sweeps) {
+inline std::size_t sweeps_and_cache_fill(std::size_t n, std::size_t k, std::size_t sweeps) {
     // Saturate: these products reach 1e10 at n = 100000 and the caller
     // compares against a budget, so a wrap would read as cheap work.
-    const size_t sweep = sweep_comparisons(n);
-    const size_t limit = static_cast<size_t>(-1);
+    const std::size_t sweep = sweep_comparisons(n);
+    const auto limit = static_cast<std::size_t>(-1);
     if (sweep != 0 && sweeps > limit / sweep) {
         return limit;
     }
-    const size_t sweeps_total = sweeps * sweep;
+    const std::size_t sweeps_total = sweeps * sweep;
     if (n != 0 && k > (limit - sweeps_total) / n) {
         return limit;
     }
@@ -141,7 +141,7 @@ inline size_t sweeps_and_cache_fill(size_t n, size_t k, size_t sweeps) {
  * :param init: Initialization strategy.
  * :returns: The comparison count, saturating rather than wrapping.
  */
-inline size_t setup_comparisons(size_t n, size_t k, KMedoidsInit init) {
+inline std::size_t setup_comparisons(std::size_t n, std::size_t k, KMedoidsInit init) {
     return sweeps_and_cache_fill(n, k, initializer_sweeps(k, init));
 }
 
@@ -162,18 +162,18 @@ inline size_t setup_comparisons(size_t n, size_t k, KMedoidsInit init) {
  * :param init: Initialization strategy.
  * :returns: The comparison count, saturating rather than wrapping.
  */
-inline size_t unavoidable_comparisons(size_t n, size_t k, KMedoidsInit init) {
+inline std::size_t unavoidable_comparisons(std::size_t n, std::size_t k, KMedoidsInit init) {
     // The sweep count is summed before it is multiplied, so it is guarded too
     // -- Build's total is 2k + 1, which wraps from k = 2^63 up, and this
     // fires at exactly that boundary.
-    const size_t limit = static_cast<size_t>(-1);
-    const size_t init_sweeps = initializer_sweeps(k, init);
+    const auto limit = static_cast<std::size_t>(-1);
+    const std::size_t init_sweeps = initializer_sweeps(k, init);
     if (k == limit || init_sweeps > limit - (k + 1)) {
         return limit;
     }
     return sweeps_and_cache_fill(n, k, init_sweeps + 1 + k);
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_KMEDOIDSBUDGET_H
+#endif // VALLIS_CLUSTER_SRC_K_MEDOIDS_BUDGET_H

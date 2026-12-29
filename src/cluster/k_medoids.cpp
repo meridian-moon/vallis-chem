@@ -1,9 +1,9 @@
 /**
- * @file KMedoids.cpp
+ * @file k_medoids.cpp
  * @brief k-medoids (PAM) clustering implementation.
  */
 
-#include "oecluster/clustering/KMedoids.h"
+#include "vallis/chem/cluster/k_medoids.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -11,14 +11,14 @@
 #include <utility>
 #include <vector>
 
-#include "DistanceAccess.h"
-#include "DiversityValidation.h"
-#include "KMedoidsBudget.h"
-#include "KMedoidsDistanceSource.h"
-#include "KMedoidsSwapKernel.h"
-#include "MaxMinKernel.h"
+#include "distance_access.h"
+#include "diversity_validation.h"
+#include "k_medoids_budget.h"
+#include "k_medoids_distance_source.h"
+#include "k_medoids_swap_kernel.h"
+#include "maxmin_kernel.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 namespace {
 
@@ -28,13 +28,13 @@ constexpr const char* KMEDOIDS_NAME = "k_medoids";
 // so it runs with no swap budget at all. A sentinel rather than a merely huge
 // allowance: sweep_comparisons() saturates at SIZE_MAX for a vast item count,
 // and a plain SIZE_MAX allowance would then be spent by its first subtraction.
-constexpr size_t UNBOUNDED_SWAP_COMPARISONS = static_cast<size_t>(-1);
+constexpr std::size_t UNBOUNDED_SWAP_COMPARISONS = static_cast<std::size_t>(-1);
 
 // Everything validate_options() checks that does not need the storage itself,
 // so both entry points refuse the same options the same way. The out-of-range
 // message still names the storage: it is the one wording callers already match
 // on, and k-medoids has only ever had one meaning for it.
-void validate_options_for_count(size_t n, const KMedoidsOptions& options) {
+void validate_options_for_count(std::size_t n, const KMedoidsOptions& options) {
     if (options.chunk_size == 0) {
         throw std::invalid_argument("K-medoids chunk_size must be at least one");
     }
@@ -45,11 +45,10 @@ void validate_options_for_count(size_t n, const KMedoidsOptions& options) {
         throw std::invalid_argument("K-medoids n_clusters must be at least one");
     }
     if (options.n_clusters > n) {
-        throw std::invalid_argument(
-            "K-medoids n_clusters must be at most the item count");
+        throw std::invalid_argument("K-medoids n_clusters must be at most the item count");
     }
 
-    if (options.init != KMedoidsInit::Explicit) {
+    if (options.init != KMedoidsInit::EXPLICIT) {
         if (!options.initial_medoids.empty()) {
             throw std::invalid_argument(
                 "K-medoids initial_medoids requires an explicit initialization");
@@ -62,46 +61,44 @@ void validate_options_for_count(size_t n, const KMedoidsOptions& options) {
         // Range before uniqueness, in two passes rather than one: a list that
         // is both out of range and duplicated must report the range first,
         // whichever position each problem occupies.
-        for (const size_t index : options.initial_medoids) {
+        for (const std::size_t index : options.initial_medoids) {
             if (index >= n) {
                 throw std::out_of_range(
                     "K-medoids initial_medoids index is outside the storage range");
             }
         }
         std::vector<bool> seen(n, false);
-        for (const size_t index : options.initial_medoids) {
+        for (const std::size_t index : options.initial_medoids) {
             if (seen[index]) {
-                throw std::invalid_argument(
-                    "K-medoids initial_medoids must be unique");
+                throw std::invalid_argument("K-medoids initial_medoids must be unique");
             }
             seen[index] = true;
         }
     }
 
     switch (options.init) {
-        case KMedoidsInit::Build:
-        case KMedoidsInit::FarthestFirst:
-        case KMedoidsInit::Explicit:
+        case KMedoidsInit::BUILD:
+        case KMedoidsInit::FARTHEST_FIRST:
+        case KMedoidsInit::EXPLICIT:
             return;
     }
 
     throw std::invalid_argument("Unknown k-medoids initialization method");
 }
 
-void validate_options(const StorageBackend& storage,
-                      const KMedoidsOptions& options) {
+void validate_options(const distance::StorageBackend& storage, const KMedoidsOptions& options) {
     detail::validate_complete_distance_storage(storage, "K-medoids clustering");
     validate_options_for_count(storage.NumSamples(), options);
 }
 
 template <typename Runner>
-std::vector<size_t> build_initialize(Runner& distances, size_t k) {
-    const size_t n = distances.Size();
+std::vector<std::size_t> build_initialize(Runner& distances, std::size_t k) {
+    const std::size_t n = distances.Size();
 
-    std::vector<size_t> medoids;
+    std::vector<std::size_t> medoids;
     medoids.reserve(k);
 
-    const size_t first = detail::global_medoid(distances);
+    const std::size_t first = detail::global_medoid(distances);
     medoids.push_back(first);
 
     std::vector<bool> selected(n, false);
@@ -109,17 +106,17 @@ std::vector<size_t> build_initialize(Runner& distances, size_t k) {
 
     std::vector<double> nearest(n);
     distances.WithAccessor([&](const auto& distance) {
-        for (size_t j = 0; j < n; ++j) {
+        for (std::size_t j = 0; j < n; ++j) {
             nearest[j] = distance(j, first);
         }
     });
 
     std::vector<double> gains(n, 0.0);
     while (medoids.size() < k) {
-        distances.Run(n, [&](const auto& local, size_t begin, size_t end) {
-            for (size_t candidate = begin; candidate < end; ++candidate) {
+        distances.Run(n, [&](const auto& local, std::size_t begin, std::size_t end) {
+            for (std::size_t candidate = begin; candidate < end; ++candidate) {
                 double gain = 0.0;
-                for (size_t j = 0; j < n; ++j) {
+                for (std::size_t j = 0; j < n; ++j) {
                     const double distance = local(j, candidate);
                     if (distance < nearest[j]) {
                         gain += nearest[j] - distance;
@@ -133,8 +130,8 @@ std::vector<size_t> build_initialize(Runner& distances, size_t k) {
         // an already-selected item gains nothing, and so does every item on an
         // all-zero matrix, so an unmasked scan would re-pick medoid one for
         // every remaining slot.
-        size_t best = n;
-        for (size_t candidate = 0; candidate < n; ++candidate) {
+        std::size_t best = n;
+        for (std::size_t candidate = 0; candidate < n; ++candidate) {
             if (selected[candidate]) {
                 continue;
             }
@@ -146,7 +143,7 @@ std::vector<size_t> build_initialize(Runner& distances, size_t k) {
         selected[best] = true;
         medoids.push_back(best);
         distances.WithAccessor([&](const auto& distance) {
-            for (size_t j = 0; j < n; ++j) {
+            for (std::size_t j = 0; j < n; ++j) {
                 const double to_best = distance(j, best);
                 if (to_best < nearest[j]) {
                     nearest[j] = to_best;
@@ -159,19 +156,18 @@ std::vector<size_t> build_initialize(Runner& distances, size_t k) {
 }
 
 template <typename Runner>
-std::vector<size_t> farthest_first_initialize(Runner& distances, size_t k) {
+std::vector<std::size_t> farthest_first_initialize(Runner& distances, std::size_t k) {
     // Seeding at the global medoid rather than item 0 costs one O(n^2) pass and
     // buys permutation invariance: an item-0 seed makes the whole clustering
     // depend on input row order.
-    const size_t seed = detail::global_medoid(distances);
+    const std::size_t seed = detail::global_medoid(distances);
     return detail::maxmin_select_from(distances, k, seed);
 }
 
 template <typename Runner>
-KMedoidsResult assemble(Runner& distances, std::vector<size_t> medoids,
-                        std::vector<double> columns, size_t iterations,
-                        bool converged) {
-    const size_t n = distances.Size();
+KMedoidsResult assemble(Runner& distances, std::vector<std::size_t> medoids,
+                        std::vector<double> columns, std::size_t iterations, bool converged) {
+    const std::size_t n = distances.Size();
 
     // Sorting makes the labeling canonical: label i always belongs to the i-th
     // smallest medoid index, so two results compare without a permutation in
@@ -181,9 +177,9 @@ KMedoidsResult assemble(Runner& distances, std::vector<size_t> medoids,
     const std::vector<detail::Assignment> assignments =
         detail::build_assignments(distances, medoids, columns);
 
-    std::vector<ClusterLabel> labels(n);
-    for (size_t j = 0; j < n; ++j) {
-        labels[j] = static_cast<ClusterLabel>(assignments[j].nearest_slot);
+    std::vector<Label> labels(n);
+    for (std::size_t j = 0; j < n; ++j) {
+        labels[j] = static_cast<Label>(assignments[j].nearest_slot);
     }
     Clusters members = labels_to_clusters(labels);
 
@@ -193,20 +189,18 @@ KMedoidsResult assemble(Runner& distances, std::vector<size_t> medoids,
     // API could have.
     const double cost = detail::total_cost(assignments);
 
-    return KMedoidsResult(std::move(labels), std::move(members),
-                          std::move(medoids), cost, iterations, converged);
+    return {std::move(labels), std::move(members), std::move(medoids), cost, iterations, converged};
 }
 
-KMedoidsResult identity_partition(size_t n) {
-    std::vector<size_t> medoids(n);
-    std::vector<ClusterLabel> labels(n);
-    for (size_t j = 0; j < n; ++j) {
+KMedoidsResult identity_partition(std::size_t n) {
+    std::vector<std::size_t> medoids(n);
+    std::vector<Label> labels(n);
+    for (std::size_t j = 0; j < n; ++j) {
         medoids[j] = j;
-        labels[j] = static_cast<ClusterLabel>(j);
+        labels[j] = static_cast<Label>(j);
     }
     Clusters members = labels_to_clusters(labels);
-    return KMedoidsResult(std::move(labels), std::move(members),
-                          std::move(medoids), 0.0, 0, true);
+    return {std::move(labels), std::move(members), std::move(medoids), 0.0, 0, true};
 }
 
 // Reads the worker count from the runner rather than from options.num_threads,
@@ -214,14 +208,13 @@ KMedoidsResult identity_partition(size_t n) {
 // initializers underneath: the runner is the only thing here that starts a
 // thread.
 template <typename Runner>
-std::vector<size_t> initialize_medoids(Runner& distances,
-                                       const KMedoidsOptions& options) {
+std::vector<std::size_t> initialize_medoids(Runner& distances, const KMedoidsOptions& options) {
     switch (options.init) {
-        case KMedoidsInit::Build:
+        case KMedoidsInit::BUILD:
             return build_initialize(distances, options.n_clusters);
-        case KMedoidsInit::FarthestFirst:
+        case KMedoidsInit::FARTHEST_FIRST:
             return farthest_first_initialize(distances, options.n_clusters);
-        case KMedoidsInit::Explicit:
+        case KMedoidsInit::EXPLICIT:
             return options.initial_medoids;
     }
 
@@ -232,9 +225,9 @@ std::vector<size_t> initialize_medoids(Runner& distances,
 // Changing any of them alone silently mis-assigns every item, so they move
 // together and no call site is left to remember the other two.
 template <typename Runner>
-void place_medoid(Runner& distances, std::vector<size_t>& medoids,
-                  std::vector<size_t>& slot_of, std::vector<double>& columns,
-                  size_t slot, size_t item) {
+void place_medoid(Runner& distances, std::vector<std::size_t>& medoids,
+                  std::vector<std::size_t>& slot_of, std::vector<double>& columns, std::size_t slot,
+                  std::size_t item) {
     medoids[slot] = item;
     detail::refresh_slot_map(slot_of, medoids);
     detail::refresh_medoid_column(distances, columns, slot, item);
@@ -251,7 +244,7 @@ void place_medoid(Runner& distances, std::vector<size_t>& medoids,
  * :param cost: Comparisons the pass about to run will make.
  * :returns: True when the pass may run.
  */
-bool afford_pass(size_t& swap_allowance, size_t cost) {
+bool afford_pass(std::size_t& swap_allowance, std::size_t cost) {
     if (swap_allowance == UNBOUNDED_SWAP_COMPARISONS) {
         return true;
     }
@@ -273,15 +266,14 @@ bool afford_pass(size_t& swap_allowance, size_t cost) {
  */
 template <typename Runner>
 KMedoidsResult cluster_with(Runner& distances, const KMedoidsOptions& options,
-                            size_t swap_allowance) {
-    const size_t n = distances.Size();
+                            std::size_t swap_allowance) {
+    const std::size_t n = distances.Size();
 
-    std::vector<size_t> medoids = initialize_medoids(distances, options);
+    std::vector<std::size_t> medoids = initialize_medoids(distances, options);
 
-    std::vector<size_t> slot_of(n, n);
+    std::vector<std::size_t> slot_of(n, n);
     detail::refresh_slot_map(slot_of, medoids);
-    std::vector<double> columns =
-        detail::build_medoid_columns(distances, medoids);
+    std::vector<double> columns = detail::build_medoid_columns(distances, medoids);
     std::vector<detail::Assignment> assignments =
         detail::build_assignments(distances, medoids, columns);
     double cost = detail::total_cost(assignments);
@@ -289,10 +281,9 @@ KMedoidsResult cluster_with(Runner& distances, const KMedoidsOptions& options,
     // The two passes the loop can run are priced apart because they cost
     // differently: the predicted-delta scan reads each pair once, while the
     // verification pass rescans every item for each of the k slots.
-    const size_t sweep = detail::sweep_comparisons(n);
-    const size_t verification =
-        detail::verification_comparisons(n, medoids.size());
-    size_t iterations = 0;
+    const std::size_t sweep = detail::sweep_comparisons(n);
+    const std::size_t verification = detail::verification_comparisons(n, medoids.size());
+    std::size_t iterations = 0;
     bool converged = false;
 
     while (iterations < options.max_iterations) {
@@ -302,15 +293,15 @@ KMedoidsResult cluster_with(Runner& distances, const KMedoidsOptions& options,
             break;
         }
 
-        const detail::SwapCandidate predicted = detail::best_predicted_swap(
-            distances, medoids, assignments, slot_of);
+        const detail::SwapCandidate predicted =
+            detail::best_predicted_swap(distances, medoids, assignments, slot_of);
 
         bool advanced = false;
         if (predicted.valid && predicted.score < 0.0) {
             // One slot changes, so one value is the whole undo state.
-            const size_t displaced = medoids[predicted.leaving_slot];
-            place_medoid(distances, medoids, slot_of, columns,
-                         predicted.leaving_slot, predicted.entering_item);
+            const std::size_t displaced = medoids[predicted.leaving_slot];
+            place_medoid(distances, medoids, slot_of, columns, predicted.leaving_slot,
+                         predicted.entering_item);
             std::vector<detail::Assignment> trial =
                 detail::build_assignments(distances, medoids, columns);
             const double trial_cost = detail::total_cost(trial);
@@ -328,8 +319,8 @@ KMedoidsResult cluster_with(Runner& distances, const KMedoidsOptions& options,
                 // Prediction and recomputation disagree at rounding scale, so
                 // neither alone can say whether the loop is finished. Undo and
                 // let the verification pass decide.
-                place_medoid(distances, medoids, slot_of, columns,
-                             predicted.leaving_slot, displaced);
+                place_medoid(distances, medoids, slot_of, columns, predicted.leaving_slot,
+                             displaced);
             }
         }
 
@@ -344,15 +335,15 @@ KMedoidsResult cluster_with(Runner& distances, const KMedoidsOptions& options,
             break;
         }
 
-        const detail::SwapCandidate verified = detail::verification_pass(
-            distances, medoids, assignments, slot_of, cost);
+        const detail::SwapCandidate verified =
+            detail::verification_pass(distances, medoids, assignments, slot_of, cost);
         if (!verified.valid) {
             converged = true;
             break;
         }
 
-        place_medoid(distances, medoids, slot_of, columns,
-                     verified.leaving_slot, verified.entering_item);
+        place_medoid(distances, medoids, slot_of, columns, verified.leaving_slot,
+                     verified.entering_item);
         assignments = detail::build_assignments(distances, medoids, columns);
         cost = detail::total_cost(assignments);
         ++iterations;
@@ -361,22 +352,20 @@ KMedoidsResult cluster_with(Runner& distances, const KMedoidsOptions& options,
     // Reaching the cap skips the verification pass deliberately: the pass
     // exists to substantiate a local-optimality claim, and a capped run makes
     // no such claim.
-    return assemble(distances, std::move(medoids), std::move(columns),
-                    iterations, converged);
+    return assemble(distances, std::move(medoids), std::move(columns), iterations, converged);
 }
 
-}  // namespace
+} // namespace
 
-KMedoidsResult k_medoids_cluster(const StorageBackend& storage,
-                                 const KMedoidsOptions& options) {
+KMedoidsResult k_medoids(const distance::StorageBackend& storage, const KMedoidsOptions& options) {
     validate_options(storage, options);
 
-    const size_t n = storage.NumSamples();
+    const std::size_t n = storage.NumSamples();
 
-    // Passed through uncapped: detail::launch_workers starts at most one
-    // worker per chunk, and no pass here sizes state from NumThreads(). A
+    // Passed through uncapped: ParallelFor starts at most one worker per
+    // chunk, and no pass here sizes state from the worker count. A
     // num_threads of 0 keeps meaning "use the hardware concurrency".
-    const size_t num_threads = options.num_threads;
+    const std::size_t num_threads = options.num_threads;
 
     if (options.n_clusters == n) {
         // Every item is already a medoid, so the candidate set is empty and
@@ -387,14 +376,12 @@ KMedoidsResult k_medoids_cluster(const StorageBackend& storage,
 
     // Built once with the requested worker count, so every pass below is
     // partitioned and scheduled the same way whichever kernel asks for it.
-    detail::MatrixDistanceRunner distances(storage.Data(), n, num_threads,
-                                           options.chunk_size);
+    detail::MatrixDistanceRunner distances(storage.Data(), n, num_threads, options.chunk_size);
     return cluster_with(distances, options, UNBOUNDED_SWAP_COMPARISONS);
 }
 
-KMedoidsResult k_medoids_cluster(PairwiseComparison& comparison,
-                                 const KMedoidsOptions& options) {
-    const size_t n = comparison.Size();
+KMedoidsResult k_medoids(distance::Comparison& comparison, const KMedoidsOptions& options) {
+    const std::size_t n = comparison.Size();
     // k-medoids sums distances across pairs to form its objective, so a
     // subset-scored comparison is refused here where cluster_report accepts
     // one: its per-pair scores are not mutually comparable, let alone
@@ -414,10 +401,10 @@ KMedoidsResult k_medoids_cluster(PairwiseComparison& comparison,
         return identity_partition(n);
     }
 
-    const size_t budget = options.max_comparisons == 0
-                              ? detail::KMEDOIDS_DEFAULT_MAX_COMPARISONS
-                              : options.max_comparisons;
-    const size_t unavoidable =
+    const std::size_t budget = options.max_comparisons == 0
+                                   ? detail::KMEDOIDS_DEFAULT_MAX_COMPARISONS
+                                   : options.max_comparisons;
+    const std::size_t unavoidable =
         detail::unavoidable_comparisons(n, options.n_clusters, options.init);
     if (unavoidable > budget) {
         // The lever is priced for the n_clusters actually asked for rather
@@ -432,37 +419,35 @@ KMedoidsResult k_medoids_cluster(PairwiseComparison& comparison,
         // n_clusters == 1 the two floors are equal, and the advised switch
         // would return this very message unchanged.
         std::string lever;
-        if (options.init == KMedoidsInit::Build) {
-            const size_t farthest_first = detail::unavoidable_comparisons(
-                n, options.n_clusters, KMedoidsInit::FarthestFirst);
+        if (options.init == KMedoidsInit::BUILD) {
+            const std::size_t farthest_first = detail::unavoidable_comparisons(
+                n, options.n_clusters, KMedoidsInit::FARTHEST_FIRST);
             if (farthest_first < unavoidable) {
-                lever = " init=farthest_first would need " +
-                        std::to_string(farthest_first) + " instead, " +
-                        (farthest_first <= budget ? "which fits within this limit."
-                                                  : "still over it.");
+                lever =
+                    " init=farthest_first would need " + std::to_string(farthest_first) +
+                    " instead, " +
+                    (farthest_first <= budget ? "which fits within this limit." : "still over it.");
             }
         }
-        throw std::invalid_argument(
-            std::string(KMEDOIDS_NAME) + " needs at least " +
-            std::to_string(unavoidable) +
-            " pair comparisons before any swap, over the max_comparisons "
-            "limit of " + std::to_string(budget) + "." + lever +
-            " Raise max_comparisons, or cluster a matrix from pdist() "
-            "instead");
+        throw std::invalid_argument(std::string(KMEDOIDS_NAME) + " needs at least " +
+                                    std::to_string(unavoidable) +
+                                    " pair comparisons before any swap, over the max_comparisons "
+                                    "limit of " +
+                                    std::to_string(budget) + "." + lever +
+                                    " Raise max_comparisons, or cluster a matrix from pdist() "
+                                    "instead");
     }
 
-    // The runner's ChunkedComparisons caps its own pool at the item count.
-    detail::StreamingDistanceRunner distances(comparison, KMEDOIDS_NAME,
-                                              options.num_threads,
+    // The runner's ChunkedComparisons caps its worker count at the item count.
+    detail::StreamingDistanceRunner distances(comparison, KMEDOIDS_NAME, options.num_threads,
                                               options.chunk_size);
     // Only the setup is kept back. The floor's predicted sweep and
     // verification pass stay in the allowance because the loop charges each
     // pass as it starts it; keeping them back as well would charge them twice
     // and leave a run at the floor unable to converge. budget >= unavoidable
     // >= setup, so this cannot wrap.
-    const size_t setup =
-        detail::setup_comparisons(n, options.n_clusters, options.init);
+    const std::size_t setup = detail::setup_comparisons(n, options.n_clusters, options.init);
     return cluster_with(distances, options, budget - setup);
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster

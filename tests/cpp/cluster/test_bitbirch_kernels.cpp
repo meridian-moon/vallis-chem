@@ -5,26 +5,26 @@
 
 #include <gtest/gtest.h>
 
-#include "../../src/clustering/BitBirchKernels.h"
+#include "cluster/bitbirch_kernels.h"
 
 namespace {
 
-using OECluster::detail::BinaryCentroid;
-using OECluster::detail::BitBirchLinearSum;
-using OECluster::detail::AcceptBitBirchMerge;
-using OECluster::detail::JaccardTanimotoISim;
-using OECluster::detail::TanimotoWords;
-using OECluster::detail::UpdateLinearSumFromWords;
+using vallis::chem::cluster::detail::AcceptBitBirchMerge;
+using vallis::chem::cluster::detail::BinaryCentroid;
+using vallis::chem::cluster::detail::BitBirchLinearSum;
+using vallis::chem::cluster::detail::JaccardTanimotoISim;
+using vallis::chem::cluster::detail::TanimotoWords;
+using vallis::chem::cluster::detail::UpdateLinearSumFromWords;
 
-std::vector<uint64_t> words(std::initializer_list<size_t> bits) {
+std::vector<uint64_t> words(std::initializer_list<std::size_t> bits) {
     std::vector<uint64_t> out(1, 0);
-    for (const size_t bit : bits) {
+    for (const std::size_t bit : bits) {
         out[0] |= (uint64_t{1} << bit);
     }
     return out;
 }
 
-}  // namespace
+} // namespace
 
 TEST(BitBirchKernelsTest, UpdatesDenseLinearSumFromWords) {
     BitBirchLinearSum sum(4, 0);
@@ -74,12 +74,7 @@ TEST(BitBirchKernelsTest, ComputesTanimotoFromPackedWords) {
     const auto first = words({0, 1});
     const auto second = words({1, 2});
 
-    const double similarity = TanimotoWords(
-        first.data(),
-        2,
-        second.data(),
-        2,
-        1);
+    const double similarity = TanimotoWords(first.data(), 2, second.data(), 2, 1);
 
     EXPECT_DOUBLE_EQ(similarity, 1.0 / 3.0);
 }
@@ -96,15 +91,7 @@ TEST(BitBirchKernelsTest, RadiusCriterionAcceptsIdenticalSingletons) {
     const BitBirchLinearSum merged_sum{2, 2, 0, 0};
     const std::vector<uint64_t> merged_centroid = BinaryCentroid(merged_sum, 2);
 
-    EXPECT_TRUE(AcceptBitBirchMerge(
-        OECluster::BitBirchMergeCriterion::Radius,
-        0.75,
-        0.05,
-        merged_sum,
-        merged_centroid,
-        2,
-        old_sum,
-        nominee_sum,
-        1,
-        1));
+    EXPECT_TRUE(AcceptBitBirchMerge(vallis::chem::cluster::BitBirchMergeCriterion::RADIUS, 0.75,
+                                    0.05, merged_sum, merged_centroid, 2, old_sum, nominee_sum, 1,
+                                    1));
 }

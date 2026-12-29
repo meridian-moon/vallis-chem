@@ -1,9 +1,9 @@
 /**
- * @file MurckoScaffold.cpp
+ * @file murcko_scaffold.cpp
  * @brief Bemis-Murcko scaffold extraction and scaffold-keyed clustering.
  */
 
-#include "oecluster/clustering/MurckoScaffold.h"
+#include "vallis/chem/cluster/murcko_scaffold.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -18,11 +18,11 @@
 #include <oemedchem.h>
 #include <oesystem.h>
 
-#include "../DescriptorBuild.h"
-#include "MurckoKernels.h"
-#include "oecluster/Error.h"
+#include "../distance/descriptor_build.h"
+#include "murcko_kernels.h"
+#include "vallis/chem/distance/error.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 namespace {
 
@@ -32,10 +32,9 @@ namespace {
 // every one of them before canonicalizing.
 constexpr unsigned int CUT_ATOM_MARK = 1u;
 
-}  // namespace
+} // namespace
 
-std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
-                                       ScaffoldType type) noexcept {
+std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol, ScaffoldType type) noexcept {
     try {
         // OEGetBemisMurcko takes a non-const molecule because it perceives ring
         // membership and writes flags. Every step below therefore runs on a
@@ -45,8 +44,7 @@ std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
         OEChem::OEFindRingAtomsAndBonds(work);
 
         bool has_ring_bond = false;
-        for (OESystem::OEIter<OEChem::OEBondBase> bond = work.GetBonds(); bond;
-             ++bond) {
+        for (OESystem::OEIter<OEChem::OEBondBase> bond = work.GetBonds(); bond; ++bond) {
             if (bond->IsInRing()) {
                 has_ring_bond = true;
                 break;
@@ -63,7 +61,7 @@ std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
         // region. Union them and subset once, so the component order comes from
         // canonicalization rather than from OEMedChem's iteration order.
         OEChem::OEAtomBondSet region_union;
-        size_t region_count = 0;
+        std::size_t region_count = 0;
         for (OESystem::OEIter<OEChem::OEAtomBondSet> region =
                  OEMedChem::OEGetBemisMurcko(work, OEMedChem::OERegionType::Framework);
              region; ++region) {
@@ -84,17 +82,14 @@ std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
         // the marks: its reduction recomputes charge and hydrogen count over
         // every atom. The clearing pass is not redundant: an input read from
         // mapped SMILES arrives with map indices already set.
-        for (OESystem::OEIter<OEChem::OEAtomBase> atom = work.GetAtoms(); atom;
-             ++atom) {
+        for (OESystem::OEIter<OEChem::OEAtomBase> atom = work.GetAtoms(); atom; ++atom) {
             atom->SetMapIdx(0u);
         }
-        for (OESystem::OEIter<OEChem::OEAtomBase> atom = work.GetAtoms(); atom;
-             ++atom) {
+        for (OESystem::OEIter<OEChem::OEAtomBase> atom = work.GetAtoms(); atom; ++atom) {
             if (!region_union.HasAtom(&*atom)) {
                 continue;
             }
-            for (OESystem::OEIter<OEChem::OEBondBase> bond = atom->GetBonds();
-                 bond; ++bond) {
+            for (OESystem::OEIter<OEChem::OEBondBase> bond = atom->GetBonds(); bond; ++bond) {
                 if (region_union.HasBond(&*bond)) {
                     continue;
                 }
@@ -107,8 +102,7 @@ std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
                 // further down exists to guarantee. Losing an explicit
                 // hydrogen costs exactly one bond order, which OESubsetMol
                 // banks back as one implicit hydrogen: correct without help.
-                if (bond->GetNbr(&*atom)->GetAtomicNum() ==
-                    OEChem::OEElemNo::H) {
+                if (bond->GetNbr(&*atom)->GetAtomicNum() == OEChem::OEElemNo::H) {
                     continue;
                 }
                 atom->SetMapIdx(CUT_ATOM_MARK);
@@ -121,7 +115,7 @@ std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
         OEChem::OEIsMemberPtr<OEChem::OEAtomBase> atom_pred(region_union.GetAtoms());
         OEChem::OEIsMemberPtr<OEChem::OEBondBase> bond_pred(region_union.GetBonds());
         OEChem::OEGraphMol framework;
-        const bool adjust_h_count = true;  // Close the valences cutting sidechains opened.
+        const bool adjust_h_count = true; // Close the valences cutting sidechains opened.
         if (!OEChem::OESubsetMol(framework, work, atom_pred, bond_pred, adjust_h_count)) {
             return std::nullopt;
         }
@@ -158,10 +152,10 @@ std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
         // four further bits (oechem/uncolor.h), so the reduction below applies
         // the same recomputation to every atom and overwrites whatever the
         // transfer wrote; at Generic this is work whose result is discarded.
-        if (type == ScaffoldType::Framework) {
+        if (type == ScaffoldType::FRAMEWORK) {
             OEChem::OEGraphMol normalized(framework);
-            if (!OEChem::OEUncolorMol(
-                    normalized, OEChem::OEUncolorStrategy::RemoveAtomProperties)) {
+            if (!OEChem::OEUncolorMol(normalized,
+                                      OEChem::OEUncolorStrategy::RemoveAtomProperties)) {
                 return std::nullopt;
             }
             // The transfer below matches atoms by index, which holds only
@@ -173,8 +167,7 @@ std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
             if (normalized.NumAtoms() != framework.NumAtoms()) {
                 return std::nullopt;
             }
-            for (OESystem::OEIter<OEChem::OEAtomBase> atom = framework.GetAtoms();
-                 atom; ++atom) {
+            for (OESystem::OEIter<OEChem::OEAtomBase> atom = framework.GetAtoms(); atom; ++atom) {
                 if (atom->GetMapIdx() != CUT_ATOM_MARK) {
                     continue;
                 }
@@ -198,11 +191,10 @@ std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
         // reduction below emits no map index either way. The placement is
         // harmless rather than load-bearing, so a reader who folds it in
         // breaks nothing measured here.
-        for (OESystem::OEIter<OEChem::OEAtomBase> atom = framework.GetAtoms();
-             atom; ++atom) {
+        for (OESystem::OEIter<OEChem::OEAtomBase> atom = framework.GetAtoms(); atom; ++atom) {
             atom->SetMapIdx(0u);
         }
-        if (type == ScaffoldType::Framework) {
+        if (type == ScaffoldType::FRAMEWORK) {
             // Charge and hydrogen counts changed, so the flags assigned
             // further up are re-derived before the string is built. Guarded
             // with the transfer that invalidates them: at Generic nothing has
@@ -212,7 +204,7 @@ std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
             OEChem::OEAssignAromaticFlags(framework);
         }
 
-        if (type == ScaffoldType::Generic) {
+        if (type == ScaffoldType::GENERIC) {
             // The library strategy rather than a hand-rolled rewrite: its
             // RemoveAtomProperties bit is what recomputes implicit hydrogen
             // counts, without which benzene and pyridine reduce to two
@@ -244,39 +236,36 @@ std::optional<std::string> scaffold_of(const OEChem::OEMolBase& mol,
         OEChem::OECreateCanSmiString(smiles, framework);
         return smiles;
     } catch (...) {
-        // Task 4 calls this from a thread pool and reports the *first* failing
-        // index in input order. An exception escaping a worker would replace
-        // that deterministic report with whichever worker happened to unwind
-        // first, so every failure leaves by the return value.
+        // extract_all calls this from ParallelFor's workers, and the caller reports the *first*
+        // failing index in input order. An exception escaping a worker would replace that
+        // deterministic report with whichever worker happened to unwind first, so every failure
+        // leaves by the return value.
         return std::nullopt;
     }
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 namespace {
 
 // Per-molecule extraction cost varies little, so there is nothing for a caller
 // to tune; the constant is internal and capped at the item count at the use
 // site.
-constexpr size_t MURCKO_CHUNK = 64;
+constexpr std::size_t MURCKO_CHUNK = 64;
 
 std::vector<std::string> scaffolds_for(const std::vector<OEChem::OEMolBase*>& mols,
-                                       const MurckoOptions& options,
-                                       const char* caller) {
+                                       const MurckoOptions& options, const char* caller) {
     // Options before inputs, so a caller wrong in two ways learns about the
     // enumerator rather than about their data.
-    if (options.scaffold != ScaffoldType::Framework &&
-        options.scaffold != ScaffoldType::Generic) {
+    if (options.scaffold != ScaffoldType::FRAMEWORK && options.scaffold != ScaffoldType::GENERIC) {
         throw std::invalid_argument("Unknown Murcko scaffold type");
     }
     if (mols.empty()) {
-        throw ComparisonError(std::string(caller) +
-                              " requires at least one molecule");
+        throw distance::ComparisonError(std::string(caller) + " requires at least one molecule");
     }
-    const std::vector<const OEChem::OEMolBase*> inputs = checked_inputs(mols, caller);
+    const std::vector<const OEChem::OEMolBase*> inputs = distance::checked_inputs(mols, caller);
 
     // The hazard in calling the toolkit concurrently is not this function's
     // data -- each worker builds its own molecule copies -- but the toolkit's
@@ -284,36 +273,35 @@ std::vector<std::string> scaffolds_for(const std::vector<OEChem::OEMolBase*>& mo
     // serial extraction. effective_pool_mode() is the caller's mode even when
     // this library carries its own OpenEye copy, as the statically linked
     // Python extension does, because the bindings record it for the call.
-    const size_t num_threads = detail::dispatch_thread_count(
-        effective_pool_mode(), options.num_threads, inputs.size());
-    const size_t chunk = std::min(MURCKO_CHUNK, inputs.size());
+    const std::size_t num_threads = detail::dispatch_thread_count(
+        distance::detail::effective_pool_mode(), options.num_threads, inputs.size());
+    const std::size_t chunk = std::min(MURCKO_CHUNK, inputs.size());
     const ScaffoldType type = options.scaffold;
 
-    std::vector<std::optional<std::string>> raw = detail::extract_all(
-        inputs.size(), num_threads, chunk,
-        [&](size_t i) { return detail::scaffold_of(*inputs[i], type); });
+    std::vector<std::optional<std::string>> raw =
+        detail::extract_all(inputs.size(), num_threads, chunk,
+                            [&](std::size_t i) { return detail::scaffold_of(*inputs[i], type); });
 
     // The verdict is a post-join scan in input order, not an exception thrown
-    // through ParallelFor: that one is captured under call_once, so the
-    // survivor is a race winner and cancellation may leave later molecules
+    // through ParallelFor: it keeps the first exception a worker throws, so
+    // the survivor is a race winner and cancellation may leave later molecules
     // unexamined.
     return detail::finish_extraction(std::move(raw), caller);
 }
 
-}  // namespace
+} // namespace
 
 std::vector<std::string> murcko_scaffolds(const std::vector<OEChem::OEMolBase*>& mols,
                                           const MurckoOptions& options) {
     return scaffolds_for(mols, options, "murcko_scaffolds");
 }
 
-MurckoResult murcko_cluster(const std::vector<OEChem::OEMolBase*>& mols,
-                            const MurckoOptions& options) {
+MurckoResult murcko(const std::vector<OEChem::OEMolBase*>& mols, const MurckoOptions& options) {
     // Shares the labeler's implementation rather than re-extracting, so the
     // two public entry points cannot drift apart about what a scaffold is.
-    // The caller name is the only thing that differs: a murcko_cluster user
+    // The caller name is the only thing that differs: a murcko user
     // should not be told that murcko_scaffolds refused their input.
-    std::vector<std::string> scaffolds = scaffolds_for(mols, options, "murcko_cluster");
+    std::vector<std::string> scaffolds = scaffolds_for(mols, options, "murcko");
 
     std::vector<std::string> cluster_scaffolds;
     for (const std::string& scaffold : scaffolds) {
@@ -324,27 +312,24 @@ MurckoResult murcko_cluster(const std::vector<OEChem::OEMolBase*>& mols,
     // Sorting before assigning ranks is what makes the labeling canonical:
     // permuted inputs give the same label to the same scaffold.
     std::sort(cluster_scaffolds.begin(), cluster_scaffolds.end());
-    cluster_scaffolds.erase(
-        std::unique(cluster_scaffolds.begin(), cluster_scaffolds.end()),
-        cluster_scaffolds.end());
+    cluster_scaffolds.erase(std::unique(cluster_scaffolds.begin(), cluster_scaffolds.end()),
+                            cluster_scaffolds.end());
 
-    std::vector<ClusterLabel> labels(scaffolds.size(), NOISE_LABEL);
-    for (size_t i = 0; i < scaffolds.size(); ++i) {
+    std::vector<Label> labels(scaffolds.size(), NOISE_LABEL);
+    for (std::size_t i = 0; i < scaffolds.size(); ++i) {
         if (scaffolds[i].empty()) {
-            continue;  // Acyclic: noise, and absent from every cluster.
+            continue; // Acyclic: noise, and absent from every cluster.
         }
-        const auto position = std::lower_bound(cluster_scaffolds.begin(),
-                                               cluster_scaffolds.end(),
-                                               scaffolds[i]);
-        labels[i] = static_cast<ClusterLabel>(
-            std::distance(cluster_scaffolds.begin(), position));
+        const auto position =
+            std::lower_bound(cluster_scaffolds.begin(), cluster_scaffolds.end(), scaffolds[i]);
+        labels[i] = static_cast<Label>(std::distance(cluster_scaffolds.begin(), position));
     }
 
     // Ranks are dense from zero, so labels_to_clusters indexes Members() by
     // label directly and ClusterScaffolds()[i] names Members()[i].
     Clusters members = labels_to_clusters(labels);
-    return MurckoResult(std::move(labels), std::move(members),
-                        std::move(scaffolds), std::move(cluster_scaffolds));
+    return {std::move(labels), std::move(members), std::move(scaffolds),
+            std::move(cluster_scaffolds)};
 }
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster

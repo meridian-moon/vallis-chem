@@ -1,11 +1,11 @@
 /**
- * @file AgglomerativeRowCache.h
+ * @file agglomerative_row_cache.h
  * @brief Complete, average and weighted linkage over an active-slot condensed
  *        matrix with cached row minima.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_AGGLOMERATIVEROWCACHE_H
-#define OECLUSTER_SRC_CLUSTERING_AGGLOMERATIVEROWCACHE_H
+#ifndef VALLIS_CLUSTER_SRC_AGGLOMERATIVE_ROW_CACHE_H
+#define VALLIS_CLUSTER_SRC_AGGLOMERATIVE_ROW_CACHE_H
 
 #include <cstddef>
 #include <cstdint>
@@ -13,10 +13,10 @@
 #include <string>
 #include <vector>
 
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/Agglomerative.h"
+#include "vallis/chem/cluster/agglomerative.h"
+#include "vallis/chem/distance/storage.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /**
  * @brief Below this many rows to update a merge step runs on the caller's thread.
@@ -33,7 +33,7 @@ namespace OECluster::detail {
  * sub-millisecond -- at most a few hundred steps differing by around a
  * microsecond -- which is why it is recorded rather than scaled.
  */
-constexpr size_t ROW_CACHE_SERIAL_CUTOFF = 256;
+constexpr std::size_t ROW_CACHE_SERIAL_CUTOFF = 256;
 
 /**
  * @brief The default participant cap for a merge step.
@@ -43,7 +43,7 @@ constexpr size_t ROW_CACHE_SERIAL_CUTOFF = 256;
  * traffic; and every step ends at a barrier, so each extra participant is one
  * more thread a busy machine can deschedule mid-step.
  */
-constexpr size_t ROW_CACHE_DEFAULT_PARTICIPANTS = 8;
+constexpr std::size_t ROW_CACHE_DEFAULT_PARTICIPANTS = 8;
 
 /**
  * @brief Participants for a merge step over n items.
@@ -53,7 +53,7 @@ constexpr size_t ROW_CACHE_DEFAULT_PARTICIPANTS = 8;
  * :param hardware: What std::thread::hardware_concurrency() reported.
  * :returns: resolve_participants() over that request.
  */
-size_t row_cache_participants(size_t num_threads, size_t n, size_t hardware);
+std::size_t row_cache_participants(std::size_t num_threads, std::size_t n, std::size_t hardware);
 
 /**
  * @brief Whether any merge step can reach the team path.
@@ -68,16 +68,16 @@ size_t row_cache_participants(size_t num_threads, size_t n, size_t hardware);
  * :param cutoff: Rows below which a step runs on the calling thread.
  * :returns: True when a team should be constructed.
  */
-inline bool row_cache_team_is_useful(size_t participants, size_t n, size_t cutoff) {
+inline bool row_cache_team_is_useful(std::size_t participants, std::size_t n, std::size_t cutoff) {
     return participants > 1 && n >= 2 && n - 2 >= cutoff;
 }
 
 /** @brief The merge tree a linkage pass produces, before any cut is applied. */
 struct LinkageTree {
-    std::vector<size_t> children_left;   ///< Lower child node id per merge.
-    std::vector<size_t> children_right;  ///< Higher child node id per merge.
-    std::vector<double> distances;       ///< Merge height per merge.
-    std::vector<size_t> cluster_sizes;   ///< Merged cluster size per merge.
+    std::vector<std::size_t> children_left;  ///< Lower child node id per merge.
+    std::vector<std::size_t> children_right; ///< Higher child node id per merge.
+    std::vector<double> distances;           ///< Merge height per merge.
+    std::vector<std::size_t> cluster_sizes;  ///< Merged cluster size per merge.
 };
 
 /**
@@ -88,22 +88,22 @@ struct LinkageTree {
  * worst case.
  */
 struct RowCacheStats {
-    uint64_t rescans = 0;          ///< Rows whose cached partner was merged away.
-    uint64_t rescanned_slots = 0;  ///< Distances a rescan read, summed.
-    uint64_t updates = 0;          ///< Rows a merge step touched, summed.
+    uint64_t rescans = 0;         ///< Rows whose cached partner was merged away.
+    uint64_t rescanned_slots = 0; ///< Distances a rescan read, summed.
+    uint64_t updates = 0;         ///< Rows a merge step touched, summed.
 };
 
 /** @brief What the kernel needs from AgglomerativeOptions, plus test hooks. */
 struct RowCacheOptions {
-    AgglomerativeLinkageMethod linkage = AgglomerativeLinkageMethod::Average;
+    AgglomerativeLinkageMethod linkage = AgglomerativeLinkageMethod::AVERAGE;
     // Merges to record; the pass stops early once it has that many.
-    size_t target_merges = 0;
-    size_t num_threads = 0;
+    std::size_t target_merges = 0;
+    std::size_t num_threads = 0;
     // Rows per chunk of the initial copy, clamped to the row count.
-    size_t chunk_size = 4096;
+    std::size_t chunk_size = 4096;
     // Steps with fewer rows to update run on the calling thread alone. Unset
     // selects ROW_CACHE_SERIAL_CUTOFF.
-    std::optional<size_t> serial_cutoff;
+    std::optional<std::size_t> serial_cutoff;
     std::string caller = "agglomerative";
     RowCacheStats* stats = nullptr;
 };
@@ -127,13 +127,13 @@ struct RowCacheOptions {
  *     can overflow average or weighted linkage to +inf, which 5.20.0 ordered
  *     normally and this path reproduces.
  */
-LinkageTree agglomerative_row_cache(const StorageBackend& storage,
+LinkageTree agglomerative_row_cache(const distance::StorageBackend& storage,
                                     const RowCacheOptions& options);
 
 /**
- * @brief agglomerative_cluster()'s complete/average/weighted path, in full.
+ * @brief agglomerative()'s complete/average/weighted path, in full.
  *
- * Defined in Agglomerative.cpp beside the single-linkage assembly. Production
+ * Defined in agglomerative.cpp beside the single-linkage assembly. Production
  * calls it with both overrides defaulted; the differential test supplies them
  * so that it exercises the one production path rather than a copy of it.
  *
@@ -143,12 +143,11 @@ LinkageTree agglomerative_row_cache(const StorageBackend& storage,
  * :param stats: Receives rescan counters when non-null.
  * :returns: Labels, members and the merge tree.
  */
-AgglomerativeResult row_cache_result(
-    const StorageBackend& storage,
-    const AgglomerativeOptions& options,
-    std::optional<size_t> serial_cutoff = std::nullopt,
-    RowCacheStats* stats = nullptr);
+AgglomerativeResult row_cache_result(const distance::StorageBackend& storage,
+                                     const AgglomerativeOptions& options,
+                                     std::optional<std::size_t> serial_cutoff = std::nullopt,
+                                     RowCacheStats* stats = nullptr);
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_AGGLOMERATIVEROWCACHE_H
+#endif // VALLIS_CLUSTER_SRC_AGGLOMERATIVE_ROW_CACHE_H

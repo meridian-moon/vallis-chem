@@ -1,53 +1,48 @@
 /**
- * @file BitBirchTree.cpp
+ * @file bitbirch_tree.cpp
  * @brief Internal BitBirch tree state.
  */
 
-#include "BitBirchTree.h"
+#include "bitbirch_tree.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
 
-#include "oecluster/ThreadPool.h"
+#include "../detail/thread_pool.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
-constexpr size_t BITBIRCH_FAST_CHUNK_TARGET = 2048;
-constexpr size_t BITBIRCH_FAST_MAX_CHUNKS = 64;
+constexpr std::size_t BITBIRCH_FAST_CHUNK_TARGET = 2048;
+constexpr std::size_t BITBIRCH_FAST_MAX_CHUNKS = 64;
 
-size_t partition_count(const size_t n) {
+std::size_t partition_count(const std::size_t n) {
     if (n <= BITBIRCH_FAST_CHUNK_TARGET) {
         return 1;
     }
-    const size_t by_target =
-        (n + BITBIRCH_FAST_CHUNK_TARGET - 1) / BITBIRCH_FAST_CHUNK_TARGET;
+    const std::size_t by_target = (n + BITBIRCH_FAST_CHUNK_TARGET - 1) / BITBIRCH_FAST_CHUNK_TARGET;
     return by_target < BITBIRCH_FAST_MAX_CHUNKS ? by_target : BITBIRCH_FAST_MAX_CHUNKS;
 }
 
 namespace {
 
-BitBirchLinearSum add_linear_sums(
-    const BitBirchLinearSum& lhs,
-    const BitBirchLinearSum& rhs) {
+BitBirchLinearSum add_linear_sums(const BitBirchLinearSum& lhs, const BitBirchLinearSum& rhs) {
     if (lhs.size() != rhs.size()) {
         throw std::invalid_argument("BitBirch linear sums must have the same width");
     }
     BitBirchLinearSum out(lhs.size(), 0);
-    for (size_t i = 0; i < lhs.size(); ++i) {
+    for (std::size_t i = 0; i < lhs.size(); ++i) {
         out[i] = lhs[i] + rhs[i];
     }
     return out;
 }
 
-void add_linear_sum_in_place(
-    BitBirchLinearSum& lhs,
-    const BitBirchLinearSum& rhs) {
+void add_linear_sum_in_place(BitBirchLinearSum& lhs, const BitBirchLinearSum& rhs) {
     if (lhs.size() != rhs.size()) {
         throw std::invalid_argument("BitBirch linear sums must have the same width");
     }
-    for (size_t i = 0; i < lhs.size(); ++i) {
+    for (std::size_t i = 0; i < lhs.size(); ++i) {
         lhs[i] += rhs[i];
     }
 }
@@ -78,10 +73,10 @@ bool numpy_argmin_less(const double candidate, const double best) {
 
 // First index wins for equal values; a NaN propagates as the selected extreme (its index
 // wins), matching NumPy argmax semantics.
-size_t argmax_numpy(const std::vector<double>& values) {
-    size_t best_index = 0;
+std::size_t argmax_numpy(const std::vector<double>& values) {
+    std::size_t best_index = 0;
     double best_value = values.front();
-    for (size_t index = 1; index < values.size(); ++index) {
+    for (std::size_t index = 1; index < values.size(); ++index) {
         if (numpy_argmax_greater(values[index], best_value)) {
             best_index = index;
             best_value = values[index];
@@ -90,10 +85,10 @@ size_t argmax_numpy(const std::vector<double>& values) {
     return best_index;
 }
 
-size_t argmin_numpy(const std::vector<double>& values) {
-    size_t best_index = 0;
+std::size_t argmin_numpy(const std::vector<double>& values) {
+    std::size_t best_index = 0;
     double best_value = values.front();
-    for (size_t index = 1; index < values.size(); ++index) {
+    for (std::size_t index = 1; index < values.size(); ++index) {
         if (numpy_argmin_less(values[index], best_value)) {
             best_index = index;
             best_value = values[index];
@@ -104,36 +99,29 @@ size_t argmin_numpy(const std::vector<double>& values) {
 
 std::vector<double> similarities_to_centroid(
     const std::vector<std::unique_ptr<BitBirchSubcluster>>& subclusters,
-    const std::vector<uint64_t>& centroid_words,
-    const uint32_t centroid_popcount) {
+    const std::vector<uint64_t>& centroid_words, const uint32_t centroid_popcount) {
     std::vector<double> similarities;
     similarities.reserve(subclusters.size());
     for (const auto& subcluster : subclusters) {
-        similarities.push_back(TanimotoPackedVectors(
-            subcluster->centroid_words,
-            subcluster->centroid_popcount,
-            centroid_words,
-            centroid_popcount));
+        similarities.push_back(TanimotoPackedVectors(subcluster->centroid_words,
+                                                     subcluster->centroid_popcount, centroid_words,
+                                                     centroid_popcount));
     }
     return similarities;
 }
 
-size_t closest_subcluster_index(
+std::size_t closest_subcluster_index(
     const std::vector<std::unique_ptr<BitBirchSubcluster>>& subclusters,
     const BitBirchSubcluster& nominee) {
-    size_t best_index = 0;
+    std::size_t best_index = 0;
     double best_similarity = TanimotoPackedVectors(
-        subclusters.front()->centroid_words,
-        subclusters.front()->centroid_popcount,
-        nominee.centroid_words,
-        nominee.centroid_popcount);
+        subclusters.front()->centroid_words, subclusters.front()->centroid_popcount,
+        nominee.centroid_words, nominee.centroid_popcount);
 
-    for (size_t index = 1; index < subclusters.size(); ++index) {
+    for (std::size_t index = 1; index < subclusters.size(); ++index) {
         const double similarity = TanimotoPackedVectors(
-            subclusters[index]->centroid_words,
-            subclusters[index]->centroid_popcount,
-            nominee.centroid_words,
-            nominee.centroid_popcount);
+            subclusters[index]->centroid_words, subclusters[index]->centroid_popcount,
+            nominee.centroid_words, nominee.centroid_popcount);
         if (numpy_argmax_greater(similarity, best_similarity)) {
             best_index = index;
             best_similarity = similarity;
@@ -144,7 +132,7 @@ size_t closest_subcluster_index(
 
 // Two-seed split using centroid-based farthest-first initialization
 // to maximize inter-cluster separation.
-std::pair<size_t, size_t> max_separation(
+std::pair<std::size_t, std::size_t> max_separation(
     const std::vector<std::unique_ptr<BitBirchSubcluster>>& subclusters) {
     if (subclusters.size() < 2) {
         throw std::invalid_argument("BitBirch split requires at least two subclusters");
@@ -152,49 +140,37 @@ std::pair<size_t, size_t> max_separation(
 
     BitBirchLinearSum centroid_sum(subclusters.front()->linear_sum.size(), 0);
     for (const auto& subcluster : subclusters) {
-        UpdateLinearSumFromWords(
-            centroid_sum,
-            subcluster->centroid_words.data(),
-            centroid_sum.size());
+        UpdateLinearSumFromWords(centroid_sum, subcluster->centroid_words.data(),
+                                 centroid_sum.size());
     }
-    const std::vector<uint64_t> centroid_words =
-        BinaryCentroid(centroid_sum, subclusters.size());
+    const std::vector<uint64_t> centroid_words = BinaryCentroid(centroid_sum, subclusters.size());
     const uint32_t centroid_popcount = PopCountWords(centroid_words);
     const std::vector<double> sims_to_centroid =
         similarities_to_centroid(subclusters, centroid_words, centroid_popcount);
-    const size_t first_seed = argmin_numpy(sims_to_centroid);
+    const std::size_t first_seed = argmin_numpy(sims_to_centroid);
 
     const auto& first = subclusters[first_seed];
-    const std::vector<double> sims_to_first = similarities_to_centroid(
-        subclusters,
-        first->centroid_words,
-        first->centroid_popcount);
-    const size_t second_seed = argmin_numpy(sims_to_first);
+    const std::vector<double> sims_to_first =
+        similarities_to_centroid(subclusters, first->centroid_words, first->centroid_popcount);
+    const std::size_t second_seed = argmin_numpy(sims_to_first);
     return {first_seed, second_seed};
 }
 
-std::unique_ptr<BitBirchNode> make_node_like(
-    const BitBirchNode& node,
-    const BitBirchOptions& options) {
+std::unique_ptr<BitBirchNode> make_node_like(const BitBirchNode& node,
+                                             const BitBirchOptions& options) {
     return std::make_unique<BitBirchNode>(options.branching_factor, node.IsLeaf());
 }
 
-std::unique_ptr<BitBirchSubcluster> clone_leaf_subcluster(
-    const BitBirchSubcluster& subcluster) {
-    return std::make_unique<BitBirchSubcluster>(
-        subcluster.linear_sum,
-        subcluster.centroid_words,
-        subcluster.centroid_popcount,
-        subcluster.members);
+std::unique_ptr<BitBirchSubcluster> clone_leaf_subcluster(const BitBirchSubcluster& subcluster) {
+    return std::make_unique<BitBirchSubcluster>(subcluster.linear_sum, subcluster.centroid_words,
+                                                subcluster.centroid_popcount, subcluster.members);
 }
 
-}  // namespace
+} // namespace
 
-BitBirchSubcluster::BitBirchSubcluster(
-    BitBirchLinearSum linear_sum_in,
-    std::vector<uint64_t> centroid_words_in,
-    const uint32_t centroid_popcount_in,
-    Cluster members_in)
+BitBirchSubcluster::BitBirchSubcluster(BitBirchLinearSum linear_sum_in,
+                                       std::vector<uint64_t> centroid_words_in,
+                                       const uint32_t centroid_popcount_in, Cluster members_in)
     : n_samples(members_in.size()),
       linear_sum(std::move(linear_sum_in)),
       centroid_words(std::move(centroid_words_in)),
@@ -226,54 +202,40 @@ void BitBirchSubcluster::Subtract(const BitBirchSubcluster& removed) {
     if (linear_sum.size() != removed.linear_sum.size()) {
         throw std::invalid_argument("BitBirch prune linear-sum widths differ");
     }
-    for (size_t index = 0; index < linear_sum.size(); ++index) {
+    for (std::size_t index = 0; index < linear_sum.size(); ++index) {
         if (removed.linear_sum[index] > linear_sum[index]) {
-            throw std::invalid_argument(
-                "BitBirch prune would make a linear sum negative");
+            throw std::invalid_argument("BitBirch prune would make a linear sum negative");
         }
         linear_sum[index] -= removed.linear_sum[index];
     }
     n_samples -= removed.n_samples;
-    members.erase(
-        std::remove_if(
-            members.begin(),
-            members.end(),
-            [&removed](const size_t member) {
-                return std::find(
-                           removed.members.begin(),
-                           removed.members.end(),
-                           member) != removed.members.end();
-            }),
-        members.end());
+    members.erase(std::remove_if(members.begin(), members.end(),
+                                 [&removed](const std::size_t member) {
+                                     return std::find(removed.members.begin(),
+                                                      removed.members.end(),
+                                                      member) != removed.members.end();
+                                 }),
+                  members.end());
     centroid_words = BinaryCentroid(linear_sum, n_samples);
     centroid_popcount = PopCountWords(centroid_words);
 }
 
-bool BitBirchSubcluster::TryMerge(
-    const BitBirchSubcluster& nominee,
-    const BitBirchOptions& options) {
+bool BitBirchSubcluster::TryMerge(const BitBirchSubcluster& nominee,
+                                  const BitBirchOptions& options) {
     // Only Radius criterion requires the merged centroid before accept/reject decision;
     // deferred for others to reduce work on rejected merges.
     BitBirchLinearSum new_linear_sum = add_linear_sums(linear_sum, nominee.linear_sum);
-    const size_t new_n = n_samples + nominee.n_samples;
+    const std::size_t new_n = n_samples + nominee.n_samples;
     std::vector<uint64_t> new_centroid;
     bool has_new_centroid = false;
-    if (options.merge_criterion == BitBirchMergeCriterion::Radius) {
+    if (options.merge_criterion == BitBirchMergeCriterion::RADIUS) {
         new_centroid = BinaryCentroid(new_linear_sum, new_n);
         has_new_centroid = true;
     }
 
-    if (!AcceptBitBirchMerge(
-            options.merge_criterion,
-            options.threshold,
-            options.tolerance,
-            new_linear_sum,
-            new_centroid,
-            new_n,
-            linear_sum,
-            nominee.linear_sum,
-            n_samples,
-            nominee.n_samples)) {
+    if (!AcceptBitBirchMerge(options.merge_criterion, options.threshold, options.tolerance,
+                             new_linear_sum, new_centroid, new_n, linear_sum, nominee.linear_sum,
+                             n_samples, nominee.n_samples)) {
         return false;
     }
 
@@ -288,32 +250,27 @@ bool BitBirchSubcluster::TryMerge(
     return true;
 }
 
-BitBirchNode::BitBirchNode(const size_t branching_factor, const bool is_leaf)
+BitBirchNode::BitBirchNode(const std::size_t branching_factor, const bool is_leaf)
     : branching_factor_(branching_factor), is_leaf_(is_leaf) {}
 
 // Singly mode freezes parent pointers at insertion time; non-singly updates them
 // during split propagation to maintain tree consistency.
-bool BitBirchNode::InsertSubcluster(
-    std::unique_ptr<BitBirchSubcluster> subcluster,
-    const BitBirchOptions& options,
-    BitBirchSubcluster* parent,
-    std::vector<std::unique_ptr<BitBirchNode>>& node_owner) {
+bool BitBirchNode::InsertSubcluster(std::unique_ptr<BitBirchSubcluster> subcluster,
+                                    const BitBirchOptions& options, BitBirchSubcluster* parent,
+                                    std::vector<std::unique_ptr<BitBirchNode>>& node_owner) {
     if (subclusters_.empty()) {
         subcluster->parent = parent;
         AppendSubcluster(std::move(subcluster));
         return false;
     }
 
-    const size_t closest_index = closest_subcluster_index(subclusters_, *subcluster);
+    const std::size_t closest_index = closest_subcluster_index(subclusters_, *subcluster);
     BitBirchSubcluster* closest = subclusters_[closest_index].get();
 
     if (closest->child != nullptr) {
         const BitBirchSubcluster inserted_snapshot = *subcluster;
-        const bool split_child = closest->child->InsertSubcluster(
-            std::move(subcluster),
-            options,
-            closest,
-            node_owner);
+        const bool split_child =
+            closest->child->InsertSubcluster(std::move(subcluster), options, closest, node_owner);
 
         if (!split_child) {
             closest->UpdateFrom(inserted_snapshot);
@@ -349,13 +306,12 @@ void BitBirchNode::AppendSubcluster(std::unique_ptr<BitBirchSubcluster> subclust
     subclusters_.push_back(std::move(subcluster));
 }
 
-void BitBirchNode::ReplaceWithSplit(
-    const BitBirchSubcluster* existing,
-    std::unique_ptr<BitBirchSubcluster> left,
-    std::unique_ptr<BitBirchSubcluster> right) {
-    for (size_t index = 0; index < subclusters_.size(); ++index) {
-        if (subclusters_[index].get() == existing) {
-            subclusters_[index] = std::move(left);
+void BitBirchNode::ReplaceWithSplit(const BitBirchSubcluster* existing,
+                                    std::unique_ptr<BitBirchSubcluster> left,
+                                    std::unique_ptr<BitBirchSubcluster> right) {
+    for (auto& subcluster : subclusters_) {
+        if (subcluster.get() == existing) {
+            subcluster = std::move(left);
             AppendSubcluster(std::move(right));
             return;
         }
@@ -363,26 +319,18 @@ void BitBirchNode::ReplaceWithSplit(
     throw std::invalid_argument("BitBirch split target was not found");
 }
 
-bool BitBirchNode::IsLeaf() const {
-    return is_leaf_;
-}
+bool BitBirchNode::IsLeaf() const { return is_leaf_; }
 
-void BitBirchNode::SetLeaf(const bool is_leaf) {
-    is_leaf_ = is_leaf;
-}
+void BitBirchNode::SetLeaf(const bool is_leaf) { is_leaf_ = is_leaf; }
 
 bool BitBirchNode::HasChildSubclusters() const {
-    return std::any_of(
-        subclusters_.begin(),
-        subclusters_.end(),
-        [](const std::unique_ptr<BitBirchSubcluster>& subcluster) {
-            return subcluster->child != nullptr;
-        });
+    return std::any_of(subclusters_.begin(), subclusters_.end(),
+                       [](const std::unique_ptr<BitBirchSubcluster>& subcluster) {
+                           return subcluster->child != nullptr;
+                       });
 }
 
-size_t BitBirchNode::Size() const {
-    return subclusters_.size();
-}
+std::size_t BitBirchNode::Size() const { return subclusters_.size(); }
 
 const std::vector<std::unique_ptr<BitBirchSubcluster>>& BitBirchNode::Subclusters() const {
     return subclusters_;
@@ -394,46 +342,38 @@ std::vector<std::unique_ptr<BitBirchSubcluster>>& BitBirchNode::MutableSubcluste
 
 BitBirchTree::BitBirchTree(const BitBirchOptions& options) : options_(options) {}
 
-void BitBirchTree::Fit(const OEFP::OEFPBatch& fingerprints) {
+void BitBirchTree::Fit(const fingerprint::Batch& fingerprints) {
     EnsureInitialized(fingerprints.SizeBits(), fingerprints.WordsPerFingerprint());
-    for (size_t row = 0; row < fingerprints.Size(); ++row) {
-        std::unique_ptr<BitBirchSubcluster> subcluster =
-            MakeSubclusterFromRow(fingerprints, row);
-        const bool split = root_->InsertSubcluster(
-            std::move(subcluster),
-            options_,
-            nullptr,
-            nodes_);
+    for (std::size_t row = 0; row < fingerprints.Size(); ++row) {
+        std::unique_ptr<BitBirchSubcluster> subcluster = MakeSubclusterFromRow(fingerprints, row);
+        const bool split =
+            root_->InsertSubcluster(std::move(subcluster), options_, nullptr, nodes_);
         SplitRootIfNeeded(split);
         ++index_tracker_;
     }
 }
 
-void BitBirchTree::Fit(const OEFP::OEFPBatch& fingerprints,
-                       const size_t begin, const size_t end) {
+void BitBirchTree::Fit(const fingerprint::Batch& fingerprints, const std::size_t begin,
+                       const std::size_t end) {
     EnsureInitialized(fingerprints.SizeBits(), fingerprints.WordsPerFingerprint());
-    for (size_t row = begin; row < end; ++row) {
-        std::unique_ptr<BitBirchSubcluster> subcluster =
-            MakeSubclusterForMember(fingerprints, row);
-        const bool split = root_->InsertSubcluster(
-            std::move(subcluster), options_, nullptr, nodes_);
+    for (std::size_t row = begin; row < end; ++row) {
+        std::unique_ptr<BitBirchSubcluster> subcluster = MakeSubclusterForMember(fingerprints, row);
+        const bool split =
+            root_->InsertSubcluster(std::move(subcluster), options_, nullptr, nodes_);
         SplitRootIfNeeded(split);
         ++index_tracker_;
     }
 }
 
-void BitBirchTree::FitSubclusters(
-    std::vector<std::unique_ptr<BitBirchSubcluster>> subclusters) {
+void BitBirchTree::FitSubclusters(std::vector<std::unique_ptr<BitBirchSubcluster>> subclusters) {
     if (subclusters.empty()) {
         return;
     }
-    EnsureInitialized(subclusters.front()->linear_sum.size(), subclusters.front()->centroid_words.size());
+    EnsureInitialized(subclusters.front()->linear_sum.size(),
+                      subclusters.front()->centroid_words.size());
     for (auto& subcluster : subclusters) {
-        const bool split = root_->InsertSubcluster(
-            std::move(subcluster),
-            options_,
-            nullptr,
-            nodes_);
+        const bool split =
+            root_->InsertSubcluster(std::move(subcluster), options_, nullptr, nodes_);
         SplitRootIfNeeded(split);
         ++index_tracker_;
     }
@@ -443,41 +383,39 @@ void BitBirchTree::FitSubclusters(
 // so the second pass can redistribute them under its tolerance criterion instead of
 // preserving one oversized cluster. Returns {rest, largest_singletons}; the caller
 // (bitbirch_recluster) inserts `rest` first, then the singletons.
-std::pair<
-    std::vector<std::unique_ptr<BitBirchSubcluster>>,
-    std::vector<std::unique_ptr<BitBirchSubcluster>>>
-BitBirchTree::PrepareReclusteringSubclusters(
-    const OEFP::OEFPBatch& fingerprints) const {
+std::pair<std::vector<std::unique_ptr<BitBirchSubcluster>>,
+          std::vector<std::unique_ptr<BitBirchSubcluster>>>
+BitBirchTree::PrepareReclusteringSubclusters(const fingerprint::Batch& fingerprints) const {
     std::vector<const BitBirchSubcluster*> ordered = LeafSubclusters();
-    std::stable_sort(
-        ordered.begin(),
-        ordered.end(),
-        [](const BitBirchSubcluster* lhs, const BitBirchSubcluster* rhs) {
-            return lhs->n_samples > rhs->n_samples;
-        });
+    // The key is each subcluster's size, never its address, and the sort is
+    // stable, so the order is the same on every run.
+    // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const BitBirchSubcluster* lhs, const BitBirchSubcluster* rhs) {
+                         return lhs->n_samples > rhs->n_samples;
+                     });
     if (ordered.empty()) {
         return {};
     }
 
     std::vector<std::unique_ptr<BitBirchSubcluster>> rest;
     rest.reserve(ordered.size() - 1);
-    for (size_t index = 1; index < ordered.size(); ++index) {
+    for (std::size_t index = 1; index < ordered.size(); ++index) {
         rest.push_back(clone_leaf_subcluster(*ordered[index]));
     }
 
     std::vector<std::unique_ptr<BitBirchSubcluster>> largest_singletons;
     largest_singletons.reserve(ordered.front()->members.size());
-    for (const size_t member : ordered.front()->members) {
+    for (const std::size_t member : ordered.front()->members) {
         largest_singletons.push_back(MakeSubclusterForMember(fingerprints, member));
     }
     return {std::move(rest), std::move(largest_singletons)};
 }
 
 // Fixed-centroids pass to refine cluster boundaries after initial tree construction.
-void BitBirchTree::ReassignTopClusters(
-    const OEFP::OEFPBatch& fingerprints,
-    const size_t top_clusters,
-    const size_t num_threads) {
+void BitBirchTree::ReassignTopClusters(const fingerprint::Batch& fingerprints,
+                                       const std::size_t top_clusters,
+                                       const std::size_t num_threads) {
     if (top_clusters == 0) {
         return;
     }
@@ -492,26 +430,27 @@ void BitBirchTree::ReassignTopClusters(
             leaf = leaf->next_leaf;
         }
     }
-    std::stable_sort(
-        ordered.begin(),
-        ordered.end(),
-        [](const BitBirchSubcluster* lhs, const BitBirchSubcluster* rhs) {
-            return lhs->members.size() > rhs->members.size();
-        });
+    // The key is each subcluster's size, never its address, and the sort is
+    // stable, so the order is the same on every run.
+    // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const BitBirchSubcluster* lhs, const BitBirchSubcluster* rhs) {
+                         return lhs->members.size() > rhs->members.size();
+                     });
     if (ordered.empty()) {
         return;
     }
 
-    const size_t selected_count = std::min(top_clusters, ordered.size());
+    const std::size_t selected_count = std::min(top_clusters, ordered.size());
     std::vector<std::vector<uint64_t>> centroids;
     std::vector<uint32_t> centroid_popcounts;
     centroids.reserve(selected_count);
     centroid_popcounts.reserve(selected_count);
 
     Cluster selected_members;
-    for (size_t index = 0; index < selected_count; ++index) {
+    for (std::size_t index = 0; index < selected_count; ++index) {
         BitBirchLinearSum linear_sum(size_bits_, 0);
-        for (const size_t member : ordered[index]->members) {
+        for (const std::size_t member : ordered[index]->members) {
             UpdateLinearSumFromWords(linear_sum, fingerprints.RowWords(member), size_bits_);
             selected_members.push_back(member);
         }
@@ -519,21 +458,16 @@ void BitBirchTree::ReassignTopClusters(
         centroid_popcounts.push_back(PopCountWords(centroids.back()));
     }
 
-    auto assign_member = [&](const size_t member) {
-        size_t best_index = 0;
+    auto assign_member = [&](const std::size_t member) {
+        std::size_t best_index = 0;
         double best_similarity = TanimotoWords(
-            fingerprints.RowWords(member),
-            fingerprints.PopCount(member),
-            centroids.front().data(),
-            centroid_popcounts.front(),
-            words_per_fingerprint_);
-        for (size_t centroid_index = 1; centroid_index < selected_count; ++centroid_index) {
-            const double similarity = TanimotoWords(
-                fingerprints.RowWords(member),
-                fingerprints.PopCount(member),
-                centroids[centroid_index].data(),
-                centroid_popcounts[centroid_index],
-                words_per_fingerprint_);
+            fingerprints.RowWords(member), fingerprints.PopCount(member), centroids.front().data(),
+            centroid_popcounts.front(), words_per_fingerprint_);
+        for (std::size_t centroid_index = 1; centroid_index < selected_count; ++centroid_index) {
+            const double similarity =
+                TanimotoWords(fingerprints.RowWords(member), fingerprints.PopCount(member),
+                              centroids[centroid_index].data(), centroid_popcounts[centroid_index],
+                              words_per_fingerprint_);
             if (numpy_argmax_greater(similarity, best_similarity)) {
                 best_index = centroid_index;
                 best_similarity = similarity;
@@ -542,26 +476,23 @@ void BitBirchTree::ReassignTopClusters(
         return best_index;
     };
 
-    std::vector<size_t> assigned_centroids(selected_members.size(), 0);
+    std::vector<std::size_t> assigned_centroids(selected_members.size(), 0);
     if (selected_members.size() >= 256 && (num_threads == 0 || num_threads > 1)) {
-        ThreadPool pool(num_threads);
-        pool.ParallelFor(
-            0,
-            selected_members.size(),
-            256,
-            [&](const size_t begin, const size_t end) {
-                for (size_t index = begin; index < end; ++index) {
-                    assigned_centroids[index] = assign_member(selected_members[index]);
-                }
-            });
+        chem::detail::ParallelFor(0, selected_members.size(), 256, num_threads,
+                                  [&](const std::size_t begin, const std::size_t end) {
+                                      for (std::size_t index = begin; index < end; ++index) {
+                                          assigned_centroids[index] =
+                                              assign_member(selected_members[index]);
+                                      }
+                                  });
     } else {
-        for (size_t index = 0; index < selected_members.size(); ++index) {
+        for (std::size_t index = 0; index < selected_members.size(); ++index) {
             assigned_centroids[index] = assign_member(selected_members[index]);
         }
     }
 
     std::vector<Cluster> reassigned(selected_count);
-    for (size_t index = 0; index < selected_members.size(); ++index) {
+    for (std::size_t index = 0; index < selected_members.size(); ++index) {
         reassigned[assigned_centroids[index]].push_back(selected_members[index]);
     }
 
@@ -600,29 +531,27 @@ void BitBirchTree::ReassignTopClusters(
     // which rules nothing out -- tied centroids starve the second one there too
     // -- but each still agrees with the defective reference under this writer,
     // so none of their fixtures reaches the defect.
-    for (size_t centroid_index = 0; centroid_index < selected_count; ++centroid_index) {
+    for (std::size_t centroid_index = 0; centroid_index < selected_count; ++centroid_index) {
         BitBirchSubcluster* subcluster = ordered[centroid_index];
         BitBirchLinearSum linear_sum(size_bits_, 0);
-        for (const size_t member : reassigned[centroid_index]) {
+        for (const std::size_t member : reassigned[centroid_index]) {
             UpdateLinearSumFromWords(linear_sum, fingerprints.RowWords(member), size_bits_);
         }
         subcluster->members = std::move(reassigned[centroid_index]);
         subcluster->n_samples = subcluster->members.size();
         subcluster->linear_sum = std::move(linear_sum);
-        subcluster->centroid_words =
-            BinaryCentroid(subcluster->linear_sum, subcluster->n_samples);
+        subcluster->centroid_words = BinaryCentroid(subcluster->linear_sum, subcluster->n_samples);
         subcluster->centroid_popcount = PopCountWords(subcluster->centroid_words);
     }
 }
 
-Cluster BitBirchTree::RedistributeLargestCluster(const OEFP::OEFPBatch& fingerprints) {
+Cluster BitBirchTree::RedistributeLargestCluster(const fingerprint::Batch& fingerprints) {
     const BitBirchPruneSelection selection = SelectLargestLeafSubcluster();
     if (selection.subcluster == nullptr) {
         return {};
     }
     if (selection.subcluster->parent == nullptr) {
-        throw std::invalid_argument(
-            "BitBirch redistribute_largest_cluster requires a split tree");
+        throw std::invalid_argument("BitBirch redistribute_largest_cluster requires a split tree");
     }
 
     const BitBirchSubcluster removed_snapshot = *selection.subcluster;
@@ -649,29 +578,29 @@ std::vector<const BitBirchSubcluster*> BitBirchTree::LeafSubclusters() const {
     return subclusters;
 }
 
-BitBirchResult BitBirchTree::Result(
-    const OEFP::FingerprintSpec& spec,
-    const size_t n_items) const {
-    std::vector<ClusterLabel> labels(n_items, NOISE_LABEL);
+BitBirchResult BitBirchTree::Result(const fingerprint::Spec& spec,
+                                    const std::size_t n_items) const {
+    std::vector<Label> labels(n_items, NOISE_LABEL);
     Clusters members;
-    std::vector<size_t> cluster_sizes;
+    std::vector<std::size_t> cluster_sizes;
 
     std::vector<const BitBirchSubcluster*> ordered = LeafSubclusters();
-    std::stable_sort(
-        ordered.begin(),
-        ordered.end(),
-        [](const BitBirchSubcluster* lhs, const BitBirchSubcluster* rhs) {
-            return lhs->members.size() > rhs->members.size();
-        });
+    // The key is each subcluster's size, never its address, and the sort is
+    // stable, so the order is the same on every run.
+    // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const BitBirchSubcluster* lhs, const BitBirchSubcluster* rhs) {
+                         return lhs->members.size() > rhs->members.size();
+                     });
 
-    std::vector<OEFP::OEFP> centroid_fingerprints;
+    std::vector<fingerprint::Fingerprint> centroid_fingerprints;
     centroid_fingerprints.reserve(ordered.size());
-    for (size_t label = 0; label < ordered.size(); ++label) {
+    for (std::size_t label = 0; label < ordered.size(); ++label) {
         const BitBirchSubcluster& subcluster = *ordered[label];
         // The sort above is size-descending, so the first empty subcluster means
         // every later one is empty too, and stopping here renumbers no positive
         // label. Refinement can empty a leaf subcluster; emitting one published
-        // a centroid for a cluster with no members and made cluster_report and
+        // a centroid for a cluster with no members and made cluster::report and
         // isim_report, which both refuse an empty member list, raise on a
         // supported pipeline.
         if (subcluster.members.empty()) {
@@ -679,22 +608,20 @@ BitBirchResult BitBirchTree::Result(
         }
         members.push_back(subcluster.members);
         cluster_sizes.push_back(subcluster.members.size());
-        for (const size_t member : subcluster.members) {
-            labels.at(member) = static_cast<ClusterLabel>(label);
+        for (const std::size_t member : subcluster.members) {
+            labels.at(member) = static_cast<Label>(label);
         }
         centroid_fingerprints.emplace_back(spec, subcluster.centroid_words);
     }
 
-    OEFP::OEFPBatch centroids = centroid_fingerprints.empty()
-        ? OEFP::OEFPBatch(spec)
-        : OEFP::OEFPBatch::FromFingerprints(centroid_fingerprints);
-    return BitBirchResult(std::move(labels), std::move(members),
-                          std::move(centroids), std::move(cluster_sizes));
+    fingerprint::Batch centroids =
+        centroid_fingerprints.empty() ? fingerprint::Batch(spec)
+                                      : fingerprint::Batch::FromFingerprints(centroid_fingerprints);
+    return {std::move(labels), std::move(members), std::move(centroids), std::move(cluster_sizes)};
 }
 
-void BitBirchTree::EnsureInitialized(
-    const size_t size_bits,
-    const size_t words_per_fingerprint) {
+void BitBirchTree::EnsureInitialized(const std::size_t size_bits,
+                                     const std::size_t words_per_fingerprint) {
     if (root_ != nullptr) {
         return;
     }
@@ -712,27 +639,20 @@ BitBirchNode* BitBirchTree::MakeNode(const bool is_leaf) {
 }
 
 std::unique_ptr<BitBirchSubcluster> BitBirchTree::MakeSubclusterFromRow(
-    const OEFP::OEFPBatch& fingerprints,
-    const size_t row) const {
+    const fingerprint::Batch& fingerprints, const std::size_t row) const {
     return MakeSubclusterForMember(fingerprints, row);
 }
 
 std::unique_ptr<BitBirchSubcluster> BitBirchTree::MakeSubclusterForMember(
-    const OEFP::OEFPBatch& fingerprints,
-    const size_t member) const {
+    const fingerprint::Batch& fingerprints, const std::size_t member) const {
     BitBirchLinearSum linear_sum(size_bits_, 0);
     UpdateLinearSumFromWords(linear_sum, fingerprints.RowWords(member), size_bits_);
 
     const uint64_t* row_words = fingerprints.RowWords(member);
-    std::vector<uint64_t> centroid_words(
-        row_words,
-        row_words + words_per_fingerprint_);
+    std::vector<uint64_t> centroid_words(row_words, row_words + words_per_fingerprint_);
     Cluster members{member};
-    return std::make_unique<BitBirchSubcluster>(
-        std::move(linear_sum),
-        std::move(centroid_words),
-        fingerprints.PopCount(member),
-        std::move(members));
+    return std::make_unique<BitBirchSubcluster>(std::move(linear_sum), std::move(centroid_words),
+                                                fingerprints.PopCount(member), std::move(members));
 }
 
 void BitBirchTree::SplitRootIfNeeded(const bool split) {
@@ -755,7 +675,7 @@ BitBirchPruneSelection BitBirchTree::SelectLargestLeafSubcluster() {
     BitBirchNode* leaf = dummy_leaf_->next_leaf;
     while (leaf != nullptr) {
         auto& subclusters = leaf->MutableSubclusters();
-        for (size_t index = 0; index < subclusters.size(); ++index) {
+        for (std::size_t index = 0; index < subclusters.size(); ++index) {
             BitBirchSubcluster* candidate = subclusters[index].get();
             if (best.subcluster == nullptr ||
                 candidate->members.size() > best.subcluster->members.size()) {
@@ -769,8 +689,7 @@ BitBirchPruneSelection BitBirchTree::SelectLargestLeafSubcluster() {
     return best;
 }
 
-Cluster BitBirchTree::RemoveSelectedSubcluster(
-    const BitBirchPruneSelection& selection) {
+Cluster BitBirchTree::RemoveSelectedSubcluster(const BitBirchPruneSelection& selection) {
     if (selection.leaf == nullptr || selection.subcluster == nullptr) {
         return {};
     }
@@ -783,9 +702,8 @@ Cluster BitBirchTree::RemoveSelectedSubcluster(
 
     BitBirchSubcluster* parent = selection.subcluster->parent;
     Cluster removed_members = selection.subcluster->members;
-    subclusters.erase(
-        subclusters.begin() +
-        static_cast<std::ptrdiff_t>(selection.subcluster_index));
+    subclusters.erase(subclusters.begin() +
+                      static_cast<std::ptrdiff_t>(selection.subcluster_index));
 
     if (subclusters.empty()) {
         RelinkAfterLeafRemoval(selection.leaf, parent);
@@ -793,9 +711,7 @@ Cluster BitBirchTree::RemoveSelectedSubcluster(
     return removed_members;
 }
 
-void BitBirchTree::RelinkAfterLeafRemoval(
-    BitBirchNode* leaf,
-    BitBirchSubcluster* parent) {
+void BitBirchTree::RelinkAfterLeafRemoval(BitBirchNode* leaf, BitBirchSubcluster* parent) {
     if (parent == nullptr) {
         if (leaf->prev_leaf != nullptr) {
             leaf->prev_leaf->next_leaf = leaf->next_leaf;
@@ -807,8 +723,7 @@ void BitBirchTree::RelinkAfterLeafRemoval(
     }
 
     parent->child = nullptr;
-    BitBirchNode* parent_node =
-        parent->parent == nullptr ? root_ : parent->parent->child;
+    BitBirchNode* parent_node = parent->parent == nullptr ? root_ : parent->parent->child;
     if (parent_node != nullptr && !parent_node->HasChildSubclusters()) {
         parent_node->SetLeaf(true);
         if (leaf->prev_leaf != nullptr) {
@@ -830,35 +745,27 @@ void BitBirchTree::RelinkAfterLeafRemoval(
     }
 }
 
-void BitBirchTree::SubtractFromAncestors(
-    BitBirchSubcluster* parent,
-    const BitBirchSubcluster& removed) {
+void BitBirchTree::SubtractFromAncestors(BitBirchSubcluster* parent,
+                                         const BitBirchSubcluster& removed) {
     while (parent != nullptr) {
         parent->Subtract(removed);
         parent = parent->parent;
     }
 }
 
-void BitBirchTree::ReinsertMembers(
-    const OEFP::OEFPBatch& fingerprints,
-    const Cluster& members) {
-    for (const size_t member : members) {
+void BitBirchTree::ReinsertMembers(const fingerprint::Batch& fingerprints, const Cluster& members) {
+    for (const std::size_t member : members) {
         std::unique_ptr<BitBirchSubcluster> subcluster =
             MakeSubclusterForMember(fingerprints, member);
-        const bool split = root_->InsertSubcluster(
-            std::move(subcluster),
-            options_,
-            nullptr,
-            nodes_);
+        const bool split =
+            root_->InsertSubcluster(std::move(subcluster), options_, nullptr, nodes_);
         SplitRootIfNeeded(split);
         ++index_tracker_;
     }
 }
 
-std::pair<std::unique_ptr<BitBirchSubcluster>, std::unique_ptr<BitBirchSubcluster>>
-SplitNode(
-    BitBirchNode& node,
-    const BitBirchOptions& options,
+std::pair<std::unique_ptr<BitBirchSubcluster>, std::unique_ptr<BitBirchSubcluster>> SplitNode(
+    BitBirchNode& node, const BitBirchOptions& options,
     std::vector<std::unique_ptr<BitBirchNode>>& node_owner) {
     auto left_node = make_node_like(node, options);
     auto right_node = make_node_like(node, options);
@@ -884,13 +791,9 @@ SplitNode(
     const auto& first = node.Subclusters()[first_seed];
     const auto& second = node.Subclusters()[second_seed];
     const std::vector<double> sims_to_first = similarities_to_centroid(
-        node.Subclusters(),
-        first->centroid_words,
-        first->centroid_popcount);
+        node.Subclusters(), first->centroid_words, first->centroid_popcount);
     const std::vector<double> sims_to_second = similarities_to_centroid(
-        node.Subclusters(),
-        second->centroid_words,
-        second->centroid_popcount);
+        node.Subclusters(), second->centroid_words, second->centroid_popcount);
 
     auto left_summary = std::make_unique<BitBirchSubcluster>();
     auto right_summary = std::make_unique<BitBirchSubcluster>();
@@ -901,7 +804,7 @@ SplitNode(
 
     std::vector<std::unique_ptr<BitBirchSubcluster>> moved;
     moved.swap(node.MutableSubclusters());
-    for (size_t index = 0; index < moved.size(); ++index) {
+    for (std::size_t index = 0; index < moved.size(); ++index) {
         const bool node_one_closer =
             (index == first_seed) || (sims_to_first[index] > sims_to_second[index]);
         if (node_one_closer) {
@@ -924,41 +827,40 @@ SplitNode(
 
 // Partition boundaries depend only on n to guarantee identical results across thread counts;
 // merge order is deterministic (chunk index, then leaf order).
-void BitBirchTree::BuildFastTree(const OEFP::OEFPBatch& fingerprints,
-                                 const BitBirchOptions& options,
-                                 BitBirchTree& out_tree) {
-    const size_t n = fingerprints.Size();
-    const size_t partitions = partition_count(n);
+void BitBirchTree::BuildFastTree(const fingerprint::Batch& fingerprints,
+                                 const BitBirchOptions& options, BitBirchTree& out_tree) {
+    const std::size_t n = fingerprints.Size();
+    const std::size_t partitions = partition_count(n);
     if (partitions <= 1) {
         out_tree.Fit(fingerprints);
         return;
     }
 
     // Contiguous, deterministic chunk boundaries depending on n alone.
-    std::vector<std::pair<size_t, size_t>> ranges;
+    std::vector<std::pair<std::size_t, std::size_t>> ranges;
     ranges.reserve(partitions);
-    const size_t base = n / partitions;
-    const size_t remainder = n % partitions;
-    size_t cursor = 0;
-    for (size_t p = 0; p < partitions; ++p) {
-        const size_t span = base + (p < remainder ? 1 : 0);
+    const std::size_t base = n / partitions;
+    const std::size_t remainder = n % partitions;
+    std::size_t cursor = 0;
+    for (std::size_t p = 0; p < partitions; ++p) {
+        const std::size_t span = base + (p < remainder ? 1 : 0);
         ranges.emplace_back(cursor, cursor + span);
         cursor += span;
     }
 
     // Each worker fits its own tree; no shared mutable state.
     std::vector<std::unique_ptr<BitBirchTree>> chunk_trees(partitions);
-    ThreadPool pool(options.num_threads);
-    pool.ParallelFor(0, partitions, 1, [&](const size_t begin, const size_t end) {
-        for (size_t p = begin; p < end; ++p) {
-            chunk_trees[p] = std::make_unique<BitBirchTree>(options);
-            chunk_trees[p]->Fit(fingerprints, ranges[p].first, ranges[p].second);
-        }
-    });
+    chem::detail::ParallelFor(
+        0, partitions, 1, options.num_threads, [&](const std::size_t begin, const std::size_t end) {
+            for (std::size_t p = begin; p < end; ++p) {
+                chunk_trees[p] = std::make_unique<BitBirchTree>(options);
+                chunk_trees[p]->Fit(fingerprints, ranges[p].first, ranges[p].second);
+            }
+        });
 
     // Collect leaf clones in deterministic order: chunk index, then leaf order.
     std::vector<std::unique_ptr<BitBirchSubcluster>> merged;
-    for (size_t p = 0; p < partitions; ++p) {
+    for (std::size_t p = 0; p < partitions; ++p) {
         for (const BitBirchSubcluster* leaf : chunk_trees[p]->LeafSubclusters()) {
             merged.push_back(clone_leaf_subcluster(*leaf));
         }
@@ -967,4 +869,4 @@ void BitBirchTree::BuildFastTree(const OEFP::OEFPBatch& fingerprints,
     out_tree.FitSubclusters(std::move(merged));
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail

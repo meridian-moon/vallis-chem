@@ -3,11 +3,13 @@
 #include <stdexcept>
 #include <vector>
 
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/Agglomerative.h"
-#include "oecluster/clustering/ClusterTypes.h"
+#include "vallis/chem/cluster/agglomerative.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/distance/storage.h"
 
-using namespace OECluster;
+using namespace vallis::chem::distance;
+using namespace vallis::chem::cluster;
+namespace cluster = vallis::chem::cluster;
 
 namespace {
 
@@ -37,23 +39,23 @@ DenseStorage MakeUnevenStorage() {
     return storage;
 }
 
-}  // namespace
+} // namespace
 
 TEST(AgglomerativeClusteringTest, BuildsAverageLinkageTreeAndClusters) {
     AgglomerativeOptions options;
     options.n_clusters = 2;
-    options.linkage = AgglomerativeLinkageMethod::Average;
+    options.linkage = AgglomerativeLinkageMethod::AVERAGE;
 
-    const AgglomerativeResult result = agglomerative_cluster(MakeTwoPairStorage(), options);
+    const AgglomerativeResult result = cluster::agglomerative(MakeTwoPairStorage(), options);
 
-    EXPECT_EQ(result.Labels(), std::vector<ClusterLabel>({0, 0, 1, 1}));
+    EXPECT_EQ(result.Labels(), std::vector<Label>({0, 0, 1, 1}));
     ASSERT_EQ(result.Members().size(), 2);
     EXPECT_EQ(result.Members()[0], Cluster({0, 1}));
     EXPECT_EQ(result.Members()[1], Cluster({2, 3}));
 
-    EXPECT_EQ(result.ChildrenLeft(), std::vector<size_t>({0, 2, 4}));
-    EXPECT_EQ(result.ChildrenRight(), std::vector<size_t>({1, 3, 5}));
-    EXPECT_EQ(result.ClusterSizes(), std::vector<size_t>({2, 2, 4}));
+    EXPECT_EQ(result.ChildrenLeft(), std::vector<std::size_t>({0, 2, 4}));
+    EXPECT_EQ(result.ChildrenRight(), std::vector<std::size_t>({1, 3, 5}));
+    EXPECT_EQ(result.ClusterSizes(), std::vector<std::size_t>({2, 2, 4}));
     ASSERT_EQ(result.Distances().size(), 3);
     EXPECT_DOUBLE_EQ(result.Distances()[0], 0.1);
     EXPECT_DOUBLE_EQ(result.Distances()[1], 0.2);
@@ -64,36 +66,32 @@ TEST(AgglomerativeClusteringTest, HonorsSingleAndCompleteLinkageDistances) {
     AgglomerativeOptions options;
     options.n_clusters = 2;
 
-    options.linkage = AgglomerativeLinkageMethod::Single;
-    const AgglomerativeResult single =
-        agglomerative_cluster(MakeTwoPairStorage(), options);
+    options.linkage = AgglomerativeLinkageMethod::SINGLE;
+    const AgglomerativeResult single = cluster::agglomerative(MakeTwoPairStorage(), options);
 
-    options.linkage = AgglomerativeLinkageMethod::Complete;
-    const AgglomerativeResult complete =
-        agglomerative_cluster(MakeTwoPairStorage(), options);
+    options.linkage = AgglomerativeLinkageMethod::COMPLETE;
+    const AgglomerativeResult complete = cluster::agglomerative(MakeTwoPairStorage(), options);
 
     ASSERT_EQ(single.Distances().size(), 3);
     ASSERT_EQ(complete.Distances().size(), 3);
     EXPECT_DOUBLE_EQ(single.Distances().back(), 4.8);
     EXPECT_DOUBLE_EQ(complete.Distances().back(), 5.2);
-    EXPECT_EQ(single.Labels(), std::vector<ClusterLabel>({0, 0, 1, 1}));
-    EXPECT_EQ(complete.Labels(), std::vector<ClusterLabel>({0, 0, 1, 1}));
+    EXPECT_EQ(single.Labels(), std::vector<Label>({0, 0, 1, 1}));
+    EXPECT_EQ(complete.Labels(), std::vector<Label>({0, 0, 1, 1}));
 }
 
 TEST(AgglomerativeClusteringTest, HonorsWeightedLinkageForUnevenMerges) {
     AgglomerativeOptions options;
     options.n_clusters = 2;
 
-    options.linkage = AgglomerativeLinkageMethod::Average;
-    const AgglomerativeResult average =
-        agglomerative_cluster(MakeUnevenStorage(), options);
+    options.linkage = AgglomerativeLinkageMethod::AVERAGE;
+    const AgglomerativeResult average = cluster::agglomerative(MakeUnevenStorage(), options);
 
-    options.linkage = AgglomerativeLinkageMethod::Weighted;
-    const AgglomerativeResult weighted =
-        agglomerative_cluster(MakeUnevenStorage(), options);
+    options.linkage = AgglomerativeLinkageMethod::WEIGHTED;
+    const AgglomerativeResult weighted = cluster::agglomerative(MakeUnevenStorage(), options);
 
-    EXPECT_EQ(average.Labels(), std::vector<ClusterLabel>({0, 0, 0, 1, 1}));
-    EXPECT_EQ(weighted.Labels(), std::vector<ClusterLabel>({0, 0, 0, 1, 1}));
+    EXPECT_EQ(average.Labels(), std::vector<Label>({0, 0, 0, 1, 1}));
+    EXPECT_EQ(weighted.Labels(), std::vector<Label>({0, 0, 0, 1, 1}));
     ASSERT_EQ(average.Distances().size(), 4);
     ASSERT_EQ(weighted.Distances().size(), 4);
     EXPECT_DOUBLE_EQ(average.Distances().back(), 14.5);
@@ -102,12 +100,12 @@ TEST(AgglomerativeClusteringTest, HonorsWeightedLinkageForUnevenMerges) {
 
 TEST(AgglomerativeClusteringTest, CutsTreeByDistanceThreshold) {
     AgglomerativeOptions options;
-    options.linkage = AgglomerativeLinkageMethod::Average;
+    options.linkage = AgglomerativeLinkageMethod::AVERAGE;
     options.distance_threshold = 0.15;
 
-    const AgglomerativeResult result = agglomerative_cluster(MakeTwoPairStorage(), options);
+    const AgglomerativeResult result = cluster::agglomerative(MakeTwoPairStorage(), options);
 
-    EXPECT_EQ(result.Labels(), std::vector<ClusterLabel>({0, 0, 1, 2}));
+    EXPECT_EQ(result.Labels(), std::vector<Label>({0, 0, 1, 2}));
     ASSERT_EQ(result.Members().size(), 3);
     EXPECT_EQ(result.Members()[0], Cluster({0, 1}));
     EXPECT_EQ(result.Members()[1], Cluster({2}));
@@ -117,15 +115,15 @@ TEST(AgglomerativeClusteringTest, CutsTreeByDistanceThreshold) {
 TEST(AgglomerativeClusteringTest, CanStopBeforeFullTreeForClusterCountCut) {
     AgglomerativeOptions options;
     options.n_clusters = 2;
-    options.linkage = AgglomerativeLinkageMethod::Average;
+    options.linkage = AgglomerativeLinkageMethod::AVERAGE;
     options.compute_full_tree = false;
 
-    const AgglomerativeResult result = agglomerative_cluster(MakeTwoPairStorage(), options);
+    const AgglomerativeResult result = cluster::agglomerative(MakeTwoPairStorage(), options);
 
-    EXPECT_EQ(result.Labels(), std::vector<ClusterLabel>({0, 0, 1, 1}));
-    EXPECT_EQ(result.ChildrenLeft(), std::vector<size_t>({0, 2}));
-    EXPECT_EQ(result.ChildrenRight(), std::vector<size_t>({1, 3}));
-    EXPECT_EQ(result.ClusterSizes(), std::vector<size_t>({2, 2}));
+    EXPECT_EQ(result.Labels(), std::vector<Label>({0, 0, 1, 1}));
+    EXPECT_EQ(result.ChildrenLeft(), std::vector<std::size_t>({0, 2}));
+    EXPECT_EQ(result.ChildrenRight(), std::vector<std::size_t>({1, 3}));
+    EXPECT_EQ(result.ClusterSizes(), std::vector<std::size_t>({2, 2}));
     ASSERT_EQ(result.Distances().size(), 2);
     EXPECT_DOUBLE_EQ(result.Distances()[0], 0.1);
     EXPECT_DOUBLE_EQ(result.Distances()[1], 0.2);
@@ -134,14 +132,14 @@ TEST(AgglomerativeClusteringTest, CanStopBeforeFullTreeForClusterCountCut) {
 TEST(AgglomerativeClusteringTest, RejectsInvalidOptionsAndSparseStorage) {
     AgglomerativeOptions options;
     options.n_clusters = 0;
-    EXPECT_THROW(agglomerative_cluster(MakeTwoPairStorage(), options), std::invalid_argument);
+    EXPECT_THROW(cluster::agglomerative(MakeTwoPairStorage(), options), std::invalid_argument);
 
     options.n_clusters = 5;
-    EXPECT_THROW(agglomerative_cluster(MakeTwoPairStorage(), options), std::invalid_argument);
+    EXPECT_THROW(cluster::agglomerative(MakeTwoPairStorage(), options), std::invalid_argument);
 
     SparseStorage sparse(3, 0.5);
     sparse.Set(0, 1, 0.1);
     sparse.Finalize();
     options.n_clusters = 2;
-    EXPECT_THROW(agglomerative_cluster(sparse, options), std::invalid_argument);
+    EXPECT_THROW(cluster::agglomerative(sparse, options), std::invalid_argument);
 }

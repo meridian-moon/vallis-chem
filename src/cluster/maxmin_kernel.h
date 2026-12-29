@@ -1,10 +1,10 @@
 /**
- * @file MaxMinKernel.h
+ * @file maxmin_kernel.h
  * @brief Deterministic farthest-first (MaxMin) selection over a row provider.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_MAXMINKERNEL_H
-#define OECLUSTER_SRC_CLUSTERING_MAXMINKERNEL_H
+#ifndef VALLIS_CLUSTER_SRC_MAXMIN_KERNEL_H
+#define VALLIS_CLUSTER_SRC_MAXMIN_KERNEL_H
 
 #include <algorithm>
 #include <cmath>
@@ -14,12 +14,12 @@
 #include <string>
 #include <vector>
 
-#include "DistanceAccess.h"
+#include "distance_access.h"
 // For the distance source shape. k-medoids initialization reaches these
 // helpers through a runner, so they have to read the same way its kernels do.
-#include "KMedoidsDistanceSource.h"
+#include "k_medoids_distance_source.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /** @brief Why a MaxMin run stopped; the public MaxMinStop mirrors it. */
 enum class MaxMinKernelStop { Count, Threshold, Exhausted };
@@ -33,15 +33,15 @@ enum class MaxMinKernelStop { Count, Threshold, Exhausted };
  * those before it builds a request.
  */
 struct MaxMinKernelRequest {
-    size_t count = 0;  ///< Total selection size, initial included; 0 = no limit.
-    double threshold = std::numeric_limits<double>::quiet_NaN();  ///< NaN = unset.
-    std::vector<size_t> initial;  ///< Selected before the first pick, in order.
+    std::size_t count = 0; ///< Total selection size, initial included; 0 = no limit.
+    double threshold = std::numeric_limits<double>::quiet_NaN(); ///< NaN = unset.
+    std::vector<std::size_t> initial; ///< Selected before the first pick, in order.
 };
 
 /** @brief The selection one MaxMin run produced. */
 struct MaxMinKernelResult {
-    std::vector<size_t> indices;         ///< Selection order.
-    std::vector<double> pick_distances;  ///< NaN for every initial entry.
+    std::vector<std::size_t> indices;   ///< Selection order.
+    std::vector<double> pick_distances; ///< NaN for every initial entry.
     MaxMinKernelStop stop = MaxMinKernelStop::Exhausted;
 };
 
@@ -52,10 +52,9 @@ struct MaxMinKernelResult {
  * :param b: Second item of the pair that was read.
  * :returns: An exception naming the pair.
  */
-inline std::invalid_argument non_finite_distance_error(size_t a, size_t b) {
-    return std::invalid_argument(
-        "Diversity selection read a non-finite distance between items " +
-        std::to_string(a) + " and " + std::to_string(b));
+inline std::invalid_argument non_finite_distance_error(std::size_t a, std::size_t b) {
+    return std::invalid_argument("Diversity selection read a non-finite distance between items " +
+                                 std::to_string(a) + " and " + std::to_string(b));
 }
 
 /**
@@ -77,11 +76,10 @@ inline std::invalid_argument non_finite_distance_error(size_t a, size_t b) {
  *     distance is NaN or infinite.
  */
 template <typename Accessor>
-inline void fold_row_into(const Accessor& distance, size_t n, size_t p,
-                          const std::vector<bool>& selected,
-                          std::vector<double>& nearest, bool first,
-                          bool refuse_non_finite) {
-    for (size_t j = 0; j < n; ++j) {
+inline void fold_row_into(const Accessor& distance, std::size_t n, std::size_t p,
+                          const std::vector<bool>& selected, std::vector<double>& nearest,
+                          bool first, bool refuse_non_finite) {
+    for (std::size_t j = 0; j < n; ++j) {
         if (selected[j]) {
             continue;
         }
@@ -104,19 +102,19 @@ inline void fold_row_into(const Accessor& distance, size_t n, size_t p,
  */
 class MatrixRowProvider {
 public:
-    MatrixRowProvider(const double* data, size_t n, bool refuse_non_finite)
+    MatrixRowProvider(const double* data, std::size_t n, bool refuse_non_finite)
         : data_(data), n_(n), refuse_non_finite_(refuse_non_finite) {}
 
     /** @brief Fold the distances from item p into nearest; see fold_row_into. */
-    void FoldRow(size_t p, const std::vector<bool>& selected,
-                 std::vector<double>& nearest, bool first) const {
-        fold_row_into(MatrixDistances(data_, n_), n_, p, selected, nearest,
-                      first, refuse_non_finite_);
+    void FoldRow(std::size_t p, const std::vector<bool>& selected, std::vector<double>& nearest,
+                 bool first) const {
+        fold_row_into(MatrixDistances(data_, n_), n_, p, selected, nearest, first,
+                      refuse_non_finite_);
     }
 
 private:
     const double* data_;
-    size_t n_;
+    std::size_t n_;
     bool refuse_non_finite_;
 };
 
@@ -135,12 +133,11 @@ public:
         : distances_(distances), refuse_non_finite_(refuse_non_finite) {}
 
     /** @brief Fold the distances from item p into nearest; see fold_row_into. */
-    void FoldRow(size_t p, const std::vector<bool>& selected,
-                 std::vector<double>& nearest, bool first) const {
-        const size_t n = distances_.Size();
+    void FoldRow(std::size_t p, const std::vector<bool>& selected, std::vector<double>& nearest,
+                 bool first) const {
+        const std::size_t n = distances_.Size();
         distances_.WithAccessor([&](const auto& distance) {
-            fold_row_into(distance, n, p, selected, nearest, first,
-                          refuse_non_finite_);
+            fold_row_into(distance, n, p, selected, nearest, first, refuse_non_finite_);
         });
     }
 
@@ -176,7 +173,7 @@ private:
  * :returns: The selection, its pick distances and the stop reason.
  */
 template <typename RowProvider>
-MaxMinKernelResult maxmin_run(RowProvider& rows, size_t n,
+MaxMinKernelResult maxmin_run(RowProvider& rows, std::size_t n,
                               const MaxMinKernelRequest& request) {
     const double unset = std::numeric_limits<double>::quiet_NaN();
     const bool has_count = request.count != 0;
@@ -187,7 +184,7 @@ MaxMinKernelResult maxmin_run(RowProvider& rows, size_t n,
     result.pick_distances.reserve(has_count ? request.count : n);
 
     std::vector<bool> selected(n, false);
-    for (const size_t index : request.initial) {
+    for (const std::size_t index : request.initial) {
         selected[index] = true;
         result.indices.push_back(index);
         result.pick_distances.push_back(unset);
@@ -198,15 +195,15 @@ MaxMinKernelResult maxmin_run(RowProvider& rows, size_t n,
     }
 
     std::vector<double> nearest(n, 0.0);
-    for (size_t position = 0; position < request.initial.size(); ++position) {
+    for (std::size_t position = 0; position < request.initial.size(); ++position) {
         rows.FoldRow(request.initial[position], selected, nearest, position == 0);
     }
 
     while (true) {
         // Ascending scan with a strict improvement is the tie rule: the
         // smallest index wins any tie because a later equal never displaces it.
-        size_t best = n;
-        for (size_t j = 0; j < n; ++j) {
+        std::size_t best = n;
+        for (std::size_t j = 0; j < n; ++j) {
             if (selected[j]) {
                 continue;
             }
@@ -248,15 +245,13 @@ MaxMinKernelResult maxmin_run(RowProvider& rows, size_t n,
  *     valid item index.
  */
 template <typename RowProvider>
-inline std::vector<size_t> maxmin_select_rows(RowProvider& rows, size_t n,
-                                              size_t count, size_t seed) {
+inline std::vector<std::size_t> maxmin_select_rows(RowProvider& rows, std::size_t n,
+                                                   std::size_t count, std::size_t seed) {
     if (count == 0 || count > n) {
-        throw std::invalid_argument(
-            "MaxMin selection count must be in [1, item count]");
+        throw std::invalid_argument("MaxMin selection count must be in [1, item count]");
     }
     if (seed >= n) {
-        throw std::invalid_argument(
-            "MaxMin selection seed is outside the item range");
+        throw std::invalid_argument("MaxMin selection seed is outside the item range");
     }
 
     MaxMinKernelRequest request;
@@ -277,8 +272,8 @@ inline std::vector<size_t> maxmin_select_rows(RowProvider& rows, size_t n,
  * :returns: ``count`` item indices in selection order.
  */
 template <typename Runner>
-inline std::vector<size_t> maxmin_select_from(Runner& distances, size_t count,
-                                              size_t seed) {
+inline std::vector<std::size_t> maxmin_select_from(Runner& distances, std::size_t count,
+                                                   std::size_t seed) {
     RunnerRowProvider<Runner> rows(distances, /*refuse_non_finite=*/false);
     return maxmin_select_rows(rows, distances.Size(), count, seed);
 }
@@ -295,8 +290,8 @@ inline std::vector<size_t> maxmin_select_from(Runner& distances, size_t count,
  * :param seed: Index of the first selection; must be less than n.
  * :returns: ``count`` item indices in selection order.
  */
-inline std::vector<size_t> maxmin_select_from(const double* data, size_t n,
-                                              size_t count, size_t seed) {
+inline std::vector<std::size_t> maxmin_select_from(const double* data, std::size_t n,
+                                                   std::size_t count, std::size_t seed) {
     MatrixRowProvider rows(data, n, /*refuse_non_finite=*/false);
     return maxmin_select_rows(rows, n, count, seed);
 }
@@ -312,13 +307,13 @@ inline std::vector<size_t> maxmin_select_from(const double* data, size_t n,
  */
 template <typename Runner>
 inline std::vector<double> medoid_row_sums(Runner& distances) {
-    const size_t n = distances.Size();
+    const std::size_t n = distances.Size();
     std::vector<double> sums(n, 0.0);
 
-    distances.Run(n, [&](const auto& local, size_t begin, size_t end) {
-        for (size_t candidate = begin; candidate < end; ++candidate) {
+    distances.Run(n, [&](const auto& local, std::size_t begin, std::size_t end) {
+        for (std::size_t candidate = begin; candidate < end; ++candidate) {
             double sum = 0.0;
-            for (size_t j = 0; j < n; ++j) {
+            for (std::size_t j = 0; j < n; ++j) {
                 sum += local(candidate, j);
             }
             sums[candidate] = sum;
@@ -333,9 +328,9 @@ inline std::vector<double> medoid_row_sums(Runner& distances) {
  * :param sums: Per-item sums from medoid_row_sums; non-empty.
  * :returns: The global medoid.
  */
-inline size_t argmin_row_sum(const std::vector<double>& sums) {
-    size_t best = 0;
-    for (size_t candidate = 1; candidate < sums.size(); ++candidate) {
+inline std::size_t argmin_row_sum(const std::vector<double>& sums) {
+    std::size_t best = 0;
+    for (std::size_t candidate = 1; candidate < sums.size(); ++candidate) {
         if (sums[candidate] < sums[best]) {
             best = candidate;
         }
@@ -350,7 +345,7 @@ inline size_t argmin_row_sum(const std::vector<double>& sums) {
  * :returns: The global medoid.
  */
 template <typename Runner>
-inline size_t global_medoid(Runner& distances) {
+inline std::size_t global_medoid(Runner& distances) {
     return argmin_row_sum(medoid_row_sums(distances));
 }
 
@@ -363,12 +358,12 @@ inline size_t global_medoid(Runner& distances) {
  * :param chunk_size: Items per work unit; at least one.
  * :returns: The global medoid.
  */
-inline size_t global_medoid(const double* data, size_t n, size_t num_threads,
-                            size_t chunk_size) {
+inline std::size_t global_medoid(const double* data, std::size_t n, std::size_t num_threads,
+                                 std::size_t chunk_size) {
     MatrixDistanceRunner distances(data, n, num_threads, chunk_size);
     return global_medoid(distances);
 }
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_MAXMINKERNEL_H
+#endif // VALLIS_CLUSTER_SRC_MAXMIN_KERNEL_H

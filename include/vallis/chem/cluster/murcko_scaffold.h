@@ -1,44 +1,41 @@
 /**
- * @file MurckoScaffold.h
+ * @file murcko_scaffold.h
  * @brief Bemis-Murcko scaffold assignment and scaffold-identity clustering.
  */
 
-#ifndef OECLUSTER_CLUSTERING_MURCKOSCAFFOLD_H
-#define OECLUSTER_CLUSTERING_MURCKOSCAFFOLD_H
+#ifndef VALLIS_CLUSTER_MURCKO_SCAFFOLD_H
+#define VALLIS_CLUSTER_MURCKO_SCAFFOLD_H
 
 #include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "oecluster/clustering/ClusterTypes.h"
+#include "vallis/chem/cluster/types.h"
 
 namespace OEChem {
 class OEMolBase;
 }
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /**
  * @brief Scaffold extraction level.
  *
- * ``Framework`` is the classic Bemis-Murcko scaffold: ring systems plus the
- * linkers that connect them, with sidechains removed. ``Generic`` reduces that
+ * ``FRAMEWORK`` is the classic Bemis-Murcko scaffold: ring systems plus the
+ * linkers that connect them, with sidechains removed. ``GENERIC`` reduces that
  * framework to its topology by setting every heavy atom to carbon and every
  * bond to single, so that scaffolds differing only in element or bond order
  * collapse together.
  */
-enum class ScaffoldType {
-    Framework,
-    Generic
-};
+enum class ScaffoldType { FRAMEWORK, GENERIC };
 
 /**
  * @brief Options for Murcko scaffold assignment.
  */
 struct MurckoOptions {
-    /** @brief Extraction level; Framework is the classic Murcko scaffold. */
-    ScaffoldType scaffold = ScaffoldType::Framework;
+    /** @brief Extraction level; FRAMEWORK is the classic Murcko scaffold. */
+    ScaffoldType scaffold = ScaffoldType::FRAMEWORK;
     /**
      * @brief Worker threads; 0 auto-detects hardware concurrency.
      *
@@ -48,7 +45,7 @@ struct MurckoOptions {
      * effective memory-pool mode (``effective_pool_mode()``) is not
      * thread-safe; see ``murcko_scaffolds``.
      */
-    size_t num_threads = 0;
+    std::size_t num_threads = 0;
 };
 
 /**
@@ -61,22 +58,19 @@ struct MurckoOptions {
  * an empty scaffold string, which is excluded from that set: they form no
  * cluster and carry ``NOISE_LABEL``.
  */
-class MurckoResult : public ClusteringResult {
+class MurckoResult : public Result {
 public:
     MurckoResult() = default;
-    MurckoResult(std::vector<ClusterLabel> labels, Clusters members,
-                 std::vector<std::string> scaffolds,
+    MurckoResult(std::vector<Label> labels, Clusters members, std::vector<std::string> scaffolds,
                  std::vector<std::string> cluster_scaffolds)
-        : ClusteringResult(std::move(labels), std::move(members)),
+        : Result(std::move(labels), std::move(members)),
           scaffolds_(std::move(scaffolds)),
           cluster_scaffolds_(std::move(cluster_scaffolds)) {}
 
     /** @brief Per-item scaffold SMILES; empty for an acyclic molecule. */
     const std::vector<std::string>& Scaffolds() const { return scaffolds_; }
     /** @brief Scaffold naming each cluster; entry i belongs to label i. */
-    const std::vector<std::string>& ClusterScaffolds() const {
-        return cluster_scaffolds_;
-    }
+    const std::vector<std::string>& ClusterScaffolds() const { return cluster_scaffolds_; }
 
     std::string Method() const override { return "murcko"; }
 
@@ -113,9 +107,8 @@ private:
  *     a ring-containing molecule whose framework cannot be extracted.
  * :raises std::invalid_argument: If ``scaffold`` is not a known enumerator.
  */
-std::vector<std::string> murcko_scaffolds(
-    const std::vector<OEChem::OEMolBase*>& mols,
-    const MurckoOptions& options = MurckoOptions());
+std::vector<std::string> murcko_scaffolds(const std::vector<OEChem::OEMolBase*>& mols,
+                                          const MurckoOptions& options = MurckoOptions());
 
 /**
  * @brief Cluster molecules by Bemis-Murcko scaffold identity.
@@ -132,9 +125,9 @@ std::vector<std::string> murcko_scaffolds(
  *     a ring-containing molecule whose framework cannot be extracted.
  * :raises std::invalid_argument: If ``scaffold`` is not a known enumerator.
  */
-MurckoResult murcko_cluster(const std::vector<OEChem::OEMolBase*>& mols,
-                            const MurckoOptions& options = MurckoOptions());
+MurckoResult murcko(const std::vector<OEChem::OEMolBase*>& mols,
+                    const MurckoOptions& options = MurckoOptions());
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_MURCKOSCAFFOLD_H
+#endif // VALLIS_CLUSTER_MURCKO_SCAFFOLD_H

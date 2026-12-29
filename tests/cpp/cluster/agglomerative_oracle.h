@@ -9,19 +9,19 @@
  * finding the differential test exists to produce.
  */
 
-#ifndef OECLUSTER_TESTS_AGGLOMERATIVE_ORACLE_H
-#define OECLUSTER_TESTS_AGGLOMERATIVE_ORACLE_H
+#ifndef VALLIS_CLUSTER_TESTS_AGGLOMERATIVE_ORACLE_H
+#define VALLIS_CLUSTER_TESTS_AGGLOMERATIVE_ORACLE_H
 
-#include "oecluster/StorageBackend.h"
-#include "oecluster/clustering/Agglomerative.h"
+#include "vallis/chem/cluster/agglomerative.h"
+#include "vallis/chem/distance/storage.h"
 
 namespace agglomerative_oracle {
 
 /// Cluster with the 5.20.0 heap algorithm, for every linkage including single.
-OECluster::AgglomerativeResult heap_cluster(
-    const OECluster::StorageBackend& storage,
-    const OECluster::AgglomerativeOptions& options);
+vallis::chem::cluster::AgglomerativeResult heap_cluster(
+    const vallis::chem::distance::StorageBackend& storage,
+    const vallis::chem::cluster::AgglomerativeOptions& options);
 
-}  // namespace agglomerative_oracle
+} // namespace agglomerative_oracle
 
-#endif  // OECLUSTER_TESTS_AGGLOMERATIVE_ORACLE_H
+#endif // VALLIS_CLUSTER_TESTS_AGGLOMERATIVE_ORACLE_H

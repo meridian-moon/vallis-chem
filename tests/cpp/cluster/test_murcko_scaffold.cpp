@@ -4,6 +4,7 @@
  */
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -17,21 +18,21 @@
 #include <oechem.h>
 #include <oesystem.h>
 
-#include "oecluster/Error.h"
-#include "oecluster/clustering/MurckoScaffold.h"
+#include "vallis/chem/cluster/murcko_scaffold.h"
+#include "vallis/chem/distance/error.h"
 
-#include "../../src/clustering/MurckoKernels.h"
+#include "cluster/murcko_kernels.h"
 
 namespace {
 
-using OECluster::ScaffoldType;
-using OECluster::detail::dispatch_thread_count;
-using OECluster::detail::effective_thread_count;
-using OECluster::detail::extract_all;
-using OECluster::detail::finish_extraction;
-using OECluster::detail::first_failure;
-using OECluster::pool_is_thread_safe;
-using OECluster::detail::scaffold_of;
+using vallis::chem::cluster::ScaffoldType;
+using vallis::chem::cluster::detail::dispatch_thread_count;
+using vallis::chem::cluster::detail::effective_thread_count;
+using vallis::chem::cluster::detail::extract_all;
+using vallis::chem::cluster::detail::finish_extraction;
+using vallis::chem::cluster::detail::first_failure;
+using vallis::chem::cluster::detail::scaffold_of;
+using vallis::chem::distance::detail::pool_is_thread_safe;
 
 /// Extract a scaffold from a SMILES string, reporting a failure as a string
 /// the assertion messages can show rather than as an empty optional.
@@ -42,11 +43,11 @@ std::string scaffold_from_smiles(const char* smiles, ScaffoldType type) {
 }
 
 std::string framework(const char* smiles) {
-    return scaffold_from_smiles(smiles, ScaffoldType::Framework);
+    return scaffold_from_smiles(smiles, ScaffoldType::FRAMEWORK);
 }
 
 std::string generic(const char* smiles) {
-    return scaffold_from_smiles(smiles, ScaffoldType::Generic);
+    return scaffold_from_smiles(smiles, ScaffoldType::GENERIC);
 }
 
 /// The scaffold of a molecule whose hydrogens were made explicit before
@@ -55,15 +56,14 @@ std::string framework_with_explicit_h(const char* smiles) {
     OEChem::OEGraphMol mol;
     OEChem::OESmilesToMol(mol, smiles);
     OEChem::OEAddExplicitHydrogens(mol);
-    return scaffold_of(mol, ScaffoldType::Framework)
-        .value_or(std::string("<extraction failed>"));
+    return scaffold_of(mol, ScaffoldType::FRAMEWORK).value_or(std::string("<extraction failed>"));
 }
 
 /// Heavy-atom count of a SMILES string, asserting that the string parses. A
 /// scaffold OEChem cannot read back still yields a plausible count from the
 /// partial parse, so an unchecked status hides exactly the bug this helper
 /// would otherwise be measuring.
-size_t atom_count(const std::string& smiles) {
+std::size_t atom_count(const std::string& smiles) {
     OEChem::OEGraphMol mol;
     EXPECT_TRUE(OEChem::OESmilesToMol(mol, smiles.c_str())) << smiles;
     return mol.NumAtoms();
@@ -116,9 +116,8 @@ TEST(MurckoExtractionTest, TheDiphenylmethaneLinkerIsExactlyOneAtom) {
 
     EXPECT_EQ(scaffold.NumAtoms(), 13u);
     EXPECT_EQ(scaffold.NumBonds(), 14u);
-    size_t non_ring_atoms = 0;
-    for (OESystem::OEIter<OEChem::OEAtomBase> atom = scaffold.GetAtoms(); atom;
-         ++atom) {
+    std::size_t non_ring_atoms = 0;
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = scaffold.GetAtoms(); atom; ++atom) {
         if (!atom->IsInRing()) {
             ++non_ring_atoms;
         }
@@ -147,18 +146,15 @@ TEST(MurckoExtractionTest, NormalizesTheValenceOfAHeteroatomLinker) {
     EXPECT_EQ(framework("O=S(=O)(c1ccccc1)c1ccccc1"), "c1ccc(cc1)Sc2ccccc2");
     EXPECT_EQ(framework("O=S(c1ccccc1)c1ccccc1"), "c1ccc(cc1)Sc2ccccc2");
     EXPECT_EQ(framework("S(c1ccccc1)c1ccccc1"), "c1ccc(cc1)Sc2ccccc2");
-    EXPECT_EQ(framework("O=P(c1ccccc1)(c1ccccc1)c1ccccc1"),
-              "c1ccc(cc1)P(c2ccccc2)c3ccccc3");
-    EXPECT_EQ(framework("P(c1ccccc1)(c1ccccc1)c1ccccc1"),
-              "c1ccc(cc1)P(c2ccccc2)c3ccccc3");
+    EXPECT_EQ(framework("O=P(c1ccccc1)(c1ccccc1)c1ccccc1"), "c1ccc(cc1)P(c2ccccc2)c3ccccc3");
+    EXPECT_EQ(framework("P(c1ccccc1)(c1ccccc1)c1ccccc1"), "c1ccc(cc1)P(c2ccccc2)c3ccccc3");
     // Nitrogen: the N-methyl is a sidechain, so what is left is pyridine and
     // not a pyridinium that banked the lost bond as a hydrogen.
     EXPECT_EQ(framework("C[n+]1ccccc1"), framework("c1ccncc1"));
     // The carbon control. This pair passed before the fix and must keep
     // passing: it is what says the rule is uniform across elements rather than
     // special-cased for sulfur.
-    EXPECT_EQ(framework("O=C(c1ccccc1)c1ccccc1"),
-              framework("C(c1ccccc1)c1ccccc1"));
+    EXPECT_EQ(framework("O=C(c1ccccc1)c1ccccc1"), framework("C(c1ccccc1)c1ccccc1"));
 }
 
 TEST(MurckoExtractionTest, KeepsAChargeTheCutNeverTouched) {
@@ -172,8 +168,7 @@ TEST(MurckoExtractionTest, KeepsAChargeTheCutNeverTouched) {
     EXPECT_EQ(scaffold, "C1CC[N+]2(CC1)CCCCC2");
     EXPECT_TRUE(round_trips(scaffold)) << scaffold;
     // Berberine: the same case inside a fused aromatic system.
-    const std::string alkaloid =
-        framework("COc1ccc2cc3[n+](cc2c1OC)CCc1cc2c(cc1-3)OCO2");
+    const std::string alkaloid = framework("COc1ccc2cc3[n+](cc2c1OC)CCc1cc2c(cc1-3)OCO2");
     EXPECT_EQ(alkaloid, "c1ccc2c[n+]3c(cc2c1)-c4cc5c(cc4CC3)OCO5");
     EXPECT_TRUE(round_trips(alkaloid)) << alkaloid;
 }
@@ -210,8 +205,7 @@ TEST(MurckoExtractionTest, GenericErasesBondOrder) {
 TEST(MurckoExtractionTest, StripsStereochemistry) {
     // Decalin keeps both stereocenters inside the framework, so this pair
     // actually tests stereo stripping rather than sidechain removal.
-    EXPECT_EQ(framework("C1CC[C@H]2CCCC[C@@H]2C1"),
-              framework("C1CC[C@H]2CCCC[C@H]2C1"));
+    EXPECT_EQ(framework("C1CC[C@H]2CCCC[C@@H]2C1"), framework("C1CC[C@H]2CCCC[C@H]2C1"));
     EXPECT_EQ(framework("C1CC[C@H]2CCCC[C@@H]2C1"), "C1CCC2CCCCC2C1");
     // A plain enantiomer pair, whose stereocenter is in the sidechain.
     EXPECT_EQ(framework("C[C@H](N)c1ccccc1"), framework("C[C@@H](N)c1ccccc1"));
@@ -224,10 +218,10 @@ TEST(MurckoExtractionTest, IgnoresExplicitHydrogens) {
     OEChem::OESmilesToMol(explicit_h, "Cc1ccccc1");
     OEChem::OEAddExplicitHydrogens(explicit_h);
 
-    EXPECT_EQ(scaffold_of(implicit_h, ScaffoldType::Framework),
-              scaffold_of(explicit_h, ScaffoldType::Framework));
-    EXPECT_EQ(scaffold_of(implicit_h, ScaffoldType::Generic),
-              scaffold_of(explicit_h, ScaffoldType::Generic));
+    EXPECT_EQ(scaffold_of(implicit_h, ScaffoldType::FRAMEWORK),
+              scaffold_of(explicit_h, ScaffoldType::FRAMEWORK));
+    EXPECT_EQ(scaffold_of(implicit_h, ScaffoldType::GENERIC),
+              scaffold_of(explicit_h, ScaffoldType::GENERIC));
 }
 
 TEST(MurckoExtractionTest, IgnoresExplicitHydrogensOnChargedRings) {
@@ -240,13 +234,11 @@ TEST(MurckoExtractionTest, IgnoresExplicitHydrogensOnChargedRings) {
     // while its implicit-hydrogen twin stayed a pyridinium -- scaffold identity
     // turning on how the molecule was read, which is what hydrogen suppression
     // exists to rule out.
-    for (const char* smiles : {"c1cc[nH+]cc1", "C[n+]1ccccc1",
-                               "C1CC[N+]2(CCCCC2)CC1", "c1ccc2[nH]ccc2c1",
-                               "[O-]C(=O)c1cc[nH+]cc1"}) {
+    for (const char* smiles : {"c1cc[nH+]cc1", "C[n+]1ccccc1", "C1CC[N+]2(CCCCC2)CC1",
+                               "c1ccc2[nH]ccc2c1", "[O-]C(=O)c1cc[nH+]cc1"}) {
         const std::string scaffold = framework(smiles);
         EXPECT_EQ(framework_with_explicit_h(smiles), scaffold) << smiles;
-        EXPECT_TRUE(has_valid_valences(scaffold))
-            << smiles << " -> " << scaffold;
+        EXPECT_TRUE(has_valid_valences(scaffold)) << smiles << " -> " << scaffold;
     }
     // The charged pair the position-dependent rule turns on, stated as literals
     // so a change that quietly neutralized both would still fail here.
@@ -263,7 +255,7 @@ TEST(MurckoExtractionTest, ScaffoldsRoundTripThroughOEChem) {
     // Aromatic flags inherited from the parent once produced a caffeine
     // framework that OEChem itself could not kekulize, and the suite passed
     // regardless because nothing checked a parse status.
-    const char* inputs[] = {
+    const auto inputs = std::to_array<const char*>({
         "c1ccccc1",
         "c1ccncc1",
         "c1ccc(cc1)Cc1ccccc1",
@@ -277,7 +269,7 @@ TEST(MurckoExtractionTest, ScaffoldsRoundTripThroughOEChem) {
         "O=P(c1ccccc1)(c1ccccc1)c1ccccc1",
         "C[n+]1ccccc1",
         "C1CC[N+]2(CCCCC2)CC1",
-    };
+    });
     for (const char* smiles : inputs) {
         EXPECT_TRUE(round_trips(framework(smiles))) << "framework of " << smiles;
         EXPECT_TRUE(round_trips(generic(smiles))) << "generic of " << smiles;
@@ -308,8 +300,8 @@ TEST(MurckoExtractionTest, LeavesTheInputMoleculeUnmodified) {
         before_ring_flags.push_back(bond->IsInRing());
     }
 
-    ASSERT_TRUE(scaffold_of(mol, ScaffoldType::Framework).has_value());
-    ASSERT_TRUE(scaffold_of(mol, ScaffoldType::Generic).has_value());
+    ASSERT_TRUE(scaffold_of(mol, ScaffoldType::FRAMEWORK).has_value());
+    ASSERT_TRUE(scaffold_of(mol, ScaffoldType::GENERIC).has_value());
 
     std::string after_smiles;
     OEChem::OECreateCanSmiString(after_smiles, mol);
@@ -350,66 +342,48 @@ TEST(MurckoExtractionTest, PinsBothLevelsOverAPanel) {
     //
     // Sixteen rows are real molecules from examples/assets/Bender.csv; the
     // rest are the structural fixtures the tests above use.
-    static const ScaffoldRow PANEL[] = {
+    static const auto PANEL = std::to_array<ScaffoldRow>({
         {"CN(C)c1c2ccccc2nc(n1)NC3CCC(CC3)NS(=O)(=O)c4ccc(cc4OC(F)(F)F)Br",
-         "c1ccc(cc1)SNC2CCC(CC2)Nc3ncc4ccccc4n3",
-         "C1CCC(CC1)CCC2CCC(CC2)CC3CCC4CCCCC4C3"},
-        {"CC1=C(c2cc(ccc2C1)S(=O)(=O)Nc3cccc4c3cccc4)CCN(C)C",
-         "c1ccc2c(c1)cccc2NSc3ccc4c(c3)C=CC4",
+         "c1ccc(cc1)SNC2CCC(CC2)Nc3ncc4ccccc4n3", "C1CCC(CC1)CCC2CCC(CC2)CC3CCC4CCCCC4C3"},
+        {"CC1=C(c2cc(ccc2C1)S(=O)(=O)Nc3cccc4c3cccc4)CCN(C)C", "c1ccc2c(c1)cccc2NSc3ccc4c(c3)C=CC4",
          "C1CCC2C(C1)CCCC2CCC3CCC4CCCC4C3"},
-        {"CC(C)(C)CC(C)(C)c1ccc(cc1)OCCOCC[N+](C)(C)Cc2ccccc2",
-         "c1ccc(cc1)CNCCOCCOc2ccccc2",
+        {"CC(C)(C)CC(C)(C)c1ccc(cc1)OCCOCC[N+](C)(C)Cc2ccccc2", "c1ccc(cc1)CNCCOCCOc2ccccc2",
          "C1CCC(CC1)CCCCCCCCC2CCCCC2"},
         {"C[N+]1(CCC(CC1)C(CC(=O)c2cc3cc(c(cc3s2)OC)OC)O)Cc4ccccc4",
-         "c1ccc(cc1)CN2CCC(CC2)CCCc3cc4ccccc4s3",
-         "C1CCC(CC1)CC2CCC(CC2)CCCC3CC4CCCCC4C3"},
-        {"CCC[n+]1ccc(cc1)CCC(=O)c2cc3cc(c(cc3s2)OC)OC",
-         "c1ccc2c(c1)cc(s2)CCCc3ccncc3",
+         "c1ccc(cc1)CN2CCC(CC2)CCCc3cc4ccccc4s3", "C1CCC(CC1)CC2CCC(CC2)CCCC3CC4CCCCC4C3"},
+        {"CCC[n+]1ccc(cc1)CCC(=O)c2cc3cc(c(cc3s2)OC)OC", "c1ccc2c(c1)cc(s2)CCCc3ccncc3",
          "C1CCC(CC1)CCCC2CC3CCCCC3C2"},
         {"c1cc2c(cc1NS(=O)(=O)c3c(nc4n3ccs4)Cl)C(=CC2)C5CCNC5",
-         "c1cc2c(cc1NSc3cnc4n3ccs4)C(=CC2)C5CCNC5",
-         "C1CCC(C1)C2CCC3C2CC(CC3)CCC4CCC5C4CCC5"},
-        {"CNCC1CC2c3ccccc3Cc4ccccc4N2O1",
-         "c1ccc2c(c1)Cc3ccccc3N4C2CCO4",
+         "c1cc2c(cc1NSc3cnc4n3ccs4)C(=CC2)C5CCNC5", "C1CCC(C1)C2CCC3C2CC(CC3)CCC4CCC5C4CCC5"},
+        {"CNCC1CC2c3ccccc3Cc4ccccc4N2O1", "c1ccc2c(c1)Cc3ccccc3N4C2CCO4",
          "C1CCC2C(C1)CC3CCCCC3C4C2CCC4"},
         {"CC(=O)NC(Cc1ccc(cc1)C(F)(F)P(=O)(O)O)C(=O)NC(CCC(=O)O)C(=O)NC(CCC2CCCCC2)C(=O)N",
-         "c1ccc(cc1)CCCNCCNCCCC2CCCCC2",
-         "C1CCC(CC1)CCCCCCCCCCC2CCCCC2"},
-        {"CCSc1nc(nn1C(=O)N(C)C)c2ccc(cc2)Cl",
-         "c1ccc(cc1)c2nc[nH]n2",
-         "C1CCC(CC1)C2CCCC2"},
+         "c1ccc(cc1)CCCNCCNCCCC2CCCCC2", "C1CCC(CC1)CCCCCCCCCCC2CCCCC2"},
+        {"CCSc1nc(nn1C(=O)N(C)C)c2ccc(cc2)Cl", "c1ccc(cc1)c2nc[nH]n2", "C1CCC(CC1)C2CCCC2"},
         {"COc1cc2c(cc1OCCCN3CCOCC3)ncnc2Nc4nc(cs4)CC(=O)Nc5cccc(c5)F",
          "c1ccc(cc1)NCCc2csc(n2)Nc3c4ccc(cc4ncn3)OCCCN5CCOCC5",
          "C1CCC(CC1)CCCCC2CCC3C(C2)CCCC3CC4CCC(C4)CCCC5CCCCC5"},
-        {"CC(=O)Nc1cccc(c1)c2cncc(n2)Nc3cccc(c3)OCCN",
-         "c1ccc(cc1)c2cncc(n2)Nc3ccccc3",
+        {"CC(=O)Nc1cccc(c1)c2cncc(n2)Nc3cccc(c3)OCCN", "c1ccc(cc1)c2cncc(n2)Nc3ccccc3",
          "C1CCC(CC1)CC2CCCC(C2)C3CCCCC3"},
-        {"CCOc1ccc(cc1Cl)c2c(ncn2c3ccc(cc3)S(=O)(=O)N)Cl",
-         "c1ccc(cc1)c2cncn2c3ccccc3",
+        {"CCOc1ccc(cc1Cl)c2c(ncn2c3ccc(cc3)S(=O)(=O)N)Cl", "c1ccc(cc1)c2cncn2c3ccccc3",
          "C1CCC(CC1)C2CCCC2C3CCCCC3"},
-        {"COCc1ccc(cc1)C2=C(CCC2)c3ccc(cc3)S(=O)(=O)C",
-         "c1ccc(cc1)C2=C(CCC2)c3ccccc3",
+        {"COCc1ccc(cc1)C2=C(CCC2)c3ccc(cc3)S(=O)(=O)C", "c1ccc(cc1)C2=C(CCC2)c3ccccc3",
          "C1CCC(CC1)C2CCCC2C3CCCCC3"},
         {"c1cc(ccc1c2cc(cnc2c3ccc(cc3Cl)Cl)C(=O)NC4CCCCC4)Cl",
-         "c1ccc(cc1)c2cc(cnc2c3ccccc3)CNC4CCCCC4",
-         "C1CCC(CC1)CCC2CCC(C(C2)C3CCCCC3)C4CCCCC4"},
-        {"C[S+](CCNC(=O)c1cc2cc(sc2s1)S(=O)(=O)N)[O-]",
-         "c1csc2c1ccs2",
-         "C1CC2CCCC2C1"},
+         "c1ccc(cc1)c2cc(cnc2c3ccccc3)CNC4CCCCC4", "C1CCC(CC1)CCC2CCC(C(C2)C3CCCCC3)C4CCCCC4"},
+        {"C[S+](CCNC(=O)c1cc2cc(sc2s1)S(=O)(=O)N)[O-]", "c1csc2c1ccs2", "C1CC2CCCC2C1"},
         {"CC(C)CC(C(=O)NC1CC(=O)OC1O)NC(=O)COc2ccccc2OCc3ccccc3",
-         "c1ccc(cc1)COc2ccccc2OCCNCCNC3CCOC3",
-         "C1CCC(CC1)CCC2CCCCC2CCCCCCCC3CCCC3"},
+         "c1ccc(cc1)COc2ccccc2OCCNCCNC3CCOC3", "C1CCC(CC1)CCC2CCCCC2CCCCCCCC3CCCC3"},
         {"c1ccccc1", "c1ccccc1", "C1CCCCC1"},
         {"CC(=O)Oc1ccccc1C(=O)O", "c1ccccc1", "C1CCCCC1"},
         {"Cn1cnc2c1c(=O)n(C)c(=O)n2C", "c1[nH]c2c(n1)NCNC2", "C1CCC2CCCC2C1"},
         {"C1CC[N+]2(CCCCC2)CC1", "C1CC[N+]2(CC1)CCCCC2", "C1CCC2(CC1)CCCCC2"},
-        {"COc1ccc2cc3[n+](cc2c1OC)CCc1cc2c(cc1-3)OCO2",
-         "c1ccc2c[n+]3c(cc2c1)-c4cc5c(cc4CC3)OCO5",
+        {"COc1ccc2cc3[n+](cc2c1OC)CCc1cc2c(cc1-3)OCO2", "c1ccc2c[n+]3c(cc2c1)-c4cc5c(cc4CC3)OCO5",
          "C1CCC2CC3C(CCC4C3CC5CCCC5C4)CC2C1"},
         {"c1ccccc1C(=O)O.c1ccncc1", "c1ccccc1.c1ccncc1", "C1CCCCC1.C1CCCCC1"},
         {"CCCCCC", "", ""},
         {"C1CC[C@H]2CCCC[C@@H]2C1", "C1CCC2CCCCC2C1", "C1CCC2CCCCC2C1"},
-    };
+    });
     for (const ScaffoldRow& row : PANEL) {
         EXPECT_EQ(framework(row.smiles), row.framework) << row.smiles;
         EXPECT_EQ(generic(row.smiles), row.generic) << row.smiles;
@@ -461,13 +435,21 @@ std::string thrown_message(Call call) {
 /// of length 0 to 19. Large enough to span several chunks at the internal chunk
 /// size of 64, which a fixture of a dozen molecules would not.
 std::vector<std::string> threading_fixture_smiles() {
-    static const char* const CORES[] = {
-        "c1ccccc1", "c1ccncc1", "c1ccc2ccccc2c1", "C1CCCCC1", "c1ccsc1",
-        "c1cc[nH]c1", "C1CCNCC1", "c1ccc(cc1)-c1ccccc1", "C1CCOCC1", "c1cnccn1",
-    };
+    static const auto CORES = std::to_array<const char*>({
+        "c1ccccc1",
+        "c1ccncc1",
+        "c1ccc2ccccc2c1",
+        "C1CCCCC1",
+        "c1ccsc1",
+        "c1cc[nH]c1",
+        "C1CCNCC1",
+        "c1ccc(cc1)-c1ccccc1",
+        "C1CCOCC1",
+        "c1cnccn1",
+    });
     std::vector<std::string> smiles;
     for (const char* core : CORES) {
-        for (size_t length = 0; length < 20; ++length) {
+        for (std::size_t length = 0; length < 20; ++length) {
             smiles.push_back(std::string(length, 'C') + core);
         }
     }
@@ -478,7 +460,7 @@ TEST(MurckoFailureScanTest, ReturnsTheFirstFailureInInputOrder) {
     std::vector<std::optional<std::string>> raw(10, std::string("c1ccccc1"));
     raw[7] = std::nullopt;
     raw[3] = std::nullopt;
-    const std::optional<size_t> bad = first_failure(raw);
+    const std::optional<std::size_t> bad = first_failure(raw);
     ASSERT_TRUE(bad.has_value());
     EXPECT_EQ(*bad, 3u);
 }
@@ -493,11 +475,11 @@ TEST(MurckoFailureScanTest, ReturnsNulloptForAnEmptyBuffer) {
 }
 
 TEST(MurckoExtractAllTest, FillsEverySlotAcrossChunks) {
-    const std::vector<std::optional<std::string>> raw = extract_all(
-        200u, 4u, 64u,
-        [](size_t i) -> std::optional<std::string> { return std::to_string(i); });
+    const std::vector<std::optional<std::string>> raw =
+        extract_all(200u, 4u, 64u,
+                    [](std::size_t i) -> std::optional<std::string> { return std::to_string(i); });
     ASSERT_EQ(raw.size(), 200u);
-    for (size_t i = 0; i < raw.size(); ++i) {
+    for (std::size_t i = 0; i < raw.size(); ++i) {
         ASSERT_TRUE(raw[i].has_value()) << "index " << i;
         EXPECT_EQ(*raw[i], std::to_string(i));
     }
@@ -510,16 +492,16 @@ TEST(MurckoExtractAllTest, PreservesFailureOrderAtEveryThreadCount) {
     // workers can reach them in either time order. A pair inside one chunk --
     // 3 and 7, say -- is always visited in ascending order by a single worker,
     // so it cannot fail against the race this test exists for.
-    for (size_t threads : {size_t(1), size_t(8)}) {
-        const std::vector<std::optional<std::string>> raw = extract_all(
-            200u, threads, 64u, [](size_t i) -> std::optional<std::string> {
+    for (std::size_t threads : {static_cast<std::size_t>(1), static_cast<std::size_t>(8)}) {
+        const std::vector<std::optional<std::string>> raw =
+            extract_all(200u, threads, 64u, [](std::size_t i) -> std::optional<std::string> {
                 if (i == 64u || i == 60u) {
                     return std::nullopt;
                 }
                 return std::string("c1ccccc1");
             });
         ASSERT_EQ(raw.size(), 200u) << "threads=" << threads;
-        const std::optional<size_t> bad = first_failure(raw);
+        const std::optional<std::size_t> bad = first_failure(raw);
         ASSERT_TRUE(bad.has_value()) << "threads=" << threads;
         EXPECT_EQ(*bad, 60u) << "threads=" << threads;
     }
@@ -528,12 +510,11 @@ TEST(MurckoExtractAllTest, PreservesFailureOrderAtEveryThreadCount) {
 TEST(MurckoFinishExtractionTest, ReturnsEveryScaffoldInInputOrder) {
     // The empty slot is the acyclic outcome, which is a value and not a
     // failure -- the conversion must pass it through untouched.
-    std::vector<std::optional<std::string>> raw{
-        std::string("c1ccccc1"), std::string(""), std::string("C1CCCCC1")};
+    std::vector<std::optional<std::string>> raw{std::string("c1ccccc1"), std::string(""),
+                                                std::string("C1CCCCC1")};
     const std::vector<std::string> scaffolds =
         finish_extraction(std::move(raw), "murcko_scaffolds");
-    EXPECT_EQ(scaffolds,
-              (std::vector<std::string>{"c1ccccc1", "", "C1CCCCC1"}));
+    EXPECT_EQ(scaffolds, (std::vector<std::string>{"c1ccccc1", "", "C1CCCCC1"}));
 }
 
 TEST(MurckoFinishExtractionTest, NamesTheFirstFailingIndexInTheMessage) {
@@ -545,7 +526,7 @@ TEST(MurckoFinishExtractionTest, NamesTheFirstFailingIndexInTheMessage) {
     try {
         finish_extraction(std::move(raw), "murcko_scaffolds");
         FAIL() << "expected a ComparisonError";
-    } catch (const OECluster::ComparisonError& error) {
+    } catch (const vallis::chem::distance::ComparisonError& error) {
         EXPECT_STREQ(error.what(),
                      "murcko_scaffolds could not extract a scaffold for "
                      "molecule at index 5");
@@ -559,8 +540,8 @@ TEST(MurckoThreadClampTest, ZeroMeansAutoDetectAndSurvivesTheClamp) {
 }
 
 TEST(MurckoThreadClampTest, ClampsByItemCountAndConcurrencyCeiling) {
-    const size_t hw = std::max<size_t>(1u, std::thread::hardware_concurrency());
-    const size_t ceiling = 4u * hw;
+    const std::size_t hw = std::max<std::size_t>(1u, std::thread::hardware_concurrency());
+    const std::size_t ceiling = 4u * hw;
 
     EXPECT_EQ(effective_thread_count(1u, 1u), 1u);
     EXPECT_EQ(effective_thread_count(1u, 1000u), 1u);
@@ -582,8 +563,8 @@ TEST(MurckoMemPoolGateTest, ForcesSerialExtractionWhenThePoolIsUnsafe) {
     // asked for and however many molecules there are. murcko_scaffolds reaches
     // this branch in-process under an unsafe CallerPoolModeScope; what this
     // binary cannot observe is that the extraction then ran serially.
-    const unsigned int unsafe = OESystem::OEMemPoolMode::SingleThreaded |
-                                OESystem::OEMemPoolMode::UnboundedCache;
+    const unsigned int unsafe =
+        OESystem::OEMemPoolMode::SingleThreaded | OESystem::OEMemPoolMode::UnboundedCache;
     EXPECT_EQ(dispatch_thread_count(unsafe, 0u, 1000u), 1u);
     EXPECT_EQ(dispatch_thread_count(unsafe, 8u, 1000u), 1u);
     EXPECT_EQ(dispatch_thread_count(unsafe, 1000000u, 1000u), 1u);
@@ -612,20 +593,21 @@ TEST(MurckoMemPoolGateTest, TheSuiteItselfRunsUnderAThreadSafePool) {
 
 TEST(MurckoScaffoldsTest, RefusesAnUnknownScaffoldType) {
     const MolSet mols({"c1ccccc1"});
-    OECluster::MurckoOptions options;
+    vallis::chem::cluster::MurckoOptions options;
     options.scaffold = static_cast<ScaffoldType>(42);
-    EXPECT_THROW(OECluster::murcko_scaffolds(mols.Pointers(), options),
+    EXPECT_THROW(vallis::chem::cluster::murcko_scaffolds(mols.Pointers(), options),
                  std::invalid_argument);
     EXPECT_EQ(thrown_message<std::invalid_argument>(
-                  [&] { OECluster::murcko_scaffolds(mols.Pointers(), options); }),
+                  [&] { vallis::chem::cluster::murcko_scaffolds(mols.Pointers(), options); }),
               "Unknown Murcko scaffold type");
 }
 
 TEST(MurckoScaffoldsTest, RefusesAnEmptyInput) {
     const std::vector<OEChem::OEMolBase*> mols;
-    EXPECT_THROW(OECluster::murcko_scaffolds(mols), OECluster::ComparisonError);
-    EXPECT_EQ(thrown_message<OECluster::ComparisonError>(
-                  [&] { OECluster::murcko_scaffolds(mols); }),
+    EXPECT_THROW(vallis::chem::cluster::murcko_scaffolds(mols),
+                 vallis::chem::distance::ComparisonError);
+    EXPECT_EQ(thrown_message<vallis::chem::distance::ComparisonError>(
+                  [&] { vallis::chem::cluster::murcko_scaffolds(mols); }),
               "murcko_scaffolds requires at least one molecule");
 }
 
@@ -633,11 +615,11 @@ TEST(MurckoScaffoldsTest, RefusesANullMolecule) {
     const MolSet mols({"c1ccccc1"});
     std::vector<OEChem::OEMolBase*> with_null = mols.Pointers();
     with_null.push_back(nullptr);
-    EXPECT_THROW(OECluster::murcko_scaffolds(with_null),
-                 OECluster::ComparisonError);
+    EXPECT_THROW(vallis::chem::cluster::murcko_scaffolds(with_null),
+                 vallis::chem::distance::ComparisonError);
     // The index is the null's position, not the count.
-    EXPECT_EQ(thrown_message<OECluster::ComparisonError>(
-                  [&] { OECluster::murcko_scaffolds(with_null); }),
+    EXPECT_EQ(thrown_message<vallis::chem::distance::ComparisonError>(
+                  [&] { vallis::chem::cluster::murcko_scaffolds(with_null); }),
               "murcko_scaffolds received null molecule pointer at index 1");
 }
 
@@ -645,14 +627,13 @@ TEST(MurckoScaffoldsTest, JudgesTheOptionsBeforeTheInput) {
     // A call wrong in two ways reports the enumerator -- the cheaper fix, and
     // the one that does not depend on data.
     const std::vector<OEChem::OEMolBase*> mols;
-    OECluster::MurckoOptions options;
+    vallis::chem::cluster::MurckoOptions options;
     options.scaffold = static_cast<ScaffoldType>(42);
-    EXPECT_THROW(OECluster::murcko_scaffolds(mols, options),
-                 std::invalid_argument);
+    EXPECT_THROW(vallis::chem::cluster::murcko_scaffolds(mols, options), std::invalid_argument);
     // This is what turns the test from "an invalid_argument escaped" into "the
     // options one escaped" -- the empty input would raise its own error.
     EXPECT_EQ(thrown_message<std::invalid_argument>(
-                  [&] { OECluster::murcko_scaffolds(mols, options); }),
+                  [&] { vallis::chem::cluster::murcko_scaffolds(mols, options); }),
               "Unknown Murcko scaffold type");
 }
 
@@ -661,30 +642,45 @@ TEST(MurckoScaffoldsTest, MatchesTheKernelForEveryFixture) {
     // point returns exactly what the kernel returns, so the extraction table in
     // MurckoExtractionTest covers both.
     const std::vector<std::string> smiles = {
-        "c1ccccc1", "Cc1ccccc1", "CC(=O)Oc1ccccc1C(=O)O", "c1ccncc1",
-        "c1ccc(cc1)-c1ccccc1", "c1ccc(cc1)Cc1ccccc1", "Cn1cnc2c1c(=O)n(C)c(=O)n2C",
-        "O=C1CCCCN1", "C1CCCCC1", "FC1=CCCCC1", "FC1CCCCC1",
-        "c1ccccc1C(=O)O.c1ccncc1", "CCCCCC", "C", "",
+        "c1ccccc1",
+        "Cc1ccccc1",
+        "CC(=O)Oc1ccccc1C(=O)O",
+        "c1ccncc1",
+        "c1ccc(cc1)-c1ccccc1",
+        "c1ccc(cc1)Cc1ccccc1",
+        "Cn1cnc2c1c(=O)n(C)c(=O)n2C",
+        "O=C1CCCCN1",
+        "C1CCCCC1",
+        "FC1=CCCCC1",
+        "FC1CCCCC1",
+        "c1ccccc1C(=O)O.c1ccncc1",
+        "CCCCCC",
+        "C",
+        "",
         // The stereo fixtures travel the driver too: the kernel strips
         // stereochemistry, and nothing on the threaded path may reintroduce it.
-        "C1CC[C@H]2CCCC[C@@H]2C1", "C1CC[C@H]2CCCC[C@H]2C1",
-        "C[C@H](N)c1ccccc1", "C[C@@H](N)c1ccccc1",
+        "C1CC[C@H]2CCCC[C@@H]2C1",
+        "C1CC[C@H]2CCCC[C@H]2C1",
+        "C[C@H](N)c1ccccc1",
+        "C[C@@H](N)c1ccccc1",
         // The heteroatom-linker fixtures travel the driver too: the valence
         // normalization happens in the kernel, and nothing on the threaded
         // path may undo it.
-        "O=S(=O)(c1ccccc1)c1ccccc1", "O=S(c1ccccc1)c1ccccc1",
-        "S(c1ccccc1)c1ccccc1", "C[n+]1ccccc1", "C1CC[N+]2(CCCCC2)CC1",
+        "O=S(=O)(c1ccccc1)c1ccccc1",
+        "O=S(c1ccccc1)c1ccccc1",
+        "S(c1ccccc1)c1ccccc1",
+        "C[n+]1ccccc1",
+        "C1CC[N+]2(CCCCC2)CC1",
     };
     const MolSet mols(smiles);
-    for (ScaffoldType type : {ScaffoldType::Framework, ScaffoldType::Generic}) {
-        OECluster::MurckoOptions options;
+    for (ScaffoldType type : {ScaffoldType::FRAMEWORK, ScaffoldType::GENERIC}) {
+        vallis::chem::cluster::MurckoOptions options;
         options.scaffold = type;
         const std::vector<std::string> actual =
-            OECluster::murcko_scaffolds(mols.Pointers(), options);
+            vallis::chem::cluster::murcko_scaffolds(mols.Pointers(), options);
         ASSERT_EQ(actual.size(), smiles.size());
-        for (size_t i = 0; i < smiles.size(); ++i) {
-            const std::optional<std::string> expected =
-                scaffold_of(*mols.Pointers()[i], type);
+        for (std::size_t i = 0; i < smiles.size(); ++i) {
+            const std::optional<std::string> expected = scaffold_of(*mols.Pointers()[i], type);
             ASSERT_TRUE(expected.has_value()) << "index " << i;
             EXPECT_EQ(actual[i], *expected) << "index " << i;
         }
@@ -693,40 +689,41 @@ TEST(MurckoScaffoldsTest, MatchesTheKernelForEveryFixture) {
 
 TEST(MurckoScaffoldsTest, RaisesNothingForOrdinaryMolecules) {
     const MolSet mols(threading_fixture_smiles());
-    EXPECT_NO_THROW(OECluster::murcko_scaffolds(mols.Pointers()));
+    EXPECT_NO_THROW(vallis::chem::cluster::murcko_scaffolds(mols.Pointers()));
 }
 
 TEST(MurckoScaffoldsTest, IsDeterministicAcrossThreadCounts) {
     // A regression smoke test, not a proof of thread safety: the safety
     // argument is the checked mem-pool precondition.
     const MolSet mols(threading_fixture_smiles());
-    OECluster::MurckoOptions serial;
+    vallis::chem::cluster::MurckoOptions serial;
     serial.num_threads = 1;
     const std::vector<std::string> expected =
-        OECluster::murcko_scaffolds(mols.Pointers(), serial);
+        vallis::chem::cluster::murcko_scaffolds(mols.Pointers(), serial);
     ASSERT_EQ(expected.size(), 200u);
 
-    for (size_t threads : {size_t(2), size_t(8)}) {
-        OECluster::MurckoOptions options;
+    for (std::size_t threads : {static_cast<std::size_t>(2), static_cast<std::size_t>(8)}) {
+        vallis::chem::cluster::MurckoOptions options;
         options.num_threads = threads;
-        EXPECT_EQ(OECluster::murcko_scaffolds(mols.Pointers(), options), expected)
+        EXPECT_EQ(vallis::chem::cluster::murcko_scaffolds(mols.Pointers(), options), expected)
             << "threads=" << threads;
     }
 }
 
 TEST(MurckoScaffoldsTest, ClampsAnAbsurdThreadRequest) {
     const MolSet mols({"c1ccccc1", "Cc1ccccc1", "CCCCCC"});
-    OECluster::MurckoOptions serial;
+    vallis::chem::cluster::MurckoOptions serial;
     serial.num_threads = 1;
-    OECluster::MurckoOptions absurd;
+    vallis::chem::cluster::MurckoOptions absurd;
     absurd.num_threads = 1000000;
-    EXPECT_EQ(OECluster::murcko_scaffolds(mols.Pointers(), absurd),
-              OECluster::murcko_scaffolds(mols.Pointers(), serial));
+    EXPECT_EQ(vallis::chem::cluster::murcko_scaffolds(mols.Pointers(), absurd),
+              vallis::chem::cluster::murcko_scaffolds(mols.Pointers(), serial));
 }
 
 TEST(MurckoClusterTest, GroupsMoleculesBySharedScaffold) {
     const MolSet mols({"c1ccccc1", "Cc1ccccc1", "c1ccncc1"});
-    const OECluster::MurckoResult result = OECluster::murcko_cluster(mols.Pointers());
+    const vallis::chem::cluster::MurckoResult result =
+        vallis::chem::cluster::murcko(mols.Pointers());
 
     EXPECT_EQ(result.Method(), "murcko");
     ASSERT_EQ(result.Labels().size(), 3u);
@@ -737,15 +734,15 @@ TEST(MurckoClusterTest, GroupsMoleculesBySharedScaffold) {
 
 TEST(MurckoClusterTest, LabelsIndexTheClusterScaffolds) {
     const MolSet mols({"c1ccncc1", "c1ccccc1", "Cc1ccccc1", "c1ccc2ccccc2c1"});
-    const OECluster::MurckoResult result = OECluster::murcko_cluster(mols.Pointers());
+    const vallis::chem::cluster::MurckoResult result =
+        vallis::chem::cluster::murcko(mols.Pointers());
 
     // Sorted distinct scaffolds, so the labeling is canonical rather than
     // first-seen.
-    EXPECT_TRUE(std::is_sorted(result.ClusterScaffolds().begin(),
-                               result.ClusterScaffolds().end()));
+    EXPECT_TRUE(std::is_sorted(result.ClusterScaffolds().begin(), result.ClusterScaffolds().end()));
     ASSERT_EQ(result.ClusterScaffolds().size(), result.Members().size());
-    for (size_t label = 0; label < result.Members().size(); ++label) {
-        for (size_t member : result.Members()[label]) {
+    for (std::size_t label = 0; label < result.Members().size(); ++label) {
+        for (std::size_t member : result.Members()[label]) {
             EXPECT_EQ(result.Scaffolds()[member], result.ClusterScaffolds()[label])
                 << "label " << label << " member " << member;
         }
@@ -754,24 +751,26 @@ TEST(MurckoClusterTest, LabelsIndexTheClusterScaffolds) {
 
 TEST(MurckoClusterTest, AcyclicMoleculesAreNoise) {
     const MolSet mols({"c1ccccc1", "CCCCCC", "Cc1ccccc1"});
-    const OECluster::MurckoResult result = OECluster::murcko_cluster(mols.Pointers());
+    const vallis::chem::cluster::MurckoResult result =
+        vallis::chem::cluster::murcko(mols.Pointers());
 
-    EXPECT_EQ(result.Labels()[1], OECluster::NOISE_LABEL);
+    EXPECT_EQ(result.Labels()[1], vallis::chem::cluster::NOISE_LABEL);
     EXPECT_EQ(result.Scaffolds()[1], "");
     EXPECT_EQ(result.NumClusters(), 1u);
-    for (const OECluster::Cluster& cluster : result.Members()) {
-        EXPECT_EQ(std::count(cluster.begin(), cluster.end(), size_t(1)), 0);
+    for (const vallis::chem::cluster::Cluster& cluster : result.Members()) {
+        EXPECT_EQ(std::count(cluster.begin(), cluster.end(), std::size_t(1)), 0);
     }
 }
 
 TEST(MurckoClusterTest, AllAcyclicInputProducesNoClusters) {
     const MolSet mols({"CCCCCC", "CCO", "C"});
-    const OECluster::MurckoResult result = OECluster::murcko_cluster(mols.Pointers());
+    const vallis::chem::cluster::MurckoResult result =
+        vallis::chem::cluster::murcko(mols.Pointers());
 
     EXPECT_EQ(result.NumClusters(), 0u);
     ASSERT_EQ(result.Labels().size(), 3u);
-    for (OECluster::ClusterLabel label : result.Labels()) {
-        EXPECT_EQ(label, OECluster::NOISE_LABEL);
+    for (vallis::chem::cluster::Label label : result.Labels()) {
+        EXPECT_EQ(label, vallis::chem::cluster::NOISE_LABEL);
     }
     EXPECT_TRUE(result.ClusterScaffolds().empty());
 }
@@ -785,8 +784,10 @@ TEST(MurckoClusterTest, IsInvariantUnderInputPermutation) {
     };
     const MolSet original(smiles);
     const MolSet permuted(shuffled);
-    const OECluster::MurckoResult a = OECluster::murcko_cluster(original.Pointers());
-    const OECluster::MurckoResult b = OECluster::murcko_cluster(permuted.Pointers());
+    const vallis::chem::cluster::MurckoResult a =
+        vallis::chem::cluster::murcko(original.Pointers());
+    const vallis::chem::cluster::MurckoResult b =
+        vallis::chem::cluster::murcko(permuted.Pointers());
 
     // Sorting the distinct scaffolds before labeling is what makes the two
     // runs comparable without a permutation in between.
@@ -800,8 +801,9 @@ TEST(MurckoClusterTest, IsInvariantUnderInputPermutation) {
 
 TEST(MurckoClusterTest, ReportsTheSameScaffoldsAsTheLabeler) {
     const MolSet mols(threading_fixture_smiles());
-    const OECluster::MurckoResult result = OECluster::murcko_cluster(mols.Pointers());
-    EXPECT_EQ(result.Scaffolds(), OECluster::murcko_scaffolds(mols.Pointers()));
+    const vallis::chem::cluster::MurckoResult result =
+        vallis::chem::cluster::murcko(mols.Pointers());
+    EXPECT_EQ(result.Scaffolds(), vallis::chem::cluster::murcko_scaffolds(mols.Pointers()));
     EXPECT_EQ(result.NumClusters(), 10u);
 }
 
@@ -811,49 +813,47 @@ TEST(MurckoClusterTest, HonorsTheGenericScaffoldLevel) {
     // labeler would leave every other test green while silently returning a
     // Framework partition for a Generic request.
     const MolSet mols({"c1ccccc1", "c1ccncc1"});
-    OECluster::MurckoOptions options;
-    options.scaffold = ScaffoldType::Generic;
+    vallis::chem::cluster::MurckoOptions options;
+    options.scaffold = ScaffoldType::GENERIC;
 
-    const OECluster::MurckoResult generic =
-        OECluster::murcko_cluster(mols.Pointers(), options);
+    const vallis::chem::cluster::MurckoResult generic =
+        vallis::chem::cluster::murcko(mols.Pointers(), options);
     EXPECT_EQ(generic.NumClusters(), 1u);
-    EXPECT_EQ(generic.ClusterScaffolds(),
-              std::vector<std::string>({"C1CCCCC1"}));
+    EXPECT_EQ(generic.ClusterScaffolds(), std::vector<std::string>({"C1CCCCC1"}));
     EXPECT_EQ(generic.Labels()[0], generic.Labels()[1]);
     EXPECT_EQ(generic.Scaffolds(),
-              OECluster::murcko_scaffolds(mols.Pointers(), options));
+              vallis::chem::cluster::murcko_scaffolds(mols.Pointers(), options));
 
     // The contrast is what proves the option was read rather than that the
     // call merely succeeded: the same two molecules are two clusters at the
     // default Framework level.
-    const OECluster::MurckoResult framework =
-        OECluster::murcko_cluster(mols.Pointers());
+    const vallis::chem::cluster::MurckoResult framework =
+        vallis::chem::cluster::murcko(mols.Pointers());
     EXPECT_EQ(framework.NumClusters(), 2u);
     EXPECT_NE(framework.Labels()[0], framework.Labels()[1]);
 }
 
 TEST(MurckoClusterTest, PropagatesTheLabelerValidation) {
     const std::vector<OEChem::OEMolBase*> empty;
-    EXPECT_THROW(OECluster::murcko_cluster(empty), OECluster::ComparisonError);
+    EXPECT_THROW(vallis::chem::cluster::murcko(empty), vallis::chem::distance::ComparisonError);
     // The clusterer names itself: a caller who never called murcko_scaffolds
     // should not be told that murcko_scaffolds refused their input.
-    EXPECT_EQ(thrown_message<OECluster::ComparisonError>(
-                  [&] { OECluster::murcko_cluster(empty); }),
-              "murcko_cluster requires at least one molecule");
+    EXPECT_EQ(thrown_message<vallis::chem::distance::ComparisonError>(
+                  [&] { vallis::chem::cluster::murcko(empty); }),
+              "murcko requires at least one molecule");
 
     const MolSet mols({"c1ccccc1"});
     std::vector<OEChem::OEMolBase*> with_null = mols.Pointers();
     with_null.push_back(nullptr);
-    EXPECT_EQ(thrown_message<OECluster::ComparisonError>(
-                  [&] { OECluster::murcko_cluster(with_null); }),
-              "murcko_cluster received null molecule pointer at index 1");
+    EXPECT_EQ(thrown_message<vallis::chem::distance::ComparisonError>(
+                  [&] { vallis::chem::cluster::murcko(with_null); }),
+              "murcko received null molecule pointer at index 1");
 
-    OECluster::MurckoOptions options;
+    vallis::chem::cluster::MurckoOptions options;
     options.scaffold = static_cast<ScaffoldType>(42);
-    EXPECT_THROW(OECluster::murcko_cluster(mols.Pointers(), options),
-                 std::invalid_argument);
+    EXPECT_THROW(vallis::chem::cluster::murcko(mols.Pointers(), options), std::invalid_argument);
     EXPECT_EQ(thrown_message<std::invalid_argument>(
-                  [&] { OECluster::murcko_cluster(mols.Pointers(), options); }),
+                  [&] { vallis::chem::cluster::murcko(mols.Pointers(), options); }),
               "Unknown Murcko scaffold type");
 }
 
@@ -870,4 +870,4 @@ TEST(MurckoClusterTest, PropagatesTheLabelerValidation) {
 // must not depend on the thread count. Catching that mutation would mean
 // asserting on wall time.
 
-}  // namespace
+} // namespace

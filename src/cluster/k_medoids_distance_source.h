@@ -1,10 +1,10 @@
 /**
- * @file KMedoidsDistanceSource.h
+ * @file k_medoids_distance_source.h
  * @brief Where k-medoids reads a distance, so one kernel serves two inputs.
  */
 
-#ifndef OECLUSTER_SRC_CLUSTERING_KMEDOIDSDISTANCESOURCE_H
-#define OECLUSTER_SRC_CLUSTERING_KMEDOIDSDISTANCESOURCE_H
+#ifndef VALLIS_CLUSTER_SRC_K_MEDOIDS_DISTANCE_SOURCE_H
+#define VALLIS_CLUSTER_SRC_K_MEDOIDS_DISTANCE_SOURCE_H
 
 #include <algorithm>
 #include <cmath>
@@ -13,20 +13,20 @@
 #include <string>
 #include <utility>
 
-#include "ChunkedComparisons.h"
-#include "DistanceAccess.h"
-#include "ThresholdGraph.h"
-#include "oecluster/PairwiseComparison.h"
-#include "oecluster/ThreadPool.h"
+#include "../detail/thread_pool.h"
+#include "chunked_comparisons.h"
+#include "distance_access.h"
+#include "threshold_graph.h"
+#include "vallis/chem/distance/comparison.h"
 
-namespace OECluster::detail {
+namespace vallis::chem::cluster::detail {
 
 /**
  * @brief Clamp a chunk size to the item count.
  *
  * The swap kernel sizes its per-chunk staging as ``(n + chunk - 1) / chunk``,
  * which wraps to zero for a chunk size near SIZE_MAX, leaving no slot for the
- * one chunk the pool runs. Clamping to the item count is observationally
+ * one chunk ParallelFor runs. Clamping to the item count is observationally
  * free -- a chunk at least as wide as the range is one chunk either way --
  * and keeps that arithmetic below the overflow.
  * Validation guarantees ``chunk_size >= 1``, and every call site has
@@ -34,9 +34,9 @@ namespace OECluster::detail {
  *
  * :param n: Number of items.
  * :param chunk_size: Caller-requested chunk size; at least one.
- * :returns: The chunk size to hand ThreadPool, never zero and never above n.
+ * :returns: The chunk size to hand ParallelFor, never zero and never above n.
  */
-inline size_t effective_chunk_size(size_t n, size_t chunk_size) {
+inline std::size_t effective_chunk_size(std::size_t n, std::size_t chunk_size) {
     return std::min(chunk_size, n);
 }
 
@@ -48,15 +48,15 @@ inline size_t effective_chunk_size(size_t n, size_t chunk_size) {
  */
 class MatrixDistances {
 public:
-    MatrixDistances(const double* data, size_t n) : data_(data), n_(n) {}
+    MatrixDistances(const double* data, std::size_t n) : data_(data), n_(n) {}
 
-    double operator()(size_t i, size_t j) const {
+    double operator()(std::size_t i, std::size_t j) const {
         return dense_distance(data_, n_, i, j);
     }
 
 private:
     const double* data_;
-    size_t n_;
+    std::size_t n_;
 };
 
 /**
@@ -83,16 +83,15 @@ public:
      * :param n: Number of items.
      * :param num_threads: Worker threads; 0 auto-detects hardware concurrency.
      *     Passed through unchanged by the caller, so no pass may size
-     *     per-worker state from it: an absurd count reaches the pool, and
-     *     only detail::launch_workers' one-worker-per-chunk bound keeps it
-     *     harmless.
+     *     per-worker state from it: an absurd count reaches ParallelFor, and
+     *     only its one-worker-per-chunk bound keeps it harmless.
      * :param chunk_size: Caller-requested chunk size; at least one.
      */
-    MatrixDistanceRunner(const double* data, size_t n, size_t num_threads,
-                         size_t chunk_size)
+    MatrixDistanceRunner(const double* data, std::size_t n, std::size_t num_threads,
+                         std::size_t chunk_size)
         : data_(data), n_(n), num_threads_(num_threads), chunk_size_(chunk_size) {}
 
-    size_t Size() const { return n_; }
+    std::size_t Size() const { return n_; }
 
     /**
      * @brief The chunk width ``Run`` will partition a range into.
@@ -103,29 +102,25 @@ public:
      * :param range: Length of the range to be run.
      * :returns: The chunk width, never above the range.
      */
-    size_t ChunkSize(size_t range) const {
+    std::size_t ChunkSize(std::size_t range) const {
         return effective_chunk_size(range, chunk_size_);
     }
 
     /**
      * @brief Run one pass over [0, range), chunk by chunk.
      *
-     * The pool is built per pass because every kernel built one per call
-     * before this seam existed, and ThreadPool's cancelled flag is sticky: a
-     * pool reused across passes would silently do no work in every pass after
-     * one body threw.
+     * Each pass is its own ParallelFor call with its own cancellation token,
+     * so a pass after one whose body threw still does its work.
      *
      * :param range: Length of the range to cover.
      * :param body: Callable(accessor, chunk_begin, chunk_end).
      */
     template <typename Body>
-    void Run(size_t range, Body&& body) {
+    void Run(std::size_t range, Body&& body) {
         const MatrixDistances distance(data_, n_);
-        ThreadPool pool(num_threads_);
-        pool.ParallelFor(0, range, ChunkSize(range),
-                         [&](size_t begin, size_t end) {
-            body(distance, begin, end);
-        });
+        chem::detail::ParallelFor(
+            0, range, ChunkSize(range), num_threads_,
+            [&](std::size_t begin, std::size_t end) { body(distance, begin, end); });
     }
 
     /**
@@ -140,9 +135,9 @@ public:
 
 private:
     const double* data_;
-    size_t n_;
-    size_t num_threads_;
-    size_t chunk_size_;
+    std::size_t n_;
+    std::size_t num_threads_;
+    std::size_t chunk_size_;
 };
 
 /**
@@ -153,7 +148,7 @@ private:
  * a matrix from condensed_to_pair(), which yields ``i < j``, so a differently
  * oriented read would see a different matrix for any comparison that is not
  * symmetric, and the streamed and matrix paths would stop agreeing.
- * PrimMST.cpp canonicalizes the same way for the same reason.
+ * prim_mst.cpp canonicalizes the same way for the same reason.
  *
  * Unlike the matrix path it checks finiteness as values arrive. The matrix
  * path may assume it, because the Python gate scans the stored matrix before
@@ -168,15 +163,15 @@ public:
      *     this accessor, which the lease guarantees.
      * :param caller: Entry point name for error messages.
      */
-    StreamingDistances(PairwiseComparison& comparison, const std::string& caller)
+    StreamingDistances(distance::Comparison& comparison, const std::string& caller)
         : comparison_(comparison), caller_(caller) {}
 
-    double operator()(size_t i, size_t j) const {
+    double operator()(std::size_t i, std::size_t j) const {
         if (i == j) {
             return 0.0;
         }
-        const size_t low = std::min(i, j);
-        const size_t high = std::max(i, j);
+        const std::size_t low = std::min(i, j);
+        const std::size_t high = std::max(i, j);
         const double distance = comparison_.Compare(low, high);
         if (!std::isfinite(distance)) {
             throw non_finite_distance_error(caller_, low, high);
@@ -185,7 +180,7 @@ public:
     }
 
 private:
-    PairwiseComparison& comparison_;
+    distance::Comparison& comparison_;
     const std::string& caller_;
 };
 
@@ -197,9 +192,9 @@ private:
  *
  * Clones come from ChunkedComparisons' free list rather than one per pass.
  * That is the whole reason the seam is a runner: a streamed run makes
- * ``k + iterations`` passes, ParallelFor on a pool of more than one thread
- * spawns fresh threads for each, so a per-pass ordinal scheme would mint a new
- * set of clones every pass. A lease bounds them by the pool size instead, and
+ * ``k + iterations`` passes, ParallelFor with more than one worker starts
+ * fresh threads for each, so a per-pass ordinal scheme would mint a new set
+ * of clones every pass. A lease bounds them by the worker count instead, and
  * a lease has to be scoped to the work that uses it.
  *
  * The partition matches the matrix runner's exactly for every chunk size
@@ -217,24 +212,22 @@ public:
      * :param comparison: Prototype to clone from; must outlive this runner.
      * :param caller: Entry point name for error messages.
      * :param num_threads: Worker threads; 0 auto-detects hardware concurrency.
-     *     The caller passes it unchanged; ChunkedComparisons bounds its own
-     *     pool at the item count.
+     *     The caller passes it unchanged; ChunkedComparisons bounds the
+     *     worker count at the item count, and at one for a comparison that
+     *     runs OpenEye code under a memory-pool mode that is not thread-safe.
      * :param chunk_size: Caller-requested chunk size; validation guarantees at
-     *     least one, and a zero is raised to one rather than honoured. Zero is
-     *     not a schedule: ParallelFor declines a zero chunk and runs nothing,
-     *     so honouring it would make ``WithAccessor`` skip its body and return
-     *     as though the work were done. Raising it keeps every pass running;
-     *     the two runners then disagree only on an input validation rejects,
-     *     and only by this one doing the work instead of silently skipping it.
+     *     least one, and a zero is raised to one, the chunk ParallelFor runs
+     *     for a zero too. Raising it here keeps ChunkSize() from returning
+     *     zero, which a kernel staging one result per chunk divides by.
      */
-    StreamingDistanceRunner(const PairwiseComparison& comparison, std::string caller,
-                            size_t num_threads, size_t chunk_size)
+    StreamingDistanceRunner(const distance::Comparison& comparison, std::string caller,
+                            std::size_t num_threads, std::size_t chunk_size)
         : n_(comparison.Size()),
           caller_(std::move(caller)),
-          chunk_size_(std::max<size_t>(chunk_size, 1)),
+          chunk_size_(std::max<std::size_t>(chunk_size, 1)),
           work_(comparison, n_, num_threads, chunk_size_) {}
 
-    size_t Size() const { return n_; }
+    std::size_t Size() const { return n_; }
 
     /**
      * @brief The chunk width ``Run`` will partition a range into.
@@ -246,7 +239,7 @@ public:
      * :param range: Length of the range to be run.
      * :returns: The chunk width, never above the range.
      */
-    size_t ChunkSize(size_t range) const {
+    std::size_t ChunkSize(std::size_t range) const {
         return effective_chunk_size(range, chunk_size_);
     }
 
@@ -257,9 +250,9 @@ public:
      * :param body: Callable(accessor, chunk_begin, chunk_end).
      */
     template <typename Body>
-    void Run(size_t range, Body&& body) {
+    void Run(std::size_t range, Body&& body) {
         RunGuarded([&]() {
-            work_.Run(range, [&](PairwiseComparison& local, size_t begin, size_t end) {
+            work_.Run(range, [&](distance::Comparison& local, std::size_t begin, std::size_t end) {
                 body(StreamingDistances(local, caller_), begin, end);
             });
         });
@@ -278,7 +271,7 @@ public:
     template <typename Body>
     void WithAccessor(Body&& body) {
         RunGuarded([&]() {
-            work_.Run(1, [&](PairwiseComparison& local, size_t, size_t) {
+            work_.Run(1, [&](distance::Comparison& local, std::size_t, std::size_t) {
                 body(StreamingDistances(local, caller_));
             });
         });
@@ -288,20 +281,14 @@ private:
     /**
      * @brief Run one pass, and refuse every pass after one that threw.
      *
-     * The matrix runner builds a pool per pass because ThreadPool's cancelled
-     * flag is sticky. This runner cannot: the pool is what bounds the clone
-     * count, so it is owned for the runner's lifetime, and a pass that threw
-     * leaves it cancelled. A later pass would then do no work at all and the
-     * kernel would read its default-initialized output as a real answer -- a
-     * zero-cost single cluster, reported as converged. Refusing turns that
-     * into a diagnosis. It also removes a schedule dependence: a single-chunk
-     * pass runs inline and never reaches the pool, so without this the
-     * behaviour after a throw would depend on the chunk width.
-     *
-     * The hazard is general to ChunkedComparisons rather than particular to
-     * k-medoids -- every entry point that calls Run() more than once on one
-     * instance has it -- so guarding here is the narrow fix, chosen over
-     * changing when eight other callers throw.
+     * The kernels never retry a pass, so a pass after one that threw means
+     * the caller went on with output the failed pass left half-written.
+     * Running it would read that output as a real answer -- at worst a
+     * zero-cost single cluster, reported as converged -- so it is refused
+     * instead, which turns the mistake into a diagnosis. (oecluster's pool
+     * stayed cancelled after a throw and made such a pass silently do
+     * nothing; each pass is now its own ParallelFor call, but the refusal
+     * keeps its reason.)
      *
      * :param pass: Callable() running the pass.
      * :raises std::logic_error: When an earlier pass on this runner threw.
@@ -309,8 +296,7 @@ private:
     template <typename Pass>
     void RunGuarded(Pass&& pass) {
         if (failed_) {
-            throw std::logic_error(
-                caller_ + ": a pass failed, so this distance source is spent");
+            throw std::logic_error(caller_ + ": a pass failed, so this distance source is spent");
         }
         try {
             pass();
@@ -320,13 +306,13 @@ private:
         }
     }
 
-    size_t n_;
+    std::size_t n_;
     std::string caller_;
-    size_t chunk_size_;
+    std::size_t chunk_size_;
     bool failed_ = false;
     ChunkedComparisons work_;
 };
 
-}  // namespace OECluster::detail
+} // namespace vallis::chem::cluster::detail
 
-#endif  // OECLUSTER_SRC_CLUSTERING_KMEDOIDSDISTANCESOURCE_H
+#endif // VALLIS_CLUSTER_SRC_K_MEDOIDS_DISTANCE_SOURCE_H

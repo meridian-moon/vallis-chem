@@ -1,61 +1,53 @@
 /**
- * @file BitBirch.h
- * @brief BitBirch clustering over OEFP dense binary fingerprints.
+ * @file bitbirch.h
+ * @brief BitBirch clustering over dense binary fingerprint batches.
  */
 
-#ifndef OECLUSTER_CLUSTERING_BITBIRCH_H
-#define OECLUSTER_CLUSTERING_BITBIRCH_H
+#ifndef VALLIS_CLUSTER_BITBIRCH_H
+#define VALLIS_CLUSTER_BITBIRCH_H
 
 #include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "oefp/batch.h"
-#include "oecluster/clustering/ClusterTypes.h"
+#include "vallis/chem/cluster/types.h"
+#include "vallis/chem/fingerprint/batch.h"
 
-namespace OECluster {
+namespace vallis::chem::cluster {
 
 /**
  * @brief Merge criterion used when inserting BitBirch subclusters.
  */
-enum class BitBirchMergeCriterion {
-    Radius,
-    Diameter,
-    Tolerance,
-    ToleranceTough
-};
+enum class BitBirchMergeCriterion { RADIUS, DIAMETER, TOLERANCE, TOLERANCE_TOUGH };
 
 /**
  * @brief Execution mode for BitBirch.
  *
- * `StrictParity` (default) preserves exact Python BitBirch reference behavior.
- * `Fast` partitions the input, fits chunk trees in parallel, and merges their
- * leaf summaries in a single sequential reclustering pass. `Fast` output is a
+ * `STRICT_PARITY` (default) preserves exact Python BitBirch reference behavior.
+ * `FAST` partitions the input, fits chunk trees in parallel, and merges their
+ * leaf summaries in a single sequential reclustering pass. `FAST` output is a
  * deterministic function of the clustering inputs and is independent of
- * `num_threads`; it may differ from `StrictParity` cluster shapes but is
- * quality-equivalent. For inputs at or below the internal chunk target, `Fast`
- * is byte-identical to `StrictParity`. Implemented for `bitbirch_cluster` and
- * `bitbirch_recluster`; `bitbirch_refine` always runs `StrictParity`, which
+ * `num_threads`; it may differ from `STRICT_PARITY` cluster shapes but is
+ * quality-equivalent. For inputs at or below the internal chunk target, `FAST`
+ * is byte-identical to `STRICT_PARITY`. Implemented for `bitbirch` and
+ * `bitbirch_recluster`; `bitbirch_refine` always runs `STRICT_PARITY`, which
  * governs its fit -- see `bitbirch_refine` for how its output can differ from
  * the reference.
  */
-enum class BitBirchMode {
-    StrictParity,
-    Fast
-};
+enum class BitBirchMode { STRICT_PARITY, FAST };
 
 /**
  * @brief Options for one-pass BitBirch clustering.
  */
 struct BitBirchOptions {
     double threshold = 0.65;
-    size_t branching_factor = 50;
-    BitBirchMergeCriterion merge_criterion = BitBirchMergeCriterion::Diameter;
+    std::size_t branching_factor = 50;
+    BitBirchMergeCriterion merge_criterion = BitBirchMergeCriterion::DIAMETER;
     double tolerance = 0.05;
     bool singly = true;
-    BitBirchMode mode = BitBirchMode::StrictParity;
-    size_t num_threads = 0;
+    BitBirchMode mode = BitBirchMode::STRICT_PARITY;
+    std::size_t num_threads = 0;
 };
 
 /**
@@ -65,9 +57,9 @@ struct BitBirchReclusteringOptions {
     double initial_threshold = 0.65;
     double second_threshold = 0.7;
     double second_tolerance = 0.0;
-    size_t branching_factor = 50;
-    BitBirchMode mode = BitBirchMode::StrictParity;
-    size_t num_threads = 0;
+    std::size_t branching_factor = 50;
+    BitBirchMode mode = BitBirchMode::STRICT_PARITY;
+    std::size_t num_threads = 0;
 };
 
 /**
@@ -76,48 +68,47 @@ struct BitBirchReclusteringOptions {
 struct BitBirchRefinementOptions {
     BitBirchOptions fit_options;
     bool redistribute_largest_cluster = false;
-    size_t reassign_top_clusters = 0;
-    size_t num_threads = 0;
+    std::size_t reassign_top_clusters = 0;
+    std::size_t num_threads = 0;
 };
 
 /**
  * @brief BitBirch clustering result with labels, clusters, and centroid fingerprints.
  */
-class BitBirchResult : public ClusteringResult {
+class BitBirchResult : public Result {
 public:
     BitBirchResult() = default;
-    BitBirchResult(std::vector<ClusterLabel> labels, Clusters members,
-                   OEFP::OEFPBatch centroids, std::vector<size_t> cluster_sizes)
-        : ClusteringResult(std::move(labels), std::move(members)),
+    BitBirchResult(std::vector<Label> labels, Clusters members, fingerprint::Batch centroids,
+                   std::vector<std::size_t> cluster_sizes)
+        : Result(std::move(labels), std::move(members)),
           centroids_(std::move(centroids)),
           cluster_sizes_(std::move(cluster_sizes)) {}
 
     /** @brief Centroid fingerprints, one per cluster. */
-    const OEFP::OEFPBatch& Centroids() const { return centroids_; }
+    const fingerprint::Batch& Centroids() const { return centroids_; }
     /** @brief Member count per cluster. */
-    const std::vector<size_t>& ClusterSizes() const { return cluster_sizes_; }
+    const std::vector<std::size_t>& ClusterSizes() const { return cluster_sizes_; }
 
     std::string Method() const override { return "bitbirch"; }
 
 private:
-    OEFP::OEFPBatch centroids_;
-    std::vector<size_t> cluster_sizes_;
+    fingerprint::Batch centroids_;
+    std::vector<std::size_t> cluster_sizes_;
 };
 
 /**
- * @brief Cluster dense binary OEFP fingerprints with BitBirch.
+ * @brief Cluster dense binary fingerprints with BitBirch.
  *
  * :param fingerprints: Dense binary fingerprint batch.
  * :param options: BitBirch clustering options.
  * :returns: Labels, clusters, centroids, and cluster sizes.
  * :raises std::invalid_argument: If options or fingerprints are invalid.
  */
-BitBirchResult bitbirch_cluster(
-    const OEFP::OEFPBatch& fingerprints,
-    const BitBirchOptions& options = BitBirchOptions());
+BitBirchResult bitbirch(const fingerprint::Batch& fingerprints,
+                        const BitBirchOptions& options = BitBirchOptions());
 
 /**
- * @brief Cluster dense binary OEFP fingerprints with two-stage BitBirch reclustering.
+ * @brief Cluster dense binary fingerprints with two-stage BitBirch reclustering.
  *
  * :param fingerprints: Dense binary fingerprint batch.
  * :param options: Reclustering options.
@@ -125,7 +116,7 @@ BitBirchResult bitbirch_cluster(
  * :raises std::invalid_argument: If options or fingerprints are invalid.
  */
 BitBirchResult bitbirch_recluster(
-    const OEFP::OEFPBatch& fingerprints,
+    const fingerprint::Batch& fingerprints,
     const BitBirchReclusteringOptions& options = BitBirchReclusteringOptions());
 
 /**
@@ -149,9 +140,9 @@ BitBirchResult bitbirch_recluster(
  * :raises std::invalid_argument: If options or fingerprints are invalid.
  */
 BitBirchResult bitbirch_refine(
-    const OEFP::OEFPBatch& fingerprints,
+    const fingerprint::Batch& fingerprints,
     const BitBirchRefinementOptions& options = BitBirchRefinementOptions());
 
-}  // namespace OECluster
+} // namespace vallis::chem::cluster
 
-#endif  // OECLUSTER_CLUSTERING_BITBIRCH_H
+#endif // VALLIS_CLUSTER_BITBIRCH_H
