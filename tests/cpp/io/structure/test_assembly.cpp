@@ -77,6 +77,20 @@ std::string oper_row(const std::string& id, double degrees, const Point& transla
     return out.str();
 }
 
+/// The loop `_pdbx_struct_oper_list` of the rows \p opers (oper_row).
+std::string oper_list(const std::string& opers) {
+    std::ostringstream out;
+    out << "loop_\n_pdbx_struct_oper_list.id\n_pdbx_struct_oper_list.type\n";
+    for (int row = 1; row <= 3; ++row) {
+        for (int column = 1; column <= 3; ++column) {
+            out << "_pdbx_struct_oper_list.matrix[" << row << "][" << column << "]\n";
+        }
+        out << "_pdbx_struct_oper_list.vector[" << row << "]\n";
+    }
+    out << opers << "#\n";
+    return out.str();
+}
+
 /// An mmCIF block with one GLY of each of \p chains (N at (1, 0, 0) and CA at (2, 0, 0)),
 /// operators and one assembly made by \p gens: (oper_expression, asym_id_list). Label ids are
 /// L1, L2, ...
@@ -99,14 +113,7 @@ std::string assembly_cif(const std::vector<std::string>& chains, const std::stri
         out << "ATOM " << ++serial << " C CA . GLY " << label << " 1 1 ? 2.000 0.000 0.000 1.00 "
             << "10.00 ? 5 GLY " << chains[i] << " CA 1\n";
     }
-    out << "#\nloop_\n_pdbx_struct_oper_list.id\n_pdbx_struct_oper_list.type\n";
-    for (int row = 1; row <= 3; ++row) {
-        for (int column = 1; column <= 3; ++column) {
-            out << "_pdbx_struct_oper_list.matrix[" << row << "][" << column << "]\n";
-        }
-        out << "_pdbx_struct_oper_list.vector[" << row << "]\n";
-    }
-    out << opers << "#\n";
+    out << "#\n" << oper_list(opers);
     out << "loop_\n_pdbx_struct_assembly.id\n_pdbx_struct_assembly.details\n"
            "_pdbx_struct_assembly.oligomeric_details\n_pdbx_struct_assembly.oligomeric_count\n"
            "1 author_defined_assembly dimeric 2\n#\n"
@@ -946,6 +953,75 @@ TEST(ExpandAssembly, MmcifIdsOfInsulinAsWwpdb) {
             EXPECT_EQ(row[4], polymer_label[row[3]]) << row[3];
         }
         EXPECT_EQ(disulfides, 18u);
+    }
+}
+
+/// \p text, a wwPDB entry whose one assembly is made by operator 1 alone, with a second operator,
+/// a translation by 60 along x, that the assembly applies to the same chains.
+std::string with_second_operator(const std::string& text) {
+    std::string out = text;
+    const std::size_t opers = out.find("_pdbx_struct_oper_list.id");
+    const std::size_t opers_end = out.find("\n#", opers);
+    EXPECT_NE(opers_end, std::string::npos);
+    out.replace(
+        opers, opers_end + 3 - opers,
+        oper_list(oper_row("1", 0.0, {0.0, 0.0, 0.0}) + oper_row("2", 0.0, {60.0, 0.0, 0.0})));
+    const std::size_t gen = out.find("_pdbx_struct_assembly_gen.oper_expression");
+    const std::size_t gen_end = out.find('\n', gen);
+    EXPECT_NE(gen_end, std::string::npos);
+    out.replace(gen, gen_end - gen, "_pdbx_struct_assembly_gen.oper_expression '1,2'");
+    return out;
+}
+
+/// Checks that each row of `_struct_ref_seq_dif` names by its align_id a row of `_struct_ref_seq`
+/// of its own chain. Returns, for each chain, the reference sequences (accession and first
+/// position) of the alignments its rows name, and how many rows it has.
+std::map<std::string, std::pair<std::set<std::vector<std::string>>, std::size_t>>
+expect_own_alignments(gemmi::cif::Block& block) {
+    std::map<std::string, std::vector<std::string>> alignments;
+    for (const auto& row :
+         cif_rows(block, "_struct_ref_seq",
+                  {"align_id", "pdbx_strand_id", "pdbx_db_accession", "db_align_beg"})) {
+        alignments[row[0]] = {row[1], row[2], row[3]};
+    }
+    std::map<std::string, std::pair<std::set<std::vector<std::string>>, std::size_t>> out;
+    for (const auto& row :
+         cif_rows(block, "_struct_ref_seq_dif", {"align_id", "pdbx_pdb_strand_id"})) {
+        const auto alignment = alignments.find(row[0]);
+        if (alignment == alignments.end()) {
+            ADD_FAILURE() << "no alignment " << row[0] << " for a difference of " << row[1];
+            continue;
+        }
+        EXPECT_EQ(alignment->second[0], row[1]) << "alignment " << row[0];
+        auto& [references, count] = out[row[1]];
+        references.insert({alignment->second[1], alignment->second[2]});
+        ++count;
+    }
+    return out;
+}
+
+TEST(ExpandAssembly, DifferencesPointAtTheirOwnAlignment) {
+    // 2rh1 has three alignments of chain A, and its differences name the first; the copy's
+    // differences name the copy of that one, and read again they still do.
+    for (const std::string name : {"2rh1.cif.gz", "3htb.cif.gz"}) {
+        SCOPED_TRACE(name);
+        OEChem::OEGraphMol mol;
+        load_cif(with_second_operator(structure::read_text_file(fixture_path(name))), mol);
+        OEChem::OEGraphMol result;
+        io::expand_assembly(mol, result, "1");
+        const std::string text = written_cif(result);
+        std::ostringstream again;
+        structure::write_mmcif_block(read_cif_text(text), again);
+        for (const std::string& written : {text, again.str()}) {
+            gemmi::cif::Document doc = parse_cif(written);
+            gemmi::cif::Block& block = doc.blocks.at(0);
+            expect_unique_keys(block);
+            const auto named = expect_own_alignments(block);
+            ASSERT_EQ(named.count("A"), 1u);
+            ASSERT_EQ(named.count("A-2"), 1u);
+            EXPECT_EQ(named.at("A-2"), named.at("A"));
+            EXPECT_GT(named.at("A").second, 0u);
+        }
     }
 }
 

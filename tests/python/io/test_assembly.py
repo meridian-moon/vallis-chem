@@ -1,5 +1,6 @@
 """Listing and expanding the biological assemblies of a molecule."""
 
+import gzip
 from pathlib import Path
 
 import numpy as np
@@ -332,3 +333,122 @@ def test_written_ids_and_label_ids(path, assembly):
     }
     again = io.to_string(io.from_string(text, "cif"), "cif")
     assert _strand_sequences(gemmi.cif.read_string(again).sole_block()) == written
+
+
+def _with_second_operator(text):
+    """A wwPDB entry whose assemblies use operator 1 alone, each also by a translation along x."""
+    gemmi = pytest.importorskip("gemmi")
+    doc = gemmi.cif.read_string(text)
+    block = doc.sole_block()
+    table = block.find_mmcif_category("_pdbx_struct_oper_list.")
+    tags = [tag.split(".", 1)[1] for tag in table.tags]
+    first = [table[0][i] for i in range(len(tags))]
+    moved = list(first)
+    for i, tag in enumerate(tags):
+        moved[i] = {"id": "2", "vector[1]": "60.0", "type": "'point symmetry operation'"}.get(
+            tag, "?" if tag in ("name", "symmetry_operation") else first[i]
+        )
+    loop = block.init_mmcif_loop("_pdbx_struct_oper_list.", tags)
+    loop.add_row(first)
+    loop.add_row(moved)
+    gen = block.find_mmcif_category("_pdbx_struct_assembly_gen.")
+    column = [tag.split(".", 1)[1] for tag in gen.tags].index("oper_expression")
+    for row in gen:
+        row[column] = "'1,2'"
+    return doc.as_string()
+
+
+def _values(block, category, items):
+    return [
+        tuple("?" if not row.has(i) else row.str(i) for i in range(len(items)))
+        for row in block.find(category + ".", items)
+    ]
+
+
+def _link_problems(block, operation_of):
+    """Rows that name a row of another category (the PDBx dictionary's parent-child links among
+    those that copies renumber or rename) that is missing, or that belongs to another copy."""
+    problems = []
+    alignments = dict(_values(block, "_struct_ref_seq", ["align_id", "pdbx_strand_id"]))
+    for align, chain in _values(block, "_struct_ref_seq_dif", ["align_id", "pdbx_pdb_strand_id"]):
+        if alignments.get(align) != chain:
+            problems.append(f"difference of {chain} names alignment {align}")
+    references = {ref for (ref,) in _values(block, "_struct_ref", ["id"])}
+    for (ref,) in _values(block, "_struct_ref_seq", ["ref_id"]):
+        if ref not in references:
+            problems.append(f"alignment names reference {ref}")
+    for parent, child, chain_items in (
+        ("_struct_site", "_struct_site_gen", ["site_id", "auth_asym_id"]),
+        ("_struct_sheet", "_struct_sheet_range", ["sheet_id", "beg_auth_asym_id"]),
+        ("_struct_sheet", "_struct_sheet_order", ["sheet_id"]),
+        ("_struct_sheet", "_pdbx_struct_sheet_hbond", ["sheet_id", "range_1_auth_asym_id"]),
+    ):
+        ids = {row[0] for row in _values(block, parent, ["id"])}
+        operations = {}
+        for row in _values(block, child, chain_items):
+            if row[0] not in ids:
+                problems.append(f"{child} names {parent} {row[0]}")
+            if len(row) > 1:
+                operations.setdefault(row[0], set()).add(operation_of[row[1]])
+        problems += [f"{parent} {key} has {ops}" for key, ops in operations.items() if len(ops) > 1]
+    ranges = set(_values(block, "_struct_sheet_range", ["sheet_id", "id"]))
+    for category in ("_struct_sheet_order", "_pdbx_struct_sheet_hbond"):
+        for sheet, first, second in _values(
+            block, category, ["sheet_id", "range_id_1", "range_id_2"]
+        ):
+            if not {(sheet, first), (sheet, second)} <= ranges:
+                problems.append(f"{category} names ranges {first}, {second} of sheet {sheet}")
+    asyms = dict(_values(block, "_struct_asym", ["id", "entity_id"]))
+    for label, entity in set(_values(block, "_atom_site", ["label_asym_id", "label_entity_id"])):
+        if asyms.get(label) != entity:
+            problems.append(
+                f"atoms of {label} (entity {entity}) have _struct_asym {asyms.get(label)}"
+            )
+    for category, item in (
+        ("_pdbx_poly_seq_scheme", "asym_id"),
+        ("_pdbx_nonpoly_scheme", "asym_id"),
+        ("_pdbx_unobs_or_zero_occ_residues", "label_asym_id"),
+        ("_pdbx_refine_tls_group", "beg_label_asym_id"),
+    ):
+        for (label,) in _values(block, category, [item]):
+            if label not in asyms and label not in ("?", "."):
+                problems.append(f"{category}.{item} names {label}")
+    entities = {entity for (entity,) in _values(block, "_entity", ["id"])}
+    for category in ("_entity_poly", "_pdbx_poly_seq_scheme", "_struct_asym", "_struct_ref"):
+        for (entity,) in _values(block, category, ["entity_id"]):
+            if entity not in entities:
+                problems.append(f"{category} names entity {entity}")
+    return problems
+
+
+@pytest.mark.parametrize(
+    ("path", "second_operator", "assembly"),
+    [
+        ("mmcif/3htb.cif.gz", True, "1"),
+        ("mmcif/2rh1.cif.gz", True, "1"),
+        ("mmcif/1l63.cif.gz", True, "1"),
+        ("mmcif/4INS.cif", False, "3"),
+        ("mmcif/4INS.cif", False, "6"),
+        ("mmcif/1a14.cif.gz", False, "1"),
+    ],
+)
+def test_links_of_copies(path, second_operator, assembly):
+    # Each copy's rows name rows of the same copy: its differences its own alignment, its site
+    # residues and strands its own site and sheet. Read again, the links and every chain's entity
+    # and sequence stay.
+    gemmi = pytest.importorskip("gemmi")
+    file = DATA / path
+    text = gzip.open(file, "rt").read() if file.suffix == ".gz" else file.read_text()
+    if second_operator:
+        text = _with_second_operator(text)
+    expansion = io.expand_assembly(io.from_string(text, "cif"), assembly)
+    operation_of = {copy.chain: copy.operation for copy in expansion.copies}
+    written = io.to_string(expansion.molecule, "cif")
+    again = io.to_string(io.from_string(written, "cif"), "cif")
+    blocks = [gemmi.cif.read_string(t).sole_block() for t in (written, again)]
+    for block in blocks:
+        assert _link_problems(block, operation_of) == []
+    assert _strand_sequences(blocks[1]) == _strand_sequences(blocks[0])
+    if second_operator:
+        differences = _values(blocks[0], "_struct_ref_seq_dif", ["pdbx_pdb_strand_id"])
+        assert differences.count(("A-2",)) == differences.count(("A",)) > 0

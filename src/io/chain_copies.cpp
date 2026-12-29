@@ -396,6 +396,53 @@ void drop_positional_ids(st::Structure& s) {
     }
 }
 
+/// The value filed for \p item in the kept items \p items of a row, if any.
+std::string* filed_item(std::vector<std::pair<std::string, std::string>>& items,
+                        const std::string& item) {
+    for (auto& [name, raw] : items) {
+        if (st::lower(name) == item) return &raw;
+    }
+    return nullptr;
+}
+
+/// For each sequence difference of \p s, the alignment of \p s (index into `dbrefs`) that its
+/// filed align_id names. With \p drop_others a difference that names none of them loses its
+/// align_id, which would name an alignment of another copy.
+std::vector<std::optional<std::size_t>> named_alignments(st::Structure& s, bool drop_others) {
+    std::vector<std::optional<std::size_t>> out(s.seqadvs.size());
+    const auto differences = s.extra_items.find("_struct_ref_seq_dif");
+    if (differences == s.extra_items.end()) return out;
+    std::map<std::string, std::size_t> by_id;
+    if (const auto alignments = s.extra_items.find("_struct_ref_seq");
+        alignments != s.extra_items.end()) {
+        const std::vector<std::string> keys = st::identity_keys(s, "_struct_ref_seq");
+        for (std::size_t m = 0; m < keys.size(); ++m) {
+            const auto row = alignments->second.find(keys[m]);
+            if (row == alignments->second.end()) continue;
+            const std::string* id = filed_item(row->second, "align_id");
+            if (id != nullptr && !st::raw_is_null(*id)) by_id.emplace(st::text_from_raw(*id), m);
+        }
+    }
+    const std::vector<std::string> keys = st::identity_keys(s, "_struct_ref_seq_dif");
+    for (std::size_t i = 0; i < keys.size() && i < out.size(); ++i) {
+        const auto row = differences->second.find(keys[i]);
+        if (row == differences->second.end()) continue;
+        std::vector<std::pair<std::string, std::string>>& items = row->second;
+        const std::string* id = filed_item(items, "align_id");
+        if (id == nullptr || st::raw_is_null(*id)) continue;
+        const auto alignment = by_id.find(st::text_from_raw(*id));
+        if (alignment != by_id.end()) {
+            out[i] = alignment->second;
+        } else if (drop_others) {
+            items.erase(std::remove_if(
+                            items.begin(), items.end(),
+                            [](const auto& item) { return st::lower(item.first) == "align_id"; }),
+                        items.end());
+        }
+    }
+    return out;
+}
+
 void move_atoms(st::Structure& s, const geometry::RigidTransform& transform) {
     for (st::Model& m : s.models) {
         for (st::Chain& c : m.chains) {
@@ -412,9 +459,11 @@ void move_atoms(st::Structure& s, const geometry::RigidTransform& transform) {
 
 /// The header of the copies of one plan: \p base with the chains of the plan only, under their new
 /// names. \p first is true when the plan makes only first copies, which keep the row ids of the
-/// source.
+/// source. \p alignments gets, for each sequence difference of the header, the alignment of the
+/// header that it names (named_alignments).
 st::Structure header_of_plan(const st::Structure& base, const Chains& known, const Plan& plan,
-                             const Names& labels, bool first) {
+                             const Names& labels, bool first,
+                             std::vector<std::optional<std::size_t>>& alignments) {
     st::Structure s = base;
     Chains others = known;
     for (const std::string& source : plan.sources) others.erase(source);
@@ -425,6 +474,8 @@ st::Structure header_of_plan(const st::Structure& base, const Chains& known, con
     }
     st::rename_chains(s, names);
     rename_labels(s, labels);
+    // Read before the alignments of copies lose their ids.
+    alignments = named_alignments(s, !first);
     if (!first) drop_positional_ids(s);
     move_atoms(s, plan.application->transform);
     return s;
@@ -814,6 +865,50 @@ void finish_header(const st::Structure& source, st::Structure& s) {
     st::drop_unwritten_extra_items(s);
 }
 
+/// The text of a value token of a written table: ids are written bare or in quotes.
+std::string token_text(const std::string& token) {
+    if (token.size() >= 2 && (token.front() == '\'' || token.front() == '"') &&
+        token.back() == token.front()) {
+        return token.substr(1, token.size() - 2);
+    }
+    return token;
+}
+
+/// The align_id the writer gives each alignment of \p s.
+std::vector<std::string> written_align_ids(const st::Structure& s) {
+    const st::OutTable table = st::owned_table(s, "_struct_ref_seq");
+    std::vector<std::string> ids;
+    const auto column =
+        std::find_if(table.items.begin(), table.items.end(),
+                     [](const std::string& item) { return st::lower(item) == "align_id"; });
+    if (column == table.items.end()) return ids;
+    const auto c = static_cast<std::size_t>(column - table.items.begin());
+    for (std::size_t i = 0; i < s.dbrefs.size() && i < table.rows.size(); ++i)
+        ids.push_back(c < table.rows[i].size() ? token_text(table.rows[i][c]) : std::string());
+    return ids;
+}
+
+/// Gives each sequence difference of \p s the align_id that the writer gives its alignment, the
+/// one \p alignments names for it. The writer numbers the alignments of copies, so their
+/// differences would otherwise keep naming the alignments of the source.
+void name_own_alignments(st::Structure& s,
+                         const std::vector<std::optional<std::size_t>>& alignments) {
+    const auto differences = s.extra_items.find("_struct_ref_seq_dif");
+    if (differences == s.extra_items.end() || alignments.size() != s.seqadvs.size()) return;
+    const std::vector<std::string> ids = written_align_ids(s);
+    const std::vector<std::string> keys = st::identity_keys(s, "_struct_ref_seq_dif");
+    for (std::size_t i = 0; i < keys.size() && i < alignments.size(); ++i) {
+        const std::optional<std::size_t>& named = alignments[i];
+        if (!named) continue;
+        const std::size_t alignment = *named;
+        if (alignment >= ids.size() || ids[alignment].empty()) continue;
+        const auto row = differences->second.find(keys[i]);
+        if (row == differences->second.end()) continue;
+        if (std::string* id = filed_item(row->second, "align_id"))
+            *id = st::raw_from_text(ids[alignment]);
+    }
+}
+
 // --- the atoms
 // ------------------------------------------------------------------------------------
 
@@ -950,11 +1045,18 @@ std::vector<ChainCopy> copy_chains(const OEChem::OEMolBase& mol, OEChem::OEMolBa
 
     const std::map<std::string, std::size_t> first = first_copies(plans);
     st::Structure header;
+    // For each sequence difference of header, the alignment of header it names.
+    std::vector<std::optional<std::size_t>> alignments;
     for (std::size_t p = 0; p < plans.size(); ++p) {
         const bool only_first =
             std::all_of(plans[p].sources.begin(), plans[p].sources.end(),
                         [&first, p](const std::string& source) { return first.at(source) == p; });
-        st::Structure copies = header_of_plan(base, known, plans[p], labels[p], only_first);
+        std::vector<std::optional<std::size_t>> named;
+        st::Structure copies = header_of_plan(base, known, plans[p], labels[p], only_first, named);
+        // append_header appends the alignments and differences of copies in their order.
+        const std::size_t offset = header.dbrefs.size();
+        for (const std::optional<std::size_t>& m : named)
+            alignments.push_back(m ? std::optional<std::size_t>(*m + offset) : std::nullopt);
         if (p == 0) {
             header = std::move(copies);
         } else {
@@ -963,6 +1065,7 @@ std::vector<ChainCopy> copy_chains(const OEChem::OEMolBase& mol, OEChem::OEMolBa
         }
     }
     finish_header(source, header);
+    name_own_alignments(header, alignments);
 
     // The checks are done; result changes from here on.
     result.Clear();
