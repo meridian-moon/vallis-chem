@@ -643,8 +643,8 @@ def list_assemblies(mol):
     library's mmCIF reader: it keeps the two kinds apart, and numeric ids are
     sorted then.
 
-    A range of operators such as ``(1-60)`` names only operators the file
-    defines, and an expression gives at most 100000 operations; a file with an
+    A range of operators such as ``(1-60)`` holds no more integers than the
+    file defines operators, and an expression gives at most 100000 operations; a file with an
     expression beyond either is refused whole, before its operations are
     spelled out, as :func:`expand_assembly` refuses it. These limits guard a
     file that :func:`read` reads. OEChem's ``oemolistream`` spells out the

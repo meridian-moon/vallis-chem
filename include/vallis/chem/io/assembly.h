@@ -51,9 +51,10 @@ struct AssemblyInfo {
 /// two kinds apart. Their numeric ids are sorted then. Read by OEChem's mmCIF reader, which keeps
 /// the file in the MMCIF block, the same file gives its own order.
 ///
-/// A range of operators, such as ``(1-60)``, names only operators the file defines, and an
-/// expression gives at most 100000 operations (2BUK gives 60). A file with an expression beyond
-/// either is refused whole, before its operations are spelled out, as expand_assembly refuses it.
+/// A range of operators, such as ``(1-60)``, holds no more integers than the file defines
+/// operators, and an expression gives at most 100000 operations (2BUK gives 60). A file with an
+/// expression beyond either is refused whole, before its operations are spelled out, as
+/// expand_assembly refuses it.
 /// These limits guard a file that the mmCIF reader of this library reads. OEChem's mmCIF reader
 /// spells out the ranges of an oper_expression itself while it reads the file, before this
 /// library sees it, so there a range such as ``(1-20000000)`` takes some 1.3 GB.
