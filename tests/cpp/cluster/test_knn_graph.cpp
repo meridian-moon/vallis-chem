@@ -88,7 +88,7 @@ TEST(KNNGraphTest, ResultIsIndependentOfThreadsAndChunkSize) {
 TEST(KNNGraphTest, MemoryMappedStorageMatchesDense) {
     const std::size_t n = 19;
     const std::vector<double> condensed = Quantized(n, 11, 5);
-    const TempMMap mmap("oecluster_knn_graph_mmap.bin", n, condensed);
+    const TempMMap mmap("vallis_chem_knn_graph_mmap.bin", n, condensed);
     const KNNGraph expected = Oracle(n, condensed, 3);
     for (const std::size_t threads : THREAD_COUNTS) {
         for (const std::size_t chunk : CHUNK_SIZES) {
@@ -201,7 +201,7 @@ TEST(KNNGraphTest, EveryPathAgreesForEveryThreadCountAndChunkSize) {
     const std::size_t n = 17;
     const std::vector<double> condensed = Quantized(n, 5, 4);
     const DenseStorage dense = MakeStorage(n, condensed);
-    const TempMMap mmap("oecluster_knn_graph_paths.bin", n, condensed);
+    const TempMMap mmap("vallis_chem_knn_graph_paths.bin", n, condensed);
     // Quantized distances lie in [0, 1]; a cutoff above that keeps every pair.
     const auto sparse = MakeSparse(n, condensed, 2.0);
     TableComparison comparison(n, condensed);

@@ -190,7 +190,7 @@ TEST(CoassociationTest, APrefilledDestinationIsZeroedFirst) {
 
     // MMapStorage keeps an existing file of the right size without clearing
     // it, so arbitrary prior contents must not survive into the counts.
-    TempMMap mapped("oecluster_test_consensus_reuse.bin", 4);
+    TempMMap mapped("vallis_chem_test_consensus_reuse.bin", 4);
     for (std::size_t i = 0; i < 4; ++i) {
         for (std::size_t j = i + 1; j < 4; ++j) {
             mapped.Storage().Set(i, j, 7.5);
