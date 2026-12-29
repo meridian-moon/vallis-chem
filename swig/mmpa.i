@@ -2023,12 +2023,10 @@ def predicted_delta(self, aggregation=None):
 // ----------------------------------------------------------------------------
 // Statistics, Kramer and experimental uncertainty
 // ----------------------------------------------------------------------------
-%extend vallis::chem::mmpa::TransformStatistics {
-    /// \brief The row as a dict with the keys of oemmpa's
-    /// TransformStatisticsResult.to_dict(), then the KRAMER_FIELDS columns
-    /// when ``kramer`` is set.
-    PyObject* ToDict() const { return vallis_mmpa_transform_statistics_dict(*$self, false); }
-
+// Both statistics rows take oemmpa's aggregation strings as well as the
+// Aggregation_* constants, as its result classes' predicted_delta did. CLASS is
+// the proxy class name, which prefixes the native method SWIG generates.
+%define VALLIS_MMPA_STATISTICS_PREDICTED_DELTA(CLASS)
 %pythoncode %{
 def predicted_delta(self, aggregation="avg"):
     """The predicted delta under an aggregation.
@@ -2038,9 +2036,18 @@ def predicted_delta(self, aggregation="avg"):
     :returns: ``avg`` or ``median``.
     :raises ValueError: If ``aggregation`` is unsupported.
     """
-    return _mmpa_ext.TransformStatistics_predicted_delta(
+    return _mmpa_ext.CLASS##_predicted_delta(
         self, _enum_value("aggregation", aggregation))
 %}
+%enddef
+
+%extend vallis::chem::mmpa::TransformStatistics {
+    /// \brief The row as a dict with the keys of oemmpa's
+    /// TransformStatisticsResult.to_dict(), then the KRAMER_FIELDS columns
+    /// when ``kramer`` is set.
+    PyObject* ToDict() const { return vallis_mmpa_transform_statistics_dict(*$self, false); }
+
+VALLIS_MMPA_STATISTICS_PREDICTED_DELTA(TransformStatistics)
 }
 
 %extend vallis::chem::mmpa::RuleEnvironmentStatistics {
@@ -2048,6 +2055,8 @@ def predicted_delta(self, aggregation="avg"):
     /// RuleEnvironmentStatisticsResult.to_dict(), then the KRAMER_FIELDS
     /// columns when ``kramer`` is set.
     PyObject* ToDict() const { return vallis_mmpa_rule_environment_dict(*$self, false); }
+
+VALLIS_MMPA_STATISTICS_PREDICTED_DELTA(RuleEnvironmentStatistics)
 }
 
 %extend vallis::chem::mmpa::Prediction {

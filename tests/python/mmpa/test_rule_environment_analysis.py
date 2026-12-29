@@ -102,6 +102,38 @@ def test_rule_environment_statistics_list_looks_up_rows_by_transform():
         rows.select_rule_view("sideways")
 
 
+def test_rule_environment_statistics_predicted_delta_accepts_oemmpa_spellings():
+    # Deltas of 1, 2 and 6 for one transform give avg 3 and median 2, so the
+    # spellings are told apart.
+    analyzer = _analyzer(
+        [
+            ("Cc1ccccc1", "tol"),
+            ("Oc1ccccc1", "phenol"),
+            ("Cc1ccncc1", "picoline"),
+            ("Oc1ccncc1", "pyridinol"),
+            ("Cc1ccc(F)cc1", "fluorotoluene"),
+            ("Oc1ccc(F)cc1", "fluorophenol"),
+        ],
+        "pIC50",
+        (5.0, 6.0, 5.0, 7.0, 5.0, 11.0),
+    )
+    rows = mmpa.DuckDBStore().save_analyzer(analyzer).get_rule_environment_statistics("pIC50")
+    row = next(
+        row
+        for row in rows
+        if row.get_transform_smiles() == "[*:1]C>>[*:1]O" and row.get_count() == 3
+    )
+
+    assert row.predicted_delta() == pytest.approx(3.0)
+    assert row.predicted_delta("avg") == pytest.approx(3.0)
+    assert row.predicted_delta("mean") == pytest.approx(3.0)
+    assert row.predicted_delta(_mmpa.Aggregation_AVG) == pytest.approx(3.0)
+    assert row.predicted_delta("median") == pytest.approx(2.0)
+    assert row.predicted_delta(_mmpa.Aggregation_MEDIAN) == pytest.approx(2.0)
+    with pytest.raises(ValueError, match="unsupported aggregation: mode"):
+        row.predicted_delta("mode")
+
+
 def test_invalid_where_is_a_value_error():
     rows = _store_with_toluene_phenol_statistics().get_rule_environment_statistics("pIC50")
 

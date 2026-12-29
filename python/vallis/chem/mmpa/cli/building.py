@@ -187,7 +187,10 @@ def _add_desalting_arguments(parser: argparse.ArgumentParser) -> None:
 def _add_analysis_arguments(
     parser: argparse.ArgumentParser, *, require_files: bool = True, **input_options: bool
 ) -> None:
-    """Add the input, method and desalting options of a command that builds an analyzer.
+    """Add the input and method options of a command that builds an analyzer.
+
+    Callers add the desalting options themselves, later, because oemmpa's help
+    lists them after options that differ per command.
 
     :param parser: Subcommand parser.
     :param require_files: Whether ``--smiles`` (and ``--properties``) are required.

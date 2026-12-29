@@ -1038,6 +1038,36 @@ def test_cli_property_load_reports_all_invalid_rows(tmp_path):
     assert "row 4: CSV id value must not be blank" in result.stderr
 
 
+@pytest.mark.parametrize("delimiter", [",", "\t"], ids=["comma", "tab"])
+def test_cli_property_row_numbers_count_blank_lines(tmp_path, delimiter):
+    # oemmpa numbered records and skipped blank lines, so it called the bad row
+    # 5; the C++ reader counts physical lines (mmpa API map, console-script
+    # row). The tab case covers the rewrite path, which keeps blank lines.
+    smiles = tmp_path / "molecules.smi"
+    properties = tmp_path / "properties.csv"
+    smiles.write_text("CCO a\nCCN b\nCCC d\nCCCl zz\n", encoding="utf-8")
+    rows = [["id", "act"], ["a", "1.0"], [], ["b", "*"], ["d", "2.5"], ["zz", "bad"]]
+    properties.write_text(
+        "".join(delimiter.join(row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+    result = _run_cli(
+        "refresh-stats",
+        "--smiles",
+        str(smiles),
+        "--properties",
+        str(properties),
+        "--property",
+        "act",
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert "1 invalid row(s)" in result.stderr
+    assert "row 6: property act value bad cannot be converted to a number" in result.stderr
+
+
 def test_cli_unexpected_runtime_error_exits_one_without_traceback(tmp_path):
     corrupt = tmp_path / "corrupt.mmpa.duckdb"
     corrupt.write_text("not a valid duckdb database", encoding="utf-8")
