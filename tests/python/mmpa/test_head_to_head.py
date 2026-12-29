@@ -5,19 +5,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import pytest
-
-# The head-to-head module imports oemmpa via rdkit_compare's worktree guard; skip
-# cleanly if the built extension is unavailable.
-pytestmark = pytest.mark.skipif(
-    not pytest.importorskip("oemmpa").duckdb_available(),
-    reason="head-to-head benchmark requires a DuckDB-enabled oemmpa build",
-)
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO_ROOT))
 
-FIXTURE = REPO_ROOT / "tests" / "data" / "surechembl_mmp_fixture.smi"
+FIXTURE = REPO_ROOT / "tests" / "data" / "mmpa" / "surechembl_mmp_fixture.smi"
 
 HEAD_TO_HEAD_KEYS = {
     "benchmark", "dataset", "size", "actual_molecule_count",
@@ -32,7 +23,7 @@ HEAD_TO_HEAD_KEYS = {
 
 
 def test_head_to_head_rows_structure(tmp_path):
-    from benchmarks.head_to_head import head_to_head_rows
+    from benchmarks.mmpa.head_to_head import head_to_head_rows
     rows = head_to_head_rows(FIXTURE, sizes=[20], repeats=1)
     assert len(rows) == 1
     row = rows[0]
@@ -47,7 +38,7 @@ def test_head_to_head_rows_structure(tmp_path):
 
 
 def test_head_to_head_mmpdb_unavailable(tmp_path):
-    from benchmarks.head_to_head import head_to_head_rows
+    from benchmarks.mmpa.head_to_head import head_to_head_rows
     # Point at a mmpdb executable name that does not exist -> unavailable, no crash.
     rows = head_to_head_rows(FIXTURE, sizes=[20], repeats=1, mmpdb_exe="mmpdb-does-not-exist")
     row = rows[0]
@@ -61,7 +52,7 @@ def test_head_to_head_mmpdb_unavailable(tmp_path):
 
 
 def test_head_to_head_rdkit_unavailable(tmp_path, monkeypatch):
-    from benchmarks import head_to_head
+    from benchmarks.mmpa import head_to_head
 
     def fake_run_rdkit(path):
         return {"engine": "rdkit", "available": False, "error": "simulated",
@@ -80,7 +71,7 @@ def test_head_to_head_rdkit_unavailable(tmp_path, monkeypatch):
 
 
 def test_head_to_head_rdkit_raise_degrades(tmp_path, monkeypatch):
-    from benchmarks import head_to_head
+    from benchmarks.mmpa import head_to_head
 
     def boom(path):
         raise ValueError("simulated rdkit parse failure")
@@ -99,7 +90,7 @@ def test_head_to_head_rdkit_raise_degrades(tmp_path, monkeypatch):
 
 
 def test_subset_caps_at_available(tmp_path):
-    from benchmarks.head_to_head import _subset
+    from benchmarks.mmpa.head_to_head import _subset
     src = tmp_path / "src.smi"
     src.write_text("CC a\nCCC b\nCCCC c\n", encoding="utf-8")
     out = tmp_path / "out.smi"
@@ -109,7 +100,8 @@ def test_subset_caps_at_available(tmp_path):
 
 def test_head_to_head_mmpdb_non_executable_path(tmp_path):
     import os
-    from benchmarks.head_to_head import head_to_head_rows, _mmpdb_importable
+
+    from benchmarks.mmpa.head_to_head import _mmpdb_importable, head_to_head_rows
     fake = tmp_path / "mmpdb"
     fake.write_text("not executable\n", encoding="utf-8")  # exists, no +x
     os.chmod(fake, 0o644)  # guarantee non-executable
@@ -124,7 +116,7 @@ def test_head_to_head_mmpdb_non_executable_path(tmp_path):
 
 
 def test_head_to_head_rdkit_wall_is_subprocess(tmp_path):
-    from benchmarks.head_to_head import head_to_head_rows
+    from benchmarks.mmpa.head_to_head import head_to_head_rows
     rows = head_to_head_rows(FIXTURE, sizes=[20], repeats=1, mmpdb_exe="mmpdb-does-not-exist")
     row = rows[0]
     # RDKit available in this env -> wall is a real (non-None) subprocess figure,
@@ -145,7 +137,8 @@ def test_head_to_head_rdkit_wall_is_subprocess(tmp_path):
 
 def test_head_to_head_mmpdb_broken_executable_degrades(tmp_path):
     import stat
-    from benchmarks.head_to_head import head_to_head_rows, _mmpdb_importable
+
+    from benchmarks.mmpa.head_to_head import _mmpdb_importable, head_to_head_rows
     # An executable that exists and is runnable but always fails (nonzero exit).
     fake = tmp_path / "mmpdb"
     fake.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
@@ -166,10 +159,10 @@ def test_head_to_head_mmpdb_broken_executable_degrades(tmp_path):
 
 def test_oemmpa_warm_passes_all_three_mmpdb_defaults(monkeypatch):
     # Regression guard for the warm-vs-wall equal-work invariant: _oemmpa_warm
-    # must apply the SAME three mmpdb-parity filters that `oemmpa build` (the
+    # must apply the SAME three mmpdb-parity filters that `mol_mmpa build` (the
     # wall path) now defaults to, or the reported oemmpa_pair_count would
     # diverge from the persisted wall count.
-    from benchmarks import head_to_head
+    from benchmarks.mmpa import head_to_head
 
     captured = {}
 
@@ -180,6 +173,12 @@ def test_oemmpa_warm_passes_all_three_mmpdb_defaults(monkeypatch):
     monkeypatch.setattr(head_to_head, "run_oemmpa_pair_equivalent", fake_run)
     head_to_head._oemmpa_warm("ignored.smi", repeats=1)
 
-    assert captured.get("max_variable_heavies") == head_to_head.MMPDB_DEFAULT_MAX_VARIABLE_HEAVIES == 10
+    assert (
+        captured.get("max_variable_heavies")
+        == head_to_head.MMPDB_DEFAULT_MAX_VARIABLE_HEAVIES
+        == 10
+    )
     assert captured.get("max_heavies") == head_to_head.MMPDB_DEFAULT_MAX_HEAVIES == 100
-    assert captured.get("max_rotatable_bonds") == head_to_head.MMPDB_DEFAULT_MAX_ROTATABLE_BONDS == 10
+    assert (
+        captured.get("max_rotatable_bonds") == head_to_head.MMPDB_DEFAULT_MAX_ROTATABLE_BONDS == 10
+    )

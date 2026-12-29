@@ -10,13 +10,15 @@ surface, which is the RED evidence the plan asks for.
 import argparse
 
 import pytest
-from oemmpa import Analyzer, _oemmpa
+
+from vallis.chem import _mmpa
+from vallis.chem.mmpa import Analyzer
 
 METHODS = ("fragmentation", "dmcss", "wizepairz", "oemedchem")
 
 
 def test_binding_constants_are_distinct_and_named_like_scoring_modes():
-    assert _oemmpa.RingPerceptionPolicy_CONSULTED != _oemmpa.RingPerceptionPolicy_VALIDATED
+    assert _mmpa.RingPerceptionPolicy_CONSULTED != _mmpa.RingPerceptionPolicy_VALIDATED
 
 
 @pytest.mark.parametrize("method", METHODS)
@@ -33,9 +35,8 @@ def test_policy_round_trips_through_every_method(method):
     assert analyzer.get_ring_perception_policy() == "strict"
     analyzer.set_ring_perception_policy("Consulted")
     assert analyzer.get_ring_perception_policy() == "consulted"
-    analyzer.set_ring_perception_policy(_oemmpa.RingPerceptionPolicy_VALIDATED)
+    analyzer.set_ring_perception_policy(_mmpa.RingPerceptionPolicy_VALIDATED)
     assert analyzer.get_ring_perception_policy() == "strict"
-    assert analyzer.raw.GetRingPerceptionPolicy() == _oemmpa.RingPerceptionPolicy_VALIDATED
 
 
 def test_an_unknown_policy_is_a_value_error():
@@ -56,7 +57,7 @@ def test_cli_helper_applies_the_flag_for_every_method(method):
     the unit that can be tested with a bare namespace; an absent flag leaves
     whatever policy the analyzer already has.
     """
-    from oemmpa.cli import _configure_ring_perception
+    from vallis.chem.mmpa.cli.building import _configure_ring_perception
 
     analyzer = Analyzer(method)
     _configure_ring_perception(analyzer, argparse.Namespace(ring_perception="strict"))
@@ -66,14 +67,15 @@ def test_cli_helper_applies_the_flag_for_every_method(method):
 
 
 def test_build_parser_accepts_the_flag_and_rejects_other_values():
-    from oemmpa.cli import _build_parser
+    from vallis.chem.mmpa.cli import _build_parser
 
     parser = _build_parser()
     args = parser.parse_args(
         ["build", "--smiles", "x.smi", "--output", "y.duckdb", "--ring-perception", "strict"]
     )
     assert args.ring_perception == "strict"
-    assert parser.parse_args(["build", "--smiles", "x.smi", "--output", "y.duckdb"]).ring_perception is None
+    defaults = parser.parse_args(["build", "--smiles", "x.smi", "--output", "y.duckdb"])
+    assert defaults.ring_perception is None
     with pytest.raises(SystemExit):
         parser.parse_args(
             ["build", "--smiles", "x.smi", "--output", "y.duckdb", "--ring-perception", "lenient"]
@@ -88,7 +90,8 @@ def test_build_analyzer_applies_the_flag_before_loading(tmp_path, method):
     configuration branches; a regression that moved it into one of them
     would leave only that method's run green.
     """
-    from oemmpa.cli import _build_analyzer, _build_parser
+    from vallis.chem.mmpa.cli import _build_parser
+    from vallis.chem.mmpa.cli.building import _build_analyzer
 
     smiles = tmp_path / "pair.smi"
     smiles.write_text("Cc1ccccc1 toluene\nOc1ccccc1 phenol\n", encoding="utf-8")
@@ -97,7 +100,7 @@ def test_build_analyzer_applies_the_flag_before_loading(tmp_path, method):
          "--method", method, "--ring-perception", "strict"]
     )
     analyzer = _build_analyzer(args, load_properties=False)
-    assert analyzer.method == method
+    assert analyzer.get_method_name() == method
     assert analyzer.get_ring_perception_policy() == "strict"
 
 
@@ -105,20 +108,21 @@ def test_build_analyzer_applies_the_flag_before_loading(tmp_path, method):
 def test_build_analyzer_sets_the_policy_before_any_molecule_loads(tmp_path, monkeypatch, method):
     """The end state alone would not tell where the policy was set.
 
-    The helper runs before add_molecules_from_file so that a bad value fails
+    The helper runs before add_molecules_from_smiles_file so that a bad value fails
     before any work starts; recording the policy at the moment the loader is
     entered is what pins that order.
     """
-    from oemmpa.cli import _build_analyzer, _build_parser
+    from vallis.chem.mmpa.cli import _build_parser
+    from vallis.chem.mmpa.cli.building import _build_analyzer
 
     seen = []
-    original = Analyzer.add_molecules_from_file
+    original = Analyzer.add_molecules_from_smiles_file
 
     def recording(self, *args, **kwargs):
         seen.append(self.get_ring_perception_policy())
         return original(self, *args, **kwargs)
 
-    monkeypatch.setattr(Analyzer, "add_molecules_from_file", recording)
+    monkeypatch.setattr(Analyzer, "add_molecules_from_smiles_file", recording)
     smiles = tmp_path / "pair.smi"
     smiles.write_text("Cc1ccccc1 toluene\nOc1ccccc1 phenol\n", encoding="utf-8")
     args = _build_parser().parse_args(
@@ -131,7 +135,7 @@ def test_build_analyzer_sets_the_policy_before_any_molecule_loads(tmp_path, monk
 
 def test_every_method_parser_takes_the_flag():
     """The flag rides with --method, so every parser that has one has it."""
-    from oemmpa.cli import _build_parser
+    from vallis.chem.mmpa.cli import _build_parser
 
     parser = _build_parser()
     subparsers = next(
@@ -144,10 +148,10 @@ def test_every_method_parser_takes_the_flag():
 
 
 def test_cli_flag_is_rejected_when_reading_a_prebuilt_store():
-    from oemmpa.cli import _reject_persisted_method_options
+    from vallis.chem.mmpa.cli.statistics import _reject_persisted_analysis_options
 
     with pytest.raises(ValueError, match="--ring-perception"):
-        _reject_persisted_method_options(
+        _reject_persisted_analysis_options(
             argparse.Namespace(ring_perception="strict"), "predict"
         )
 
@@ -159,21 +163,21 @@ def test_convenience_entry_points_forward_the_policy(monkeypatch):
     policy is set on the analyzer immediately after construction; recording
     the policy at the moment the row loader is entered pins that order.
     """
-    from oemmpa import _query, analyze, analyze_dataframe
+    from vallis.chem.mmpa import _loading, analyze, analyze_dataframe
 
     seen = []
-    original = _query.load_dataframe_rows
+    original = _loading.load_dataframe_rows
 
     def recording(analyzer, *args, **kwargs):
         seen.append(analyzer.get_ring_perception_policy())
         return original(analyzer, *args, **kwargs)
 
-    monkeypatch.setattr(_query, "load_dataframe_rows", recording)
+    monkeypatch.setattr(_loading, "load_dataframe_rows", recording)
     frame = {"smiles": ["Cc1ccccc1", "Oc1ccccc1"], "id": ["toluene", "phenol"]}
     strict = analyze_dataframe(frame, smiles="smiles", id="id", ring_perception="strict")
-    assert strict.analyzer.get_ring_perception_policy() == "strict"
+    assert strict.get_ring_perception_policy() == "strict"
     assert seen == ["strict"]
     default = analyze(frame, smiles="smiles", id="id")
-    assert default.analyzer.get_ring_perception_policy() == "consulted"
+    assert default.get_ring_perception_policy() == "consulted"
     with pytest.raises(ValueError, match="consulted"):
         analyze_dataframe(frame, smiles="smiles", id="id", ring_perception="lenient")

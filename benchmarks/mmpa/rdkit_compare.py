@@ -7,12 +7,7 @@ from collections import defaultdict
 from itertools import combinations
 import importlib
 from pathlib import Path
-import sys
 from time import perf_counter
-
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-PYTHON_ROOT = REPO_ROOT / "python"
 
 
 def read_smiles(path):
@@ -43,29 +38,28 @@ def run_oemmpa(path, threads=None):
     :returns: Benchmark result dictionary. The timing covers two enumerations
         (pairs, then transforms) because 6.0.0 keeps no pair cache.
     """
-    Analyzer = _import_worktree_analyzer()
-
+    mmpa = _import_worktree_package()
     rows = read_smiles(path)
-    analyzer = Analyzer()
+    analyzer = mmpa.Analyzer()
 
     start = perf_counter()
     report = analyzer.add_molecules(rows)
-    if report.rejected_count:
-        messages = "; ".join(error.message for error in report.errors)
+    if report.get_rejected_count():
+        messages = "; ".join(error.message for error in report.get_errors())
         raise RuntimeError(f"OEMMPA rejected benchmark rows: {messages}")
     analyzer.analyze(threads=threads)
     # A fresh QueryOptions is bounded at 10 heavy atoms since 6.0.0; -1 keeps
     # the unlimited set this benchmark measured before.
-    options = _import_worktree_package()._oemmpa.QueryOptions()
-    options.SetMaxVariableHeavies(-1)
-    pairs = analyzer.pairs(options).to_dicts()
-    transforms = analyzer.transforms(options).to_dicts()
+    options = mmpa.QueryOptions()
+    options.set_max_variable_heavies(-1)
+    pairs = analyzer.get_pairs(options).to_dicts()
+    transforms = analyzer.get_transforms(options).to_dicts()
     elapsed = perf_counter() - start
 
     return {
         "engine": "oemmpa",
         "available": True,
-        "molecule_count": report.accepted_count,
+        "molecule_count": report.get_accepted_count(),
         "pair_count": len(pairs),
         "transform_count": len(transforms),
         "elapsed_seconds": elapsed,
@@ -100,36 +94,35 @@ def run_oemmpa_pair_equivalent(
         fragmentation and pair enumeration.
     :returns: Benchmark result dictionary.
     """
-    oemmpa = _import_worktree_package()
-
+    mmpa = _import_worktree_package()
     rows = read_smiles(path)
-    analyzer = oemmpa.Analyzer()
+    analyzer = mmpa.Analyzer()
     if max_heavies is not None or max_rotatable_bonds is not None:
         analyzer.configure_fragmentation(
             max_heavy_atoms=max_heavies,
             max_rotatable_bonds=max_rotatable_bonds,
         )
-    options = oemmpa._oemmpa.QueryOptions()
-    options.SetSymmetric(False)
+    options = mmpa.QueryOptions()
+    options.set_symmetric(False)
     # None must mean unlimited: a fresh QueryOptions is bounded at 10 since
     # 6.0.0, while the RDKit reference side applies no bound.
-    options.SetMaxVariableHeavies(
+    options.set_max_variable_heavies(
         -1 if max_variable_heavies is None else int(max_variable_heavies)
     )
 
     start = perf_counter()
     report = analyzer.add_molecules(rows)
-    if report.rejected_count:
-        messages = "; ".join(error.message for error in report.errors)
+    if report.get_rejected_count():
+        messages = "; ".join(error.message for error in report.get_errors())
         raise RuntimeError(f"OEMMPA rejected benchmark rows: {messages}")
     analyzer.analyze(threads)
-    pairs = analyzer.pairs(options).to_dicts()
+    pairs = analyzer.get_pairs(options).to_dicts()
     elapsed = perf_counter() - start
 
     return {
         "engine": "oemmpa_pair_equivalent",
         "available": True,
-        "molecule_count": report.accepted_count,
+        "molecule_count": report.get_accepted_count(),
         "pair_count": len(pairs),
         "transform_count": 0,
         "elapsed_seconds": elapsed,
@@ -260,45 +253,12 @@ def main(argv=None):
     print(f"Common chemistry pairs: {len(result['common_chemistry_pairs'])}")
 
 
-def _import_worktree_analyzer():
-    return _import_worktree_package().Analyzer
-
-
 def _import_worktree_package():
-    if PYTHON_ROOT.is_dir() and str(PYTHON_ROOT) not in sys.path:
-        sys.path.insert(0, str(PYTHON_ROOT))
-
-    existing = sys.modules.get("oemmpa")
-    if existing is not None and not _is_worktree_package(existing):
-        for module_name in list(sys.modules):
-            if module_name == "oemmpa" or module_name.startswith("oemmpa."):
-                del sys.modules[module_name]
-
-    original_meta_path = sys.meta_path[:]
-    sys.meta_path[:] = [
-        finder
-        for finder in original_meta_path
-        if type(finder).__module__ != "_oemmpa_editable"
-    ]
-    try:
-        module = importlib.import_module("oemmpa")
-    finally:
-        sys.meta_path[:] = original_meta_path
-
-    imported = sys.modules.get("oemmpa")
-    if imported is not None and not _is_worktree_package(imported):
-        raise ImportError(f"benchmark imported non-worktree oemmpa: {imported.__file__}")
-    return module
-
-
-def _is_worktree_package(module):
-    module_file = getattr(module, "__file__", None)
-    if not module_file:
-        return False
-    try:
-        return Path(module_file).resolve().is_relative_to(PYTHON_ROOT.resolve())
-    except OSError:
-        return False
+    # Imported on first use: head_to_head times RDKit in a subprocess that
+    # imports this module, and that wall must not include loading OpenEye.
+    # oemmpa's helper of this name also steered around a stale editable
+    # install; vallis.chem is installed from the tree that runs the benchmark.
+    return importlib.import_module("vallis.chem.mmpa")
 
 
 def _rdkit_constant_records(core, variables):

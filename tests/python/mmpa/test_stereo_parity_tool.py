@@ -1,6 +1,6 @@
 """Tests for the parity tools' classification.
 
-``benchmarks/measure_stereo_cleanup_parity.py`` and its ring-perception sibling
+``benchmarks/mmpa/measure_stereo_cleanup_parity.py`` and its ring-perception sibling
 are measurement tools rather than tests, and they need a corpus that is not
 committed, so the suite cannot run them end to end. Their verdict is still the
 thing the parity claim rests on, and the part of them that can be wrong without
@@ -14,7 +14,9 @@ import importlib
 import sys
 from pathlib import Path
 
-WORKTREE_ROOT = Path(__file__).resolve().parents[2]
+from vallis.chem import mmpa
+
+WORKTREE_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(WORKTREE_ROOT))
 
 
@@ -29,7 +31,7 @@ def test_compensating_drop_and_extra_is_reported_as_a_drop():
     report would send a reader looking at atom 3 with no hint that atom 7 is
     where the tag went.
     """
-    from benchmarks.measure_stereo_cleanup_parity import compare_stereo_sites
+    from benchmarks.mmpa.measure_stereo_cleanup_parity import compare_stereo_sites
 
     reference = ({3}, {frozenset((1, 2))})
     subject = ({7}, {frozenset((1, 2))})
@@ -44,7 +46,7 @@ def test_compensating_drop_and_extra_is_reported_as_a_drop():
 
 
 def test_identical_site_sets_agree():
-    from benchmarks.measure_stereo_cleanup_parity import compare_stereo_sites
+    from benchmarks.mmpa.measure_stereo_cleanup_parity import compare_stereo_sites
 
     sites = ({3}, {frozenset((1, 2))})
 
@@ -53,7 +55,7 @@ def test_identical_site_sets_agree():
 
 def test_a_bond_tag_only_rdkit_carries_is_a_drop():
     """Bond sites are compared as unordered position pairs, like atom sites."""
-    from benchmarks.measure_stereo_cleanup_parity import compare_stereo_sites
+    from benchmarks.mmpa.measure_stereo_cleanup_parity import compare_stereo_sites
 
     reference = (set(), {frozenset((1, 2))})
     subject = (set(), set())
@@ -65,7 +67,7 @@ def test_a_bond_tag_only_rdkit_carries_is_a_drop():
 
 
 def test_a_tag_only_oemmpa_carries_is_an_extra():
-    from benchmarks.measure_stereo_cleanup_parity import compare_stereo_sites
+    from benchmarks.mmpa.measure_stereo_cleanup_parity import compare_stereo_sites
 
     reference = (set(), set())
     subject = ({4}, set())
@@ -80,13 +82,13 @@ def test_an_oemmpa_refusal_to_perceive_rings_is_its_own_class():
     """A structure RDKit parsed and OEMMPA refused is a parity failure.
 
     Since the port stopped substituting an approximate ring set, the bindings
-    raise ``RuntimeError`` for a structure their search gives up on. The tool
+    raise ``RingPerceptionError`` for a structure their search gives up on. The tool
     calls them for every corpus row, so without a catch the measurement dies on
     the first such row instead of reporting it. RDKit parsed the structure, so
     the refusal is a divergence and has to count against the run, not be quietly
     skipped.
     """
-    from benchmarks.measure_stereo_cleanup_parity import (
+    from benchmarks.mmpa.measure_stereo_cleanup_parity import (
         ALWAYS_FAILING_CLASSES,
         CLASSES,
         classify,
@@ -98,7 +100,7 @@ def test_an_oemmpa_refusal_to_perceive_rings_is_its_own_class():
     )
 
     def refuse_to_render(mol):
-        raise RuntimeError(message)
+        raise mmpa.RingPerceptionError(message)
 
     label, detail = classify("C[C@H](O)CC", refuse_to_render)
 
@@ -113,12 +115,13 @@ def test_an_oemmpa_error_other_than_a_refusal_is_not_called_one():
 
     clear_fragmentation_invalidated_stereo also raises a FragmentationError
     when OEChem reports fewer hydrogens on an atom than it has labelled
-    hydrogen neighbours, and it reaches Python as the same RuntimeError.
+    hydrogen neighbours, the base class of the RingPerceptionError a refusal
+    raises.
     Filing that under ``oemmpa-rejects`` would send a reader to the ring search
     for a defect that is not there, so it gets a label of its own and still
     fails the run.
     """
-    from benchmarks.measure_stereo_cleanup_parity import (
+    from benchmarks.mmpa.measure_stereo_cleanup_parity import (
         ALWAYS_FAILING_CLASSES,
         CLASSES,
         classify,
@@ -127,7 +130,7 @@ def test_an_oemmpa_error_other_than_a_refusal_is_not_called_one():
     message = "atom 3 reports fewer hydrogens than its labelled hydrogen neighbours"
 
     def fail_to_render(mol):
-        raise RuntimeError(message)
+        raise mmpa.FragmentationError(message)
 
     label, detail = classify("C[C@H](O)CC", fail_to_render)
 
@@ -139,7 +142,7 @@ def test_an_oemmpa_error_other_than_a_refusal_is_not_called_one():
 
 def test_the_ring_tool_keeps_a_refusal_apart_from_other_errors():
     """The ring tool draws the same line with the same helper."""
-    from benchmarks.measure_ring_perception_parity import CLASSES, classify
+    from benchmarks.mmpa.measure_ring_perception_parity import CLASSES, classify
 
     message = "some other failure inside the bindings"
 
@@ -161,18 +164,18 @@ def test_the_ring_tool_keeps_a_refusal_apart_from_other_errors():
 
 def test_the_ring_tool_reports_an_oemmpa_refusal_rather_than_dying():
     """The ring tool calls two bindings that can refuse, and has to survive it."""
-    from benchmarks.measure_ring_perception_parity import CLASSES, classify
+    from benchmarks.mmpa.measure_ring_perception_parity import CLASSES, classify
 
     message = "ring perception exceeded RDKit's search bound (MAX_BFSQ_SIZE)"
 
     class RefusingBindings:
         @staticmethod
         def symmetrized_sssr(mol):
-            raise RuntimeError(message)
+            raise mmpa.RingPerceptionError(message)
 
         @staticmethod
         def bridgehead_atoms(mol):
-            raise RuntimeError(message)
+            raise mmpa.RingPerceptionError(message)
 
     label, detail = classify("c1ccccc1", RefusingBindings)
 
@@ -188,7 +191,7 @@ def test_ring_edges_names_the_bonds_a_traversal_closes():
     dropping it would make an open path indistinguishable from the cycle that
     shares its first and last atoms.
     """
-    from benchmarks.measure_ring_perception_parity import ring_edges
+    from benchmarks.mmpa.measure_ring_perception_parity import ring_edges
 
     assert ring_edges([0, 1, 2, 3, 4, 5]) == frozenset(
         (
@@ -211,7 +214,7 @@ def test_the_right_atoms_in_the_wrong_order_are_a_different_ring():
     closes 0-2, 2-1 and 1-3, three bonds benzene does not have. Comparing the
     atoms a ring spans cannot see that.
     """
-    from benchmarks.measure_ring_perception_parity import classify
+    from benchmarks.mmpa.measure_ring_perception_parity import classify
 
     class ScrambledBindings:
         @staticmethod
@@ -230,7 +233,7 @@ def test_the_right_atoms_in_the_wrong_order_are_a_different_ring():
 
 def test_the_same_ring_in_traversal_order_agrees():
     """The positive control: benzene's own traversal is not a disagreement."""
-    from benchmarks.measure_ring_perception_parity import classify
+    from benchmarks.mmpa.measure_ring_perception_parity import classify
 
     class MatchingBindings:
         @staticmethod
@@ -252,13 +255,9 @@ def test_the_built_bindings_agree_with_rdkit_on_fused_and_bridged_rings():
     invisible on a single ring but not on naphthalene, where two rings share a
     bond, or on bicyclo[2.2.2]octane, where three share two bridgeheads.
     """
-    from benchmarks.measure_ring_perception_parity import classify
+    from benchmarks.mmpa.measure_ring_perception_parity import classify
 
-    # The suite's conftest already pins this worktree's package, so the tool's
-    # own import path is not needed here: it purges every oemmpa module from
-    # sys.modules to defeat an editable install, which under pytest would swap
-    # the module objects out from under the rest of the suite.
-    bindings = importlib.import_module("oemmpa.oemmpa")
+    bindings = importlib.import_module("vallis.chem._mmpa")
     assert Path(bindings.__file__).resolve().is_relative_to(WORKTREE_ROOT), (
         bindings.__file__
     )
@@ -276,7 +275,7 @@ def test_a_ring_counted_twice_is_not_the_same_perception():
     reason the ring set matters at all -- sees every bond shared with a second
     ring.
     """
-    from benchmarks.measure_ring_perception_parity import classify
+    from benchmarks.mmpa.measure_ring_perception_parity import classify
 
     benzene_ring = [0, 1, 2, 3, 4, 5]
 

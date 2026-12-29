@@ -2,12 +2,13 @@
 
 import csv
 import gzip
-from pathlib import Path
 
+from _oemmpa_locations import vallis_path  # type: ignore[import-not-found]
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-MANIFEST_PATH = REPO_ROOT / "tests" / "parity" / "fixtures.tsv"
-DATA_ROOT = REPO_ROOT / "tests" / "data" / "mmpdb"
+# The manifest and the line counts below name oemmpa's data paths; vallis_path
+# finds each file where the port moved it.
+MANIFEST_PATH = vallis_path("tests/parity/fixtures.tsv")
+DATA_ROOT = vallis_path("tests/data/mmpdb")
 FRAGMENT_ROOT = DATA_ROOT / "fragment"
 
 REQUIRED_COLUMNS = [
@@ -51,12 +52,12 @@ def test_fixture_manifest_lists_existing_local_files():
         assert row["local_path"].startswith("tests/data/")
         assert row["phase"].isdigit()
         assert row["reason"]
-        assert (REPO_ROOT / row["local_path"]).exists(), row
+        assert vallis_path(row["local_path"]).exists(), row
 
 
 def test_mmpdb_text_fixture_line_counts_match_manifest_policy():
     for relative_path, expected_count in EXPECTED_TEXT_LINE_COUNTS.items():
-        path = REPO_ROOT / relative_path
+        path = vallis_path(relative_path)
         lines = path.read_text(encoding="utf-8").splitlines()
         assert len(lines) == expected_count, relative_path
 

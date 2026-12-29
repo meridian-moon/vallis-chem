@@ -31,13 +31,13 @@ fails the run too, under its own label so a refusal is never confused with a
 different failure.
 
 The corpus is the public SureChEMBL parquet pinned by
-``tests/data/surechembl_headtohead.provenance.json``; the script refuses to read
+``tests/data/mmpa/surechembl_headtohead.provenance.json``; the script refuses to read
 anything else. It is a tool, not a test: the parquet is a local file that is not
 committed, so nothing in the test suite depends on it.
 
 Example::
 
-    python benchmarks/measure_stereo_cleanup_parity.py \\
+    python benchmarks/mmpa/measure_stereo_cleanup_parity.py \\
         --parquet /path/to/compounds.parquet --limit 8000
 """
 
@@ -45,17 +45,15 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib
 import json
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-#: The bindings this measurement must exercise are the ones built here, not the
-#: ones an editable install happens to point at.
-PYTHON_ROOT = REPO_ROOT / "python"
+from vallis.chem.mmpa import MMPAError
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 #: Pins the public corpus this measurement is allowed to read.
-PROVENANCE = REPO_ROOT / "tests" / "data" / "surechembl_headtohead.provenance.json"
+PROVENANCE = REPO_ROOT / "tests" / "data" / "mmpa" / "surechembl_headtohead.provenance.json"
 #: Never read the proprietary dataset, whatever path is passed.
 PROPRIETARY_TOKEN = "dhu_glu" + "_ymin"
 #: The provenance file's molecular-weight window.
@@ -89,12 +87,16 @@ ALWAYS_FAILING_CLASSES = (
 #: SEARCH_INVARIANT_VIOLATED) open with these words; nothing else the bindings
 #: raise does.
 RING_PERCEPTION_REFUSAL_PREFIX = "ring perception "
+#: What the bindings raise on a structure: an MMPAError subclass for their own
+#: failures (RingPerceptionError, FragmentationError) and RuntimeError for any
+#: other C++ exception.
+BINDING_ERRORS = (MMPAError, RuntimeError)
 
 
 def classify_oemmpa_error(error):
     """The class for an error OEMMPA raised on a structure RDKit parsed.
 
-    :param error: The RuntimeError the bindings raised.
+    :param error: The error the bindings raised, one of ``BINDING_ERRORS``.
     :returns: ``"oemmpa-rejects"`` for a ring-perception refusal, recognised by
         the prefix both refusal messages share, else ``"oemmpa-errors"``.
     """
@@ -160,7 +162,7 @@ def read_corpus_rows(parquet, first_row_group, limit, stereo_only=True):
         list of ``(identifier, smiles)`` pairs and `eligible_scanned` counts the
         rows that passed the provenance filters, stereo-bearing or not.
     """
-    import pyarrow.parquet as pq  # type: ignore[import-not-found]  # lazy: only this tool reads the corpus
+    import pyarrow.parquet as pq  # type: ignore[import-untyped]  # lazy: only this tool reads the corpus
 
     parquet_file = pq.ParquetFile(parquet)
     rows = []
@@ -295,45 +297,23 @@ def compare_stereo_sites(reference, subject):
 
 
 def import_worktree_bindings():
-    """Import the ``oemmpa.oemmpa`` bindings built in this tree.
+    """Import the ``vallis.chem._mmpa`` bindings.
 
-    The repository is normally installed editable, so a bare ``import oemmpa``
-    resolves through an ``_oemmpa_editable`` finder that points at the checkout
-    the install was made from. In a worktree that is the wrong build, and the
-    measurement would silently compare against stale bindings. Follow
-    ``benchmarks/rdkit_compare.py`` and take the local package instead.
+    oemmpa purged its modules and bypassed its editable-install finder here so
+    that a worktree measured its own build. vallis.chem is installed from the
+    tree that runs this tool, so the plain import is that build.
 
-    :returns: The bindings module loaded from ``PYTHON_ROOT``.
-    :raises ImportError: If the import still resolves outside ``PYTHON_ROOT``.
+    :returns: The bindings module.
     """
-    if PYTHON_ROOT.is_dir() and str(PYTHON_ROOT) not in sys.path:
-        sys.path.insert(0, str(PYTHON_ROOT))
+    from vallis.chem import _mmpa
 
-    for module_name in list(sys.modules):
-        if module_name == "oemmpa" or module_name.startswith("oemmpa."):
-            del sys.modules[module_name]
-
-    original_meta_path = sys.meta_path[:]
-    sys.meta_path[:] = [
-        finder
-        for finder in original_meta_path
-        if type(finder).__module__ != "_oemmpa_editable"
-    ]
-    try:
-        bindings = importlib.import_module("oemmpa.oemmpa")
-    finally:
-        sys.meta_path[:] = original_meta_path
-
-    resolved = Path(bindings.__file__).resolve()
-    if not resolved.is_relative_to(PYTHON_ROOT.resolve()):
-        raise ImportError(f"imported non-worktree oemmpa bindings: {resolved}")
-    return bindings
+    return _mmpa
 
 
 def import_worktree_renderer():
     """``render_fragment_smiles`` from the bindings built in this tree.
 
-    :returns: The ``render_fragment_smiles`` binding from ``PYTHON_ROOT``.
+    :returns: The ``render_fragment_smiles`` binding.
     """
     return import_worktree_bindings().render_fragment_smiles
 
@@ -364,7 +344,7 @@ def classify(smiles, render_fragment_smiles):
     oechem.OESuppressHydrogens(subject)
     try:
         rendered = render_fragment_smiles(subject)
-    except RuntimeError as error:
+    except BINDING_ERRORS as error:
         # RDKit parsed this one, so whatever OEMMPA raised is a divergence to
         # score, not a reason to end the measurement. A ring-perception refusal
         # is the class this tool was built to find; anything else the renderer

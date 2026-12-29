@@ -5,7 +5,7 @@ Measures, per dataset size, each tool turning molecules into matched pairs:
 - warm ALGORITHM time (in-process) for OEMMPA and RDKit,
 - a warmed-subprocess "process" time for MMPDB (no in-process API),
 - end-to-end WALL time for all three tools, each as a fresh subprocess so the
-  wall basis is uniform (OEMMPA `oemmpa build`; MMPDB `fragment`+`index`; RDKit
+  wall basis is uniform (OEMMPA `mol_mmpa build`; MMPDB `fragment`+`index`; RDKit
   a `python -c` process importing rdkit and running the pair pipeline, since
   RDKit has no CLI). Warm (in-process) vs wall (subprocess) are reported
   separately so startup cost is visible, not hidden.
@@ -28,16 +28,15 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from benchmarks.rdkit_compare import run_oemmpa_pair_equivalent, run_rdkit
-    from benchmarks.report import verdict_for_wall_ratio
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from benchmarks.mmpa.rdkit_compare import run_oemmpa_pair_equivalent, run_rdkit
+    from benchmarks.mmpa.report import verdict_for_wall_ratio
 else:
     from .rdkit_compare import run_oemmpa_pair_equivalent, run_rdkit
     from .report import verdict_for_wall_ratio
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-PYTHON_ROOT = REPO_ROOT / "python"
-DEFAULT_HEADTOHEAD_SMILES = REPO_ROOT / "tests" / "data" / "surechembl_headtohead.smi"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_HEADTOHEAD_SMILES = REPO_ROOT / "tests" / "data" / "mmpa" / "surechembl_headtohead.smi"
 DEFAULT_SIZES = (100, 300, 500)
 # MMPDB's `mmpdb index` default is `--max-variable-heavies 10`. OEMMPA has no
 # variable-fragment cap by default, so without matching it OEMMPA would
@@ -130,30 +129,28 @@ def _mmpdb_importable(mmpdb_exe):
 
 
 def _oemmpa_wall(subset_path, repeats, oemmpa_exe):
-    """End-to-end wall: `oemmpa build` as a subprocess (min over repeats)."""
+    """End-to-end wall: `mol_mmpa build` as a subprocess (min over repeats)."""
     def once():
         with TemporaryDirectory(prefix="oemmpa-h2h-") as tmp:
             db = Path(tmp) / "out.duckdb"
-            # oemmpa build now applies mmpdb-equivalent defaults (max-heavies 100,
+            # mol_mmpa build applies mmpdb-equivalent defaults (max-heavies 100,
             # max-rotatable-bonds 10, max-variable-heavies 10) itself, so no
             # explicit filter flags are needed; the warm path sets them explicitly
             # since the in-process C++ core default is no-limit.
             cmd = (
                 [oemmpa_exe] if oemmpa_exe
-                else [sys.executable, "-m", "oemmpa"]
+                else [sys.executable, "-m", "vallis.chem.mmpa.cli"]
             ) + [
                 "build",
                 "--smiles", str(subset_path),
                 "--output", str(db),
                 "--force",
             ]
-            env = os.environ.copy()
-            env["PYTHONPATH"] = os.pathsep.join([str(PYTHON_ROOT), env.get("PYTHONPATH", "")])
             start = perf_counter()
-            completed = subprocess.run(cmd, env=env, text=True, capture_output=True)
+            completed = subprocess.run(cmd, text=True, capture_output=True)
             elapsed = perf_counter() - start
             if completed.returncode != 0:
-                raise RuntimeError(f"oemmpa build failed: {completed.stderr[-300:]}")
+                raise RuntimeError(f"mol_mmpa build failed: {completed.stderr[-300:]}")
         return elapsed, None
     best, _ = _min_over_repeats(once, repeats)
     return best
@@ -208,7 +205,7 @@ def _rdkit_wall(subset_path, repeats):
     """
     code = (
         "import sys; sys.path.insert(0, sys.argv[1]); "
-        "from benchmarks.rdkit_compare import run_rdkit; "
+        "from benchmarks.mmpa.rdkit_compare import run_rdkit; "
         "r = run_rdkit(sys.argv[2]); "
         "sys.exit(0 if r.get('available') else 3)"
     )

@@ -2,11 +2,14 @@
 
 import csv
 from collections import Counter
-from pathlib import Path
 
+from _oemmpa_locations import (  # type: ignore[import-not-found]
+    resolve_oemmpa_test,
+    vallis_path,
+    vallis_test_exists,
+)
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-MATRIX_PATH = REPO_ROOT / "tests" / "parity" / "matrix.tsv"
+MATRIX_PATH = vallis_path("tests/parity/matrix.tsv")
 
 
 def _read_matrix():
@@ -98,11 +101,13 @@ def test_phase7_harness_tracks_cli_reporting_active_and_deferred_rows():
 
     for row in active_rows:
         assert row["oemmpa_file"] == "tests/python/test_cli.py", row
-        test_file = REPO_ROOT / row["oemmpa_file"]
-        assert test_file.exists(), row
-        assert f"def {row['oemmpa_test']}(" in test_file.read_text(
-            encoding="utf-8"
-        ), row
+        # oemmpa's test_cli.py is test_mmpa_cli.py here; the disposition says so.
+        dispositions = resolve_oemmpa_test(row["oemmpa_file"], row["oemmpa_test"])
+        assert dispositions, row
+        for disposition in dispositions:
+            assert disposition.destination != "removed", row
+            assert disposition.new_test_ids, row
+            assert all(vallis_test_exists(test_id) for test_id in disposition.new_test_ids), row
 
     for row in deferred_rows:
         assert row["oemmpa_file"] == "-", row

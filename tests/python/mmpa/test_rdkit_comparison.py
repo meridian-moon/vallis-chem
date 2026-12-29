@@ -9,13 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from vallis.chem import _mmpa, mmpa
 
-BENCHMARK_DATA = (
-    Path(__file__).resolve().parents[2]
-    / "benchmarks"
-    / "data"
-    / "rdkit_reference.smi"
-)
+REPO_ROOT = Path(__file__).resolve().parents[3]
+BENCHMARK_DATA = REPO_ROOT / "benchmarks" / "mmpa" / "data" / "rdkit_reference.smi"
 
 
 def _oemmpa_fragmentations(
@@ -26,31 +23,28 @@ def _oemmpa_fragmentations(
     strategy_smarts: str | None = None,
     strategy=None,
 ):
-    from openeye import oechem  # type: ignore[import-untyped]
-    from oemmpa import _oemmpa
+    from openeye import oechem
 
     mol = oechem.OEGraphMol()
     assert oechem.OESmilesToMol(mol, smiles)
 
     if strategy is not None:
-        fragmenter = _oemmpa.Fragmenter(strategy)
+        fragmenter = _mmpa.Fragmenter(strategy)
     elif strategy_smarts is None:
-        fragmenter = _oemmpa.Fragmenter()
+        fragmenter = _mmpa.Fragmenter()
     else:
-        fragmenter = _oemmpa.Fragmenter(
-            _oemmpa.SmartsFragmentationStrategy(strategy_smarts)
-        )
-    fragmenter.SetMinCuts(min_cuts)
-    fragmenter.SetMaxCuts(max_cuts)
-    return list(fragmenter.Fragment(1, mol))
+        fragmenter = _mmpa.Fragmenter(_mmpa.SmartsFragmentationStrategy(strategy_smarts))
+    fragmenter.set_min_cuts(min_cuts)
+    fragmenter.set_max_cuts(max_cuts)
+    return list(fragmenter.fragment(1, mol))
 
 
 def _rdkit_like_fragment_records(fragmentations):
     records = set()
     for fragmentation in fragmentations:
-        constant = fragmentation.GetConstantSmiles()
-        variable = fragmentation.GetVariableSmiles()
-        cut_count = fragmentation.GetCutCount()
+        constant = fragmentation.get_constant_smiles()
+        variable = fragmentation.get_variable_smiles()
+        cut_count = fragmentation.get_cut_count()
         if cut_count == 1:
             records.add(("", ".".join(sorted([constant, variable]))))
         else:
@@ -73,7 +67,9 @@ def _rdkit_canonical_record(record):
 
 
 def _label_permutation_canonical_record(record):
-    labels = sorted({int(label) for smiles in record for label in re.findall(r"\[\*:(\d+)\]", smiles)})
+    labels = sorted(
+        {int(label) for smiles in record for label in re.findall(r"\[\*:(\d+)\]", smiles)}
+    )
     if not labels:
         return _rdkit_canonical_record(record)
 
@@ -81,7 +77,7 @@ def _label_permutation_canonical_record(record):
     for permutation in itertools.permutations(labels):
         label_map = dict(zip(labels, permutation, strict=True))
 
-        def relabel(smiles):
+        def relabel(smiles, label_map=label_map):
             return re.sub(
                 r"\[\*:(\d+)\]",
                 lambda match: f"[*:{label_map[int(match.group(1))]}]",
@@ -94,7 +90,7 @@ def _label_permutation_canonical_record(record):
 
 
 def test_read_smiles_preserves_ids():
-    from benchmarks.rdkit_compare import read_smiles
+    from benchmarks.mmpa.rdkit_compare import read_smiles
 
     rows = read_smiles(BENCHMARK_DATA)
 
@@ -108,7 +104,7 @@ def test_read_smiles_preserves_ids():
 
 
 def test_run_oemmpa_returns_pairs_and_timing_metadata():
-    from benchmarks.rdkit_compare import run_oemmpa
+    from benchmarks.mmpa.rdkit_compare import run_oemmpa
 
     result = run_oemmpa(BENCHMARK_DATA)
 
@@ -121,7 +117,7 @@ def test_run_oemmpa_returns_pairs_and_timing_metadata():
 
 
 def test_run_oemmpa_pair_equivalent_uses_asymmetric_pair_only_surface():
-    from benchmarks.rdkit_compare import run_oemmpa, run_oemmpa_pair_equivalent
+    from benchmarks.mmpa.rdkit_compare import run_oemmpa, run_oemmpa_pair_equivalent
 
     workflow_result = run_oemmpa(BENCHMARK_DATA)
     pair_result = run_oemmpa_pair_equivalent(BENCHMARK_DATA)
@@ -136,7 +132,7 @@ def test_run_oemmpa_pair_equivalent_uses_asymmetric_pair_only_surface():
 
 
 def test_run_oemmpa_pair_equivalent_default_is_unlimited(tmp_path):
-    from benchmarks.rdkit_compare import run_oemmpa_pair_equivalent
+    from benchmarks.mmpa.rdkit_compare import run_oemmpa_pair_equivalent
 
     # The variable fragments here exceed 10 heavy atoms, so the 6.0.0 default
     # bound would silently drop this pair.
@@ -158,41 +154,32 @@ def test_importing_benchmark_does_not_mutate_meta_path():
     import importlib
 
     before = list(sys.meta_path)
-    importlib.import_module("benchmarks.rdkit_compare")
+    importlib.import_module("benchmarks.mmpa.rdkit_compare")
 
     assert sys.meta_path == before
 
 
 def test_run_oemmpa_uses_worktree_package_when_stale_package_is_imported(monkeypatch):
-    # Snapshot the package namespace; lazy facade imports resolve through sys.modules.
-    snapshot = {name: module for name, module in sys.modules.items() if name == "oemmpa" or name.startswith("oemmpa.")}
-
+    # The harness imports vallis.chem.mmpa directly, so a stale oemmpa module
+    # left in sys.modules cannot stand in for the package under measurement.
     stale = types.ModuleType("oemmpa")
     stale.__file__ = "/tmp/stale/oemmpa/__init__.py"
     monkeypatch.setitem(sys.modules, "oemmpa", stale)
 
-    try:
-        from benchmarks.rdkit_compare import run_oemmpa
+    from benchmarks.mmpa.rdkit_compare import run_oemmpa
 
-        result = run_oemmpa(BENCHMARK_DATA)
+    result = run_oemmpa(BENCHMARK_DATA)
 
-        assert result["pair_count"] > 0
-        package_file = sys.modules["oemmpa"].__file__
-        assert package_file is not None
-        assert package_file.startswith(str(BENCHMARK_DATA.parents[2]))
-    finally:
-        # Restore the package namespace to prevent submodule leaks.
-        for name in list(sys.modules.keys()):
-            if (name == "oemmpa" or name.startswith("oemmpa.")) and name not in snapshot:
-                del sys.modules[name]
-        for name, module in snapshot.items():
-            sys.modules[name] = module
+    assert result["pair_count"] > 0
+    package_file = sys.modules["vallis.chem.mmpa"].__file__
+    assert package_file is not None
+    assert package_file.startswith(str(REPO_ROOT))
 
 
 def test_run_rdkit_reports_unavailable_when_rdkit_import_fails(monkeypatch):
     import importlib
 
-    from benchmarks.rdkit_compare import run_rdkit
+    from benchmarks.mmpa.rdkit_compare import run_rdkit
 
     real_import_module = importlib.import_module
 
@@ -213,7 +200,7 @@ def test_run_rdkit_reports_unavailable_when_rdkit_import_fails(monkeypatch):
 
 
 def test_compare_returns_expected_top_level_keys():
-    from benchmarks.rdkit_compare import compare
+    from benchmarks.mmpa.rdkit_compare import compare
 
     result = compare(BENCHMARK_DATA)
 
@@ -239,7 +226,7 @@ def test_compare_reports_normalized_overlap_when_rdkit_is_available():
     except ImportError:
         pytest.skip("RDKit is not installed")
 
-    from benchmarks.rdkit_compare import compare
+    from benchmarks.mmpa.rdkit_compare import compare
 
     result = compare(BENCHMARK_DATA)
 
@@ -253,7 +240,7 @@ def test_compare_classifies_oemmpa_hydrogen_variable_expansion():
     except ImportError:
         pytest.skip("RDKit is not installed")
 
-    from benchmarks.rdkit_compare import compare
+    from benchmarks.mmpa.rdkit_compare import compare
 
     result = compare(BENCHMARK_DATA)
 
@@ -269,11 +256,11 @@ def test_canonicalizing_dummy_hydrogen_fragments_does_not_warn():
             sys.executable,
             "-c",
             (
-                "from benchmarks.rdkit_compare import _canonical_smiles; "
+                "from benchmarks.mmpa.rdkit_compare import _canonical_smiles; "
                 "print(_canonical_smiles('[H][*:1]'))"
             ),
         ],
-        cwd=BENCHMARK_DATA.parents[2],
+        cwd=REPO_ROOT,
         capture_output=True,
         check=True,
         text=True,
@@ -284,9 +271,7 @@ def test_canonicalizing_dummy_hydrogen_fragments_does_not_warn():
 
 
 def test_rdkit_test4_three_cut_core_transform_application_is_supported():
-    from oemmpa import apply_variable_transform
-
-    products = apply_variable_transform(
+    products = mmpa.apply_variable_transform(
         "Cc1ccccc1NC(=O)C(C)[NH+]1CCCC1",
         "C([*:1])([*:2])[*:3]>>N([*:1])([*:2])[*:3]",
     )
@@ -295,9 +280,7 @@ def test_rdkit_test4_three_cut_core_transform_application_is_supported():
 
 
 def test_rdkit_test7_two_cut_ring_transform_application_is_supported():
-    from oemmpa import apply_variable_transform
-
-    products = apply_variable_transform(
+    products = mmpa.apply_variable_transform(
         "Oc1ccccc1N",
         "[*:1]c1ccccc1[*:2]>>[*:1]c1ccncc1[*:2]",
     )
@@ -385,15 +368,14 @@ def test_rdkit_test7_aminophenol_one_two_cut_union_matches_combined_output():
 
 
 def test_rdkit_test8_explicit_bond_list_matches_default_fragmentation():
-    from openeye import oechem  # type: ignore[import-untyped]
-    from oemmpa import _oemmpa
+    from openeye import oechem
 
     mol = oechem.OEGraphMol()
     assert oechem.OESmilesToMol(mol, "Cc1ccccc1NC(=O)C(C)[NH+]1CCCC1")
 
-    default_strategy = _oemmpa.SmartsFragmentationStrategy.RDKitCompatible()
-    bond_indices = [cut.bond_idx for cut in default_strategy.FindCutBonds(mol)]
-    explicit_strategy = _oemmpa.BondIndexFragmentationStrategy(bond_indices)
+    default_strategy = _mmpa.SmartsFragmentationStrategy.rdkit_compatible()
+    bond_indices = [cut.bond_idx for cut in default_strategy.find_cut_bonds(mol)]
+    explicit_strategy = _mmpa.BondIndexFragmentationStrategy(bond_indices)
 
     default_records = _rdkit_like_fragment_records(
         _oemmpa_fragmentations(

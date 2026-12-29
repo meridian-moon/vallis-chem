@@ -38,13 +38,13 @@ failure. Like every class other than ``agree`` both fail the run: RDKit
 perceived the rings, so either is a divergence.
 
 The corpus is the public SureChEMBL parquet pinned by
-``tests/data/surechembl_headtohead.provenance.json``. It is a tool, not a test:
+``tests/data/mmpa/surechembl_headtohead.provenance.json``. It is a tool, not a test:
 the parquet is a local file that is not committed, so nothing in the test suite
 depends on it.
 
 Example::
 
-    python benchmarks/measure_ring_perception_parity.py \\
+    python benchmarks/mmpa/measure_ring_perception_parity.py \\
         --parquet /path/to/compounds.parquet --limit 40000 --all-rows
 """
 
@@ -56,8 +56,9 @@ from collections import Counter
 from pathlib import Path
 
 if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from benchmarks.measure_stereo_cleanup_parity import (
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from benchmarks.mmpa.measure_stereo_cleanup_parity import (
+        BINDING_ERRORS,
         check_parquet_identity,
         classify_oemmpa_error,
         import_worktree_bindings,
@@ -65,6 +66,7 @@ if __package__ in (None, ""):
     )
 else:
     from .measure_stereo_cleanup_parity import (
+        BINDING_ERRORS,
         check_parquet_identity,
         classify_oemmpa_error,
         import_worktree_bindings,
@@ -146,7 +148,7 @@ def oemmpa_ring_perception(smiles, bindings):
         or None when OEChem cannot parse the structure. Each ring is the set of
         bonds its traversal closes, derived after the remap so the edges are
         named in the same positions RDKit's are.
-    :raises RuntimeError: If OEMMPA's ring search gives up on the structure.
+    :raises RingPerceptionError: If OEMMPA's ring search gives up on the structure.
     """
     from openeye import oechem
 
@@ -188,7 +190,7 @@ def classify(smiles, bindings):
         return "parse-failure", "rdkit rejected the structure"
     try:
         subject = oemmpa_ring_perception(smiles, bindings)
-    except RuntimeError as error:
+    except BINDING_ERRORS as error:
         # The port gives up on a structure whose ring search exceeds its bound.
         # RDKit perceived this one, so the refusal is the divergence this tool
         # exists to find, not a reason to abandon the measurement -- and any

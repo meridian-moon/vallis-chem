@@ -3,10 +3,10 @@
 import csv
 from pathlib import Path
 
+from _oemmpa_locations import vallis_path  # type: ignore[import-not-found]
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-AUDIT_PATH = REPO_ROOT / "tests" / "parity" / "upstream_audit.tsv"
-MATRIX_PATH = REPO_ROOT / "tests" / "parity" / "matrix.tsv"
+AUDIT_PATH = vallis_path("tests/parity/upstream_audit.tsv")
+MATRIX_PATH = vallis_path("tests/parity/matrix.tsv")
 
 REQUIRED_COLUMNS = [
     "upstream_project",

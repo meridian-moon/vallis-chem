@@ -1,4 +1,8 @@
-"""Test helpers for classifying OEMMPA/MMPDB rule-environment divergences."""
+"""Test helpers for classifying OEMMPA/MMPDB rule-environment divergences.
+
+The OEMMPA side of each comparison is now vallis.chem.mmpa; the names keep
+oemmpa's, as the parity tables do.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +13,9 @@ from pathlib import Path
 
 from rdkit import Chem, RDLogger
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "mmpdb"
+from vallis.chem import mmpa
+
+DATA_DIR = Path(__file__).resolve().parents[3] / "tests" / "data" / "mmpa" / "mmpdb"
 RULE_ENVIRONMENT_PATH = DATA_DIR / "test_data_2019_rule_environments.tsv"
 RULE_ENVIRONMENT_PAIR_PATH = DATA_DIR / "test_data_2019_rule_environment_pairs.tsv"
 
@@ -192,24 +198,23 @@ def _load_mmpdb_reference_rows() -> tuple[list[ComparisonRow], int]:
 def _load_oemmpa_rows() -> list[ComparisonRow]:
     store = _build_oemmpa_reference_store()
     rows = []
-    for row in store.rule_environment_statistics("MW"):
-        pairs = store.pairs_for_rule_environment(row.rule_environment_id)
+    for row in store.get_rule_environment_statistics("MW"):
+        pairs = store.get_pairs_for_rule_environment(row.get_rule_environment_id())
         rows.append(
             ComparisonRow(
-                row_id=row.rule_environment_id,
-                from_smiles=row.from_smiles,
-                to_smiles=row.to_smiles,
-                radius=row.radius,
-                smarts=row.smarts,
-                pseudosmiles=row.pseudosmiles,
-                parent_smarts=row.parent_smarts,
+                row_id=row.get_rule_environment_id(),
+                from_smiles=row.get_from_smiles(),
+                to_smiles=row.get_to_smiles(),
+                radius=row.get_radius(),
+                smarts=row.get_smarts(),
+                pseudosmiles=row.get_pseudo_smiles(),
+                parent_smarts=row.get_parent_smarts(),
                 support_pairs=frozenset(
-                    _unordered_pair(pair.source_id, pair.target_id)
+                    _unordered_pair(pair.get_source_external_id(), pair.get_target_external_id())
                     for pair in pairs
                 ),
                 constants=frozenset(
-                    _canonical_smiles(pair.constant)
-                    for pair in pairs
+                    _canonical_smiles(pair.get_constant_smiles()) for pair in pairs
                 ),
             )
         )
@@ -301,20 +306,16 @@ def _read_tsv(path: Path) -> list[dict[str, str]]:
 
 
 def _build_oemmpa_reference_store():
-    from oemmpa import Analyzer, DuckDBStore  # type: ignore[import-not-found]
-
-    analyzer = Analyzer()
-    report = analyzer.add_molecules_from_file(DATA_DIR / "test_data.smi")
-    assert report.rejected_count == 0
+    analyzer = mmpa.Analyzer()
+    report = analyzer.add_molecules_from_smiles_file(DATA_DIR / "test_data.smi")
+    assert report.get_rejected_count() == 0
 
     for row in _read_tsv(DATA_DIR / "test_data.csv"):
         value = row["MW"]
         if value != "*":
             analyzer.add_property(row["ID"], "MW", float(value))
 
-    store = DuckDBStore()
-    store.save_analyzer(analyzer.analyze())
-    return store
+    return mmpa.DuckDBStore().save_analyzer(analyzer.analyze())
 
 
 @cache

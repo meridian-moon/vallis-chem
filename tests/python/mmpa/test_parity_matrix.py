@@ -1,11 +1,19 @@
 """Tests for the OEMMPA parity matrix."""
 
 import csv
-from pathlib import Path
 
+from _oemmpa_locations import (  # type: ignore[import-not-found]
+    resolve_oemmpa_test,
+    vallis_path,
+    vallis_test_exists,
+)
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-MATRIX_PATH = REPO_ROOT / "tests" / "parity" / "matrix.tsv"
+MATRIX_PATH = vallis_path("tests/parity/matrix.tsv")
+
+# Active matrix rows whose oemmpa test the port removed, as (oemmpa_file,
+# oemmpa_test). None so far: each active row's test has a replacement. A
+# removal shows up here by name rather than vanishing from the check below.
+REMOVED_ACTIVE_TESTS: frozenset[tuple[str, str]] = frozenset()
 
 VALID_STATUSES = {
     "matched",
@@ -243,15 +251,22 @@ def test_phase16_fragment_cache_row_records_reopen_trigger():
 def test_active_parity_rows_reference_existing_oemmpa_tests():
     rows = _read_matrix()
 
+    # The matrix names oemmpa's test paths; the disposition says where each
+    # test went in this tree, as a pytest or a GoogleTest.
     active_statuses = {"matched", "accepted divergence", "unsupported"}
+    removed = set()
     for row in rows:
         if row["status"] not in active_statuses:
             continue
 
-        test_file = REPO_ROOT / row["oemmpa_file"]
-        assert test_file.exists(), row
-        text = test_file.read_text(encoding="utf-8")
-        if test_file.suffix == ".py":
-            assert f"def {row['oemmpa_test']}(" in text, row
-        else:
-            assert row["oemmpa_test"] in text, row
+        dispositions = resolve_oemmpa_test(row["oemmpa_file"], row["oemmpa_test"])
+        assert dispositions, row
+        for disposition in dispositions:
+            if disposition.destination == "removed":
+                assert disposition.reason, row
+                removed.add((row["oemmpa_file"], row["oemmpa_test"]))
+                continue
+            for test_id in disposition.new_test_ids:
+                assert vallis_test_exists(test_id), (row, test_id)
+
+    assert removed == REMOVED_ACTIVE_TESTS

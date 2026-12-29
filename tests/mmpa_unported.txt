@@ -3,21 +3,9 @@
 # Plan Task 30 removes this list and the guard.
 tests/python/mmpa/test_benchmark_report.py
 tests/python/mmpa/test_benchmark_suite.py
-tests/python/mmpa/test_corpus_provenance.py
 tests/python/mmpa/test_docs_boundary.py
 tests/python/mmpa/test_docs_build.py
 tests/python/mmpa/test_docs_examples.py
 tests/python/mmpa/test_duckdb_runtime_conflict.py
-tests/python/mmpa/test_head_to_head.py
-tests/python/mmpa/test_mmpdb_parity.py
-tests/python/mmpa/test_mmpdb_surplus_classification.py
-tests/python/mmpa/test_parity_fixtures.py
-tests/python/mmpa/test_parity_harness_summary.py
-tests/python/mmpa/test_parity_matrix.py
-tests/python/mmpa/test_parity_upstream_audit.py
-tests/python/mmpa/test_rdkit_comparison.py
 tests/python/mmpa/test_report_html.py
-tests/python/mmpa/test_ring_perception_policy.py
 tests/python/mmpa/test_stage_benchmark.py
-tests/python/mmpa/test_stereo_parity.py
-tests/python/mmpa/test_stereo_parity_tool.py

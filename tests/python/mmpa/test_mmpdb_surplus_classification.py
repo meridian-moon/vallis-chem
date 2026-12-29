@@ -1,6 +1,8 @@
 """Classify OEMMPA/MMPDB rule-environment count divergences."""
 
-from mmpdb_surplus_classifier import build_phase10c_surplus_report
+from mmpdb_surplus_classifier import (  # type: ignore[import-not-found]
+    build_phase10c_surplus_report,
+)
 
 
 def test_mmpdb_phase10c_reference_snapshot_counts_are_stable():

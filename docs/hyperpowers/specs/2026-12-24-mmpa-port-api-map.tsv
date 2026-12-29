@@ -709,7 +709,7 @@ Python	oemmpa	oemmpa.apply_variable_transform	vallis.chem.mmpa.apply_variable_tr
 Python	oemmpa	oemmpa.build_variable_transform_smirks	vallis.chem.mmpa.build_variable_transform_smirks	renamed	
 Python	oemmpa	oemmpa.calculate_molecular_weight		removed	use vallis.chem.descriptor
 Python	oemmpa	oemmpa.compute_query_environments	vallis.chem.mmpa.compute_query_environments	replaced	the C++ function; returns QueryEnvironmentList
-Python	oemmpa	oemmpa.compute_transform_statistics	vallis.chem.mmpa.compute_transform_statistics	replaced	C++ in mmpa; shares the store's delta statistics; Kramer settings by oemmpa's keywords or config=KramerConfig; model= gone
+Python	oemmpa	oemmpa.compute_transform_statistics	vallis.chem.mmpa.compute_transform_statistics	replaced	C++ in mmpa; shares the store's delta statistics; Kramer settings by oemmpa's keywords or config=KramerConfig; model= gone; kurtosis can differ from oemmpa's by floating-point residue near 1e-17 where oemmpa printed an exact 0 (the same moment updates, in C++ rather than Python)
 Python	oemmpa	oemmpa.duckdb_available		removed	the store is always built
 Python	oemmpa	oemmpa.duckdb_library_version	vallis.chem.mmpa.duckdb_library_version	renamed	
 Python	oemmpa	oemmpa.DuckDBStore	vallis.chem.mmpa.DuckDBStore	replaced	the SWIG class (store library); .raw gone; see the method rows
@@ -971,7 +971,7 @@ Python	oemmpa	oemmpa.Selection.substructure_smarts		removed	alias dropped; use v
 Python	oemmpa	oemmpa.Selection.to_rule_selection_options		removed	Selection and RuleSelectionOptions are one struct
 Python	oemmpa	oemmpa.Selection.variable_smarts	vallis.chem.mmpa.RuleSelection.variable_smarts	renamed	
 Python	oemmpa	oemmpa.Selection.where	vallis.chem.mmpa.RuleSelection.where	renamed	
-Python	oemmpa	oemmpa.series_network	vallis.chem.mmpa.series_network	renamed	returns SeriesNetworkResult
+Python	oemmpa	oemmpa.series_network	vallis.chem.mmpa.series_network	renamed	returns SeriesNetworkResult; scores can differ from oemmpa's by floating-point residue near 1e-17 (-2.1147e-17 where oemmpa gave -1.0574e-17)
 Python	oemmpa	oemmpa.SeriesNetworkCollection	vallis.chem.mmpa.SeriesNetworkResult	replaced	SWIG struct with edges and nodes; measure, top and threshold stay on the request; len, iteration, indexing and repr read the edges, as oemmpa's collection's did
 Python	oemmpa	oemmpa.SeriesNetworkCollection.environment_radius	vallis.chem.mmpa.SeriesNetworkResult.environment_radius	replaced	-1, not None, for stored series
 Python	oemmpa	oemmpa.SeriesNetworkCollection.from_raw		removed	the result is the SWIG struct
