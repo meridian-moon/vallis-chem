@@ -160,8 +160,9 @@ def test_importing_benchmark_does_not_mutate_meta_path():
 
 
 def test_run_oemmpa_uses_worktree_package_when_stale_package_is_imported(monkeypatch):
-    # The harness imports vallis.chem.mmpa directly, so a stale oemmpa module
-    # left in sys.modules cannot stand in for the package under measurement.
+    # Guards that the harness measures the vallis.chem.mmpa imported from this
+    # repository's source. The stale oemmpa module is kept from oemmpa's test,
+    # but the harness never reads it, so only the path assertion can fail.
     stale = types.ModuleType("oemmpa")
     stale.__file__ = "/tmp/stale/oemmpa/__init__.py"
     monkeypatch.setitem(sys.modules, "oemmpa", stale)

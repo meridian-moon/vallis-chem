@@ -2539,6 +2539,7 @@ def get_rule_environment_statistics(self, property_name=None, *, uncertainty=Non
 %newobject std::vector<vallis::chem::mmpa::TransformStatistics>::Get;
 %newobject std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>::Get;
 %newobject std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>::Filter;
+%rename(_filter) std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>::Filter;
 %newobject std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>::ToTransformStatistics;
 %rename(_to_transform_statistics) std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>::ToTransformStatistics;
 %extend std::vector<vallis::chem::mmpa::TransformStatistics> {
@@ -2583,15 +2584,22 @@ def get_rule_environment_statistics(self, property_name=None, *, uncertainty=Non
 
     /// \brief The rows a selection keeps, Kramer statistics included.
     ///
+    /// The transform arrives as a flag and a value, as the evidence filters'
+    /// series id does: the std::optional typemaps come after this template's
+    /// %template line, so they do not apply here.
+    ///
     /// \param selection Filters to apply (filter_rule_environments).
-    /// \param transform Transform SMILES the rows must have, when set.
+    /// \param by_transform Whether to keep only the rows of ``transform``.
+    /// \param transform Transform SMILES the rows must have.
     /// \throws std::invalid_argument When ``selection`` is invalid.
     /// \throws InvalidQueryError For an invalid SMARTS or ``where``.
     std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>* Filter(
-        const vallis::chem::mmpa::RuleSelection& selection,
-        const std::optional<std::string>& transform = std::nullopt) const {
+        const vallis::chem::mmpa::RuleSelection& selection, bool by_transform,
+        const std::string& transform) const {
         return new std::vector<vallis::chem::mmpa::RuleEnvironmentStatistics>(
-            vallis::chem::mmpa::filter_rule_environments(*$self, selection, transform));
+            vallis::chem::mmpa::filter_rule_environments(
+                *$self, selection,
+                by_transform ? std::optional<std::string>(transform) : std::nullopt));
     }
 
     /// \brief The first row of each transform as a TransformStatistics row,
@@ -2608,6 +2616,21 @@ def get_rule_environment_statistics(self, property_name=None, *, uncertainty=Non
     }
 
 %pythoncode %{
+def filter(self, selection, transform=None):
+    """The rows a selection keeps, Kramer statistics included.
+
+    :param selection: A :class:`RuleSelection` of the filters to apply.
+    :param transform: Transform SMILES, ``from>>to``, the rows must have, or
+        ``None`` for every transform.
+    :returns: A :class:`RuleEnvironmentStatisticsList`.
+    :raises TypeError: If ``transform`` is neither a str nor ``None``.
+    :raises ValueError: If ``selection`` is invalid.
+    :raises InvalidQueryError: For an invalid SMARTS or ``where``.
+    """
+    if transform is None:
+        return self._filter(selection, False, "")
+    return self._filter(selection, True, transform)
+
 def select_rule_view(self, rule_view="mmpdb-compatible"):
     """The rows of a rule identity view.
 

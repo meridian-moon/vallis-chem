@@ -142,6 +142,30 @@ def test_invalid_where_is_a_value_error():
     assert isinstance(raised.value, mmpa.InvalidQueryError)
 
 
+def test_filter_takes_a_transform_positionally_or_by_keyword():
+    rows = _store_with_openeye_native_toluene_phenol_statistics().get_rule_environment_statistics(
+        "pIC50"
+    )
+    selection = mmpa.RuleSelection(rule_view="openeye-native")
+    transform = "[*:1]O>>[*:1]C"
+
+    def ids(selected):
+        return [row.get_rule_environment_id() for row in selected]
+
+    every_row = rows.filter(selection)
+    assert len(every_row) == 12
+    expected = ids(row for row in every_row if row.get_transform_smiles() == transform)
+    assert len(expected) == 6
+
+    assert ids(rows.filter(selection, transform)) == expected
+    assert ids(rows.filter(selection, transform=transform)) == expected
+    assert ids(rows.filter(selection, None)) == ids(every_row)
+    assert ids(rows.filter(selection, transform=None)) == ids(every_row)
+    assert len(rows.filter(selection, "[*:1]N>>[*:1]O")) == 0
+    with pytest.raises(TypeError):
+        rows.filter(selection, 1)
+
+
 def test_rule_environment_matches_default_to_mmpdb_compatible_product_view():
     store = _store_with_openeye_native_toluene_phenol_statistics()
     default_selection = mmpa.RuleSelection(property_name="pIC50")

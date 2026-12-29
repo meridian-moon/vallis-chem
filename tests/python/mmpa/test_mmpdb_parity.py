@@ -265,13 +265,6 @@ def _mmpdb_reference_store(property_names=("MW", "MP"), index_mode="mmpdb"):
     return mmpa.DuckDBStore().save_analyzer(analyzer, index_mode=index_mode)
 
 
-def _rows_with_transform(rows, transform):
-    # oemmpa's filter(transform=...). RuleEnvironmentStatisticsList.filter
-    # declares a transform argument, but SWIG does not bind it from Python, so
-    # the rows of one transform are picked here.
-    return [row for row in rows if row.get_transform_smiles() == transform]
-
-
 def _rdkit_canonical_smiles(smiles):
     pytest.importorskip("rdkit")
     from rdkit import Chem
@@ -670,7 +663,7 @@ def test_mmpdb_phase10_rule_environment_statistics_expose_transform_metadata():
     store = _mmpdb_reference_store(property_names=("MW", "MP"))
 
     mw_rows = store.get_rule_environment_statistics("MW")
-    chlorine_to_oxygen = _rows_with_transform(mw_rows, "[*:1]Cl>>[*:1]O")
+    chlorine_to_oxygen = mw_rows.filter(mmpa.RuleSelection(), transform="[*:1]Cl>>[*:1]O")
 
     assert len(chlorine_to_oxygen) == 6
     assert {row.get_radius() for row in chlorine_to_oxygen} == set(range(6))
@@ -694,14 +687,15 @@ def test_mmpdb_phase10_rule_environment_filters_cover_min_pairs_where_and_score(
     store = _mmpdb_reference_store(property_names=("MW",))
     rows = store.get_rule_environment_statistics("MW")
 
-    def nitrogen_to_oxygen(**selection):
-        selected = rows.filter(mmpa.RuleSelection(**selection))
-        return _rows_with_transform(selected, "[*:1]N>>[*:1]O")
+    nitrogen_to_oxygen = rows.filter(mmpa.RuleSelection(), transform="[*:1]N>>[*:1]O")
 
-    assert {row.get_count() for row in nitrogen_to_oxygen(min_pairs=3)} == {3}
-    assert {row.get_count() for row in nitrogen_to_oxygen(where="count > 2")} == {3}
-    assert nitrogen_to_oxygen(where="count > 3") == []
-    assert {row.get_radius() for row in nitrogen_to_oxygen(min_radius=0, max_radius=1)} == {0, 1}
+    def selected(**selection):
+        return nitrogen_to_oxygen.filter(mmpa.RuleSelection(**selection))
+
+    assert {row.get_count() for row in selected(min_pairs=3)} == {3}
+    assert {row.get_count() for row in selected(where="count > 2")} == {3}
+    assert len(selected(where="count > 3")) == 0
+    assert {row.get_radius() for row in selected(min_radius=0, max_radius=1)} == {0, 1}
 
     smallest_radius = mmpa.predict_rule_environment_delta(
         rows,
@@ -931,11 +925,9 @@ def test_mmpdb_hydrogen_deletion_does_not_match_reference_query_at_radius_two():
 
 def test_mmpdb_hydrogen_deletion_mp_delta_matches_reference_fixture_when_present():
     store = _mmpdb_reference_store(property_names=("MP",))
-    rows = _rows_with_transform(
-        store.get_rule_environment_statistics("MP").filter(
-            mmpa.RuleSelection(min_radius=1, max_radius=1)
-        ),
-        "[*:1]O>>[*:1][H]",
+    rows = store.get_rule_environment_statistics("MP").filter(
+        mmpa.RuleSelection(min_radius=1, max_radius=1),
+        transform="[*:1]O>>[*:1][H]",
     )
     if not rows:
         pytest.skip("MMPDB reference fixture does not provide MP for O>>H")
