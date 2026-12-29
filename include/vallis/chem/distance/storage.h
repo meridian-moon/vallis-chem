@@ -156,9 +156,12 @@ private:
 enum class MMapOpenMode {
     /// Open the file, creating it when the path names nothing. The default.
     CREATE_OR_OPEN,
-    /// Create the file; refuse a path that names anything, a dangling symbolic
-    /// link included. A caller that removes the file after a failed run can
-    /// then be sure it is the one this made.
+    /// Create the file; refuse a path that names anything. On POSIX
+    /// (O_CREAT | O_EXCL) that includes a dangling symbolic link, whose target
+    /// is not created. On Windows (CREATE_NEW) an existing file is refused,
+    /// but a dangling symbolic link or other reparse point may be followed
+    /// and its target created. A caller that removes the file after a failed
+    /// run can then be sure it is the one this made.
     CREATE_EXCLUSIVE,
     /// Open an existing file, following a symbolic link; refuse a path that
     /// names no file, and create nothing.

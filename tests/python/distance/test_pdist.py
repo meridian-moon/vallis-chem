@@ -1,3 +1,4 @@
+import errno
 import itertools
 import os
 
@@ -1672,24 +1673,140 @@ def test_pdist_refuses_to_publish_over_a_file_that_appears_during_the_run(
     assert os.listdir(tmp_path) == ["matrix.bin"]
 
 
-def test_pdist_refuses_to_publish_where_the_file_system_cannot_link(
-        tmp_path, monkeypatch):
+def _recorded_progress():
+    calls = []
+    return calls, lambda done, total: calls.append(done)
+
+
+# The errors macOS gives for link(2) on exFAT and FAT volumes and on SMB
+# shares, and across devices.
+@pytest.mark.parametrize("code", [errno.EPERM, errno.ENOTSUP, errno.EXDEV],
+                         ids=["EPERM", "ENOTSUP", "EXDEV"])
+def test_pdist_refuses_a_new_output_where_the_file_system_cannot_link(
+        tmp_path, monkeypatch, code):
     """Without a hard link pdist cannot publish without risking a
     replacement, and it does not fall back to a rename that could replace a
-    file: it refuses, says how to have the file written in place, and keeps
-    nothing."""
-    import errno
-
+    file. It finds that out before it scores a pair, refuses, says how to
+    proceed, and keeps nothing."""
     from vallis.chem import distance
     path = tmp_path / "matrix.bin"
 
     def no_link(source, destination):
-        raise OSError(errno.EPERM, "Operation not permitted")
+        raise OSError(code, os.strerror(code))
 
     monkeypatch.setattr(os, "link", no_link)
-    with pytest.raises(PermissionError, match="create it first") as caught:
-        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path))
+    calls, progress = _recorded_progress()
+    with pytest.raises(OSError) as caught:
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
+                       chunk_size=1, progress=progress)
+    assert calls == []
+    assert type(caught.value) is type(OSError(code, ""))
+    assert caught.value.errno == code
     assert caught.value.filename == str(path)
+    assert "create the file first" in caught.value.strerror
+    assert "hard links" in caught.value.strerror
+    assert os.listdir(tmp_path) == []
+
+
+def test_pdist_names_the_output_path_when_its_directory_is_read_only(
+        tmp_path):
+    from vallis.chem import distance
+    if os.geteuid() == 0:
+        pytest.skip("root writes to a read-only directory")
+    directory = tmp_path / "ro"
+    directory.mkdir()
+    path = directory / "matrix.bin"
+    directory.chmod(0o555)
+    calls, progress = _recorded_progress()
+    try:
+        with pytest.raises(distance.StorageError) as caught:
+            distance.pdist(_titled(_JSON_SMILES), "fingerprint",
+                           output=str(path), progress=progress)
+        listing = os.listdir(directory)
+    finally:
+        directory.chmod(0o755)
+    assert str(caught.value) == (
+        f"MMapStorage: Failed to open file {path}: Permission denied")
+    assert calls == []
+    assert listing == []
+
+
+def test_pdist_names_the_output_path_when_its_directory_is_missing(tmp_path):
+    from vallis.chem import distance
+    path = tmp_path / "missing" / "matrix.bin"
+    calls, progress = _recorded_progress()
+    with pytest.raises(distance.StorageError) as caught:
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
+                       progress=progress)
+    assert str(caught.value) == (
+        f"MMapStorage: Failed to open file {path}: No such file or directory")
+    assert calls == []
+    assert os.listdir(tmp_path) == []
+
+
+def test_pdist_publishes_a_new_output_with_a_long_name(tmp_path):
+    """The hidden name does not grow with the destination's, so a name near
+    the file system's limit (255 bytes here) still works."""
+    from vallis.chem import distance
+    name = "m" * 246 + ".bin"
+    assert len(name.encode()) == 250
+    path = tmp_path / name
+    mols = _titled(_JSON_SMILES)
+    mapped = distance.pdist(mols, "fingerprint", output=str(path))
+    assert os.listdir(tmp_path) == [name]
+    np.testing.assert_array_equal(np.fromfile(path, dtype=np.float64),
+                                  mapped.condensed)
+
+
+def test_pdist_computes_a_new_output_under_the_documented_hidden_name(
+        tmp_path):
+    """The docstring names the pattern, so a user can find a hidden file a
+    killed process left behind."""
+    import re
+
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    seen = []
+    distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
+                   chunk_size=1,
+                   progress=lambda done, total: seen.append(
+                       os.listdir(tmp_path)))
+    assert seen
+    for listing in seen:
+        assert len(listing) == 1
+        assert re.fullmatch(r"\.pdist-[0-9a-f]{16}\.tmp", listing[0])
+    assert ".pdist-<16 hex digits>.tmp" in " ".join(
+        distance.pdist.__doc__.split())
+
+
+def test_pdist_refuses_a_self_referencing_symlink_output_before_computing(
+        tmp_path):
+    from vallis.chem import distance
+    path = tmp_path / "matrix.bin"
+    path.symlink_to(path)
+    calls, progress = _recorded_progress()
+    with pytest.raises(OSError) as caught:
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
+                       progress=progress)
+    assert caught.value.errno == errno.ELOOP
+    assert caught.value.filename == str(path)
+    assert calls == []
+    assert os.listdir(tmp_path) == ["matrix.bin"]
+    assert path.is_symlink()
+
+
+def test_pdist_refuses_an_output_name_too_long_before_computing(tmp_path):
+    """No file made under another name could take a name the file system
+    refuses, so it is refused before any pair is scored."""
+    from vallis.chem import distance
+    path = tmp_path / ("m" * 256)
+    calls, progress = _recorded_progress()
+    with pytest.raises(OSError) as caught:
+        distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
+                       progress=progress)
+    assert caught.value.errno == errno.ENAMETOOLONG
+    assert caught.value.filename == str(path)
+    assert calls == []
     assert os.listdir(tmp_path) == []
 
 

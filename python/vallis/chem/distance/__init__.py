@@ -23,6 +23,7 @@ which prepares the OpenEye runtime before the ``_distance_ext`` extension
 loads. It imports neither ``openeye.oechem`` nor SciPy.
 """
 
+import errno
 import math
 import operator
 import os
@@ -137,16 +138,22 @@ def pdist(items, comparison, *, similarity=False, num_threads=0, chunk_size=256,
     what the file held before, and ``MMapStorage`` opens it later without
     complaint, so do not reuse such a file as a finished matrix.
 
-    A new file is computed under a hidden temporary name in the destination's
-    directory and takes the path only once the computation finishes. When
-    the computation raises or a progress callback interrupts it, the
-    temporary file is removed and nothing is left at the path. A file that
-    appears at the path in the meantime is never replaced: the call raises
-    ``FileExistsError`` and discards the matrix. Giving the file its name
-    takes a hard link, so on a file system without them (FAT or exFAT, for
-    example) the call raises ``OSError`` and discards the matrix; create the
-    file first to have it written in place. A dangling symbolic link is
-    written through: the file it names is created.
+    A new file is computed under a hidden temporary name,
+    ``.pdist-<16 hex digits>.tmp``, in the destination's directory and takes
+    the path only once the computation finishes. When the computation raises
+    or a progress callback interrupts it, the temporary file is removed and
+    nothing is left at the path. A process that is killed outright (SIGKILL,
+    a power loss) cannot remove it: a full-size hidden file of that pattern
+    stays in the directory, where ``ls`` does not show it, and can be deleted
+    by hand. A file that appears at the path in the meantime is never
+    replaced: the call raises ``FileExistsError`` and discards the matrix.
+    Giving the file its name takes a hard link, so on a file system without
+    them (FAT or exFAT, or some network shares) the call raises ``OSError``
+    before it scores any pair; create the file first to have it written in
+    place, or write to a volume that supports hard links. A dangling
+    symbolic link is written through: the file it names is created. A
+    symbolic link loop, or a name too long for the file system, raises
+    ``OSError`` before any pair is scored.
 
     :param items: List of molecules or other items, or an ``io.Reader``, which
         is read to its end first.
@@ -181,7 +188,11 @@ def pdist(items, comparison, *, similarity=False, num_threads=0, chunk_size=256,
     :raises FileExistsError: If ``output`` named nothing and a file appeared
         there before the new one could take the path.
     :raises OSError: If ``output`` named nothing and the file system cannot
-        give the finished file its name with a hard link.
+        give the new file its name with a hard link, or if ``output`` is a
+        symbolic link loop or a name too long for its file system; all
+        before any pair is scored.
+    :raises StorageError: If the output file cannot be created, opened or
+        sized, for example in a missing or read-only directory.
     """
     num_threads = _thread_count(num_threads)
     items = _read_reader(items)
@@ -304,28 +315,36 @@ def _mapped_pdist(comparison_obj, path, n, options):
     :param options: The ``PDistOptions``.
     :returns: The ``MMapStorage``.
     """
-    if os.path.exists(path):
+    if _names_a_file(path):
         try:
             storage = MMapStorage(path, n, _distance.MMapOpenMode_EXISTING_ONLY)
         except StorageError:
             # Gone since the check: the open created nothing, so the file is
             # made as a new one. Any other refusal stands.
-            if os.path.exists(path):
+            if _names_a_file(path):
                 raise
         else:
             _distance._pdist(comparison_obj, storage, options)
             return storage
     # A dangling link is written through, as an open of the path would.
     destination = os.path.realpath(path)
-    directory, base = os.path.split(destination)
-    temporary = os.path.join(directory, f".{base}.{secrets.token_hex(8)}.tmp")
-    # A constructor that fails removes the file it created itself.
-    storage = MMapStorage(temporary, n, _distance.MMapOpenMode_CREATE_EXCLUSIVE)
+    directory = os.path.dirname(destination)
+    temporary = _hidden_name(directory)
+    # A constructor that fails removes the file it created itself. Its message
+    # names the file it opened, which the caller never heard of.
+    try:
+        storage = MMapStorage(temporary, n,
+                              _distance.MMapOpenMode_CREATE_EXCLUSIVE)
+    except StorageError as error:
+        raise StorageError(str(error).replace(temporary, path)) from None
     # The hidden name is this call's alone, so removing it by name cannot take
     # another process's file, which a removal of ``path`` could once the path
     # is replaced. BaseException, so a KeyboardInterrupt from a progress
     # callback is cleaned up too; the mapping is released first.
     try:
+        # Before any pair is scored, so a volume that cannot publish the file
+        # costs no computation.
+        _check_hard_links(temporary, directory, path)
         _distance._pdist(comparison_obj, storage, options)
         _publish_new(temporary, destination, path)
     except BaseException:
@@ -337,11 +356,72 @@ def _mapped_pdist(comparison_obj, path, n, options):
     return storage
 
 
+def _names_a_file(path):
+    """
+    Tell whether ``path`` names a file, following symbolic links.
+
+    :raises OSError: If ``path`` is a symbolic link loop (ELOOP) or a name
+        too long for its file system (ENAMETOOLONG). Such a path names no
+        file, and no file made under another name could take it, so it is
+        refused before any pair is scored.
+    """
+    try:
+        os.stat(path)
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.ENAMETOOLONG):
+            raise
+        return False
+    return True
+
+
+def _hidden_name(directory):
+    # Short and of a fixed length, so any name the destination's file system
+    # accepts leaves room for it. The pdist docstring gives the pattern.
+    return os.path.join(directory, f".pdist-{secrets.token_hex(8)}.tmp")
+
+
 def _remove_if_present(name):
     try:
         os.remove(name)
     except FileNotFoundError:
         pass
+
+
+def _no_hard_link(error, path):
+    return OSError(
+        error.errno,
+        f"pdist cannot create its output: the file system refused a hard "
+        f"link ({error.strerror}), which pdist needs to create the file "
+        f"without replacing one that appears meanwhile. To proceed, create "
+        f"the file first, which pdist then writes in place, or write to a "
+        f"volume that supports hard links", path)
+
+
+def _check_hard_links(temporary, directory, path):
+    """
+    Refuse a destination whose file system cannot publish ``temporary``.
+
+    The probe links ``temporary`` to a second hidden name and removes it.
+    Both names are this call's, so the check touches no other file.
+
+    :param temporary: The new, still empty, hidden file.
+    :param directory: The directory that holds it and the destination.
+    :param path: The output path the caller passed, named in errors.
+    :raises OSError: If the file system cannot link the file.
+    """
+    probe = _hidden_name(directory)
+    try:
+        os.link(temporary, probe)
+    except FileExistsError:
+        # Another file holds the random name, which is not this call's to
+        # remove. Too rare to retry: publishing still refuses safely.
+        return
+    except OSError as error:
+        raise _no_hard_link(error, path) from error
+    try:
+        os.remove(probe)
+    except OSError as error:
+        raise type(error)(error.errno, error.strerror, path) from error
 
 
 def _publish_new(temporary, destination, path):
@@ -367,13 +447,7 @@ def _publish_new(temporary, destination, path):
             "pdist output appeared while the matrix was computed; it is left "
             "as it is and the computed matrix is discarded", path) from None
     except OSError as error:
-        raise OSError(
-            error.errno,
-            f"pdist cannot publish its output: the file system refused a hard "
-            f"link ({error.strerror}), which pdist needs to create the file "
-            f"without replacing one that appears meanwhile, so the computed "
-            f"matrix is discarded. An existing file is written in place: "
-            f"create it first", path) from error
+        raise _no_hard_link(error, path) from error
 
 
 def _check_cdist_class(comparison):
