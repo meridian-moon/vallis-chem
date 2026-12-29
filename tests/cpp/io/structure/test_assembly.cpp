@@ -19,6 +19,9 @@
 #include "../../../../src/io/chain_copies.h"
 #include "../support/fixtures.h"
 #include "gemmi/cif.hpp"
+#include "vallis/chem/annotation/annotation_set.h"
+#include "vallis/chem/annotation/header.h"
+#include "vallis/chem/annotation/kinds.h"
 #include "vallis/chem/io/assembly.h"
 #include "vallis/chem/io/chains.h"
 #include "vallis/chem/io/structure/mmcif.h"
@@ -1650,9 +1653,9 @@ void expect_strands_written_and_read_again(const OEChem::OEMolBase& result, std:
 
 TEST(ExpandAssembly, StrandsOfCopiesOfPdbMolecule) {
     // A molecule read from a PDB file has no label ids on its atoms; the reader derives them from
-    // the order of the chains. With the moved copy first, the label ids of the result's header
-    // are not those of that order, so the atoms carry them: every row of a scheme then names the
-    // chain of its own atoms, whichever operator comes first.
+    // the order of the chains. The header of the result has the label ids of that order, also
+    // with the moved copy first: every row of a scheme then names the chain of its own atoms,
+    // whichever operator comes first.
     const std::vector<std::pair<std::string, std::size_t>> files = {
         {fixture_path("1crn.pdb.gz"), 46}, // residues of the one moved copy
         {std::string(VALLIS_IO_TEST_DATA_DIR) + "/4INS.pdb", 51},
@@ -1697,6 +1700,117 @@ TEST(ExpandAssembly, StrandsOfCopiesOfMmcifMolecule) {
             io::expand_assembly(mol, result, cases[i][1]);
             expect_strands_written_and_read_again(
                 result, static_cast<std::size_t>(std::stoul(cases[i][2])));
+        }
+    }
+}
+
+// --- annotation of copies of a molecule read from a PDB file
+// ---------------------------------------
+
+/// What annotate_from_header says of one chain, with the chain's name left out.
+struct ChainAnnotation {
+    /// Of each sequence map: the reference, the construct, and for each position the residue
+    /// ("-" when unobserved) and whether it is of an expression tag.
+    std::vector<std::string> maps;
+    /// Of each missing-residue annotation: the reference ranges, as "begin-end".
+    std::vector<std::string> missing;
+
+    bool operator==(const ChainAnnotation& other) const {
+        return maps == other.maps && missing == other.missing;
+    }
+};
+
+std::map<std::string, ChainAnnotation> annotated(const OEChem::OEMolBase& mol) {
+    namespace annotation = vallis::chem::annotation;
+    annotation::AnnotationSet set;
+    annotation::annotate_from_header(mol, set);
+    std::map<std::string, ChainAnnotation> out;
+    for (const annotation::SequenceMap& map : set.SequenceMaps()) {
+        std::string text = map.GetReferenceId() + " " + map.ConstructSequence();
+        for (const annotation::ConstructResidue& residue : map.GetResidues()) {
+            text += residue.expression_tag ? " tag:" : " ";
+            text += !residue.observed ? "-"
+                                      : residue.key.name + std::to_string(residue.key.number) +
+                                            residue.key.insertion_code;
+        }
+        out[map.GetChain()].maps.push_back(std::move(text));
+    }
+    for (const annotation::Annotation& missing :
+         set.OfKind(annotation::KIND_MISSING, annotation::MISSING_RESIDUES)) {
+        std::string chain;
+        std::string ranges;
+        for (const annotation::Target& target : missing.GetTargets()) {
+            if (target.form == annotation::TargetForm::ATOM) chain = target.atom.residue.chain;
+            if (target.form == annotation::TargetForm::REFERENCE_RANGE) {
+                chain = target.chain.empty() ? chain : target.chain;
+                ranges += target.reference_id + ":" + std::to_string(target.begin) + "-" +
+                          std::to_string(target.end) + " ";
+            }
+        }
+        out[chain].missing.push_back(std::move(ranges));
+    }
+    return out;
+}
+
+TEST(ExpandAssembly, CopiesOfPdbMoleculeAnnotateLikeTheirSources) {
+    // The label_seq_id of a molecule read from a PDB file is derived, and annotation places the
+    // residues by alignment instead: ASP 29 of 2rh1 is position 36 of its construct, after the
+    // expression tag, though the derived id is 1. The atoms of the copies carry no label ids
+    // either, so what is read from the result is derived too, and a copy is annotated as its
+    // source is, whichever operator comes first. 1bna, a nucleic acid, gets no map.
+    const std::vector<std::pair<std::string, std::size_t>> files = {
+        {fixture_path("2rh1.pdb.gz"), 1},
+        {std::string(VALLIS_IO_TEST_DATA_DIR) + "/4INS.pdb", 4},
+        {fixture_path("1bna.pdb.gz"), 0},
+    };
+    for (const auto& [path, mapped] : files) {
+        SCOPED_TRACE(path);
+        const std::string text = structure::read_text_file(path);
+        for (const bool before : {false, true}) {
+            SCOPED_TRACE(before ? "moved copy first" : "unmoved copy first");
+            OEChem::OEGraphMol mol;
+            read_with_oechem(with_translation(text, before), OEChem::OEFormat::PDB, mol);
+            OEChem::OEGraphMol result;
+            const std::vector<io::ChainCopy> copies = io::expand_assembly(mol, result, "1");
+            ASSERT_FALSE(copies.empty());
+            EXPECT_EQ(copies.front().operation, before ? "9" : "1");
+            std::size_t labelled = 0;
+            for (OESystem::OEIter<OEChem::OEAtomBase> a = result.GetAtoms(); a; ++a) {
+                const std::string entity = OEChem::OEAtomGetResidue(a).GetEntityID();
+                if (entity.find_first_not_of(' ') != std::string::npos) ++labelled;
+            }
+            EXPECT_EQ(labelled, 0u);
+            EXPECT_FALSE(structure::from_oemol(result).meta.labels_derived.empty());
+
+            const std::map<std::string, ChainAnnotation> of_source = annotated(mol);
+            std::size_t with_map = 0;
+            for (const auto& [chain, found] : of_source) with_map += found.maps.empty() ? 0 : 1;
+            EXPECT_EQ(with_map, mapped);
+            if (path.find("2rh1") != std::string::npos) {
+                ASSERT_EQ(of_source.at("A").maps.size(), 1u);
+                EXPECT_NE(of_source.at("A").maps[0].find(" tag:- - "), std::string::npos);
+                EXPECT_NE(of_source.at("A").maps[0].find(" - ASP29  GLU30 "), std::string::npos);
+                EXPECT_EQ(of_source.at("A").missing.front(), "entity:1:1-35 ");
+            }
+            // Through the mmCIF text too, which is how a caller reads the file.
+            OEChem::OEGraphMol read;
+            structure::to_oemol(read_cif_text(written_cif(result)), 0, read);
+            for (const OEChem::OEMolBase* expansion : {&result.SCMol(), &read.SCMol()}) {
+                SCOPED_TRACE(expansion == &result.SCMol() ? "the result" : "read again");
+                const std::map<std::string, ChainAnnotation> of_copies = annotated(*expansion);
+                std::size_t compared = 0;
+                for (const io::ChainCopy& copy : copies) {
+                    SCOPED_TRACE(copy.chain);
+                    const auto source = of_source.find(copy.source);
+                    const auto found = of_copies.find(copy.chain);
+                    EXPECT_EQ(source == of_source.end(), found == of_copies.end());
+                    if (source == of_source.end() || found == of_copies.end()) continue;
+                    EXPECT_EQ(found->second.maps, source->second.maps);
+                    EXPECT_EQ(found->second.missing, source->second.missing);
+                    ++compared;
+                }
+                EXPECT_EQ(compared, of_copies.size());
+            }
         }
     }
 }

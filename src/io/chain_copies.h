@@ -43,9 +43,11 @@ void take_snapshot(const OEChem::OEMolBase& mol, OEChem::OEGraphMol& single);
 /// operation is not told apart; callers give each operation one application.
 ///
 /// The header is built from one Structure for each application: that of \p mol without the other
-/// chains and with the new names, appended to those before it. Atoms of \p mol without label ids
-/// (a molecule read from a PDB file) get those of the header in \p result, unless from_oemol
-/// derives the same ones from \p result.
+/// chains and with the new names, appended to those before it. Where the label ids of \p mol are
+/// derived (a molecule read from a PDB file, whose atoms carry none), those of the header become
+/// the ones that from_oemol derives from \p result, and the atoms of \p result carry none
+/// either. Only where from_oemol would not derive the ids of the header, as for a molecule with
+/// label ids on some of its atoms, do the atoms without label ids get them in \p result.
 ///
 /// \throws std::invalid_argument, with \p result unchanged, if \p result is \p mol or shares its
 ///     atoms, if no application copies a chain of \p mol, or if CopyNames::SHORT runs out of

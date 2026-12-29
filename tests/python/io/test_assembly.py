@@ -1,6 +1,7 @@
 """Listing and expanding the biological assemblies of a molecule."""
 
 import gzip
+import json
 from pathlib import Path
 
 import numpy as np
@@ -750,9 +751,9 @@ def _assert_strands(result, copy_rows):
 @pytest.mark.parametrize("before", [False, True], ids=["identity-first", "moved-first"])
 @pytest.mark.parametrize(("path", "copy_rows"), [("mmcif/1crn.pdb.gz", 46), ("4INS.pdb", 51)])
 def test_strands_of_copies_of_a_pdb_molecule(path, copy_rows, before, reader):
-    # A PDB molecule has no label ids on its atoms; with the moved copy first, those of the
-    # result's header are not the ones its chain order gives, so the scheme rows must still name
-    # the chain of their own atoms.
+    # A PDB molecule has no label ids on its atoms, and a reader derives them from the order of
+    # the chains: also with the moved copy first, the scheme rows name the chain of their own
+    # atoms.
     source = DATA / path
     text = gzip.open(source, "rt").read() if source.suffix == ".gz" else source.read_text()
     mol = _read_pdb_text(_with_translation(text, before), reader)
@@ -772,3 +773,172 @@ def test_strands_of_copies_of_an_mmcif_molecule(path, copy_rows, expression, rea
     expansion = io.expand_assembly(_read_cif_text(text, reader), "1")
     assert expansion.copies[0].operation == expression.strip("'").split(",")[0]
     _assert_strands(expansion.molecule, copy_rows)
+
+
+def _annotated(mol):
+    """What annotate_from_header says of each chain of a molecule: its sequence maps and its
+    missing residues and atoms, without ids and provenance."""
+    annotation = pytest.importorskip("vallis.chem.annotation")
+    found = annotation.AnnotationSet()
+    annotation.annotate_from_header(mol, found)
+    saved = json.loads(annotation.to_json(found))
+    maps = {}
+    for one in saved["sequence_maps"]:
+        maps.setdefault(one["chain"], []).append(one)
+    missing = {}
+    for one in saved["annotations"]:
+        if one["kind"] != "missing":
+            continue
+        chains = {t["chain"] for t in one["targets"] if "chain" in t}
+        assert len(chains) == 1
+        kept = {k: v for k, v in one.items() if k not in ("id", "provenance")}
+        missing.setdefault(chains.pop(), []).append(kept)
+    return maps, missing
+
+
+def _renamed(value, old, new):
+    """JSON data with the chain \\p old called \\p new."""
+    if isinstance(value, dict):
+        return {k: _renamed(v, old, new) for k, v in value.items()}
+    if isinstance(value, list):
+        # A residue of a sequence map is [chain, number, insertion code, name].
+        if len(value) == 4 and value[0] == old and isinstance(value[1], int):
+            return [new, *value[1:]]
+        return [_renamed(v, old, new) for v in value]
+    return value
+
+
+def _chain_renamed(entries, old, new):
+    out = []
+    for entry in entries:
+        entry = _renamed(entry, old, new)
+        if entry.get("chain") == old:
+            entry["chain"] = new
+        for target in entry.get("targets", []):
+            if target.get("chain") == old:
+                target["chain"] = new
+        out.append(entry)
+    return out
+
+
+_DERIVED = [
+    # (file, chains that annotate_from_header gives a sequence map)
+    ("mmcif/2rh1.pdb.gz", {"A"}),
+    ("4INS.pdb", {"A", "B", "C", "D"}),
+    # Derived label ids say nothing of a position, so a nucleic acid gets no map.
+    ("mmcif/1bna.pdb.gz", set()),
+]
+
+
+@pytest.mark.parametrize("reader", ["pdb", "oechem"])
+@pytest.mark.parametrize("before", [False, True], ids=["identity-first", "moved-first"])
+@pytest.mark.parametrize(("path", "mapped"), _DERIVED)
+def test_copies_of_a_pdb_molecule_annotate_like_their_sources(path, mapped, before, reader):
+    # The label_seq_id of a PDB molecule is derived, and annotation places its residues by
+    # alignment instead (2rh1: ASP 29 is position 36 of the construct, after the expression tag).
+    # A copy is placed the same way as its source, whichever operator comes first.
+    source = DATA / path
+    text = gzip.open(source, "rt").read() if source.suffix == ".gz" else source.read_text()
+    mol = _read_pdb_text(_with_translation(text, before), reader)
+    expansion = io.expand_assembly(mol, "1")
+    assert {c.operation for c in expansion.copies} >= {"1", "9"}
+    assert expansion.copies[0].operation == ("9" if before else "1")
+    maps, missing = _annotated(mol)
+    assert set(maps) == mapped
+    if path.startswith("mmcif/2rh1"):
+        residues = maps["A"][0]["residues"]
+        assert residues[35][1:] == [29, " ", "ASP"]
+        assert maps["A"][0]["expression_tags"] == [1, 2, 3, 4, 5, 6, 7]
+        assert any("reference_id" in t for one in missing["A"] for t in one["targets"])
+    for results in (
+        _annotated(expansion.molecule),
+        # The file read again says the same.
+        _annotated(io.from_string(io.to_string(expansion.molecule, "cif"), "cif")),
+    ):
+        copy_maps, copy_missing = results
+        assert set(copy_maps) == {c.chain for c in expansion.copies if c.source in mapped}
+        for copy in expansion.copies:
+            assert _chain_renamed(copy_maps.get(copy.chain, []), copy.chain, copy.source) == (
+                maps.get(copy.source, [])
+            ), copy
+            assert _chain_renamed(copy_missing.get(copy.chain, []), copy.chain, copy.source) == (
+                missing.get(copy.source, [])
+            ), copy
+
+
+def _residue_order(text):
+    """The residues of each chain of PDB text, in the order of its ATOM and HETATM records."""
+    order = {}
+    for line in text.splitlines():
+        if not line.startswith(("ATOM", "HETATM")):
+            continue
+        residues = order.setdefault(line[21], [])
+        residue = (line[17:20], line[22:27])
+        if not residues or residues[-1] != residue:
+            residues.append(residue)
+    return order
+
+
+def _oechem_pdb_text(mol):
+    ofs = oechem.oemolostream()
+    ofs.SetFormat(oechem.OEFormat_PDB)
+    ofs.openstring()
+    oechem.OEWriteMolecule(ofs, mol)
+    return ofs.GetString().decode()
+
+
+@pytest.mark.parametrize("writer", ["pdb", "oechem"])
+@pytest.mark.parametrize("before", [False, True], ids=["identity-first", "moved-first"])
+@pytest.mark.parametrize("path", [path for path, _ in _DERIVED])
+def test_pdb_text_of_copies_keeps_the_residue_order(path, before, writer):
+    # OEChem's PDB writer orders the residues of a chain by the entity id of their atoms, which a
+    # PDB molecule lacks: its copies lack it too, so their ligands and waters stay where they are.
+    source = DATA / path
+    text = gzip.open(source, "rt").read() if source.suffix == ".gz" else source.read_text()
+    mol = _read_pdb_text(_with_translation(text, before), "pdb")
+    write = _oechem_pdb_text if writer == "oechem" else (lambda m: io.to_string(m, "pdb"))
+    expansion = io.expand_assembly(mol, "1", names="short")
+    for atom in expansion.molecule.GetAtoms():
+        assert not oechem.OEAtomGetResidue(atom).GetEntityID().strip()
+    of_source = _residue_order(write(mol))
+    of_copies = _residue_order(write(expansion.molecule))
+    assert set(of_copies) == {c.chain for c in expansion.copies}
+    for copy in expansion.copies:
+        assert of_copies[copy.chain] == of_source[copy.source], copy
+
+
+@pytest.mark.parametrize("reader", ["pdb", "oechem"])
+@pytest.mark.parametrize("names", ["numbered", "short"])
+def test_a_moved_copy_of_one_chain_before_the_others(names, reader):
+    # Insulin's chain A by a translation, then chains A and B as they are: the waters of the copy
+    # come before the zinc of chain B, so a reader that derives the entities from the PDB records
+    # numbers them otherwise than the source's were. The ids stay derived all the same.
+    lines = (DATA / "4INS.pdb").read_text().splitlines(keepends=True)
+    start = next(i for i, x in enumerate(lines) if x.startswith("REMARK 350 BIOMOLECULE: 1"))
+    at = next(i for i in range(start, len(lines)) if "APPLY THE FOLLOWING TO CHAINS" in lines[i])
+    group = ["REMARK 350 APPLY THE FOLLOWING TO CHAINS: A\n"] + [
+        f"REMARK 350   BIOMT{k}   9  {'1.000000' if k == 1 else '0.000000'}  "
+        f"{'1.000000' if k == 2 else '0.000000'}  {'1.000000' if k == 3 else '0.000000'}"
+        f"       {'60.00000' if k == 1 else ' 0.00000'}\n"
+        for k in (1, 2, 3)
+    ]
+    mol = _read_pdb_text("".join(lines[:at] + group + lines[at:]), reader)
+    expansion = io.expand_assembly(mol, "1", names=names)
+    assert [(c.source, c.operation) for c in expansion.copies] == [
+        ("A", "9"),
+        ("A", "1"),
+        ("B", "1"),
+    ]
+    for atom in expansion.molecule.GetAtoms():
+        assert not oechem.OEAtomGetResidue(atom).GetEntityID().strip()
+    written = io.to_string(expansion.molecule, "cif")
+    assert _strand_problems(written)[0] == []
+    assert _strand_problems(io.to_string(io.from_string(written, "cif"), "cif"))[0] == []
+    maps, missing = _annotated(mol)
+    copy_maps, copy_missing = _annotated(expansion.molecule)
+    for copy in expansion.copies:
+        assert maps[copy.source]
+        assert _chain_renamed(copy_maps[copy.chain], copy.chain, copy.source) == maps[copy.source]
+        assert _chain_renamed(copy_missing.get(copy.chain, []), copy.chain, copy.source) == (
+            missing.get(copy.source, [])
+        )

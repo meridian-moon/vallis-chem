@@ -28,6 +28,12 @@ bool derives_label_ids(const OEChem::OEMolBase& mol, const std::string& fingerpr
 /// models[0] of the Structure it gives.
 std::unordered_map<const OEChem::OEAtomBase*, AtomRef> atom_refs(const OEChem::OEMolBase& mol);
 
+/// \brief The label asym id that from_oemol derives for each atom of \p mol, a molecule whose
+/// atoms carry no label ids: the subchains are named in the order of the residues, whatever the
+/// header says. Empty when an atom carries label ids, which are then not derived.
+std::unordered_map<const OEChem::OEAtomBase*, std::string> derived_subchains(
+    const OEChem::OEMolBase& mol);
+
 /// \brief True when to_oemol indexes the atoms it creates for \p model (an
 /// element of \p s.models) by label atom id to resolve connection partners.
 ///

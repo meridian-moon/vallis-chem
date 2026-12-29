@@ -1621,6 +1621,22 @@ std::unordered_map<const OEChem::OEAtomBase*, AtomRef> atom_refs(const OEChem::O
     return build_first_model(mol, model).ref_of;
 }
 
+std::unordered_map<const OEChem::OEAtomBase*, std::string> derived_subchains(
+    const OEChem::OEMolBase& mol) {
+    Structure s;
+    s.models.emplace_back();
+    Built built = build_first_model(mol, s.models[0]);
+    add_bonds(mol, built, s.models[0]);
+    classify(s.models[0], built);
+    std::unordered_map<const OEChem::OEAtomBase*, std::string> out;
+    if (any_labelled(built)) return out;
+    // The subchains depend on the residues alone, not on the entities, which s lacks here.
+    assign_label_ids(s, built);
+    for (const auto& [atom, ref] : built.ref_of)
+        out.emplace(atom, s.models[0].chains[ref.chain].residues[ref.residue].label_asym_id);
+    return out;
+}
+
 Structure from_oemol(const OEChem::OEMolBase& mol) {
     Structure s;
     s.models.emplace_back();

@@ -305,23 +305,26 @@ bool holds_label_id(const std::string& item) {
     return st::lower(item).find("label_asym_id") != std::string::npos;
 }
 
-/// Moves the items kept under the keys whose first field is \p from to the same keys with \p to.
+/// Moves the items kept under the keys whose first field is a key of \p labels to the same keys
+/// with its value. Every key moves once, so two label ids can change places.
 void move_keyed_items(std::map<std::string, std::vector<std::pair<std::string, std::string>>>& rows,
-                      const std::string& from, const std::string& to) {
-    const std::string whole = st::compose_key({from});
-    const std::string start = st::compose_key({from, ""});
+                      const Names& labels) {
     std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>> moved;
-    for (auto it = rows.begin(); it != rows.end();) {
-        if (it->first == whole) {
-            moved.emplace_back(st::compose_key({to}), std::move(it->second));
-        } else if (it->first.starts_with(start)) {
-            moved.emplace_back(st::compose_key({to, ""}) + it->first.substr(start.size()),
-                               std::move(it->second));
-        } else {
-            ++it;
-            continue;
+    for (const auto& [from, to] : labels) {
+        const std::string whole = st::compose_key({from});
+        const std::string start = st::compose_key({from, ""});
+        for (auto it = rows.begin(); it != rows.end();) {
+            if (it->first == whole) {
+                moved.emplace_back(st::compose_key({to}), std::move(it->second));
+            } else if (it->first.starts_with(start)) {
+                moved.emplace_back(st::compose_key({to, ""}) + it->first.substr(start.size()),
+                                   std::move(it->second));
+            } else {
+                ++it;
+                continue;
+            }
+            it = rows.erase(it);
         }
-        it = rows.erase(it);
     }
     for (auto& [key, items] : moved) rows[std::move(key)] = std::move(items);
 }
@@ -358,7 +361,7 @@ void rename_labels(st::Structure& s, const Names& labels) {
     // The sequence scheme keys its kept items by the label id.
     if (const auto scheme = s.extra_items.find("_pdbx_poly_seq_scheme");
         scheme != s.extra_items.end()) {
-        for (const auto& [from, to] : labels) move_keyed_items(scheme->second, from, to);
+        move_keyed_items(scheme->second, labels);
     }
     // Rows kept whole name residues by their label ids too; the writer finds the row of a sugar
     // by it.
@@ -953,7 +956,7 @@ void give_free_ids(const st::Structure& to, st::Structure& from) {
         const std::string fresh = free_sheets.Next();
         for (const char* category : SHEET_CATEGORIES) {
             if (const auto rows = from.extra_items.find(category); rows != from.extra_items.end())
-                move_keyed_items(rows->second, sheet.id, fresh);
+                move_keyed_items(rows->second, {{sheet.id, fresh}});
         }
         for (const char* category : SHEET_CATEGORIES) {
             rename_in_kept_rows(from, category,
@@ -976,7 +979,7 @@ void give_free_ids(const st::Structure& to, st::Structure& from) {
         if (used.count(site.id) == 0) continue;
         const std::string fresh = free_sites.Next();
         if (const auto rows = from.extra_items.find("_struct_site"); rows != from.extra_items.end())
-            move_keyed_items(rows->second, site.id, fresh);
+            move_keyed_items(rows->second, {{site.id, fresh}});
         rename_in_kept_rows(from, "_struct_site", "id", site.id, fresh);
         rename_in_kept_rows(from, "_struct_site_gen", "site_id", site.id, fresh);
         site.id = fresh;
@@ -1253,6 +1256,41 @@ void set_label_ids(const UnlabelledAtoms& atoms) {
     }
 }
 
+/// The label ids of \p header by those that a reader derives from \p result, whose atoms carry
+/// none: it names the subchains in the order of the residues, so a copy that comes before its
+/// source has the id that the header gives the source. \p unlabelled has the atoms with their
+/// label ids in \p header. Nothing when the reader does not derive the subchains of the header:
+/// when it keeps two apart that the header holds as one or the other way round, or when a new id
+/// is that of residues without atoms.
+std::optional<Names> derived_label_names(const OEChem::OEMolBase& result,
+                                         const UnlabelledAtoms& unlabelled,
+                                         const st::Structure& header) {
+    const std::unordered_map<const OEChem::OEAtomBase*, std::string> derived =
+        st::derived_subchains(result);
+    Names names;   // the derived id of each id of the header
+    Names sources; // and the other way round
+    for (const auto& [atom, ids] : unlabelled) {
+        const auto subchain = derived.find(atom);
+        if (subchain == derived.end() || subchain->second.empty()) return std::nullopt;
+        const auto name = names.emplace(ids.asym_id, subchain->second).first;
+        const auto source = sources.emplace(subchain->second, ids.asym_id).first;
+        if (name->second != subchain->second || source->second != ids.asym_id) return std::nullopt;
+    }
+    const auto stays_free = [&names, &sources](const std::string& id) {
+        return id.empty() || names.count(id) != 0 || sources.count(id) == 0;
+    };
+    for (const st::Chain& c : header.models.front().chains) {
+        for (const st::Residue& r : c.residues) {
+            if (!stays_free(r.label_asym_id)) return std::nullopt;
+        }
+    }
+    for (const st::Entity& e : header.entities) {
+        if (!std::all_of(e.subchains.begin(), e.subchains.end(), stays_free)) return std::nullopt;
+    }
+    std::erase_if(names, [](const auto& name) { return name.first == name.second; });
+    return names;
+}
+
 /// Copies the atoms of one plan from \p mol into \p result. \p derived has the label ids of the
 /// atoms of \p mol that carry none; \p unlabelled gets their copies, with the label ids that the
 /// header of the plan has for them.
@@ -1446,14 +1484,32 @@ std::vector<ChainCopy> copy_chains(const OEChem::OEMolBase& mol, OEChem::OEMolBa
     // input to replace.
     OEChem::OECopyPDBData(result, single);
     if (OEChem::OEHasMMCIFData(single)) OEChem::OECopyMMCIFData(result, single);
-    st::write_header(header, result);
     // A molecule read from a PDB file has no label ids on its atoms: the reader derives them from
     // the order of the chains, and the header names residues by them. The copies have the label
     // ids of the header, which that order gives only by chance (not when a moved copy comes
-    // first). Where it does not, the atoms carry them, or a reader would derive others and take
-    // the rows of one chain for those of another.
-    if (!unlabelled.empty() && !st::derives_label_ids(result, header.meta.labels_derived))
-        set_label_ids(unlabelled);
+    // first), and a reader that derives others takes the rows of one chain for those of another.
+    // So the header gets the ids that the order gives, and the ids stay derived: a reader does
+    // not take a derived label_seq_id for the place of a residue in the sequence of its entity,
+    // and OEChem's PDB writer orders the residues of a chain by the entity id of their atoms, so
+    // label ids on the atoms would change what both make of the copies.
+    std::optional<st::Structure> as_copied;
+    if (!unlabelled.empty() && !source.meta.labels_derived.empty()) {
+        const std::optional<Names> names = derived_label_names(result, unlabelled, header);
+        if (names && !names->empty()) {
+            as_copied = header;
+            rename_labels(header, *names);
+            header.meta.labels_derived = st::label_fingerprint(header.models.front());
+        }
+    }
+    st::write_header(header, result);
+    if (unlabelled.empty() || st::derives_label_ids(result, header.meta.labels_derived)) return out;
+    // Without a block the header is the PDB records, which name no residue by a label id: a
+    // reader derives ids of its own from them, as it did for the source, and nothing is at odds.
+    if (!source.meta.labels_derived.empty() && !OEChem::OEHasMMCIFData(result)) return out;
+    // Only where a reader would not derive the ids of the header, as when the source had label
+    // ids on some of its atoms and so none that count as derived, do the atoms carry them.
+    if (as_copied) st::write_header(*as_copied, result);
+    set_label_ids(unlabelled);
     return out;
 }
 
