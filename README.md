@@ -425,13 +425,13 @@ made by a product of operators gets its numeric assembly ids sorted when io's
 own mmCIF reader reads it, which keeps the two kinds apart. Read by OEChem's
 mmCIF reader, it keeps its order.
 
-A range of operators such as `(1-60)` may name only operators the file defines,
-and an expression may give at most 100000 operations (2BUK gives 60); a file
-with an expression beyond either raises `ValueError`, before its operations are
-spelled out. This guards a file that `io.read` reads. OEChem's own
-`oemolistream` spells out the ranges itself while it reads an mmCIF file, so
-there a hostile range such as `(1-20000000)` takes some 1.3 GB before vallis-chem
-sees the molecule.
+A range of operators such as `(1-60)` may hold no more integers than the file
+defines operators, and an expression may give at most 100000 operations (2BUK
+gives 60); a file with an expression beyond either raises `ValueError`, before
+its operations are spelled out. This guards a file that `io.read` reads.
+OEChem's own `oemolistream` spells out the ranges itself while it reads an mmCIF
+file, so there a hostile range such as `(1-20000000)` takes some 1.3 GB before
+vallis-chem sees the molecule.
 
 `expand_assembly(mol, id="1")` builds an assembly as a new molecule, with a copy
 of each of its chains for each different operation applied to it; chains the
