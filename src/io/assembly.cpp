@@ -130,9 +130,29 @@ std::map<std::string, RigidTransform> cif_operators(const st::Structure& s) {
     return out;
 }
 
+/// The expression \p expression of assembly \p id, refused by \p function: the start of a message.
+std::string refusal(const std::string& function, const std::string& expression,
+                    const std::string& id) {
+    return function + ": the operator expression '" + expression + "' of assembly '" + id + "'";
+}
+
+/// The refusal of an expression that gives more than MAX_ASSEMBLY_OPERATIONS operations.
+std::invalid_argument too_many_operations(const std::string& function,
+                                          const std::string& expression, const std::string& id) {
+    return std::invalid_argument(refusal(function, expression, id) + " gives more than " +
+                                 std::to_string(st::MAX_ASSEMBLY_OPERATIONS) + " operations");
+}
+
 /// The factors of an oper_expression: "1", "1,2,3", "(1-60)" and "(X0)(1-60)" give one list of
 /// ids for each pair of parentheses, or one for an expression without them.
-std::vector<std::vector<std::string>> expression_factors(const std::string& expression) {
+///
+/// A range names only operators the file defines, so one longer than the \p defined operators,
+/// and a factor of more than MAX_ASSEMBLY_OPERATIONS ids, which no product can hold, are refused
+/// before they are spelled out; \p function and \p id name the refusal.
+std::vector<std::vector<std::string>> expression_factors(const std::string& expression,
+                                                         std::size_t defined,
+                                                         const std::string& function,
+                                                         const std::string& id) {
     std::vector<std::string> groups;
     if (expression.find('(') == std::string::npos) {
         groups.push_back(expression);
@@ -160,8 +180,17 @@ std::vector<std::vector<std::string>> expression_factors(const std::string& expr
                 dash == std::string::npos ? std::nullopt : integer(item.substr(0, dash));
             const std::optional<int> last =
                 dash == std::string::npos ? std::nullopt : integer(item.substr(dash + 1));
-            if (first && last && *first <= *last) {
-                for (int id = *first; id <= *last; ++id) ids.push_back(std::to_string(id));
+            const bool range = first && last && *first <= *last;
+            const std::size_t count = range ? static_cast<std::size_t>(*last - *first) + 1 : 1;
+            if (range && count > defined) {
+                throw std::invalid_argument(
+                    refusal(function, expression, id) + " has a range of " + std::to_string(count) +
+                    " operators; the file defines " + std::to_string(defined));
+            }
+            if (count > st::MAX_ASSEMBLY_OPERATIONS - ids.size())
+                throw too_many_operations(function, expression, id);
+            if (range) {
+                for (int n = *first; n <= *last; ++n) ids.push_back(std::to_string(n));
             } else {
                 ids.push_back(item);
             }
@@ -171,23 +200,35 @@ std::vector<std::vector<std::string>> expression_factors(const std::string& expr
     return factors;
 }
 
-/// The operations of an oper_expression, with their motions: a product names its factors joined by
-/// "-" and applies the right one first.
-void add_operations(const std::string& expression,
+/// The operations of the oper_expression \p expression of assembly \p id, with their motions: a
+/// product names its factors joined by "-" and applies the right one first. One of more than
+/// MAX_ASSEMBLY_OPERATIONS operations is refused, with \p function, before they are built.
+void add_operations(const std::string& expression, const std::string& id,
+                    const std::string& function,
                     const std::map<std::string, RigidTransform>& operators, AssemblyPart& part,
                     std::vector<std::optional<RigidTransform>>& transforms) {
+    const std::vector<std::vector<std::string>> factors =
+        expression_factors(expression, operators.size(), function, id);
+    std::size_t count = 1;
+    for (const std::vector<std::string>& factor : factors) {
+        // Each factor holds at most MAX_ASSEMBLY_OPERATIONS ids and count stays at most that, so
+        // the product cannot overflow.
+        count *= factor.size();
+        if (count > st::MAX_ASSEMBLY_OPERATIONS)
+            throw too_many_operations(function, expression, id);
+    }
     std::vector<std::pair<std::string, std::optional<RigidTransform>>> done = {
         {"", RigidTransform()}};
-    for (const std::vector<std::string>& factor : expression_factors(expression)) {
+    for (const std::vector<std::string>& factor : factors) {
         std::vector<std::pair<std::string, std::optional<RigidTransform>>> next;
         for (const auto& [name, transform] : done) {
-            for (const std::string& id : factor) {
-                const auto op = operators.find(id);
+            for (const std::string& operator_id : factor) {
+                const auto op = operators.find(operator_id);
                 std::optional<RigidTransform> moved;
                 if (transform && op != operators.end()) moved = product(*transform, op->second);
                 std::string joined = name;
                 if (!joined.empty()) joined += '-';
-                joined += id;
+                joined += operator_id;
                 next.emplace_back(std::move(joined), moved);
             }
         }
@@ -211,8 +252,9 @@ bool is_sub_assembly(const std::string& details) {
     return false;
 }
 
-/// Parts made from the generator rows kept whole that name the assembly \p id.
-void add_kept_parts(const st::Structure& s, const std::string& id,
+/// Parts made from the generator rows kept whole that name the assembly \p id; \p function names
+/// a refusal.
+void add_kept_parts(const st::Structure& s, const std::string& id, const std::string& function,
                     const std::map<std::string, RigidTransform>& operators,
                     const std::map<std::string, std::string>& label_chains, Resolved& resolved) {
     for (const auto& row : rows_of(s, "_pdbx_struct_assembly_gen")) {
@@ -220,13 +262,13 @@ void add_kept_parts(const st::Structure& s, const std::string& id,
         AssemblyPart part;
         part.chains = st::derived_assembly_chains(label_chains, value_of(row, "asym_id_list"));
         std::vector<std::optional<RigidTransform>> transforms;
-        add_operations(value_of(row, "oper_expression"), operators, part, transforms);
+        add_operations(value_of(row, "oper_expression"), id, function, operators, part, transforms);
         resolved.info.parts.push_back(std::move(part));
         resolved.transforms.push_back(std::move(transforms));
     }
 }
 
-std::vector<Resolved> resolve(const st::Structure& s) {
+std::vector<Resolved> resolve(const st::Structure& s, const std::string& function) {
     std::vector<Resolved> out;
     const std::map<std::string, RigidTransform> operators = cif_operators(s);
     const std::map<std::string, std::string> label_chains = st::label_asym_chains(s);
@@ -257,7 +299,7 @@ std::vector<Resolved> resolve(const st::Structure& s) {
             resolved.transforms.push_back(std::move(transforms));
         }
         // Generator rows that the model could not hold beside the others.
-        add_kept_parts(s, a.id, operators, label_chains, resolved);
+        add_kept_parts(s, a.id, function, operators, label_chains, resolved);
         out.push_back(std::move(resolved));
     }
     for (const auto& row : rows_of(s, "_pdbx_struct_assembly")) {
@@ -270,7 +312,7 @@ std::vector<Resolved> resolve(const st::Structure& s) {
             resolved.info.author_unit = value_of(row, "oligomeric_details");
         if (d.find("software") != std::string::npos)
             resolved.info.software_unit = value_of(row, "oligomeric_details");
-        add_kept_parts(s, resolved.info.id, operators, label_chains, resolved);
+        add_kept_parts(s, resolved.info.id, function, operators, label_chains, resolved);
         out.push_back(std::move(resolved));
     }
     return out;
@@ -310,12 +352,13 @@ void put_in_file_order(std::vector<Resolved>& assemblies, const st::Structure& s
     }
 }
 
-/// The assemblies of the header of \p mol, in the order of the file.
-std::vector<Resolved> resolve(const OEChem::OEMolBase& mol) {
+/// The assemblies of the header of \p mol, in the order of the file; \p function names a
+/// refusal.
+std::vector<Resolved> resolve(const OEChem::OEMolBase& mol, const std::string& function) {
     OEChem::OEGraphMol single;
     take_snapshot(mol, single);
     const st::Structure s = st::from_oemol(single);
-    std::vector<Resolved> out = resolve(s);
+    std::vector<Resolved> out = resolve(s, function);
     put_in_file_order(out, s, single);
     return out;
 }
@@ -330,7 +373,7 @@ std::string listed(const std::vector<Resolved>& assemblies) {
 
 std::vector<AssemblyInfo> list_assemblies(const OEChem::OEMolBase& mol) {
     std::vector<AssemblyInfo> out;
-    for (Resolved& r : resolve(mol)) out.push_back(std::move(r.info));
+    for (Resolved& r : resolve(mol, "io: list_assemblies")) out.push_back(std::move(r.info));
     return out;
 }
 
@@ -343,7 +386,7 @@ std::vector<ChainCopy> expand_assembly(const OEChem::OEMolBase& mol, OEChem::OEM
     }
     if (names != CopyNames::NUMBERED && names != CopyNames::SHORT)
         throw std::invalid_argument(function + ": 'names' is no value of CopyNames");
-    const std::vector<Resolved> assemblies = resolve(mol);
+    const std::vector<Resolved> assemblies = resolve(mol, function);
     if (assemblies.empty())
         throw std::invalid_argument(function + ": the molecule has no assemblies");
     const auto assembly = std::find_if(assemblies.begin(), assemblies.end(),

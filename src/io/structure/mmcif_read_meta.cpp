@@ -1500,8 +1500,11 @@ void read_crystal(const gemmi::cif::Block& block, RowLedger& ledger, Structure& 
 
 /// Operator ids of an oper_expression such as "1", "(1-60)" or "(1,2,6)";
 /// false for products ("(X0)(1-60)") and non-numeric ids, which REMARK 350
-/// cannot express.
-bool parse_oper_expression(std::string expr, std::vector<int>& ids) {
+/// cannot express. False too, before it is spelled out, for a range longer
+/// than the \p operators the file defines, which names one it does not
+/// define, and for more than MAX_ASSEMBLY_OPERATIONS ids: the row stays whole
+/// then, and list_assemblies refuses it.
+bool parse_oper_expression(std::string expr, std::size_t operators, std::vector<int>& ids) {
     if (!expr.empty() && expr.front() == '(' && expr.back() == ')') {
         expr = expr.substr(1, expr.size() - 2);
     }
@@ -1516,7 +1519,9 @@ bool parse_oper_expression(std::string expr, std::vector<int>& ids) {
                    !parse_int(part.substr(dash + 1), last) || last < first) {
             return false;
         }
-        for (int id = first; id <= last; ++id) ids.push_back(id);
+        const auto count = static_cast<std::size_t>(last - first) + 1;
+        if (count > operators || count > MAX_ASSEMBLY_OPERATIONS - ids.size()) return false;
+        for (std::size_t i = 0; i < count; ++i) ids.push_back(first + static_cast<int>(i));
     }
     return !ids.empty();
 }
@@ -1593,7 +1598,8 @@ void read_assemblies(const gemmi::cif::Block& block, const ModelIndex& index, Ro
             if (gen.Str(g, "assembly_id", "") != a.id) continue;
             AssemblyGen ag;
             expressible = expressible &&
-                          parse_oper_expression(gen.Str(g, "oper_expression", ""), ag.oper_ids) &&
+                          parse_oper_expression(gen.Str(g, "oper_expression", ""),
+                                                s.operators.size(), ag.oper_ids) &&
                           std::all_of(ag.oper_ids.begin(), ag.oper_ids.end(), known);
             // REMARK 350 names author chains; label subchains map through the
             // atoms, unless the writer carried chains the list cannot name

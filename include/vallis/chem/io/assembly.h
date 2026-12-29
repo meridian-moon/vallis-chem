@@ -51,8 +51,15 @@ struct AssemblyInfo {
 /// two kinds apart. Their numeric ids are sorted then. Read by OEChem's mmCIF reader, which keeps
 /// the file in the MMCIF block, the same file gives its own order.
 ///
+/// A range of operators, such as ``(1-60)``, names only operators the file defines, and an
+/// expression gives at most 100000 operations (2BUK gives 60). A file with an expression beyond
+/// either is refused whole, before its operations are spelled out, as expand_assembly refuses it.
+///
 /// \param mol A molecule with a header, or a multi-conformer molecule.
 /// \returns Nothing for a molecule without assemblies.
+/// \throws std::invalid_argument if an oper_expression of an assembly has a range of more
+///     integers than the file defines operators, or gives more than 100000 operations; the message
+///     names the assembly and the expression.
 /// \throws Error if the molecule carries an MMCIF block that cannot be parsed.
 std::vector<AssemblyInfo> list_assemblies(const OEChem::OEMolBase& mol);
 
@@ -113,6 +120,9 @@ std::vector<AssemblyInfo> list_assemblies(const OEChem::OEMolBase& mol);
 ///     - if \p result is \p mol, or a conformer of it, or the molecule of which \p mol is one;
 ///     - if \p mol has no assemblies;
 ///     - if it has none with the id \p id; the message lists the ids;
+///     - if an oper_expression of any assembly, not only of \p id, has a range of more integers
+///       than the file defines operators, or gives more than 100000 operations, as for
+///       list_assemblies; the message names that assembly and the expression;
 ///     - if an operation of the assembly is not defined in the file;
 ///     - if \p mol has none of the chains of the assembly;
 ///     - if \p names is CopyNames::SHORT and the result would have more than 62 chains, or \p names

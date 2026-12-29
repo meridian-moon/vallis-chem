@@ -1815,4 +1815,104 @@ TEST(ExpandAssembly, CopiesOfPdbMoleculeAnnotateLikeTheirSources) {
     }
 }
 
+// --- operator expressions beyond the operators of the file
+// ---------------------------------------
+
+/// 4INS.cif, which defines operators 1 to 3, with assembly 2 made by \p expression.
+std::string insulin_cif_with_expression(const std::string& expression) {
+    return with_replaced(structure::read_text_file(fixture_path("4INS.cif")), "\n2 1     C,D,F,I,J",
+                         "\n2 '" + expression + "' C,D,F,I,J");
+}
+
+/// That list_assemblies and expand_assembly refuse \p mol, whatever the assembly asked for, with
+/// a message that names assembly \p id, \p expression and \p reason.
+void expect_refused(const OEChem::OEMolBase& mol, const std::string& id,
+                    const std::string& expression, const std::string& reason) {
+    const std::string listed = message_of([&mol] { io::list_assemblies(mol); });
+    ASSERT_FALSE(listed.empty());
+    for (const std::string& part : {std::string("io: list_assemblies"), "assembly '" + id + "'",
+                                    "'" + expression + "'", reason}) {
+        EXPECT_NE(listed.find(part), std::string::npos) << listed;
+    }
+    for (const std::string& asked : {id, std::string("1")}) {
+        OEChem::OEGraphMol result;
+        OEChem::OESmilesToMol(result, "CCO");
+        const std::string expanded =
+            message_of([&mol, &result, &asked] { io::expand_assembly(mol, result, asked); });
+        for (const std::string& part : {std::string("io: expand_assembly"), "assembly '" + id + "'",
+                                        "'" + expression + "'", reason}) {
+            EXPECT_NE(expanded.find(part), std::string::npos) << expanded;
+        }
+        EXPECT_EQ(result.NumAtoms(), 3u);
+    }
+}
+
+TEST(ListAssemblies, RangeBeyondTheOperatorsIsRefused) {
+    // Each integer of a range would be an operation: a range can name only operators the file
+    // defines, and one longer than their number is refused before it is spelled out. OEChem's
+    // mmCIF reader spells out a range itself, before this library sees the molecule, so the huge
+    // one is read by this library's reader only.
+    for (const std::string expression : {"(1-999999999)", "(1-400)(1-400)", "1,2,1-4"}) {
+        SCOPED_TRACE(expression);
+        for (const std::string reader : {"cif", "oechem"}) {
+            if (reader == "oechem" && expression == "(1-999999999)") continue;
+            SCOPED_TRACE(reader);
+            OEChem::OEGraphMol mol;
+            load_cif_with(reader, insulin_cif_with_expression(expression), mol);
+            expect_refused(mol, "2", expression, "the file defines 3");
+        }
+    }
+}
+
+TEST(ListAssemblies, TooManyOperationsAreRefused) {
+    // Ranges within the operators, but a product of more than 100000 operations; also one whose
+    // count does not fit a number.
+    for (const int factors : {11, 64}) {
+        std::string expression;
+        for (int i = 0; i < factors; ++i) expression += "(1-3)";
+        SCOPED_TRACE(expression);
+        for (const std::string reader : {"cif", "oechem"}) {
+            SCOPED_TRACE(reader);
+            OEChem::OEGraphMol mol;
+            load_cif_with(reader, insulin_cif_with_expression(expression), mol);
+            expect_refused(mol, "2", expression, "more than 100000 operations");
+        }
+    }
+}
+
+TEST(ListAssemblies, OperationsUpToTheLimit) {
+    std::string opers;
+    for (int i = 1; i <= 400; ++i) opers += oper_row(std::to_string(i), i, {0, 0, 0});
+    OEChem::OEGraphMol at_limit;
+    load_cif(assembly_cif({"A"}, opers, {{"(1-400)(1-250)", "L1"}}), at_limit);
+    const std::vector<io::AssemblyInfo> assemblies = io::list_assemblies(at_limit);
+    ASSERT_EQ(assemblies.size(), 1u);
+    ASSERT_EQ(assemblies[0].parts.size(), 1u);
+    ASSERT_EQ(assemblies[0].parts[0].operations.size(), 100000u);
+    EXPECT_EQ(assemblies[0].parts[0].operations.front(), "1-1");
+    EXPECT_EQ(assemblies[0].parts[0].operations.back(), "400-250");
+    for (const std::string expression : {"(1-400)(1-251)", "(1-400)(1-400)"}) {
+        SCOPED_TRACE(expression);
+        OEChem::OEGraphMol beyond;
+        load_cif(assembly_cif({"A"}, opers, {{expression, "L1"}}), beyond);
+        expect_refused(beyond, "1", expression, "more than 100000 operations");
+    }
+}
+
+TEST(ExpandAssembly, ProductOfRanges) {
+    const std::string opers = oper_row("1", 0, {0, 0, 0}) + oper_row("2", 90, {0, 0, 0}) +
+                              oper_row("3", 0, {10, 0, 0}) + oper_row("4", 0, {0, 10, 0});
+    OEChem::OEGraphMol mol;
+    load_cif(assembly_cif({"A"}, opers, {{"(1-2)(3-4)", "L1"}}), mol);
+    const std::vector<std::string> operations = {"1-3", "1-4", "2-3", "2-4"};
+    EXPECT_EQ(io::list_assemblies(mol).at(0).parts.at(0).operations, operations);
+    OEChem::OEGraphMol result;
+    const std::vector<io::ChainCopy> copies = io::expand_assembly(mol, result);
+    ASSERT_EQ(copies.size(), 4u);
+    for (std::size_t i = 0; i < copies.size(); ++i) EXPECT_EQ(copies[i].operation, operations[i]);
+    // 2-4: operator 4 first, then the rotation of 2.
+    expect_near(copies[3].transform.Apply({1, 0, 0}), {-10, 1, 0});
+    EXPECT_EQ(result.NumAtoms(), 4 * mol.NumAtoms());
+}
+
 } // namespace

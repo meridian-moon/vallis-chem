@@ -144,6 +144,11 @@ std::string helix_conf_id(std::size_t i);
 /// `_struct_sheet_order` and `_pdbx_struct_sheet_hbond`).
 std::string strand_range_id(const Strand& strand);
 
+/// \brief The most operations one `_pdbx_struct_assembly_gen.oper_expression`
+/// may give. The reader keeps a row with more whole, and list_assemblies and
+/// expand_assembly refuse it; real files stay far below (2buk: 60).
+constexpr std::size_t MAX_ASSEMBLY_OPERATIONS = 100000;
+
 /// \brief `_pdbx_struct_assembly_gen.oper_expression` of operator ids: "1"
 /// for one id, else a parenthesised list with runs of three or more as
 /// ranges ("(1-60)", "(1,2,6)").

@@ -942,3 +942,49 @@ def test_a_moved_copy_of_one_chain_before_the_others(names, reader):
         assert _chain_renamed(copy_missing.get(copy.chain, []), copy.chain, copy.source) == (
             missing.get(copy.source, [])
         )
+
+
+def _insulin_with_expression(expression):
+    """4INS.cif, which defines operators 1 to 3, with assembly 2 made by ``expression``."""
+    text = (DATA / "mmcif/4INS.cif").read_text()
+    assert "\n2 1     C,D,F,I,J" in text
+    return text.replace("\n2 1     C,D,F,I,J", f"\n2 '{expression}' C,D,F,I,J")
+
+
+@pytest.mark.parametrize(
+    ("expression", "reason", "reader"),
+    [
+        # OEChem's mmCIF reader spells out a range itself, before this library sees the
+        # molecule, so the huge one is read by this library's reader only.
+        pytest.param("(1-999999999)", "the file defines 3", "cif", id="huge-range-cif"),
+        *(
+            pytest.param(expression, reason, reader, id=f"{name}-{reader}")
+            for name, expression, reason in [
+                ("ranges-beyond", "(1-400)(1-400)", "the file defines 3"),
+                ("product-beyond", "(1-3)" * 11, "more than 100000 operations"),
+                ("product-overflow", "(1-3)" * 64, "more than 100000 operations"),
+            ]
+            for reader in ("cif", "oechem")
+        ),
+    ],
+)
+def test_refuses_expressions_beyond_the_operators(expression, reason, reader):
+    # A range names only operators the file defines, and an expression gives at most 100000
+    # operations; a file with more is refused whole, before the operations are spelled out.
+    mol = _read_cif_text(_insulin_with_expression(expression), reader)
+    with pytest.raises(ValueError, match=r"assembly '2'") as listed:
+        io.list_assemblies(mol)
+    assert expression in str(listed.value) and reason in str(listed.value)
+    for asked in ("2", "1"):
+        with pytest.raises(ValueError, match=r"assembly '2'") as expanded:
+            io.expand_assembly(mol, asked)
+        assert expression in str(expanded.value) and reason in str(expanded.value)
+
+
+@pytest.mark.parametrize("reader", ["cif", "oechem"])
+def test_product_of_ranges(reader):
+    mol = _read_cif_text(_insulin_with_expression("(1-2)(2-3)"), reader)
+    assert io.list_assemblies(mol)[1].parts[0].operations == ["1-2", "1-3", "2-2", "2-3"]
+    expansion = io.expand_assembly(mol, "2")
+    assert [c.operation for c in expansion.copies[::2]] == ["1-2", "1-3", "2-2", "2-3"]
+    assert len(expansion.copies) == 8

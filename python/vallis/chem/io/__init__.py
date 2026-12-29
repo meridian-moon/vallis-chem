@@ -628,9 +628,17 @@ def list_assemblies(mol):
     library's mmCIF reader: it keeps the two kinds apart, and numeric ids are
     sorted then.
 
+    A range of operators such as ``(1-60)`` names only operators the file
+    defines, and an expression gives at most 100000 operations; a file with an
+    expression beyond either is refused whole, before its operations are
+    spelled out, as :func:`expand_assembly` refuses it.
+
     :param mol: A molecule with a header.
     :returns: A list of :class:`AssemblyInfo`; empty for a molecule without
         assemblies.
+    :raises ValueError: If an operator expression of an assembly has a range
+        of more integers than the file defines operators, or gives more than
+        100000 operations; the message names the assembly and the expression.
     :raises Error: If the molecule carries an MMCIF block that cannot be parsed.
     """
     return [
@@ -669,9 +677,11 @@ def expand_assembly(mol, id="1", names="numbered"):
     :param names: ``"numbered"`` or ``"short"``.
     :returns: An :class:`Expansion` of the new molecule and its copies.
     :raises ValueError: If the molecule has no assemblies or none with this id
-        (the message lists the ids), if an operation is not defined in the file,
-        if the molecule has none of the assembly's chains, if ``names`` is
-        unknown, or if ``"short"`` would need more than 62 chains.
+        (the message lists the ids), if an operator expression of any assembly
+        is refused as :func:`list_assemblies` refuses it, if an operation is
+        not defined in the file, if the molecule has none of the assembly's
+        chains, if ``names`` is unknown, or if ``"short"`` would need more than
+        62 chains.
     """
     from openeye import oechem
 
