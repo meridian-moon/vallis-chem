@@ -106,7 +106,7 @@ double LeidenRng::Uniform() { return static_cast<double>(Next() >> 11) * 0x1.0p-
 
 void LeidenRng::Shuffle(std::vector<uint32_t>& values) {
     for (std::size_t i = values.size(); i > 1; --i) {
-        const std::size_t j = static_cast<std::size_t>(Below(i));
+        const auto j = static_cast<std::size_t>(Below(i));
         std::swap(values[i - 1], values[j]);
     }
 }
@@ -249,7 +249,7 @@ void leiden_local_move(const LeidenLevel& level, std::vector<uint32_t>& communit
 
         const uint32_t d = community[v];
         const double node_strength = level.strength[v];
-        const double node_size = static_cast<double>(level.size[v]);
+        const auto node_size = static_cast<double>(level.size[v]);
         total_strength[d] -= node_strength;
         total_size[d] -= node_size;
         // Exact zeros for an emptied community: subtraction can leave a
@@ -374,7 +374,8 @@ std::vector<uint32_t> leiden_refine(const LeidenLevel& level,
         if (start[c] == start[c + 1]) {
             continue;
         }
-        order.assign(members.begin() + start[c], members.begin() + start[c + 1]);
+        order.assign(members.begin() + static_cast<std::ptrdiff_t>(start[c]),
+                     members.begin() + static_cast<std::ptrdiff_t>(start[c + 1]));
         rng.Shuffle(order);
         const double c_strength = community_strength[c];
         const double c_size = community_size[c];

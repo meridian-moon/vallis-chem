@@ -100,6 +100,7 @@ CoreBlockSchedule core_block_schedule(std::size_t n, std::size_t participants) {
     }
 
     std::vector<std::pair<std::size_t, std::size_t>> diagonal;
+    diagonal.reserve(blocks);
     for (std::size_t b = 0; b < blocks; ++b) {
         diagonal.emplace_back(b, b);
     }
@@ -163,7 +164,7 @@ CoreDistances streaming_core_distances(distance::Comparison& comparison, std::si
                              }
                          }
                      }
-                     std::lock_guard<std::mutex> lock(max_mutex);
+                     std::scoped_lock lock(max_mutex);
                      max_distance = std::max(max_distance, tile_max);
                  });
     }
@@ -213,7 +214,7 @@ CoreDistances matrix_core_distances(const distance::StorageBackend& storage,
             std::nth_element(row.begin(), nth, row.end());
             result.values[i] = *nth;
         }
-        std::lock_guard<std::mutex> lock(max_mutex);
+        std::scoped_lock lock(max_mutex);
         max_distance = std::max(max_distance, chunk_max);
     });
     result.max_distance = max_distance;

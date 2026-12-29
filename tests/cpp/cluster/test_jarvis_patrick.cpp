@@ -47,7 +47,8 @@ std::vector<Label> OracleLabels(const KNNGraph& graph, std::size_t kmin) {
     const std::size_t k = graph.K();
     std::vector<std::set<std::size_t>> rows(n);
     for (std::size_t i = 0; i < n; ++i) {
-        rows[i].insert(graph.Indices().begin() + i * k, graph.Indices().begin() + (i + 1) * k);
+        const auto row = graph.Indices().begin() + static_cast<std::ptrdiff_t>(i * k);
+        rows[i].insert(row, row + static_cast<std::ptrdiff_t>(k));
     }
     std::vector<std::size_t> component(n);
     for (std::size_t i = 0; i < n; ++i) {

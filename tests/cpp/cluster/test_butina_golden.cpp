@@ -72,10 +72,11 @@ Clusters LegacyButina(std::size_t n, const std::vector<double>& condensed, doubl
     }
     using Candidate = std::pair<std::size_t, std::size_t>;
     std::vector<Candidate> candidates;
+    candidates.reserve(n);
     for (std::size_t i = 0; i < n; ++i) {
         candidates.emplace_back(neighbors[i].size(), i);
     }
-    std::sort(candidates.begin(), candidates.end(), std::greater<Candidate>());
+    std::sort(candidates.begin(), candidates.end(), std::greater<>());
     std::vector<bool> seen(n, false);
     Clusters clusters;
     while (!candidates.empty() && candidates.front().first > 1) {
@@ -114,7 +115,7 @@ Clusters LegacyButina(std::size_t n, const std::vector<double>& condensed, doubl
                 }
                 candidate.first = unseen;
             }
-            std::sort(candidates.begin(), candidates.end(), std::greater<Candidate>());
+            std::sort(candidates.begin(), candidates.end(), std::greater<>());
         }
     }
     while (!candidates.empty()) {

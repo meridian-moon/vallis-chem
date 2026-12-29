@@ -16,7 +16,7 @@ namespace {
 
 std::vector<std::size_t> neighbor_vector(const ThresholdNeighborGraph& graph, std::size_t index) {
     const auto neighbors = graph.Neighbors(index);
-    return std::vector<std::size_t>(neighbors.begin(), neighbors.end());
+    return {neighbors.begin(), neighbors.end()};
 }
 
 } // namespace

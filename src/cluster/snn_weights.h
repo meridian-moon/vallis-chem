@@ -32,7 +32,7 @@ struct WeightedGraph {
 // Label is int and the CSR indexes nodes as uint32_t, so INT_MAX
 // items is the most that every singleton can be labeled and indexed.
 inline void validate_leiden_item_count(std::size_t n, const std::string& caller) {
-    const std::size_t limit = static_cast<std::size_t>(INT_MAX);
+    const auto limit = static_cast<std::size_t>(INT_MAX);
     if (n > limit) {
         throw std::invalid_argument(caller + " supports at most " + std::to_string(limit) +
                                     " items, got " + std::to_string(n));

@@ -110,7 +110,7 @@ KNNGraph matrix_graph(const double* data, std::size_t n, const KNNGraphOptions& 
                 row.Drain(&indices[i * k], &distances[i * k]);
             }
         });
-    return KNNGraph(n, k, std::move(indices), std::move(distances));
+    return {n, k, std::move(indices), std::move(distances)};
 }
 
 std::string format_cutoff(double cutoff) {
@@ -162,7 +162,7 @@ KNNGraph sparse_graph(const distance::SparseStorage& storage, std::size_t n,
                                       row.Drain(&indices[i * k], &distances[i * k]);
                                   }
                               });
-    return KNNGraph(n, k, std::move(indices), std::move(distances));
+    return {n, k, std::move(indices), std::move(distances)};
 }
 
 } // namespace
@@ -225,7 +225,7 @@ KNNGraph build_knn_graph(const distance::StorageBackend& storage, const KNNGraph
     validate_chunk_size(options.chunk_size, caller);
     const std::size_t n = storage.NumSamples();
     if (n == 0) {
-        return KNNGraph(0, options.k, {}, {});
+        return {0, options.k, {}, {}};
     }
     validate_knn_k(n, options.k, caller);
     if (const auto* sparse = dynamic_cast<const distance::SparseStorage*>(&storage)) {
@@ -245,7 +245,7 @@ KNNGraph build_knn_graph(distance::Comparison& comparison, const KNNGraphOptions
     validate_chunk_size(options.chunk_size, caller);
     const std::size_t n = comparison.Size();
     if (n == 0) {
-        return KNNGraph(0, options.k, {}, {});
+        return {0, options.k, {}, {}};
     }
     validate_knn_k(n, options.k, caller);
     validate_comparison_facts(comparison, caller);
@@ -271,7 +271,7 @@ KNNGraph build_knn_graph(distance::Comparison& comparison, const KNNGraphOptions
             row.Drain(&indices[i * k], &distances[i * k]);
         }
     });
-    return KNNGraph(n, k, std::move(indices), std::move(distances));
+    return {n, k, std::move(indices), std::move(distances)};
 }
 
 } // namespace detail

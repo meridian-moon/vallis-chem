@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
@@ -36,8 +37,9 @@ KNNGraphOptions Options(std::size_t k, std::size_t num_threads = 0, std::size_t 
     return options;
 }
 
-const std::size_t CHUNK_SIZES[] = {1, 7, 4096, std::numeric_limits<std::size_t>::max()};
-const std::size_t THREAD_COUNTS[] = {1, 4};
+const std::array<std::size_t, 4> CHUNK_SIZES = {1, 7, 4096,
+                                                std::numeric_limits<std::size_t>::max()};
+const std::array<std::size_t, 2> THREAD_COUNTS = {1, 4};
 
 } // namespace
 

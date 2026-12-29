@@ -56,7 +56,7 @@ inline vallis::chem::cluster::KNNGraph Oracle(std::size_t n, const std::vector<d
             indices.push_back(row[m].second);
         }
     }
-    return vallis::chem::cluster::KNNGraph(n, k, std::move(indices), std::move(distances));
+    return {n, k, std::move(indices), std::move(distances)};
 }
 
 inline void ExpectSameGraph(const vallis::chem::cluster::KNNGraph& actual,

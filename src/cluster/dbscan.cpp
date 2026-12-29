@@ -72,7 +72,7 @@ DBSCANResult dbscan_from_graph(const ThresholdNeighborGraph& graph, std::size_t 
     }
 
     Clusters members = labels_to_clusters(labels);
-    return DBSCANResult(std::move(labels), std::move(members), std::move(core_sample_indices));
+    return {std::move(labels), std::move(members), std::move(core_sample_indices)};
 }
 
 } // namespace

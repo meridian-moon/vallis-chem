@@ -29,12 +29,12 @@ ButinaResult small_butina_result(std::size_t n) {
     if (n == 1) {
         return ButinaResult(std::vector<Label>{0}, Clusters{Cluster{0}});
     }
-    return ButinaResult();
+    return {};
 }
 
 ButinaResult butina_from_graph(const ThresholdNeighborGraph& graph, bool reordering) {
     detail::SphereEngineResult result = detail::sphere_neighbors_first(graph, reordering);
-    return ButinaResult(std::move(result.labels), std::move(result.clusters));
+    return {std::move(result.labels), std::move(result.clusters)};
 }
 
 } // namespace

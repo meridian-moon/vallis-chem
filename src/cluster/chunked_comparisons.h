@@ -79,7 +79,7 @@ private:
     // Clone() runs under the lock: it is const, but nothing promises that a
     // const call is safe to make concurrently on the prototype.
     std::unique_ptr<distance::Comparison> Acquire() {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::scoped_lock lock(mutex_);
         if (free_.empty()) {
             return prototype_.Clone();
         }
@@ -94,9 +94,10 @@ private:
     // and destroys it; a later Acquire clones afresh.
     void Release(std::unique_ptr<distance::Comparison> clone) noexcept {
         try {
-            std::lock_guard<std::mutex> lock(mutex_);
+            std::scoped_lock lock(mutex_);
             free_.push_back(std::move(clone));
         } catch (...) {
+            clone.reset();
         }
     }
 

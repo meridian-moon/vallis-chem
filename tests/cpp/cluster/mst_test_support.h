@@ -200,7 +200,7 @@ public:
 
     double Compare(std::size_t i, std::size_t j) override {
         {
-            std::lock_guard<std::mutex> lock(state_->mutex);
+            std::scoped_lock lock(state_->mutex);
             state_->serving.insert(id_);
         }
         AwaitASecondClone();
@@ -209,7 +209,7 @@ public:
         return (*condensed_)[n_ * a - a * (a + 1) / 2 + b - a - 1];
     }
 
-    vallis::chem::distance::Facts Facts() const override { return vallis::chem::distance::Facts(); }
+    vallis::chem::distance::Facts Facts() const override { return {}; }
 
     std::unique_ptr<vallis::chem::distance::Comparison> Clone() const override {
         auto clone = std::make_unique<CloneWitnessComparison>(*this);
@@ -222,12 +222,12 @@ public:
 
     // How many distinct instances served at least one call.
     std::size_t ServingClones() const {
-        std::lock_guard<std::mutex> lock(state_->mutex);
+        std::scoped_lock lock(state_->mutex);
         return state_->serving.size();
     }
 
     bool PrototypeServed() const {
-        std::lock_guard<std::mutex> lock(state_->mutex);
+        std::scoped_lock lock(state_->mutex);
         return state_->serving.count(0) != 0;
     }
 
@@ -343,6 +343,7 @@ inline std::vector<OEChem::OEGraphMol> FingerprintMolecules() {
 
 inline std::vector<OEChem::OEMolBase*> Pointers(std::vector<OEChem::OEGraphMol>& mols) {
     std::vector<OEChem::OEMolBase*> pointers;
+    pointers.reserve(mols.size());
     for (auto& mol : mols) {
         pointers.push_back(&static_cast<OEChem::OEMolBase&>(mol));
     }

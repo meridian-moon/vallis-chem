@@ -34,7 +34,7 @@ std::vector<Candidate> make_sorted_candidates(const ThresholdNeighborGraph& grap
     for (std::size_t i = 0; i < graph.Size(); ++i) {
         candidates.emplace_back(graph.Neighbors(i).size(), i);
     }
-    std::sort(candidates.begin(), candidates.end(), std::greater<Candidate>());
+    std::sort(candidates.begin(), candidates.end(), std::greater<>());
     return candidates;
 }
 
@@ -69,7 +69,7 @@ void reorder_unseen_candidates(std::vector<Candidate>& candidates, std::size_t c
         }
         it->first = unseen_neighbors;
     }
-    std::sort(live, candidates.end(), std::greater<Candidate>());
+    std::sort(live, candidates.end(), std::greater<>());
 }
 
 } // namespace
@@ -254,12 +254,11 @@ SphereExclusionResult small_sphere_result(std::size_t n) {
         return SphereExclusionResult(std::vector<Label>{0}, Clusters{Cluster{0}},
                                      std::vector<std::size_t>{0});
     }
-    return SphereExclusionResult();
+    return {};
 }
 
 SphereExclusionResult to_public_result(detail::SphereEngineResult result) {
-    return SphereExclusionResult(std::move(result.labels), std::move(result.clusters),
-                                 std::move(result.centers));
+    return {std::move(result.labels), std::move(result.clusters), std::move(result.centers)};
 }
 
 ThresholdGraphOptions neighbor_graph_options(const SphereExclusionOptions& options) {

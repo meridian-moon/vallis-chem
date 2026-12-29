@@ -214,6 +214,7 @@ TEST(LeidenEngineTest, TheRngMatchesItsGoldenValues) {
     EXPECT_EQ(next.Next(), 13874630024467741450ull);
     LeidenRng below(42);
     std::vector<uint64_t> bounded;
+    bounded.reserve(5);
     for (int i = 0; i < 5; ++i) {
         bounded.push_back(below.Below(10));
     }
@@ -363,6 +364,7 @@ TEST(LeidenEngineTest, LocalMovingTakesTheSmallestEmptyId) {
 TEST(LeidenEngineTest, LocalMovingOnATieHeavyFixtureIsPinned) {
     // An 8-cycle of unit edges: every move is a tie between the two sides.
     std::vector<Edge> edges;
+    edges.reserve(8);
     for (uint32_t v = 0; v < 8; ++v) {
         edges.emplace_back(v, (v + 1) % 8, 1.0);
     }
@@ -380,8 +382,10 @@ TEST(LeidenEngineTest, LocalMovingFromSingletonsFindsTheTriangles) {
         LeidenRng rng(seed);
         leiden_local_move(level, community, Params(LeidenObjective::CPM, 0.2), rng);
         for (uint32_t t = 0; t < 4; ++t) {
-            EXPECT_EQ(community[3 * t], community[3 * t + 1]) << "seed " << seed;
-            EXPECT_EQ(community[3 * t], community[3 * t + 2]) << "seed " << seed;
+            EXPECT_EQ(community[std::size_t{3} * t], community[std::size_t{3} * t + 1])
+                << "seed " << seed;
+            EXPECT_EQ(community[std::size_t{3} * t], community[std::size_t{3} * t + 2])
+                << "seed " << seed;
         }
         EXPECT_EQ((std::set<uint32_t>(community.begin(), community.end())).size(), 4u)
             << "seed " << seed;
@@ -576,7 +580,7 @@ TEST(LeidenEngineTest, IteratingToConvergenceStopsAfterTheFirstUnchangedPass) {
         const LeidenParams params = Params(LeidenObjective::MODULARITY, 1.0);
         const LeidenRun converged = run_leiden(graph, params, -1, seed);
         ASSERT_GE(converged.iterations, 1u);
-        const int64_t passes = static_cast<int64_t>(converged.iterations);
+        const auto passes = static_cast<int64_t>(converged.iterations);
         EXPECT_EQ(run_leiden(graph, params, passes - 1, seed).labels, converged.labels)
             << "seed " << seed;
         if (passes >= 2) {

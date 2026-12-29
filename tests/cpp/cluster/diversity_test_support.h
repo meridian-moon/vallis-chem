@@ -203,7 +203,7 @@ public:
     explicit IsolationComparison(std::size_t n, const std::vector<double>& condensed)
         : n_(n),
           condensed_(std::make_shared<const std::vector<double>>(condensed)),
-          is_prototype_(true),
+
           in_use_(std::make_shared<std::atomic<bool>>(false)),
           shared_state_(std::make_shared<SharedState>()) {}
 
@@ -246,7 +246,7 @@ public:
         return distance;
     }
 
-    vallis::chem::distance::Facts Facts() const override { return vallis::chem::distance::Facts(); }
+    vallis::chem::distance::Facts Facts() const override { return {}; }
 
     std::unique_ptr<vallis::chem::distance::Comparison> Clone() const override {
         auto clone = std::make_unique<IsolationComparison>(*this);
@@ -272,7 +272,7 @@ private:
 
     std::size_t n_;
     std::shared_ptr<const std::vector<double>> condensed_;
-    bool is_prototype_;
+    bool is_prototype_{true};
     std::shared_ptr<std::atomic<bool>> in_use_;
     std::shared_ptr<SharedState> shared_state_;
 };

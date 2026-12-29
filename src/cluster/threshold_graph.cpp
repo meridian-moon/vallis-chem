@@ -68,7 +68,7 @@ ThresholdNeighborGraph make_compact_graph(std::vector<std::vector<std::size_t>> 
         indices.insert(indices.end(), row.begin(), row.end());
     }
 
-    return ThresholdNeighborGraph(std::move(offsets), std::move(indices));
+    return {std::move(offsets), std::move(indices)};
 }
 
 constexpr std::size_t DEFAULT_CHUNK_SIZE = 4096;
@@ -197,7 +197,7 @@ NeighborRange ThresholdNeighborGraph::Neighbors(std::size_t index) const {
     }
     const std::size_t begin = offsets_[index];
     const std::size_t end = offsets_[index + 1];
-    return NeighborRange(indices_.data() + begin, indices_.data() + end);
+    return {indices_.data() + begin, indices_.data() + end};
 }
 
 ThresholdNeighborGraph BuildThresholdNeighborGraph(const distance::StorageBackend& storage,
@@ -214,7 +214,7 @@ ThresholdNeighborGraph BuildThresholdNeighborGraph(const distance::StorageBacken
             offsets[1] = 1;
             indices.push_back(0);
         }
-        return ThresholdNeighborGraph(std::move(offsets), std::move(indices));
+        return {std::move(offsets), std::move(indices)};
     }
 
     if (const auto* sparse = dynamic_cast<const distance::SparseStorage*>(&storage)) {
@@ -297,7 +297,7 @@ ThresholdNeighborGraph BuildThresholdNeighborGraph(const distance::StorageBacken
                       indices.begin() + static_cast<std::ptrdiff_t>(offsets[i + 1]));
         }
 
-        return ThresholdNeighborGraph(std::move(offsets), std::move(indices));
+        return {std::move(offsets), std::move(indices)};
     }
 }
 
@@ -320,7 +320,7 @@ ThresholdNeighborGraph BuildThresholdNeighborGraph(distance::Comparison& compari
             offsets[1] = 1;
             indices.push_back(0);
         }
-        return ThresholdNeighborGraph(std::move(offsets), std::move(indices));
+        return {std::move(offsets), std::move(indices)};
     }
 
     const std::size_t pairs = checked_pair_count(n);
@@ -410,7 +410,7 @@ ThresholdNeighborGraph BuildThresholdNeighborGraph(distance::Comparison& compari
         std::sort(indices.begin() + static_cast<std::ptrdiff_t>(offsets[i]),
                   indices.begin() + static_cast<std::ptrdiff_t>(offsets[i + 1]));
     }
-    return ThresholdNeighborGraph(std::move(offsets), std::move(indices));
+    return {std::move(offsets), std::move(indices)};
 }
 
 } // namespace vallis::chem::cluster

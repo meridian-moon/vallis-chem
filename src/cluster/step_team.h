@@ -127,7 +127,7 @@ public:
         }
         body_ = nullptr;
         if (error_) {
-            std::exception_ptr error = std::move(error_);
+            std::exception_ptr error = error_;
             error_ = nullptr;
             failed_.store(false, std::memory_order_relaxed);
             std::rethrow_exception(error);
@@ -145,7 +145,7 @@ private:
         try {
             (*body_)(index);
         } catch (...) {
-            std::lock_guard<std::mutex> lock(error_mutex_);
+            std::scoped_lock lock(error_mutex_);
             if (!error_) {
                 error_ = std::current_exception();
             }
@@ -188,7 +188,7 @@ private:
     // predicate but not yet slept cannot miss the notification.
     void Publish() {
         {
-            std::lock_guard<std::mutex> lock(mutex_);
+            std::scoped_lock lock(mutex_);
             generation_.fetch_add(1, std::memory_order_acq_rel);
         }
         wake_.notify_all();

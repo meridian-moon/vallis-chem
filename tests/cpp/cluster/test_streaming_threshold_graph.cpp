@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -80,7 +81,7 @@ std::string LimitMessage(const std::string& caller, std::size_t n, std::size_t e
 }
 
 std::vector<OEChem::OEGraphMol> Molecules() {
-    const char* smiles[] = {
+    const std::array<const char*, 16> smiles = {
         "CCO", "CCCO", "CCCCO",    "c1ccccc1", "Cc1ccccc1", "CCc1ccccc1",     "CC(=O)O", "CC(=O)OC",
         "CCN", "CCCN", "C1CCCCC1", "c1ccncc1", "CCCCCO",    "c1ccc2ccccc2c1", "CC(C)O",  "OCCO"};
     std::vector<OEChem::OEGraphMol> mols;
@@ -93,6 +94,7 @@ std::vector<OEChem::OEGraphMol> Molecules() {
 
 std::vector<OEChem::OEMolBase*> Pointers(std::vector<OEChem::OEGraphMol>& mols) {
     std::vector<OEChem::OEMolBase*> pointers;
+    pointers.reserve(mols.size());
     for (auto& mol : mols) {
         pointers.push_back(&static_cast<OEChem::OEMolBase&>(mol));
     }
@@ -103,7 +105,8 @@ std::vector<OEChem::OEMolBase*> Pointers(std::vector<OEChem::OEGraphMol>& mols) 
 // pairs whatever the comparison's scale.
 double MedianDistance(const DenseStorage& storage) {
     std::vector<double> values(storage.Data(), storage.Data() + storage.NumPairs());
-    std::nth_element(values.begin(), values.begin() + values.size() / 2, values.end());
+    std::nth_element(values.begin(),
+                     values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2), values.end());
     return values[values.size() / 2];
 }
 

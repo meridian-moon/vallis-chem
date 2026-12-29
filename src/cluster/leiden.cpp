@@ -78,7 +78,7 @@ KNNGraphOptions graph_options(const LeidenOptions& options) {
 }
 
 LeidenResult empty_result(const LeidenOptions& options, std::size_t k) {
-    return LeidenResult({}, {}, 0.0, 0, options.objective, options.resolution, k);
+    return {{}, {}, 0.0, 0, options.objective, options.resolution, k};
 }
 
 // The weights arrive by value and move into the engine, so neither a second
@@ -91,8 +91,13 @@ LeidenResult optimize(detail::WeightedGraph weighted, std::size_t k, const Leide
     detail::LeidenRun run =
         detail::run_leiden(std::move(weighted), params, options.n_iterations, options.seed);
     Clusters clusters = labels_to_clusters(run.labels);
-    return LeidenResult(std::move(run.labels), std::move(clusters), run.quality, run.iterations,
-                        options.objective, options.resolution, k);
+    return {std::move(run.labels),
+            std::move(clusters),
+            run.quality,
+            run.iterations,
+            options.objective,
+            options.resolution,
+            k};
 }
 
 } // namespace

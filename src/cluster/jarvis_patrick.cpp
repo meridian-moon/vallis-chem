@@ -83,34 +83,38 @@ JarvisPatrickResult jarvis_patrick(const KNNGraph& graph, std::size_t kmin) {
     const std::size_t n = graph.NumItems();
     const std::size_t k = graph.K();
     if (n == 0) {
-        return JarvisPatrickResult({}, {}, k, kmin);
+        return {{}, {}, k, kmin};
     }
     validate_kmin(kmin, k);
 
     // Rows are stored by (distance, index); membership tests and the
     // intersection need them by index.
     std::vector<std::size_t> sorted = graph.Indices();
+    const auto width = static_cast<std::ptrdiff_t>(k);
+    const auto row = [&sorted, width](std::size_t i) {
+        return sorted.begin() + static_cast<std::ptrdiff_t>(i) * width;
+    };
     for (std::size_t i = 0; i < n; ++i) {
-        std::sort(sorted.begin() + i * k, sorted.begin() + (i + 1) * k);
+        std::sort(row(i), row(i) + width);
     }
 
     JarvisPatrickUnionFind sets(n);
     for (std::size_t i = 0; i < n; ++i) {
-        const auto row_i = sorted.begin() + i * k;
-        for (std::size_t m = 0; m < k; ++m) {
-            const std::size_t j = row_i[m];
+        const auto row_i = row(i);
+        for (auto slot = row_i; slot != row_i + width; ++slot) {
+            const std::size_t j = *slot;
             // A link needs both directions, so j < i is decided from j's row.
             if (j < i) {
                 continue;
             }
-            const auto row_j = sorted.begin() + j * k;
-            if (!std::binary_search(row_j, row_j + k, i)) {
+            const auto row_j = row(j);
+            if (!std::binary_search(row_j, row_j + width, i)) {
                 continue;
             }
             std::size_t shared = 0;
             auto a = row_i;
             auto b = row_j;
-            while (a != row_i + k && b != row_j + k) {
+            while (a != row_i + width && b != row_j + width) {
                 if (*a < *b) {
                     ++a;
                 } else if (*b < *a) {
@@ -142,13 +146,13 @@ JarvisPatrickResult jarvis_patrick(const KNNGraph& graph, std::size_t kmin) {
         labels[i] = static_cast<Label>(label_of_root[root]);
         clusters[label_of_root[root]].push_back(i);
     }
-    return JarvisPatrickResult(std::move(labels), std::move(clusters), k, kmin);
+    return {std::move(labels), std::move(clusters), k, kmin};
 }
 
 JarvisPatrickResult jarvis_patrick(const distance::StorageBackend& storage,
                                    const JarvisPatrickOptions& options) {
     if (!validate_raw(storage.NumSamples(), options)) {
-        return JarvisPatrickResult({}, {}, options.k, options.kmin);
+        return {{}, {}, options.k, options.kmin};
     }
     return jarvis_patrick(
         detail::build_knn_graph(storage, graph_options(options), JARVIS_PATRICK_NAME),
@@ -158,7 +162,7 @@ JarvisPatrickResult jarvis_patrick(const distance::StorageBackend& storage,
 JarvisPatrickResult jarvis_patrick(distance::Comparison& comparison,
                                    const JarvisPatrickOptions& options) {
     if (!validate_raw(comparison.Size(), options)) {
-        return JarvisPatrickResult({}, {}, options.k, options.kmin);
+        return {{}, {}, options.k, options.kmin};
     }
     return jarvis_patrick(
         detail::build_knn_graph(comparison, graph_options(options), JARVIS_PATRICK_NAME),
