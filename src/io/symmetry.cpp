@@ -10,19 +10,19 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "chain_copies.h"
 #include "space_group.h"
-#include "vallis/chem/geometry/neighbor_grid.h"
 #include "vallis/chem/grid/error.h"
 #include "vallis/chem/io/exceptions.h"
 #include "vallis/chem/io/structure/oemol_bridge.h"
@@ -187,14 +187,6 @@ Crystal require_crystal(const OEChem::OEMolBase& mol, const std::string& functio
 
 using Shift = std::array<long long, 3>;
 
-/// An image: an atom, by its place among the points, moved by an operation and a translation.
-struct Image {
-    std::size_t operation = 0;
-    Shift shift{};
-    std::size_t atom = 0;
-    Point position{};
-};
-
 bool is_identity(const grid::SymOp& op) {
     return op.R == Matrix{1, 0, 0, 0, 1, 0, 0, 0, 1} && op.t == Point{0, 0, 0};
 }
@@ -279,48 +271,202 @@ void check_search(const Crystal& crystal, const Point& low, const Point& high,
     }
 }
 
-/// True when \p m is orthogonal within \p tolerance.
-bool orthogonal(const Matrix& m, double tolerance) {
+/// An upper bound on the spectral norm of \p m: the square root of the largest absolute row sum
+/// of m^T m, which bounds its largest eigenvalue (Gershgorin).
+double norm_bound(const Matrix& m) {
+    double largest = 0.0;
     for (std::size_t i = 0; i < 3; ++i) {
+        double row = 0.0;
         for (std::size_t j = 0; j < 3; ++j) {
             double dot = 0.0;
-            for (std::size_t k = 0; k < 3; ++k) dot += m[i * 3 + k] * m[j * 3 + k];
-            if (std::fabs(dot - (i == j ? 1.0 : 0.0)) > tolerance) return false;
+            for (std::size_t k = 0; k < 3; ++k) dot += m[k * 3 + i] * m[k * 3 + j];
+            row += std::fabs(dot);
         }
+        largest = std::max(largest, row);
     }
-    return true;
+    return std::sqrt(largest);
 }
 
-/// Every image of \p points within \p distance of a center, as symmetry_images defines them,
-/// sorted by operation, translation and atom.
+/// The centers on a grid of cubic cells, for the question whether one lies within a distance of
+/// a place. geometry::NeighborGrid lists and sorts every candidate; this stops at the first
+/// center within the distance, which is what the search asks for each block and atom.
 ///
-/// For each operation and center, the translations come from the fractional bounding box of the
-/// images of the points and the box of the ball around the center. For each translation the
-/// center is taken back by the inverse of the operation, and the points near that place are those
-/// whose images may lie near the center; only their images are computed. So the work grows with
-/// the centers and the atoms near them, not with the molecule.
-std::vector<Image> find_images(const Crystal& crystal, const std::vector<Point>& points,
-                               const std::vector<Point>& centers, double distance,
-                               const std::string& function) {
-    std::vector<Image> out;
+/// The cells are counted from the low corner of the centers' box, and a query keeps to the cells
+/// of that box, so that indices stay small wherever the molecule lies. A query whose cube holds
+/// more cells than are occupied passes over the occupied cells instead.
+class CenterGrid {
+public:
+    CenterGrid(const std::vector<Point>& centers, double cell) : centers_(centers), cell_(cell) {
+        Point high = {-HUGE_VAL, -HUGE_VAL, -HUGE_VAL};
+        origin_ = {HUGE_VAL, HUGE_VAL, HUGE_VAL};
+        for (const Point& c : centers) {
+            if (!finite(c)) continue;
+            for (std::size_t i = 0; i < 3; ++i) {
+                origin_[i] = std::min(origin_[i], c[i]);
+                high[i] = std::max(high[i], c[i]);
+            }
+        }
+        if (!(origin_[0] <= high[0])) return;
+        for (std::size_t i = 0; i < 3; ++i) last_[i] = Index(high[i], i);
+        for (std::size_t c = 0; c < centers.size(); ++c) {
+            if (!finite(centers[c])) continue;
+            const Cell index = {Index(centers[c][0], 0), Index(centers[c][1], 1),
+                                Index(centers[c][2], 2)};
+            auto [it, added] = cells_.try_emplace(index, occupied_.size());
+            if (added) occupied_.push_back({index, {}});
+            occupied_[it->second].members.push_back(c);
+        }
+    }
+
+    /// Whether a center c has squared_distance(place, c) <= squared, where squared is at most
+    /// reach * reach.
+    bool Any(const Point& place, double reach, double squared) const {
+        if (occupied_.empty() || !finite(place)) return false;
+        // Room for the rounding of place - reach and of the cell indices.
+        const double size =
+            std::max({std::fabs(place[0]), std::fabs(place[1]), std::fabs(place[2]),
+                      std::fabs(origin_[0]), std::fabs(origin_[1]), std::fabs(origin_[2])});
+        const double wide = reach * (1.0 + 1e-9) + 1e-9 * (1.0 + size);
+        Cell low{};
+        Cell high{};
+        double count = 1.0;
+        for (std::size_t i = 0; i < 3; ++i) {
+            low[i] = std::max<long long>(0, Index(place[i] - wide, i));
+            high[i] = std::min(last_[i], Index(place[i] + wide, i));
+            if (low[i] > high[i]) return false;
+            count *= static_cast<double>(high[i] - low[i] + 1);
+        }
+        const auto in_cell = [&](const Cell& index, const std::vector<std::size_t>& members) {
+            // The cell's box lies farther than wide from the place: none of its centers counts.
+            double gap = 0.0;
+            for (std::size_t i = 0; i < 3; ++i) {
+                const double from = origin_[i] + static_cast<double>(index[i]) * cell_;
+                const double to = from + cell_;
+                const double d = std::max({0.0, from - place[i], place[i] - to});
+                gap += d * d;
+            }
+            if (gap > wide * wide) return false;
+            return std::any_of(members.begin(), members.end(), [&](std::size_t c) {
+                return squared_distance(place, centers_[c]) <= squared;
+            });
+        };
+        if (count > static_cast<double>(occupied_.size())) {
+            return std::any_of(occupied_.begin(), occupied_.end(), [&](const Occupied& o) {
+                for (std::size_t i = 0; i < 3; ++i) {
+                    if (o.index[i] < low[i] || o.index[i] > high[i]) return false;
+                }
+                return in_cell(o.index, o.members);
+            });
+        }
+        Cell index{};
+        for (index[0] = low[0]; index[0] <= high[0]; ++index[0]) {
+            for (index[1] = low[1]; index[1] <= high[1]; ++index[1]) {
+                for (index[2] = low[2]; index[2] <= high[2]; ++index[2]) {
+                    const auto it = cells_.find(index);
+                    if (it != cells_.end() && in_cell(index, occupied_[it->second].members))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
+private:
+    using Cell = std::array<long long, 3>;
+    struct Occupied {
+        Cell index;
+        std::vector<std::size_t> members;
+    };
+
+    /// The cell of a coordinate along axis i, clamped to the centers' box (and to what a long
+    /// long holds); a coordinate that is not finite has none, and a query never asks for one.
+    long long Index(double x, std::size_t i) const {
+        const double index = std::floor((x - origin_[i]) / cell_);
+        if (!(index >= 0.0)) return -1;
+        constexpr double MOST = 4.0e18;
+        return index > MOST ? static_cast<long long>(MOST) : static_cast<long long>(index);
+    }
+
+    struct CellHash {
+        std::size_t operator()(const Cell& c) const {
+            const auto mix = [](long long v, std::uint64_t factor) {
+                return static_cast<std::uint64_t>(v) * factor;
+            };
+            return static_cast<std::size_t>(mix(c[0], 0x9E3779B97F4A7C15ULL) ^
+                                            mix(c[1], 0xC2B2AE3D27D4EB4FULL) ^
+                                            mix(c[2], 0x165667B19E3779F9ULL));
+        }
+    };
+
+    const std::vector<Point>& centers_;
+    double cell_;
+    Point origin_{};
+    Cell last_{};
+    std::unordered_map<Cell, std::size_t, CellHash> cells_;
+    std::vector<Occupied> occupied_;
+};
+
+/// Atoms that are consecutive in the molecule, and a ball that holds them. Consecutive atoms of a
+/// structure lie close together, so the ball is small and tells cheaply that none of them has an
+/// image near a center.
+struct Block {
+    std::size_t first = 0; ///< Into the list of atoms with finite coordinates.
+    std::size_t end = 0;
+    Point middle{};
+    Point fractional{}; ///< Of the middle.
+    double radius = 0.0;
+};
+
+Block block_of(const Crystal& crystal, const std::vector<Point>& points,
+               const std::vector<std::size_t>& atoms, std::size_t first, std::size_t end) {
+    Block out{first, end, {}, {}, 0.0};
+    Point low = {HUGE_VAL, HUGE_VAL, HUGE_VAL};
+    Point high = {-HUGE_VAL, -HUGE_VAL, -HUGE_VAL};
+    for (std::size_t i = first; i < end; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            low[j] = std::min(low[j], points[atoms[i]][j]);
+            high[j] = std::max(high[j], points[atoms[i]][j]);
+        }
+    }
+    for (std::size_t j = 0; j < 3; ++j) out.middle[j] = 0.5 * (low[j] + high[j]);
+    for (std::size_t i = first; i < end; ++i)
+        out.radius =
+            std::max(out.radius, std::sqrt(squared_distance(points[atoms[i]], out.middle)));
+    out.fractional = crystal.Fractional(out.middle);
+    return out;
+}
+
+/// Visits, once each, every operation with a translation of the cell that can bring an image of
+/// \p points within \p distance of a center, as symmetry_images defines the images: in the order
+/// of the operations, then of the translations (along a, then b, then c).
+///
+/// For each, \p visitor.Wants(atom) says whether an atom is to be tested, \p visitor.Found gets
+/// (operation, translation, atom, position) of each tested atom whose image lies within \p distance
+/// of a center, in the order of the atoms, and \p visitor.End(operation, translation) follows.
+/// The translations are those of the box that check_search counts, so the work is at most that
+/// count times the atoms. The centers are put on a grid once; the ball of the whole molecule, and
+/// then that of each block of atoms, is tested against them first, so that only atoms whose image
+/// can lie near a center are moved.
+template <typename Visitor>
+void search(const Crystal& crystal, const std::vector<Point>& points,
+            const std::vector<Point>& centers, double distance, const std::string& function,
+            Visitor& visitor) {
     const CrystalSymmetry& symmetry = crystal.symmetry;
     Point low = {HUGE_VAL, HUGE_VAL, HUGE_VAL};
     Point high = {-HUGE_VAL, -HUGE_VAL, -HUGE_VAL};
-    Point cartesian_low = low;
-    Point cartesian_high = high;
-    for (const Point& x : points) {
-        if (!finite(x)) continue;
-        const Point f = crystal.Fractional(x);
+    std::vector<std::size_t> atoms;
+    std::vector<Point> fractional(points.size());
+    for (std::size_t a = 0; a < points.size(); ++a) {
+        if (!finite(points[a])) continue;
+        atoms.push_back(a);
+        fractional[a] = crystal.Fractional(points[a]);
         for (std::size_t i = 0; i < 3; ++i) {
-            low[i] = std::min(low[i], f[i]);
-            high[i] = std::max(high[i], f[i]);
-            cartesian_low[i] = std::min(cartesian_low[i], x[i]);
-            cartesian_high[i] = std::max(cartesian_high[i], x[i]);
+            low[i] = std::min(low[i], fractional[a][i]);
+            high[i] = std::max(high[i], fractional[a][i]);
         }
     }
-    if (!(low[0] <= high[0]) || centers.empty()) return out;
+    if (!(low[0] <= high[0]) || centers.empty()) return;
 
-    const geometry::NeighborGrid grid(points, std::max(distance, 1.0));
     const double limit = distance * distance;
     // The half widths, in fractional coordinates, of the box around a ball of radius distance.
     Point extent{};
@@ -333,77 +479,109 @@ std::vector<Image> find_images(const Crystal& crystal, const std::vector<Point>&
     constexpr double MAX_SHIFT = 1e9;
     check_search(crystal, low, high, centers, extent, distance, function);
 
+    Point center_low = {HUGE_VAL, HUGE_VAL, HUGE_VAL};
+    Point center_high = {-HUGE_VAL, -HUGE_VAL, -HUGE_VAL};
+    for (const Point& center : centers) {
+        if (!finite(center)) continue;
+        const Point c = crystal.Fractional(center);
+        for (std::size_t i = 0; i < 3; ++i) {
+            center_low[i] = std::min(center_low[i], c[i]);
+            center_high[i] = std::max(center_high[i], c[i]);
+        }
+    }
+    if (!(center_low[0] <= center_high[0])) return;
+    constexpr std::size_t BLOCK_SIZE = 16;
+    const Block whole = block_of(crystal, points, atoms, 0, atoms.size());
+    std::vector<Block> blocks;
+    std::vector<double> radii;
+    for (std::size_t first = 0; first < atoms.size(); first += BLOCK_SIZE) {
+        blocks.push_back(
+            block_of(crystal, points, atoms, first, std::min(first + BLOCK_SIZE, atoms.size())));
+        radii.push_back(blocks.back().radius);
+    }
+    // The grid for an atom has cells as wide as the distance; that for a block wider by the
+    // diameter of a typical block, so that a query of either looks at few cells.
+    std::nth_element(radii.begin(), radii.begin() + static_cast<std::ptrdiff_t>(radii.size() / 2),
+                     radii.end());
+    const double typical = std::isfinite(radii[radii.size() / 2]) ? radii[radii.size() / 2] : 0.0;
+    const CenterGrid atom_grid(centers, std::max(distance, 1.0));
+    const CenterGrid block_grid(centers, std::max(distance, 1.0) + 2.0 * typical);
+    const auto any_center = [&block_grid](const Point& place, double reach) {
+        return block_grid.Any(place, reach, reach * reach);
+    };
+
     for (std::size_t k = 0; k < symmetry.operations.size(); ++k) {
         const grid::SymOp& op = symmetry.operations[k];
+        if (!inverse(op.R)) continue;
         const bool identity = is_identity(op);
-        const std::optional<Matrix> back = inverse(op.R);
-        if (!back) continue;
-        // The box of the images of the points under the operation, without translation.
+        // The box of the images of the points under the operation, without translation, and the
+        // translations that can bring one near a center: for each center they lie between first
+        // and last, as check_search counts them.
         const auto [image_low, image_high] = image_box(op, low, high);
-        // The Cartesian motion of the operation is an isometry when the cell fits the space
-        // group. Where it does not, a point near the center taken back can lie farther from it,
-        // by at most the norm of the inverse motion, which the Frobenius norm bounds.
-        const Matrix motion_back =
-            times(crystal.to_cartesian, times(*back, symmetry.to_fractional));
-        double stretch = 1.0;
-        if (!orthogonal(motion_back, 1e-6)) {
-            double sum = 0.0;
-            for (const double v : motion_back) sum += v * v;
-            stretch = std::max(1.0, std::sqrt(sum));
-        }
-        const double reach = distance * stretch * (1.0 + 1e-9) + 1e-6;
-
-        for (const Point& center : centers) {
-            if (!finite(center)) continue;
-            const Point c = crystal.Fractional(center);
-            Shift first{};
-            Shift last{};
-            for (std::size_t i = 0; i < 3; ++i) {
-                const double from = std::ceil(c[i] - extent[i] - image_high[i]);
-                const double to = std::floor(c[i] + extent[i] - image_low[i]);
-                if (!(std::fabs(from) <= MAX_SHIFT && std::fabs(to) <= MAX_SHIFT)) {
+        Shift first{};
+        Shift last{};
+        for (std::size_t i = 0; i < 3; ++i) {
+            const double from = std::ceil(center_low[i] - extent[i] - image_high[i]);
+            const double to = std::floor(center_high[i] + extent[i] - image_low[i]);
+            // The range of each center lies within these four bounds.
+            const double from_last = std::ceil(center_high[i] - extent[i] - image_high[i]);
+            const double to_first = std::floor(center_low[i] + extent[i] - image_low[i]);
+            for (const double bound : {from, to, from_last, to_first}) {
+                if (!(std::fabs(bound) <= MAX_SHIFT)) {
                     throw std::invalid_argument(
                         function + ": a center lies too far from the cell of the molecule");
                 }
-                first[i] = static_cast<long long>(from);
-                last[i] = static_cast<long long>(to);
             }
-            Shift n{};
-            for (n[0] = first[0]; n[0] <= last[0]; ++n[0]) {
-                for (n[1] = first[1]; n[1] <= last[1]; ++n[1]) {
-                    for (n[2] = first[2]; n[2] <= last[2]; ++n[2]) {
-                        if (identity && n == Shift{0, 0, 0}) continue;
-                        // The place whose image under the operation and translation is the
-                        // center.
-                        const Point moved = {c[0] - op.t[0] - static_cast<double>(n[0]),
-                                             c[1] - op.t[1] - static_cast<double>(n[1]),
-                                             c[2] - op.t[2] - static_cast<double>(n[2])};
-                        const Point source = crystal.Cartesian(times(*back, moved));
-                        bool outside = false;
-                        for (std::size_t i = 0; i < 3 && !outside; ++i) {
-                            outside = source[i] < cartesian_low[i] - reach ||
-                                      source[i] > cartesian_high[i] + reach;
-                        }
-                        if (outside) continue;
-                        for (const std::size_t a : grid.Candidates(source, reach)) {
-                            const Point image =
-                                crystal.Cartesian(apply(op, n, crystal.Fractional(points[a])));
-                            if (squared_distance(image, center) <= limit)
-                                out.push_back({k, n, a, image});
+            first[i] = static_cast<long long>(from);
+            last[i] = static_cast<long long>(to);
+        }
+        // How far the motion of the operation can move two points apart, relative to their
+        // distance: 1 when the cell fits the space group.
+        const double stretch =
+            norm_bound(times(crystal.to_cartesian, times(op.R, symmetry.to_fractional))) *
+            (1.0 + 1e-9);
+        // The distance from the image of a ball's middle within which a center must lie for an
+        // atom of the ball to have its image near it, with room for rounding.
+        const auto reach = [&](const Block& block, const Point& image) {
+            const double size = std::max({std::fabs(image[0]), std::fabs(image[1]),
+                                          std::fabs(image[2]), std::fabs(block.middle[0]),
+                                          std::fabs(block.middle[1]), std::fabs(block.middle[2])});
+            return distance + stretch * block.radius + 1e-6 + 1e-9 * size;
+        };
+
+        Shift n{};
+        for (n[0] = first[0]; n[0] <= last[0]; ++n[0]) {
+            for (n[1] = first[1]; n[1] <= last[1]; ++n[1]) {
+                for (n[2] = first[2]; n[2] <= last[2]; ++n[2]) {
+                    if (identity && n == Shift{0, 0, 0}) continue;
+                    const Point whole_image = crystal.Cartesian(apply(op, n, whole.fractional));
+                    if (any_center(whole_image, reach(whole, whole_image))) {
+                        for (const Block& block : blocks) {
+                            // symmetry_mates wants no atom of a chain already near.
+                            bool wanted = false;
+                            for (std::size_t i = block.first; i < block.end && !wanted; ++i)
+                                wanted = visitor.Wants(atoms[i]);
+                            if (!wanted) continue;
+                            const Point middle = crystal.Cartesian(apply(op, n, block.fractional));
+                            if (!any_center(middle, reach(block, middle))) continue;
+                            for (std::size_t i = block.first; i < block.end; ++i) {
+                                const std::size_t a = atoms[i];
+                                if (!visitor.Wants(a)) continue;
+                                const Point image = crystal.Cartesian(apply(op, n, fractional[a]));
+                                if (atom_grid.Any(image, distance, limit))
+                                    visitor.Found(k, n, a, image);
+                            }
                         }
                     }
+                    visitor.End(k, n);
                 }
             }
         }
     }
-    const auto key = [](const Image& i) { return std::tie(i.operation, i.shift, i.atom); };
-    std::sort(out.begin(), out.end(),
-              [&key](const Image& a, const Image& b) { return key(a) < key(b); });
-    out.erase(std::unique(out.begin(), out.end(),
-                          [&key](const Image& a, const Image& b) { return key(a) == key(b); }),
-              out.end());
-    return out;
 }
+
+/// The most images symmetry_images returns; symmetry.h gives the reason.
+constexpr std::size_t IMAGE_LIMIT = 1000000;
 
 grid::SymOp shifted(const grid::SymOp& op, const Shift& shift) {
     grid::SymOp out = op;
@@ -508,15 +686,32 @@ std::vector<SymmetryImage> symmetry_images(const OEChem::OEMolBase& mol,
     check_distance(distance, function, true);
     const Crystal crystal = require_crystal(mol, function);
     const Atoms atoms = atoms_of(mol);
-    const std::vector<Image> images =
-        find_images(crystal, atoms.positions, centers, distance, function);
-    std::vector<SymmetryImage> out;
-    out.reserve(images.size());
-    for (const Image& image : images) {
-        out.push_back({atoms.atoms[image.atom]->GetIdx(), image.position,
-                       shifted(crystal.symmetry.operations[image.operation], image.shift)});
-    }
-    return out;
+    // Each image is found once, in the order of the result, and kept up to the limit.
+    struct Collect {
+        const Crystal& crystal;
+        const Atoms& atoms;
+        double distance;
+        const std::string& function;
+        std::vector<SymmetryImage> out;
+
+        static bool Wants(std::size_t /*atom*/) { return true; }
+        void Found(std::size_t operation, const Shift& shift, std::size_t atom,
+                   const Point& image) {
+            if (out.size() >= IMAGE_LIMIT) {
+                throw std::invalid_argument(
+                    function + ": there would be more than " + std::to_string(IMAGE_LIMIT) +
+                    " images " + cell_and_distance(crystal, distance) +
+                    "; the cell is too small for the distance and the extent of the atoms and the "
+                    "centers");
+            }
+            out.push_back({atoms.atoms[atom]->GetIdx(), image,
+                           shifted(crystal.symmetry.operations[operation], shift)});
+        }
+        static void End(std::size_t /*operation*/, const Shift& /*shift*/) {}
+    };
+    Collect collect{crystal, atoms, distance, function, {}};
+    search(crystal, atoms.positions, centers, distance, function, collect);
+    return std::move(collect.out);
 }
 
 std::vector<ChainCopy> symmetry_mates(const OEChem::OEMolBase& mol, OEChem::OEMolBase& result,
@@ -551,43 +746,68 @@ std::vector<ChainCopy> symmetry_mates(const OEChem::OEMolBase& mol, OEChem::OEMo
 
     std::vector<ChainApplication> applications;
     applications.push_back({"x,y,z", geometry::RigidTransform(), true, chains});
-    std::set<std::string> mirrored;
-    const std::vector<Image> images =
-        find_images(crystal, atoms.positions, atoms.positions, distance, function);
-    constexpr double ON_ITSELF = 0.2;
-    std::size_t copy_count = 0;
-    for (std::size_t first = 0; first < images.size();) {
-        std::size_t end = first;
-        std::set<std::size_t> near;
-        while (end < images.size() && images[end].operation == images[first].operation &&
-               images[end].shift == images[first].shift) {
-            near.insert(chain_of_atom[images[end].atom]);
-            ++end;
+    // A chain is near as soon as one of its atoms has its image within the distance of an atom;
+    // its other atoms need no test for that operation and translation. No image is kept.
+    struct Decide {
+        const Crystal& crystal;
+        const Atoms& atoms;
+        const std::vector<std::string>& chains;
+        const std::vector<std::size_t>& chain_of_atom;
+        const std::vector<std::vector<std::size_t>>& members;
+        std::vector<ChainApplication>& applications;
+        std::vector<char> decided;
+        std::vector<std::size_t> hit_chains;
+        std::size_t copy_count = 0;
+
+        bool Wants(std::size_t atom) const { return decided[chain_of_atom[atom]] == 0; }
+        void Found(std::size_t /*operation*/, const Shift& /*shift*/, std::size_t atom,
+                   const Point& /*image*/) {
+            decided[chain_of_atom[atom]] = 1;
+            hit_chains.push_back(chain_of_atom[atom]);
         }
-        const grid::SymOp& op = crystal.symmetry.operations[images[first].operation];
-        const Shift& shift = images[first].shift;
-        ChainApplication application{triplet(op, shift), motion(crystal, op, shift), false, {}};
-        for (const std::size_t chain : near) {
-            const bool on_itself =
-                std::all_of(members[chain].begin(), members[chain].end(), [&](std::size_t a) {
-                    const Point& x = atoms.positions[a];
-                    if (!finite(x)) return true;
-                    const Point image = crystal.Cartesian(apply(op, shift, crystal.Fractional(x)));
-                    return squared_distance(image, x) <= ON_ITSELF * ON_ITSELF;
-                });
-            if (!on_itself) application.chains.push_back(chains[chain]);
+        void End(std::size_t operation, const Shift& shift) {
+            if (hit_chains.empty()) return;
+            constexpr double ON_ITSELF = 0.2;
+            std::sort(hit_chains.begin(), hit_chains.end());
+            const grid::SymOp& op = crystal.symmetry.operations[operation];
+            ChainApplication application{triplet(op, shift), motion(crystal, op, shift), false, {}};
+            for (const std::size_t chain : hit_chains) {
+                decided[chain] = 0;
+                const bool on_itself =
+                    std::all_of(members[chain].begin(), members[chain].end(), [&](std::size_t a) {
+                        const Point& x = atoms.positions[a];
+                        if (!finite(x)) return true;
+                        const Point image =
+                            crystal.Cartesian(apply(op, shift, crystal.Fractional(x)));
+                        return squared_distance(image, x) <= ON_ITSELF * ON_ITSELF;
+                    });
+                if (!on_itself) application.chains.push_back(chains[chain]);
+            }
+            hit_chains.clear();
+            copy_count += application.chains.size();
+            // Beyond the limit the copies are only counted, for the refusal.
+            if (!application.chains.empty() && copy_count <= COPY_LIMIT)
+                applications.push_back(std::move(application));
         }
-        copy_count += application.chains.size();
-        if (!application.chains.empty()) applications.push_back(std::move(application));
-        first = end;
-    }
-    if (copy_count > COPY_LIMIT) {
+    };
+    Decide decide{crystal,
+                  atoms,
+                  chains,
+                  chain_of_atom,
+                  members,
+                  applications,
+                  std::vector<char>(chains.size(), 0),
+                  {},
+                  0};
+    search(crystal, atoms.positions, atoms.positions, distance, function, decide);
+    if (decide.copy_count > COPY_LIMIT) {
         throw std::invalid_argument(
-            function + ": the mates would be " + std::to_string(copy_count) +
+            function + ": the mates would be " + std::to_string(decide.copy_count) +
             " copies of chains, more than the limit of " + std::to_string(COPY_LIMIT) + " copies " +
             cell_and_distance(crystal, distance));
     }
 
+    std::set<std::string> mirrored;
     std::vector<ChainCopy> copies;
     try {
         copies = copy_chains(mol, result, applications, names);

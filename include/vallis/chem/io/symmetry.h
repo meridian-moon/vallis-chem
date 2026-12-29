@@ -84,9 +84,10 @@ struct SymmetryImage {
 /// Images that fall on their own atom, such as those of an ion on a symmetry axis, are included;
 /// who counts atoms has to pass over them.
 ///
-/// An atom, or a center, with a coordinate that is not finite has no images. The work grows with
-/// the number of centers and of the atoms near their images, not with the size of the molecule,
-/// apart from one pass over its atoms.
+/// An atom, or a center, with a coordinate that is not finite has no images. The search visits
+/// each operation with each translation once, moves only the atoms whose images can come near a
+/// center, and keeps each image once, so its memory is that of the images it returns however many
+/// centers an image is near.
 ///
 /// The search has a fixed limit. Before it makes an image, it counts, for each operation, the
 /// translations in the box that the fractional bounding box of the centers, widened by the
@@ -99,6 +100,12 @@ struct SymmetryImage {
 /// and 9261 in C 2/c. The count does not change where the molecule lies, so a molecule far
 /// outside its cell counts the same.
 ///
+/// It returns at most 1000000 images (some 130 MB), and refuses when there would be more. A cell
+/// smaller than the molecule calls for that many: 64 atoms in a cube of 1.5 angstroms in a P 1
+/// cell of 1.2 angstroms at 20 angstroms would have about 1.2 million. Real crystals have far
+/// fewer, even with every atom a center: 1IGT at 25 angstroms about 33000, an F 4 3 2 cell of
+/// 70 angstroms at 20 angstroms about 91000.
+///
 /// \param mol A molecule with a crystal in its header (crystal_symmetry). Of a multi-conformer
 ///     molecule, the coordinates of the active conformer count.
 /// \param centers Positions in the frame of the molecule's coordinates.
@@ -106,7 +113,8 @@ struct SymmetryImage {
 /// \throws std::invalid_argument if the molecule has no crystal, for the reasons crystal_symmetry
 ///     throws, if \p distance is negative or not finite, if a center lies so far from the cell
 ///     that its translations cannot be counted (more than 1e9 cells), or if the search exceeds
-///     its limit (the message names the function, the cell lengths and the distance).
+///     its limit or there would be more than 1000000 images (the message names the function, the
+///     cell lengths and the distance).
 std::vector<SymmetryImage> symmetry_images(const OEChem::OEMolBase& mol,
                                            const std::vector<std::array<double, 3>>& centers,
                                            double distance);
@@ -136,10 +144,12 @@ std::vector<SymmetryImage> symmetry_images(const OEChem::OEMolBase& mol,
 /// the mirror image. Copies by non-crystallographic symmetry are not made; a file whose MTRIX
 /// records are not marked as given lacks those chains, and expand_assembly may build them.
 ///
-/// The search for the mates has the limit of symmetry_images, with every atom of \p mol a
-/// center. Then the mates may be at most 10000 copies of chains, for the time copy_chains takes
-/// grows with the square of the copies: some 600 copies of a small molecule in a P 1 cell of 10
-/// angstroms at 50 angstroms take half a second, some 4900 in C 2/c 17 seconds (debug build).
+/// The search for the mates has the search limit of symmetry_images, with every atom of \p mol a
+/// center; it keeps no image, for a chain is near as soon as one of its atoms is, so the limit on
+/// images does not apply. Then the mates may be at most 10000 copies of chains, for the time
+/// copy_chains takes grows with the square of the copies: some 600 copies of a small molecule in
+/// a P 1 cell of 10 angstroms at 50 angstroms take half a second, some 4900 in C 2/c 17 seconds
+/// (debug build).
 /// Real crystals make far fewer: 4INS 54 copies at 5 angstroms, 1IGT 48 at 25 angstroms, an
 /// F 4 3 2 cell of 70 angstroms 832 at 20 angstroms.
 ///

@@ -24,10 +24,10 @@ def _read(path):
 def _crystal_files():
     """Every committed structure whose cell gemmi reads as a crystal."""
     gemmi = pytest.importorskip("gemmi")
-    paths = sorted(DATA.glob("*.pdb")) + sorted(
+    paths = sorted(
         p
-        for p in (DATA / "mmcif").iterdir()
-        if p.name.endswith((".pdb", ".pdb.gz", ".cif", ".cif.gz"))
+        for p in DATA.rglob("*")
+        if p.is_file() and p.name.endswith((".pdb", ".pdb.gz", ".cif", ".cif.gz"))
     )
     out = []
     for path in paths:
@@ -125,7 +125,7 @@ def _first_atoms(expansion):
     ]
 
 
-@pytest.mark.parametrize("path", CRYSTALS, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", CRYSTALS, ids=lambda p: str(p.relative_to(DATA)))
 def test_matches_gemmi(path):
     mol = _read(path)
     ours = _first_atoms(io.symmetry_mates(mol, DISTANCE))
@@ -147,9 +147,11 @@ def test_matches_gemmi(path):
 
 
 def test_crystals_found():
-    names = {p.name for p in CRYSTALS}
-    assert {"4INS.pdb", "4INS.cif", "1CBN.pdb", "1aho.pdb.gz", "1IEP.pdb"} <= names
-    assert "1l2y.pdb.gz" not in names
+    names = {p.relative_to(DATA).as_posix() for p in CRYSTALS}
+    expected = {"4INS.pdb", "mmcif/4INS.cif", "1CBN.pdb", "mmcif/1aho.pdb.gz", "1IEP.pdb"}
+    # The fixtures are found in every directory under tests/data, as 8G66 of the Maestro tests.
+    assert expected | {"maestro/8G66.pdb"} <= names
+    assert "mmcif/1l2y.pdb.gz" not in names
 
 
 @pytest.mark.parametrize("name", ["4INS.pdb", "mmcif/4INS.cif"])

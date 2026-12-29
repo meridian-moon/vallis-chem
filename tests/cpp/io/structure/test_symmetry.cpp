@@ -19,7 +19,12 @@
 #include <tuple>
 #include <vector>
 
+#if defined(__APPLE__) || defined(__linux__)
+#include <sys/resource.h>
+#endif
+
 #include "../support/fixtures.h"
+#include "vallis/chem/geometry/neighbor_grid.h"
 #include "vallis/chem/io/symmetry.h"
 
 namespace {
@@ -735,6 +740,120 @@ TEST(SymmetryMates, WithinTheLimit) {
     read_pdb_text(text + "END\n", mol);
     OEChem::OEGraphMol result;
     EXPECT_GT(io::symmetry_mates(mol, result, 50.0).size(), 500u);
+}
+
+TEST(SymmetryImages, BeyondTheImageLimit) {
+    // 64 argon atoms in a cube of 1.5 angstroms, in a P 1 cell of 1.2 angstroms, at 20 angstroms
+    // around their middle: some 43000 operations and translations, within the search limit, but
+    // about 1.2 million images, more than the 1000000 that symmetry_images returns at most.
+    std::string text = cryst1({1.2, 1.2, 1.2, 90, 90, 90}, "P 1");
+    int serial = 0;
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            for (int k = 0; k < 4; ++k) {
+                ++serial;
+                text += hetatm(serial, "AR", "AR", 'A', serial, {0.5 * i, 0.5 * j, 0.5 * k});
+            }
+        }
+    }
+    OEChem::OEGraphMol mol;
+    read_pdb_text(text + "END\n", mol);
+    ASSERT_EQ(mol.NumAtoms(), 64u);
+    try {
+        (void)io::symmetry_images(mol, {{0.75, 0.75, 0.75}}, 20.0);
+        FAIL() << "no exception";
+    } catch (const std::invalid_argument& e) {
+        const std::string message = e.what();
+        EXPECT_NE(message.find("symmetry_images"), std::string::npos) << message;
+        EXPECT_NE(message.find("1000000 images"), std::string::npos) << message;
+        EXPECT_NE(message.find("cell 1.2 1.2 1.2"), std::string::npos) << message;
+        EXPECT_NE(message.find("distance 20"), std::string::npos) << message;
+    }
+}
+
+// --- many centers
+// ------------------------------------------------------------------------------------
+
+/// The peak resident memory of this process in bytes, where the platform reports it.
+std::optional<double> peak_resident_bytes() {
+#if defined(__APPLE__) || defined(__linux__)
+    rusage usage{};
+    if (getrusage(RUSAGE_SELF, &usage) != 0) return std::nullopt;
+#if defined(__APPLE__)
+    return static_cast<double>(usage.ru_maxrss);
+#else
+    return static_cast<double>(usage.ru_maxrss) * 1024.0;
+#endif
+#else
+    return std::nullopt;
+#endif
+}
+
+/// The growth of the peak resident memory between two readings, where both were taken. It can
+/// read low, never high, when an earlier test in the process peaked higher.
+std::optional<double> growth(const std::optional<double>& before,
+                             const std::optional<double>& after) {
+    if (!before || !after) return std::nullopt;
+    return *after - *before;
+}
+
+TEST(SymmetryImages, ManyCenters) {
+    // Every atom of 1IGT a center at 25 angstroms: some 13000 centers, most of them near the same
+    // images. The search visits each operation and translation once and stores each image once,
+    // so its memory is that of the images it returns. It used to hold an image once for each
+    // center near it: about 1 GB here, and 20 seconds.
+    OEChem::OEGraphMol antibody;
+    load_molecule("1IGT", antibody);
+    const std::vector<Point> centers = all_positions(antibody);
+    const std::optional<double> before = peak_resident_bytes();
+    const std::vector<io::SymmetryImage> images = io::symmetry_images(antibody, centers, 25.0);
+    const std::optional<double> grew = growth(before, peak_resident_bytes());
+    // The images of 2742eaf, which found them per center.
+    EXPECT_EQ(images.size(), 32955u);
+    // P 1 has one operation: the order is that of the translation, then of the atom.
+    using Key = std::tuple<double, double, double, unsigned int>;
+    for (std::size_t i = 1; i < images.size(); ++i) {
+        const auto key = [&images](std::size_t n) {
+            const vallis::chem::grid::SymOp& op = images[n].operation;
+            return Key{op.t[0], op.t[1], op.t[2], images[n].atom};
+        };
+        ASSERT_LT(key(i - 1), key(i)) << i;
+    }
+    // Each lies within the distance of a center.
+    const vallis::chem::geometry::NeighborGrid grid(centers, 25.0);
+    for (const io::SymmetryImage& image : images) {
+        const std::vector<std::size_t> nearby = grid.Candidates(image.position, 25.0);
+        ASSERT_TRUE(std::any_of(nearby.begin(), nearby.end(), [&](std::size_t c) {
+            return distance(image.position, centers[c]) <= 25.0;
+        })) << image.atom;
+    }
+    if (grew) EXPECT_LT(*grew, 200e6);
+}
+
+TEST(SymmetryMates, ManyCenters) {
+    // 1IGT at 25 angstroms, every atom a center: the copies of 2742eaf, which kept an image once
+    // for each atom near it (about 1 GB), in the same order.
+    OEChem::OEGraphMol antibody;
+    load_molecule("1IGT", antibody);
+    OEChem::OEGraphMol result;
+    const std::vector<io::ChainCopy> copies = io::symmetry_mates(antibody, result, 25.0);
+    std::vector<std::string> got;
+    got.reserve(copies.size());
+    for (const io::ChainCopy& copy : copies) got.push_back(copy.source + " " + copy.operation);
+    const std::vector<std::string> expected = {
+        "A x,y,z",     "B x,y,z",       "C x,y,z",       "D x,y,z",       "E x,y,z",
+        "F x,y,z",     "B x-1,y-1,z+1", "D x-1,y-1,z+1", "F x-1,y-1,z+1", "B x-1,y,z",
+        "C x-1,y,z",   "D x-1,y,z",     "F x-1,y,z",     "B x-1,y,z+1",   "D x-1,y,z+1",
+        "A x-1,y+1,z", "B x-1,y+1,z",   "D x-1,y+1,z",   "E x-1,y+1,z",   "F x-1,y+1,z",
+        "D x,y-2,z+1", "A x,y-1,z",     "B x,y-1,z",     "C x,y-1,z",     "D x,y-1,z",
+        "F x,y-1,z",   "B x,y-1,z+1",   "D x,y-1,z+1",   "E x,y-1,z+1",   "F x,y-1,z+1",
+        "A x,y,z-1",   "B x,y,z-1",     "B x,y,z+1",     "D x,y,z+1",     "E x,y,z+1",
+        "A x,y+1,z-1", "B x,y+1,z-1",   "A x,y+1,z",     "B x,y+1,z",     "D x,y+1,z",
+        "E x,y+1,z",   "A x,y+2,z-1",   "C x+1,y-1,z",   "D x+1,y-1,z",   "A x+1,y,z-1",
+        "B x+1,y,z-1", "C x+1,y,z-1",   "A x+1,y,z",     "B x+1,y,z",     "C x+1,y,z",
+        "D x+1,y,z",   "E x+1,y,z",     "A x+1,y+1,z-1", "B x+1,y+1,z-1"};
+    EXPECT_EQ(got, expected);
+    EXPECT_EQ(result.NumAtoms(), 145116u);
 }
 
 } // namespace
