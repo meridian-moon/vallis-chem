@@ -291,7 +291,7 @@ def make_cli(
             raise click.UsageError(_SIMILARITY_CUTOFF_REFUSAL)
         inputs = [input_path] if input2 is None else [input_path, input2]
         try:
-            check_output(output, inputs)
+            destinations = check_output(output, inputs)
         except ValueError as error:
             raise click.UsageError(str(error)) from None
 
@@ -325,7 +325,7 @@ def make_cli(
             _report_problem(prog_name, message)
 
         try:
-            write(matrix, output)
+            write(matrix, output, destinations=destinations)
         except Exception as error:
             _report_problem(prog_name, f"{output}: writing the matrix failed: {error}")
             ctx.exit(1)

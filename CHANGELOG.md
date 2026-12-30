@@ -156,12 +156,17 @@ difference.
   while computing or writing; oepdist exited 1 for nearly all of these.
 - A `.npz` output keeps the labels, the parameters and the facts.
 - The output's extension, its directory and that it is not an input file are
-  checked before any molecule is read. An existing output, and its sidecar,
-  are replaced through a temporary file in the same directory, so a run that
-  fails while computing or writing leaves them as they were; oepdist wrote in
-  place. A `.npy` or `.bin` file and its sidecar are renamed one after the
-  other once both are written, so a failure between the two renames leaves the
-  new array beside the old sidecar.
+  checked before any molecule is read, and the files checked are the ones
+  written: a link put at the output while the matrix is computed is replaced,
+  not followed. A link that was there before the run is written through.
+- An existing output, and its sidecar, are replaced through a temporary file in
+  the same directory, so a run that fails or is interrupted while computing or
+  writing leaves them as they were; oepdist wrote in place. A `.npy` or `.bin`
+  file and its sidecar are renamed one after the other, and the first is put
+  back when the second fails. If it cannot be put back, the error names the
+  backup that holds the previous file. A process killed between the two renames
+  (SIGKILL, SIGTERM, a power loss) leaves the new array beside the old sidecar,
+  with the previous files in the same directory as `.NAME.<16 hex digits>.bak`.
 - The `.npy` and `.bin` files hold the bytes oepdist wrote, and the `.json`
   sidecar the same JSON, `numbits` included, now through a JSON encoder: a
   title with a newline or another control character no longer makes it

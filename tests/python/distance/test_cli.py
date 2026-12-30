@@ -25,6 +25,7 @@ from vallis.chem import _distance, distance
 from vallis.chem.distance.cli import main
 from vallis.chem.distance.cli.options import describe, parse
 from vallis.chem.distance.cli.reading import labels_of, read_molecules
+from vallis.chem.distance.cli.writing import write
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "cluster"
 MOLECULES = DATA_DIR / "molecules.smi"
@@ -821,6 +822,340 @@ def test_an_existing_output_is_replaced_and_keeps_its_mode(three, tmp_path):
     assert np.load(output).shape == (3,)
     assert stat.S_IMODE(output.stat().st_mode) == 0o640
     assert listing(tmp_path) == ["d.json", "d.npy", "mols.smi"]
+
+
+# --- Two files are replaced together, or neither is ---
+
+PAIRS = {
+    "both": ("d.json", "d"),
+    "neither": (),
+    "array only": ("d",),
+    "sidecar only": ("d.json",),
+}
+
+
+@pytest.fixture(params=[None, errno.EPERM, errno.ENOTSUP],
+                ids=["hard links", "EPERM", "ENOTSUP"])
+def links(request, monkeypatch):
+    """Run with hard links, and as on a file system that refuses them."""
+    if request.param is not None:
+        def refuse(*args, **kwargs):
+            raise OSError(request.param, os.strerror(request.param))
+
+        monkeypatch.setattr(os, "link", refuse)
+    return request.param
+
+
+def _outputs_in(directory, extension, pair):
+    """Create the named files of a two-file output and return its path and their bytes."""
+    output = directory / f"d{extension}"
+    files = {}
+    for name in PAIRS[pair]:
+        path = output if name == "d" else directory / name
+        path.write_bytes(f"previous {path.name}".encode())
+        files[path] = path.read_bytes()
+    return output, files
+
+
+def _fail_replace(monkeypatch, errors, *, done=False):
+    """Raise ``errors[n]`` in the nth os.replace, after renaming with ``done``."""
+    real_replace = os.replace
+    calls = []
+
+    def replace(source, destination):
+        calls.append((source, destination))
+        error = errors.get(len(calls))
+        if error is None or done:
+            real_replace(source, destination)
+        if error is not None:
+            raise error
+
+    monkeypatch.setattr(os, "replace", replace)
+    return calls
+
+
+@pytest.mark.parametrize("extension", [".npy", ".bin"])
+@pytest.mark.parametrize("pair", PAIRS)
+@pytest.mark.parametrize("done", [False, True], ids=["before", "after"])
+@pytest.mark.parametrize("error", [OSError(errno.EIO, os.strerror(errno.EIO)),
+                                   KeyboardInterrupt()], ids=["error", "interrupt"])
+@pytest.mark.parametrize("call", [1, 2])
+def test_a_failed_replacement_puts_both_files_back(three, tmp_path, monkeypatch, links, extension,
+                                                   pair, done, error, call):
+    output, files = _outputs_in(tmp_path, extension, pair)
+    before = listing(tmp_path)
+    calls = _fail_replace(monkeypatch, {call: error}, done=done)
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert len(calls) >= call
+    assert result.exit_code == 1, result.output
+    assert {path: path.read_bytes() for path in files} == files
+    assert listing(tmp_path) == before
+
+
+@pytest.mark.parametrize("failing", [{}, {2: OSError(errno.EIO, "injected")}],
+                         ids=["success", "failure"])
+def test_an_existing_file_is_never_missing(three, tmp_path, monkeypatch, links, failing):
+    output, files = _outputs_in(tmp_path, ".npy", "both")
+    missing = []
+    _fail_replace(monkeypatch, failing)
+
+    def watch(function):
+        def watched(*args, **kwargs):
+            try:
+                return function(*args, **kwargs)
+            finally:
+                missing.extend(path for path in files if not path.exists())
+        return watched
+
+    for name in ("replace", "remove", "link", "open", "fsync"):
+        monkeypatch.setattr(os, name, watch(getattr(os, name)))
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == (1 if failing else 0), result.output
+    assert missing == []
+    assert listing(tmp_path) == ["d.json", "d.npy", "mols.smi"]
+
+
+def test_a_backup_that_cannot_be_copied_leaves_both_files(three, tmp_path, monkeypatch):
+    output, files = _outputs_in(tmp_path, ".npy", "both")
+    before = listing(tmp_path)
+    real_fsync = os.fsync
+    calls = []
+
+    def refuse(*args, **kwargs):
+        raise OSError(errno.EPERM, os.strerror(errno.EPERM))
+
+    # The two new files, then the array's copy, then the sidecar's.
+    def fsync(descriptor):
+        calls.append(descriptor)
+        if len(calls) == 4:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        real_fsync(descriptor)
+
+    monkeypatch.setattr(os, "link", refuse)
+    monkeypatch.setattr(os, "fsync", fsync)
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == 1, result.output
+    assert os.strerror(errno.ENOSPC) in plain(result.stderr)
+    assert {path: path.read_bytes() for path in files} == files
+    assert listing(tmp_path) == before
+
+
+@pytest.mark.parametrize("function", ["link", "remove"])
+def test_an_interrupt_around_the_backups_leaves_no_file(three, tmp_path, monkeypatch, function):
+    # Just after the first backup is made both files are still the old ones;
+    # while the backups are removed both are the new ones.
+    output, files = _outputs_in(tmp_path, ".npy", "both")
+    real_function = getattr(os, function)
+    calls = []
+
+    def interrupted(name, *args, **kwargs):
+        if function == "remove" and not name.endswith(".bak"):
+            return real_function(name, *args, **kwargs)
+        calls.append(name)
+        if function == "link":
+            real_function(name, *args, **kwargs)
+        if len(calls) == 1:
+            raise KeyboardInterrupt
+        if function == "remove":
+            real_function(name)
+
+    monkeypatch.setattr(os, function, interrupted)
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert calls
+    assert result.exit_code == 1, result.output
+    old = {path: path.read_bytes() == content for path, content in files.items()}
+    assert set(old.values()) == {function == "link"}
+    assert listing(tmp_path) == ["d.json", "d.npy", "mols.smi"]
+
+
+@pytest.mark.parametrize("error", [OSError(errno.EIO, "first failure"), KeyboardInterrupt()],
+                         ids=["error", "interrupt"])
+def test_a_rollback_that_fails_names_the_backup(three, tmp_path, monkeypatch, links, error):
+    output, files = _outputs_in(tmp_path, ".npy", "both")
+    _fail_replace(monkeypatch, {2: error, 3: OSError(errno.EACCES, "second failure")})
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == 1, result.output
+    (backup,) = tmp_path.glob(".*")
+    assert re.fullmatch(r"\.d\.npy\.[0-9a-f]{16}\.bak", backup.name)
+    assert backup.read_bytes() == files[output]
+    message = plain(result.stderr)
+    assert str(error) in message
+    assert "second failure" in message
+    assert f"the previous {output.resolve()} is kept as {backup.resolve()}" in message
+    assert (tmp_path / "d.json").read_bytes() == files[tmp_path / "d.json"]
+
+
+def test_a_new_file_that_cannot_be_removed_is_named(three, tmp_path, monkeypatch):
+    output = tmp_path / "d.npy"
+    real_remove = os.remove
+
+    def remove(path):
+        if os.path.basename(path) == "d.npy":
+            raise OSError(errno.EACCES, "second failure")
+        real_remove(path)
+
+    _fail_replace(monkeypatch, {2: OSError(errno.EIO, "first failure")})
+    monkeypatch.setattr(os, "remove", remove)
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == 1, result.output
+    message = plain(result.stderr)
+    assert "first failure" in message
+    assert f"the new {output.resolve()} could not be removed" in message
+    assert listing(tmp_path) == ["d.npy", "mols.smi"]
+
+
+def test_a_backup_that_cannot_be_removed_is_named_and_the_run_succeeds(three, tmp_path,
+                                                                       monkeypatch):
+    output, files = _outputs_in(tmp_path, ".npy", "both")
+    real_remove = os.remove
+
+    def remove(path):
+        if os.path.basename(path).startswith(".d.npy") and str(path).endswith(".bak"):
+            raise OSError(errno.EACCES, "injected failure")
+        real_remove(path)
+
+    monkeypatch.setattr(os, "remove", remove)
+    with pytest.warns(RuntimeWarning, match=r"\.d\.npy\.[0-9a-f]{16}\.bak could not be removed"):
+        result = run(three, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == 0, result.output
+    assert np.load(output).shape == (3,)
+    (backup,) = tmp_path.glob(".*")
+    assert backup.read_bytes() == files[output]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs a sticky directory")
+def test_no_hard_link_is_made_in_a_sticky_directory(three, tmp_path, monkeypatch):
+    # A second name of another user's file could not be removed there.
+    directory = tmp_path / "shared"
+    directory.mkdir()
+    directory.chmod(0o1777)
+    output, files = _outputs_in(directory, ".npy", "both")
+    linked = []
+    monkeypatch.setattr(os, "link", lambda *args, **kwargs: linked.append(args))
+    _fail_replace(monkeypatch, {2: OSError(errno.EIO, "injected")})
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == 1, result.output
+    assert linked == []
+    assert {path: path.read_bytes() for path in files} == files
+    assert listing(directory) == ["d.json", "d.npy"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX permission bits")
+@pytest.mark.parametrize("failing", [{}, {2: OSError(errno.EIO, "injected")}],
+                         ids=["success", "rollback"])
+def test_permission_bits_are_kept(three, tmp_path, monkeypatch, links, failing):
+    output, files = _outputs_in(tmp_path, ".npy", "both")
+    modes = {output: 0o600, tmp_path / "d.json": 0o640}
+    for path, mode in modes.items():
+        path.chmod(mode)
+    backup_modes = []
+    real_fsync = os.fsync
+
+    def fsync(descriptor):
+        backup_modes.extend(stat.S_IMODE(path.stat().st_mode) for path in tmp_path.glob("*.bak"))
+        real_fsync(descriptor)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    _fail_replace(monkeypatch, failing)
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == (1 if failing else 0), result.output
+    assert {path: stat.S_IMODE(path.stat().st_mode) for path in files} == modes
+    # A copy of a private file is never readable by others, unfinished either.
+    assert all(mode & 0o077 == 0 for mode in backup_modes)
+    assert bool(backup_modes) == (links is not None)
+
+
+# --- The destinations checked before computing are the ones written ---
+
+
+def _swap_while_computing(monkeypatch, swap):
+    real_pdist = _distance._pdist
+
+    def pdist(*args, **kwargs):
+        swap()
+        return real_pdist(*args, **kwargs)
+
+    monkeypatch.setattr(_distance, "_pdist", pdist)
+
+
+@pytest.mark.parametrize("existing", [True, False], ids=["existing", "new"])
+@pytest.mark.parametrize(("extension", "swapped"), [
+    (".npz", "d.npz"), (".csv", "d.csv"),
+    (".npy", "d.npy"), (".npy", "d.json"), (".bin", "d.bin"), (".bin", "d.json"),
+])
+def test_an_output_swapped_for_a_link_does_not_reach_the_input(three, tmp_path, monkeypatch, links,
+                                                               extension, swapped, existing):
+    output = tmp_path / f"d{extension}"
+    if existing:
+        output, _files = _existing_outputs(tmp_path, extension)
+    link = tmp_path / swapped
+
+    def swap():
+        link.unlink(missing_ok=True)
+        link.symlink_to(three)
+
+    _swap_while_computing(monkeypatch, swap)
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert three.read_bytes() == THREE.encode()
+    assert result.exit_code == 0, result.output
+    assert not link.is_symlink()
+    assert output.stat().st_size > 0
+    names = {output.name, "mols.smi", *(["d.json"] if extension in (".npy", ".bin") else [])}
+    assert listing(tmp_path) == sorted(names)
+
+
+@pytest.mark.parametrize("swapped", ["d.npy", "d.json"])
+def test_a_rollback_puts_a_swapped_link_back_as_a_link(three, tmp_path, monkeypatch, links,
+                                                       swapped):
+    output, files = _outputs_in(tmp_path, ".npy", "both")
+    link = tmp_path / swapped
+
+    def swap():
+        link.unlink()
+        link.symlink_to(three)
+
+    _swap_while_computing(monkeypatch, swap)
+    _fail_replace(monkeypatch, {2: OSError(errno.EIO, "injected")})
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == 1, result.output
+    assert three.read_bytes() == THREE.encode()
+    assert os.readlink(link) == str(three)
+    assert all(path.read_bytes() == old for path, old in files.items() if path != link)
+    assert listing(tmp_path) == ["d.json", "d.npy", "mols.smi"]
+
+
+@pytest.mark.parametrize("existing", [True, False], ids=["existing", "dangling"])
+@pytest.mark.parametrize("extension", [".npz", ".npy", ".bin", ".csv"])
+def test_a_link_present_before_the_run_is_written_through(three, tmp_path, links, extension,
+                                                          existing):
+    store = tmp_path / "store"
+    store.mkdir()
+    names = [f"d{extension}", *(["d.json"] if extension in (".npy", ".bin") else [])]
+    for name in names:
+        if existing:
+            (store / f"kept-{name}").write_bytes(b"previous")
+        (tmp_path / name).symlink_to(store / f"kept-{name}")
+    result = run(three, "-o", tmp_path / names[0], "--distance", "fingerprint")
+    assert result.exit_code == 0, result.output
+    for name in names:
+        assert (tmp_path / name).is_symlink()
+        assert (store / f"kept-{name}").read_bytes() not in (b"", b"previous")
+    assert listing(store) == sorted(f"kept-{name}" for name in names)
+    assert listing(tmp_path) == sorted(["mols.smi", "store", *names])
+
+
+def test_write_resolves_the_path_when_given_no_destinations(tmp_path):
+    matrix = distance.pdist(read_molecules(str(SIDECAR_INPUT)), "fingerprint")
+    store = tmp_path / "store"
+    store.mkdir()
+    (tmp_path / "d.npy").symlink_to(store / "kept.npy")
+    write(matrix, str(tmp_path / "d.npy"))
+    assert (tmp_path / "d.npy").is_symlink()
+    np.testing.assert_array_equal(np.load(store / "kept.npy"), matrix.condensed)
+    assert listing(tmp_path) == ["d.json", "d.npy", "store"]
+    with pytest.raises(ValueError, match="2 destinations"):
+        write(matrix, str(tmp_path / "e.npy"), destinations=[str(tmp_path / "e.npy")])
+    assert listing(tmp_path) == ["d.json", "d.npy", "store"]
 
 
 # --- Options ---

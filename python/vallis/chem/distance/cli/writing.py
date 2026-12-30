@@ -8,19 +8,28 @@ two, as an ``.npy`` file or raw little-endian doubles, each with oepdist's
 quoted where CSV needs it.
 
 Every file is written to a temporary file in its directory first and then
-replaces the destination, so a failed write leaves an existing file as it was
-and removes the temporary one.
+replaces the destination. A write that fails or is interrupted leaves every
+destination as it was: an array and its sidecar are replaced one after the
+other, and the first is put back when the second fails. The previous files are
+kept for that as ``.NAME.<16 hex digits>.bak`` beside the destination, and
+removed at the end. A process that ends between the two replacements without a
+Python exception (SIGKILL, SIGTERM, a power loss) can put nothing back: the new
+array is then beside the old sidecar, and the ``.bak`` files hold the previous
+contents.
 """
 
 from __future__ import annotations
 
 import csv
+import dataclasses
 import io
 import json
 import os
+import shutil
 import stat
+import warnings
 from collections.abc import Callable, Sequence
-from typing import IO, Any
+from typing import IO, Any, TypeAlias
 
 import numpy as np
 
@@ -30,6 +39,8 @@ from vallis.chem.distance import _files
 __all__ = ["FORMATS", "check_output", "sidecar_path", "write"]
 
 FORMATS = (".npz", ".npy", ".bin", ".csv")
+
+_Body: TypeAlias = Callable[[IO[bytes]], Any]
 
 
 def _extension(path: str) -> str:
@@ -55,12 +66,22 @@ def _same_file(first: str, second: str) -> bool:
     return os.path.realpath(first) == os.path.realpath(second)
 
 
-def check_output(path: str, inputs: Sequence[str]) -> None:
+def _targets(path: str) -> list[str]:
+    # The files written for ``path``, in the order write() replaces them.
+    sidecar = sidecar_path(path)
+    return [path] if sidecar is None else [path, sidecar]
+
+
+def check_output(path: str, inputs: Sequence[str]) -> list[str]:
     """Refuse an output that could not be written, before anything is computed.
 
     :param path: The output path.
     :param inputs: The input paths, which neither the output nor its sidecar
         may name.
+    :returns: The files checked, with links resolved: the output's, then its
+        sidecar's where the format has one. Give them to :func:`write`, so
+        that a link put at the output while the matrix is computed is replaced
+        and not followed.
     :raises ValueError: If the extension is not one of :data:`FORMATS`, the
         directory is missing or not writable, a file to write is a directory,
         an existing one may not be written, or a file to write is an input.
@@ -70,26 +91,27 @@ def check_output(path: str, inputs: Sequence[str]) -> None:
         raise ValueError(
             f"{path}: the output must end in .npz, .npy, .bin or .csv, not {extension or 'nothing'}"
         )
-    directory = os.path.dirname(os.path.realpath(path))
+    targets = _targets(path)
+    # Resolved once, and the checks are of the resolved files: they are what
+    # is written.
+    destinations = [os.path.realpath(target) for target in targets]
+    directory = os.path.dirname(destinations[0])
     if not os.path.isdir(directory):
         raise ValueError(f"{path}: the directory {directory} does not exist")
     # The files are created in the directory and then renamed there.
     if not os.access(directory, os.W_OK | os.X_OK):
         raise ValueError(f"{path}: the directory {directory} is not writable")
-    targets = [path]
-    sidecar = sidecar_path(path)
-    if sidecar is not None:
-        targets.append(sidecar)
-    for target in targets:
-        if os.path.isdir(target):
+    for target, destination in zip(targets, destinations, strict=True):
+        if os.path.isdir(destination):
             raise ValueError(f"{target} is a directory")
         # A replace would go through, but a file made read-only to keep it is
         # refused, as Matrix.to_file refuses it.
-        if os.path.exists(target) and not os.access(target, os.W_OK):
+        if os.path.exists(destination) and not os.access(destination, os.W_OK):
             raise ValueError(f"{target} exists and may not be written")
         for source in inputs:
-            if _same_file(target, source):
+            if _same_file(destination, source):
                 raise ValueError(f"{target} is the input file {source}")
+    return destinations
 
 
 def _values(matrix: distance.Matrix | distance.CrossMatrix) -> np.ndarray:
@@ -137,28 +159,11 @@ def _write_csv(matrix: distance.Matrix | distance.CrossMatrix, handle: IO[bytes]
     text.detach()
 
 
-def _write_temporary(final: str, write_body: Callable[[IO[bytes]], Any]) -> str:
-    """Write a new file beside ``final`` and return its name, flushed to disk.
-
-    It takes the permission bits of an existing ``final``. On any failure it
-    is removed and the error raised.
-    """
+def _status(name: str) -> os.stat_result | None:
     try:
-        mode: int | None = stat.S_IMODE(os.stat(final).st_mode)
+        return os.lstat(name)
     except FileNotFoundError:
-        mode = None
-    name, handle = _files._open_temporary(final)
-    try:
-        with handle:
-            write_body(handle)
-            handle.flush()
-            os.fsync(handle.fileno())
-        if mode is not None:
-            os.chmod(name, mode)
-    except BaseException:
-        _remove_if_present(name)
-        raise
-    return name
+        return None
 
 
 def _remove_if_present(name: str) -> None:
@@ -168,48 +173,199 @@ def _remove_if_present(name: str) -> None:
         pass
 
 
-def write(matrix: distance.Matrix | distance.CrossMatrix, path: str) -> None:
+@dataclasses.dataclass
+class _Replacement:
+    """One destination, the new file written for it, and what undoing it needs."""
+
+    final: str
+    temporary: str
+    # Named before the file is created, so an interrupt cannot leave one that
+    # is not known. None where there was no file to keep.
+    backup: str | None = None
+    started: bool = False
+
+    def happened(self) -> bool:
+        # Asked of the directory: an interrupt can arrive after the rename and
+        # before anything could be recorded here.
+        return self.started and not os.path.lexists(self.temporary)
+
+
+def _write_temporary(entries: list[_Replacement], final: str, write_body: _Body) -> None:
+    """Write a new file beside ``final``, flushed to disk, and add its entry to ``entries``.
+
+    It takes the permission bits of an existing ``final``, but not those of a
+    file a link there names. The entry is added before anything is written, so
+    the caller can remove the file whatever happens.
+    """
+    status = _status(final)
+    name, handle = _files._open_temporary(final)
+    entries.append(_Replacement(final, name))
+    with handle:
+        write_body(handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    if status is not None and not stat.S_ISLNK(status.st_mode):
+        os.chmod(name, stat.S_IMODE(status.st_mode))
+
+
+def _back_up(entry: _Replacement) -> None:
+    """Keep an existing destination under a second, hidden name, too.
+
+    A hard link where the directory allows it, so the file keeps its name and
+    a rollback restores the same file; a copy with its bytes, permission bits
+    and times otherwise.
+    """
+    status = _status(entry.final)
+    if status is None:
+        return
+    # The temporary name is random, so nothing else uses the name made from it.
+    entry.backup = entry.temporary.removesuffix(".tmp") + ".bak"
+    # In a sticky directory a link to another user's file could not be removed.
+    if not os.stat(os.path.dirname(entry.final)).st_mode & stat.S_ISVTX:
+        try:
+            os.link(entry.final, entry.backup, follow_symlinks=False)
+            return
+        except (OSError, NotImplementedError):
+            pass  # No hard links here: FAT, exFAT and some network shares.
+    if stat.S_ISLNK(status.st_mode):
+        os.symlink(os.readlink(entry.final), entry.backup)
+        return
+    if not stat.S_ISREG(status.st_mode):
+        raise OSError(f"{entry.final} is not a regular file and cannot be backed up")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    # Private until it is complete, whatever the umask: the original may be.
+    descriptor = os.open(entry.backup, flags, 0o600)
+    with os.fdopen(descriptor, "wb") as copy, open(entry.final, "rb") as original:
+        shutil.copyfileobj(original, copy)
+        copy.flush()
+        os.fsync(copy.fileno())
+    os.utime(entry.backup, ns=(status.st_atime_ns, status.st_mtime_ns))
+    os.chmod(entry.backup, stat.S_IMODE(status.st_mode))
+
+
+def _roll_back(entries: Sequence[_Replacement]) -> list[str]:
+    """Undo the replacements that happened and return what could not be undone.
+
+    A backup that could not be put back is no longer its entry's, so that
+    :func:`_discard` keeps it.
+    """
+    problems = []
+    for entry in reversed(entries):
+        if not entry.happened():
+            continue
+        try:
+            if entry.backup is None:
+                _remove_if_present(entry.final)
+            else:
+                os.replace(entry.backup, entry.final)
+        # An interrupt too: the other destination is still to be put back.
+        except BaseException as error:
+            if entry.backup is None:
+                if os.path.lexists(entry.final):
+                    problems.append(f"the new {entry.final} could not be removed ({_text(error)})")
+            elif os.path.lexists(entry.backup):
+                problems.append(f"{entry.final} could not be put back ({_text(error)}); "
+                                f"the previous {entry.final} is kept as {entry.backup}")
+                entry.backup = None
+    return problems
+
+
+def _discard(entries: Sequence[_Replacement]) -> list[str]:
+    """Remove the temporary and backup files and return what could not be removed."""
+    problems = []
+    for entry in entries:
+        for name in (entry.temporary, entry.backup):
+            if name is None:
+                continue
+            try:
+                _remove_if_present(name)
+            except OSError as error:
+                problems.append(f"{name} could not be removed ({_text(error)})")
+    return problems
+
+
+def _text(error: BaseException) -> str:
+    return str(error) or type(error).__name__
+
+
+def _write_files(files: Sequence[tuple[str, _Body]]) -> None:
+    """Write every file and replace its destination, or leave every one as it was.
+
+    :param files: The destinations, whose last component is not resolved if it
+        is a link, each with the function that writes its contents.
+    :raises OSError: If a file cannot be written. If what was replaced could
+        not be put back either, the message says so and names the backup.
+    """
+    entries: list[_Replacement] = []
+    # One os.replace is atomic, so a single file needs no backup.
+    several = len(files) > 1
+    complete = False
+    try:
+        for final, body in files:
+            _write_temporary(entries, final, body)
+        if several:
+            for entry in entries:
+                _back_up(entry)
+        for entry in entries:
+            entry.started = True
+            os.replace(entry.temporary, entry.final)
+        # From here on a backup may be gone, so nothing is rolled back.
+        complete = True
+        left = _discard(entries)
+    except BaseException as error:
+        problems = _roll_back(entries) if several and not complete else []
+        problems += _discard(entries)
+        if problems:
+            raise OSError("; ".join([_text(error), *problems])) from error
+        raise
+    # Every destination is new, so a leftover is no failure of the write.
+    for problem in left:
+        warnings.warn(problem, RuntimeWarning, stacklevel=3)
+
+
+def write(
+    matrix: distance.Matrix | distance.CrossMatrix,
+    path: str,
+    *,
+    destinations: Sequence[str] | None = None,
+) -> None:
     """Write ``matrix`` to ``path`` in the format the extension picks.
 
     The labels and parameters written are the matrix's own. For ``.npy`` and
-    ``.bin`` both files are written in full before either replaces its
-    destination; the array replaces its file first, then the sidecar, as
-    oepdist wrote them. A failure while writing leaves both destinations as
-    they were; only a failure of the second rename, after the first, leaves a
-    new array beside the old sidecar. A link at a destination is written
+    ``.bin`` both files are written in full, then the array replaces its file
+    and the sidecar its own. A failure or interrupt before both are in place
+    leaves both destinations as they were, and one that did not exist absent.
+    The module's description says what a killed process leaves. An existing
+    file's permission bits are kept, and a link at a destination is written
     through.
 
     :param matrix: A ``Matrix`` or ``CrossMatrix``.
     :param path: The output path; see :func:`check_output`.
-    :raises ValueError: If the extension is not one of :data:`FORMATS`.
-    :raises OSError: If a file cannot be written.
+    :param destinations: What :func:`check_output` returned for ``path``: the
+        files to replace, whose links are not followed again. By default the
+        links at ``path`` and its sidecar are resolved now.
+    :raises ValueError: If the extension is not one of :data:`FORMATS`, or
+        ``destinations`` has not one name for each file.
+    :raises OSError: If a file cannot be written. If a destination could not
+        be put back either, the message names it and the backup kept of it.
     """
     extension = _extension(path)
-    bodies: list[tuple[str, Callable[[IO[bytes]], Any]]]
+    bodies: list[_Body]
     if extension == ".npz":
-        bodies = [(path, matrix.to_file)]
+        bodies = [matrix.to_file]
     elif extension == ".npy":
-        bodies = [(path, lambda handle: np.save(handle, _values(matrix)))]
+        bodies = [lambda handle: np.save(handle, _values(matrix))]
     elif extension == ".bin":
-        bodies = [(path, lambda handle: handle.write(_values(matrix).tobytes()))]
+        bodies = [lambda handle: handle.write(_values(matrix).tobytes())]
     elif extension == ".csv":
-        bodies = [(path, lambda handle: _write_csv(matrix, handle))]
+        bodies = [lambda handle: _write_csv(matrix, handle)]
     else:
         raise ValueError(f"{path}: unknown output format {extension!r}")
-    sidecar = sidecar_path(path)
-    if sidecar is not None:
+    if sidecar_path(path) is not None:
         text = _sidecar(matrix).encode("utf-8")
-        bodies.append((sidecar, lambda handle: handle.write(text)))
-
-    written: list[tuple[str, str]] = []
-    try:
-        for destination, body in bodies:
-            final = os.path.realpath(destination)
-            written.append((_write_temporary(final, body), final))
-        while written:
-            name, final = written[0]
-            os.replace(name, final)
-            written.pop(0)
-    finally:
-        for name, _final in written:
-            _remove_if_present(name)
+        bodies.append(lambda handle: handle.write(text))
+    if destinations is None:
+        destinations = [os.path.realpath(target) for target in _targets(path)]
+    elif len(destinations) != len(bodies):
+        raise ValueError(f"{path}: needs {len(bodies)} destinations, got {len(destinations)}")
+    _write_files(list(zip(destinations, bodies, strict=True)))
