@@ -136,6 +136,40 @@ difference.
   `cluster_stability` and `OEFPBatch`. Fingerprint errors name the
   fingerprint module, and an unknown `fp_type` lists the supported ones.
 
+### `mol_distance`, in place of `oepdist`
+
+- `mol_distance INPUT [INPUT2] -o OUTPUT --distance NAME` replaces `oepdist fp`
+  and `oepdist rocs`, and also computes `descriptor`, `rmsd` and `mcs`. A
+  distance's options are `--distance-option KEY=VALUE`, named as the
+  comparison's keyword options (`fp_type`, `num_bits`, `score_type`), and
+  `mol_distance --describe NAME` lists them with their types and defaults.
+  `--sim` is `--similarity`, `-t` is `--threads`, `-c` is `--cutoff`, and
+  `--no-progress` is `--quiet`, which also hides the closing summary.
+  `--chunk-size` and `--verbose` are gone. `oepdist superpose` is vallis-bio's
+  `structure_distance`.
+- Refusals are the Python layer's, naming keys rather than flags
+  (`radius does not apply to fp_type='atom_pair'`). The fingerprint family is
+  `topological_torsion`, not `topological_torsions`, and
+  `topological_atom_pair` is refused, as in Python.
+- Exit status 2 means a usage or input problem, a file with no readable
+  molecule or an option the comparison refuses included, and 1 a failure
+  while computing or writing; oepdist exited 1 for nearly all of these.
+- A `.npz` output keeps the labels, the parameters and the facts.
+- The output's extension, its directory and that it is not an input file are
+  checked before any molecule is read. An existing output, and its sidecar,
+  are replaced through a temporary file in the same directory, so a failed run
+  leaves them as they were; oepdist wrote in place.
+- The `.npy` and `.bin` files hold the bytes oepdist wrote, and the `.json`
+  sidecar the same JSON, `numbits` included, now through a JSON encoder: a
+  title with a newline or another control character no longer makes it
+  invalid. The sidecar of a distance other than `fingerprint` records each of
+  its options with its value, then `metric` where it has one, and
+  `similarity`.
+- A `.csv` title holding a comma, a quote or a newline is quoted as CSV quotes
+  it.
+- `rocs` and `rmsd` refuse a molecule without 3D coordinates before scoring
+  any pair, naming its position, its title and its input.
+
 ## 0.9.0
 
 vallis-chem 0.9.0 adds the superposition of two sets of points to `geometry`, and

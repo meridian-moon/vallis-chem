@@ -35,6 +35,7 @@ dev = ["pytest>=7.0", "vrzn>=0.1.0", "mypy>=1.0", "gemmi>=0.7.5"]
 
 [project.scripts]
 mol_doctor = "vallis.chem.health.cli:main"
+mol_distance = "vallis.chem.distance.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]

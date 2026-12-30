@@ -24,6 +24,7 @@ view = ["cnotebook>=5.3"]
 
 [project.scripts]
 mol_doctor = "vallis.chem.health.cli:main"
+mol_distance = "vallis.chem.distance.cli:main"
 
 [tool.setuptools]
 packages = [
@@ -41,6 +42,7 @@ packages = [
     "vallis.chem.geometry",
     "vallis.chem.hierarchy",
     "vallis.chem.distance",
+    "vallis.chem.distance.cli",
     "vallis.chem.cluster",
     "vallis.chem.cluster.cli",
 ]
