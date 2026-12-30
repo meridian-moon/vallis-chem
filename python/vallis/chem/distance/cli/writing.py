@@ -8,14 +8,26 @@ two, as an ``.npy`` file or raw little-endian doubles, each with oepdist's
 quoted where CSV needs it.
 
 Every file is written to a temporary file in its directory first and then
-replaces the destination. A write that fails or is interrupted leaves every
-destination as it was: an array and its sidecar are replaced one after the
-other, and the first is put back when the second fails. The previous files are
-kept for that as ``.NAME.<16 hex digits>.bak`` beside the destination, and
-removed at the end. A process that ends between the two replacements without a
-Python exception (SIGKILL, SIGTERM, a power loss) can put nothing back: the new
-array is then beside the old sidecar, and the ``.bak`` files hold the previous
-contents.
+replaces its destination. The previous files are kept beside the new ones as
+``.NAME.<16 hex digits>.bak`` until every new one is in place. A write that
+fails or is interrupted before then puts them back, and leaves no file where
+there was none. So does an interrupt just after the last replacement. Once the
+backups are being removed the new files stay, and an interrupt during the
+removal gives a ``RuntimeWarning`` that says so.
+
+The limits:
+
+- An array and its sidecar are replaced one after the other. A kill (SIGKILL,
+  SIGTERM) between the two, or an interrupt while files are put back, can leave
+  one of them new and the other not. A previous file that is then not in place
+  is in its ``.bak`` file.
+- A power loss can do the same, and the ``.bak`` files may be missing too, as
+  the directory is not flushed.
+- An interrupt just as a temporary file is created leaves it, empty. A kill, or
+  an interrupt during the clean-up after a failure or another interrupt, can
+  leave ``.tmp`` and ``.bak`` files.
+- Where hard links are refused, and in a sticky directory, a file put back is a
+  copy with the same bytes, permission bits and times.
 """
 
 from __future__ import annotations
@@ -94,6 +106,12 @@ def _targets(path: str) -> list[str]:
     return [path] if sidecar is None else [path, sidecar]
 
 
+def _refuse_one_file(path: str, destinations: Sequence[str]) -> None:
+    # The sidecar is replaced second, so the matrix would be lost.
+    if len(destinations) == 2 and _same_destination(*destinations):
+        raise ValueError(f"{path} and its sidecar {sidecar_path(path)} are the same file")
+
+
 def check_output(path: str, inputs: Sequence[str]) -> list[str]:
     """Refuse an output that could not be written, before anything is computed.
 
@@ -102,8 +120,9 @@ def check_output(path: str, inputs: Sequence[str]) -> list[str]:
         may name.
     :returns: The files checked, with links resolved: the output's, then its
         sidecar's where the format has one. Give them to :func:`write`, so
-        that a link put at the output while the matrix is computed is replaced
-        and not followed.
+        that a link put at one of them while the matrix is computed is
+        replaced and not followed. A parent directory swapped meanwhile is
+        followed.
     :raises ValueError: If the extension is not one of :data:`FORMATS`, the
         directory is missing or not writable, a file to write is a directory,
         an existing one may not be written, a file to write is an input, or
@@ -115,8 +134,8 @@ def check_output(path: str, inputs: Sequence[str]) -> list[str]:
             f"{path}: the output must end in .npz, .npy, .bin or .csv, not {extension or 'nothing'}"
         )
     targets = _targets(path)
-    # Resolved once, and the checks are of the resolved files: they are what
-    # is written.
+    # Resolved once, and the checks are of the resolved names, which write()
+    # replaces.
     destinations = [os.path.realpath(target) for target in targets]
     directory = os.path.dirname(destinations[0])
     if not os.path.isdir(directory):
@@ -134,9 +153,7 @@ def check_output(path: str, inputs: Sequence[str]) -> list[str]:
         for source in inputs:
             if _same_file(destination, source):
                 raise ValueError(f"{target} is the input file {source}")
-    # The sidecar is replaced second, so the matrix would be lost.
-    if len(destinations) == 2 and _same_destination(*destinations):
-        raise ValueError(f"{targets[0]} and its sidecar {targets[1]} are the same file")
+    _refuse_one_file(path, destinations)
     return destinations
 
 
@@ -221,7 +238,8 @@ def _write_temporary(entries: list[_Replacement], final: str, write_body: _Body)
 
     It takes the permission bits of an existing ``final``, but not those of a
     file a link there names. The entry is added before anything is written, so
-    the caller can remove the file whatever happens.
+    the caller can remove the file when writing fails. An interrupt between
+    creating the file and adding the entry leaves it, empty.
     """
     status = _status(final)
     name, handle = _files._open_temporary(final)
@@ -317,21 +335,25 @@ def _text(error: BaseException) -> str:
 def _write_files(files: Sequence[tuple[str, _Body]]) -> None:
     """Write every file and replace its destination, or leave every one as it was.
 
+    An interrupt after the last replacement but before ``complete`` is set
+    still puts every file back. One while the backups are removed does not: the
+    new files stay, the removal is finished, and a ``RuntimeWarning`` says so
+    before the interrupt goes on. The module's description gives the limits.
+
     :param files: The destinations, whose last component is not resolved if it
         is a link, each with the function that writes its contents.
-    :raises OSError: If a file cannot be written. If what was replaced could
-        not be put back either, the message says so and names the backup.
+    :raises OSError: If a file cannot be written. If a destination could not
+        be put back either, after an interrupt too, the message names it and
+        any backup kept of it.
     """
     entries: list[_Replacement] = []
-    # One os.replace is atomic, so a single file needs no backup.
-    several = len(files) > 1
     complete = False
     try:
         for final, body in files:
             _write_temporary(entries, final, body)
-        if several:
-            for entry in entries:
-                _back_up(entry)
+        # For a single file too: an interrupt can arrive after its rename.
+        for entry in entries:
+            _back_up(entry)
         for entry in entries:
             entry.started = True
             os.replace(entry.temporary, entry.final)
@@ -339,9 +361,13 @@ def _write_files(files: Sequence[tuple[str, _Body]]) -> None:
         complete = True
         left = _discard(entries)
     except BaseException as error:
-        problems = _roll_back(entries) if several and not complete else []
+        problems = [] if complete else _roll_back(entries)
         problems += _discard(entries)
-        if problems:
+        if complete:
+            written = " and ".join(entry.final for entry in entries)
+            message = f"{_text(error)} after {written} had been written; the new contents are kept"
+            warnings.warn("; ".join([message, *problems]), RuntimeWarning, stacklevel=3)
+        elif problems:
             raise OSError("; ".join([_text(error), *problems])) from error
         raise
     # Every destination is new, so a leftover is no failure of the write.
@@ -357,23 +383,23 @@ def write(
 ) -> None:
     """Write ``matrix`` to ``path`` in the format the extension picks.
 
-    The labels and parameters written are the matrix's own. For ``.npy`` and
-    ``.bin`` both files are written in full, then the array replaces its file
-    and the sidecar its own. A failure or interrupt before both are in place
-    leaves both destinations as they were, and one that did not exist absent.
-    The module's description says what a killed process leaves. An existing
-    file's permission bits are kept, and a link at a destination is written
-    through.
+    The labels and parameters written are the matrix's own. A failure or
+    interrupt before every file is in place leaves the destinations as they
+    were, and one that did not exist absent; the module's description gives
+    the limits. An existing file's permission bits are kept, and a link that
+    was followed to find a destination stays a link.
 
     :param matrix: A ``Matrix`` or ``CrossMatrix``.
     :param path: The output path; see :func:`check_output`.
     :param destinations: What :func:`check_output` returned for ``path``: the
         files to replace, whose links are not followed again. By default the
         links at ``path`` and its sidecar are resolved now.
-    :raises ValueError: If the extension is not one of :data:`FORMATS`, or
-        ``destinations`` has not one name for each file.
+    :raises ValueError: If the extension is not one of :data:`FORMATS`,
+        ``destinations`` has not one name for each file, or links make the
+        output and its sidecar one file.
     :raises OSError: If a file cannot be written. If a destination could not
-        be put back either, the message names it and the backup kept of it.
+        be put back either, after an interrupt too, the message names it and
+        any backup kept of it.
     """
     extension = _extension(path)
     bodies: list[_Body]
@@ -394,4 +420,5 @@ def write(
         destinations = [os.path.realpath(target) for target in _targets(path)]
     elif len(destinations) != len(bodies):
         raise ValueError(f"{path}: needs {len(bodies)} destinations, got {len(destinations)}")
+    _refuse_one_file(path, destinations)
     _write_files(list(zip(destinations, bodies, strict=True)))

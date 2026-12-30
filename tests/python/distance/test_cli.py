@@ -740,29 +740,54 @@ _ONE_FILE_LINKS = {
 @pytest.mark.parametrize("extension", [".npy", ".bin"])
 def test_an_output_that_is_its_own_sidecar_exits_2(three, tmp_path, monkeypatch, extension,
                                                     links_to, dangling):
+    array = _link_into_one_file(tmp_path, extension, links_to, dangling)
+    _expect_one_file(three, tmp_path, monkeypatch, array)
+
+
+@pytest.mark.parametrize("given", [False, True], ids=["path", "destinations"])
+@pytest.mark.parametrize("dangling", [False, True], ids=["existing", "dangling"])
+@pytest.mark.parametrize("links_to", _ONE_FILE_LINKS)
+@pytest.mark.parametrize("extension", [".npy", ".bin"])
+def test_write_refuses_an_output_that_is_its_own_sidecar(tmp_path, extension, links_to, dangling,
+                                                         given):
+    matrix = distance.pdist(read_molecules(str(SIDECAR_INPUT)), "fingerprint")
+    output = tmp_path / _link_into_one_file(tmp_path, extension, links_to, dangling)
+    sidecar = tmp_path / "d.json"
+    destinations = [os.path.realpath(output), os.path.realpath(sidecar)] if given else None
+    before = _contents(tmp_path)
+    with pytest.raises(ValueError) as refusal:
+        write(matrix, str(output), destinations=destinations)
+    assert str(refusal.value) == f"{output} and its sidecar {sidecar} are the same file"
+    assert _contents(tmp_path) == before
+
+
+def _link_into_one_file(directory, extension, links_to, dangling):
+    """Make the links of ``_ONE_FILE_LINKS[links_to]`` and return the output's name."""
     array = f"d{extension}"
     links = {name.format(array=array): target.format(array=array)
              for name, target in _ONE_FILE_LINKS[links_to].items()}
     for name, target in links.items():
-        (tmp_path / name).symlink_to(target)
+        (directory / name).symlink_to(target)
     if not dangling:
-        (tmp_path / next(iter(links.values()))).write_bytes(b"previous")
-    _expect_one_file(three, tmp_path, monkeypatch, array)
+        (directory / next(iter(links.values()))).write_bytes(b"previous")
+    return array
+
+
+def _contents(directory):
+    """Return each name in ``directory`` with its bytes, or what a link names."""
+    return {name: (os.readlink(path) if path.is_symlink() else path.read_bytes())
+            for name in listing(directory) for path in [directory / name]}
 
 
 def _expect_one_file(three, tmp_path, monkeypatch, array):
-    def state():
-        return {name: (os.readlink(path) if path.is_symlink() else path.read_bytes())
-                for name in listing(tmp_path) for path in [tmp_path / name]}
-
     calls = []
     monkeypatch.setattr(_distance, "_pdist", lambda *a, **k: calls.append(1))
-    before = state()
+    before = _contents(tmp_path)
     result = run(three, "-o", tmp_path / array, "--distance", "fingerprint")
     assert result.exit_code == 2, result.output
     assert "are the same file" in plain(result.stderr)
     assert calls == []
-    assert state() == before
+    assert _contents(tmp_path) == before
     with pytest.raises(ValueError) as refusal:
         check_output(str(tmp_path / array), [str(three)])
     assert str(refusal.value) == (
@@ -902,7 +927,7 @@ def test_an_existing_output_is_replaced_and_keeps_its_mode(three, tmp_path):
     assert listing(tmp_path) == ["d.json", "d.npy", "mols.smi"]
 
 
-# --- Two files are replaced together, or neither is ---
+# --- Every file of an output is replaced, or none is ---
 
 PAIRS = {
     "both": ("d.json", "d"),
@@ -925,7 +950,7 @@ def links(request, monkeypatch):
 
 
 def _outputs_in(directory, extension, pair):
-    """Create the named files of a two-file output and return its path and their bytes."""
+    """Create the named files of an output and return its path and their bytes."""
     output = directory / f"d{extension}"
     files = {}
     for name in PAIRS[pair]:
@@ -968,6 +993,25 @@ def test_a_failed_replacement_puts_both_files_back(three, tmp_path, monkeypatch,
     assert result.exit_code == 1, result.output
     assert {path: path.read_bytes() for path in files} == files
     assert listing(tmp_path) == before
+
+
+@pytest.mark.parametrize("extension", [".npz", ".csv"])
+@pytest.mark.parametrize("existing", [True, False], ids=["existing", "new"])
+@pytest.mark.parametrize("done", [False, True], ids=["before", "after"])
+@pytest.mark.parametrize("error", [OSError(errno.EIO, os.strerror(errno.EIO)),
+                                   KeyboardInterrupt()], ids=["error", "interrupt"])
+def test_a_failed_replacement_puts_a_single_file_back(three, tmp_path, monkeypatch, links,
+                                                      extension, existing, done, error):
+    output, files = _outputs_in(tmp_path, extension, "array only" if existing else "neither")
+    for path in files:
+        path.chmod(0o640)
+    before = _contents(tmp_path)
+    calls = _fail_replace(monkeypatch, {1: error}, done=done)
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert calls
+    assert result.exit_code == 1, result.output
+    assert _contents(tmp_path) == before
+    assert all(stat.S_IMODE(path.stat().st_mode) == 0o640 for path in files)
 
 
 @pytest.mark.parametrize("failing", [{}, {2: OSError(errno.EIO, "injected")}],
@@ -1018,32 +1062,55 @@ def test_a_backup_that_cannot_be_copied_leaves_both_files(three, tmp_path, monke
     assert listing(tmp_path) == before
 
 
-@pytest.mark.parametrize("function", ["link", "remove"])
-def test_an_interrupt_around_the_backups_leaves_no_file(three, tmp_path, monkeypatch, function):
-    # Just after the first backup is made both files are still the old ones;
-    # while the backups are removed both are the new ones.
-    output, files = _outputs_in(tmp_path, ".npy", "both")
-    real_function = getattr(os, function)
+@pytest.mark.parametrize("extension", [".npz", ".npy", ".bin", ".csv"])
+def test_an_interrupt_after_a_backup_is_made_leaves_the_old_files(three, tmp_path, monkeypatch,
+                                                                  extension):
+    output, _files = _existing_outputs(tmp_path, extension)
+    before = _contents(tmp_path)
+    real_link = os.link
     calls = []
 
-    def interrupted(name, *args, **kwargs):
-        if function == "remove" and not name.endswith(".bak"):
-            return real_function(name, *args, **kwargs)
-        calls.append(name)
-        if function == "link":
-            real_function(name, *args, **kwargs)
-        if len(calls) == 1:
-            raise KeyboardInterrupt
-        if function == "remove":
-            real_function(name)
+    def interrupted(*args, **kwargs):
+        real_link(*args, **kwargs)
+        calls.append(args)
+        raise KeyboardInterrupt
 
-    monkeypatch.setattr(os, function, interrupted)
+    monkeypatch.setattr(os, "link", interrupted)
     result = run(three, "-o", output, "--distance", "fingerprint")
+    assert len(calls) == 1
+    assert result.exit_code == 1, result.output
+    assert _contents(tmp_path) == before
+
+
+@pytest.mark.parametrize("done", [False, True], ids=["before", "after"])
+@pytest.mark.parametrize("extension", [".npz", ".npy", ".bin", ".csv"])
+def test_an_interrupt_while_backups_are_removed_keeps_the_new_files(three, tmp_path, monkeypatch,
+                                                                    links, extension, done):
+    # Every destination is new by then, and a backup may be gone already.
+    output, files = _existing_outputs(tmp_path, extension)
+    reference = tmp_path / "reference"
+    reference.mkdir()
+    assert run(three, "-o", reference / output.name, "--distance", "fingerprint").exit_code == 0
+    real_remove = os.remove
+    calls = []
+
+    def interrupted(name):
+        first = name.endswith(".bak") and not calls
+        if first:
+            calls.append(name)
+        if done or not first:
+            real_remove(name)
+        if first:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "remove", interrupted)
+    with pytest.warns(RuntimeWarning, match="the new contents are kept") as caught:
+        result = run(three, "-o", output, "--distance", "fingerprint")
     assert calls
     assert result.exit_code == 1, result.output
-    old = {path: path.read_bytes() == content for path, content in files.items()}
-    assert set(old.values()) == {function == "link"}
-    assert listing(tmp_path) == ["d.json", "d.npy", "mols.smi"]
+    assert all(str(path.resolve()) in str(caught[0].message) for path in files)
+    assert {path.name: path.read_bytes() for path in files} == _contents(reference)
+    assert listing(tmp_path) == sorted(["mols.smi", "reference", *(path.name for path in files)])
 
 
 @pytest.mark.parametrize("error", [OSError(errno.EIO, "first failure"), KeyboardInterrupt()],
