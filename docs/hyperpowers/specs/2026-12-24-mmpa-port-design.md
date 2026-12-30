@@ -535,15 +535,17 @@ Python loop records its own before-and-after timing in its commit message.
 - A wheel builds locally, and `scripts/check_wheel.py manifest` and `linking`
   and `scripts/check_exported_symbols.py` pass on it.
 - `scripts/lint_cpp.sh`, ruff and mypy pass.
-- `rg -i 'oemmpa'` over `include`, `src`, `swig`, `python`, `scripts`,
-  `tests` and `benchmarks` finds only the `oemmpa_schema_version` column, its
-  comment, the import commit's fixture provenance, the oemmpa 6.0.0 store
-  fixture and its test, `check_store_compat.py`, `compare_oemmpa.py`, and the
-  migration tooling that has to name its source: the inventory generator and
-  its completeness test, the disposition test's baseline file names, and the
-  two generators of the statistics and quantile reference values. The same paths
-  contain no `/Users/` path and not the value of `PROPRIETARY_TOKEN` in
-  oemmpa's `benchmarks/corpus.py`.
+- No code under `include`, `src`, `swig`, `python`, `scripts`, `tests` or
+  `benchmarks` imports or calls oemmpa, except `check_store_compat.py`,
+  `compare_oemmpa.py`, the benchmark and parity harnesses that run oemmpa as
+  the other tool, and the migration tooling that has to name its source.
+  Prose that names oemmpa (a comment explaining a behaviour kept for parity,
+  an error message oemmpa also gave), the `oemmpa_schema_version` column,
+  the benchmark report's oemmpa tool labels and the parity tables may stay.
+  The lines this port adds contain no `/Users/` path, apart from
+  the string `test_compare_oemmpa.py` asserts is absent, and no file under
+  those directories contains the value of `PROPRIETARY_TOKEN` in oemmpa's
+  `benchmarks/corpus.py`.
 - The performance comparison passes.
 - `build-wheels.yml` passes on every platform. This needs a push, which waits
   for the user's approval; no Windows build can run locally.
@@ -634,3 +636,12 @@ oemmpa repository; publishing waits for vallis-chem 0.7.0 to be installable.
   2026-12-27. C++ `Analyzer::FindOpportunities` returns `Opportunity`, and
   there is no `OpportunityList`. Rejected: a list that always holds one
   element, which would make every caller and ported test index `[0]`.
+- **The 0.7.0 acceptance checks oemmpa use, not every mention of the name,
+  and checks `/Users/` paths only in the port's files.** The user chose this
+  on 2026-12-30. Stage 5 found about 580 prose mentions of oemmpa in 132
+  files (comments explaining parity, the benchmark report's tool labels, the
+  parity tables) and none that imports it outside the allowed scripts; and
+  `/Users/` paths only in older fingerprint and descriptor files outside this
+  port, which BACKLOG.md records. Rejected: scrubbing every mention, which
+  churns reviewed code and hides why parity choices were made; scrubbing only
+  the shipped code; fixing the older files in this port.
