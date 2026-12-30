@@ -53,9 +53,9 @@ SOURCE_INVENTORIES = {
     FINGERPRINT_MAP: REPO_ROOT / "docs" / "migration" / "oefp-inventory.tsv",
     MMPA_MAP: REPO_ROOT / "docs" / "migration" / "oemmpa-inventory.tsv",
 }
-# The fingerprint map writes oefp's kallisto and detail names without those
-# namespaces (tests/migration/test_oefp_inventory.py's normalize).
-SOURCE_FOLDS = ("OEFP::kallisto::", "OEFP::detail::")
+# The fingerprint map writes oefp's detail names in OEFP and its kallisto names
+# outside it, as tests/migration/test_oefp_inventory.py's normalize does.
+SOURCE_FOLDS = {"OEFP::kallisto::": "kallisto::", "OEFP::detail::": "OEFP::"}
 # A renamed or internal name keeps its kind, where these kinds count as one: a
 # class may become a struct, and oemmpa's inventory calls a static constant
 # member a constant where vallis's calls it a field.
@@ -257,8 +257,8 @@ def source_kinds(map_name: str) -> Mapping[str, frozenset[str]]:
             if row["language"] != "C++":
                 continue
             name = row["name"]
-            for fold in SOURCE_FOLDS:
-                name = name.replace(fold, "OEFP::")
+            for prefix, folded in SOURCE_FOLDS.items():
+                name = name.replace(prefix, folded)
             kinds.setdefault(name, set()).add(row["kind"])
     return {name: frozenset(found) for name, found in kinds.items()}
 
@@ -860,6 +860,15 @@ def test_store_destinations_are_in_the_store_header(map_name: str):
     if map_name == MMPA_MAP:
         assert {row["disposition"] for row in rows} == {"renamed", "internal", "replaced"}
     assert store_problems(rows, cpp_inventory()) == []
+
+
+def test_source_kinds_write_old_names_as_the_map_does():
+    kinds = source_kinds(FINGERPRINT_MAP)
+    old_names = {row["old"] for row in cpp_rows(FINGERPRINT_MAP)}
+    assert kinds["kallisto::BOHR_RADIUS_ANGSTROM"] == {"constant"}
+    assert "OEFP::BOHR_RADIUS_ANGSTROM" not in kinds
+    assert kinds["OEFP::AtomStereoLabel"]
+    assert [name for name in sorted(old_names) if name not in kinds] == []
 
 
 def with_destination(map_name: str, old: str, new: str) -> list[dict[str, str]]:
