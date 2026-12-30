@@ -42,11 +42,8 @@ collect_ignore = [
         "test_cluster_pool_mode",
         "test_cluster_rmsd",
         "test_cluster_sparse_accessors",
-        "test_cluster_stability",
-        "test_consensus",
         "test_examples",
         "test_integer_arguments",
-        "test_parameter_selection",
         "test_streaming_benchmark",
         "test_streaming_mst_benchmark",
     )

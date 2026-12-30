@@ -2,18 +2,16 @@
 Parameter selection: sweep one clustering keyword and pick a value by a
 validity index.
 
-The clustering entry points and the two scorecards (:func:`cluster_report`,
+The clustering entry points and the two scorecards (:func:`report`,
 :func:`isim_report`) already exist; this module only orchestrates them. It
 runs one algorithm over an explicit grid of one keyword, scores every
-partition, and ranks the rows under a named criterion. :class:`ClusteringSpec`
-is the reusable description of "which algorithm, with which fixed options"
-that the sweep runs; it is deliberately unbound from the input so that later
-workflow features can rerun it on a resample or combine several into an
-ensemble.
+partition, and ranks the rows under a named criterion. :class:`Spec` is the
+reusable description of "which algorithm, with which fixed options" that the
+sweep runs; it is deliberately unbound from the input so that later workflow
+features can rerun it on a resample or combine several into an ensemble.
 
-Everything from the package is resolved at call time rather than imported at
-the top: the package ``__init__`` imports this module before the clustering
-functions and scorecards it needs are defined there.
+The roster of clustering functions is read off the package at first use, so
+a name resolves to the function the package exports.
 """
 
 import math
@@ -24,10 +22,13 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from . import oecluster as _oecluster
+from vallis.chem._cluster import ISimReport, Report, Result
+from vallis.chem.cluster import _report
+from vallis.chem.distance import Comparison, CrossMatrix, Matrix, SparseStorage
+from vallis.chem.fingerprint import Batch
 
-# Every public entry point that returns a ClusteringResult, by its public
-# name. knn_graph returns a graph and is left out on purpose.
+# Every public entry point that returns a Result, by its public name.
+# knn_graph returns a graph and is left out on purpose.
 _ROSTER_NAMES = (
     "butina", "dbscan", "hdbscan", "agglomerative", "k_medoids", "bitbirch",
     "bitbirch_recluster", "bitbirch_refine", "sphere_exclusion",
@@ -37,19 +38,18 @@ _ROSTER_NAMES = (
 _ROSTER: dict[str, Callable[..., Any]] | None = None
 
 
-def _package():
-    """The initialized package, looked up at call time (see module docstring)."""
-    import oecluster
-    return oecluster
-
-
 def _roster():
-    """Public name -> clustering function, built on first use."""
+    """Public name -> clustering function, built on first use.
+
+    The package imports this module before it has bound its names, so the
+    lookup waits for the first call.
+    """
     global _ROSTER
     roster = _ROSTER
     if roster is None:
-        package = _package()
-        roster = {name: getattr(package, name) for name in _ROSTER_NAMES}
+        from vallis.chem import cluster
+
+        roster = {name: getattr(cluster, name) for name in _ROSTER_NAMES}
         _ROSTER = roster
     return roster
 
@@ -93,14 +93,14 @@ def _roster_name(function):
     return getattr(function, "__name__", type(function).__name__)
 
 
-class ClusteringSpec:
+class Spec:
     """A clustering entry point plus the keyword options it is run with.
 
     The spec is unbound from the input: :meth:`run` takes the items each
     time, so one spec can be rerun on another input unchanged. A roster
     function is recorded under its public name, which is what a later
-    serialization needs; any other callable that returns a
-    :class:`ClusteringResult` is accepted under its own ``__name__``.
+    serialization needs; any other callable that returns a :class:`Result`
+    is accepted under its own ``__name__``.
 
     The options are not validated at construction; the algorithm validates
     them when it runs, exactly as a direct call would.
@@ -113,8 +113,7 @@ class ClusteringSpec:
     def __init__(self, algorithm, **options):
         """
         :param algorithm: A roster name (case-insensitive), the matching
-            function object, or any callable returning a
-            :class:`ClusteringResult`.
+            function object, or any callable returning a :class:`Result`.
         :param options: Keyword options fixed for every run.
         :raises TypeError: If ``algorithm`` is neither a string nor callable.
         :raises ValueError: If the name is not in the roster.
@@ -133,7 +132,7 @@ class ClusteringSpec:
             self._name = _roster_name(algorithm)
         else:
             raise TypeError(
-                "ClusteringSpec() expects a roster name or a callable, not "
+                "Spec() expects a roster name or a callable, not "
                 f"{type(algorithm).__name__}")
         self._options = types.MappingProxyType(dict(options))
 
@@ -157,19 +156,18 @@ class ClusteringSpec:
 
         :param items: Passed to the algorithm untouched.
         :param overrides: Keyword options that replace fixed ones for this run.
-        :returns: The algorithm's :class:`ClusteringResult`.
+        :returns: The algorithm's :class:`Result`.
         :raises TypeError: If the callable returned something else.
         """
         options = {**self._options, **overrides}
         result = self._algorithm(items, **options)
-        if not isinstance(result, _package().ClusteringResult):
+        if not isinstance(result, Result):
             raise TypeError(
-                f"{self!r} returned {type(result).__name__}, not a "
-                "ClusteringResult")
+                f"{self!r} returned {type(result).__name__}, not a Result")
         return result
 
     def __eq__(self, other):
-        if not isinstance(other, ClusteringSpec):
+        if not isinstance(other, Spec):
             return NotImplemented
         return (self._algorithm is other._algorithm
                 and _options_equal(self._options, other._options))
@@ -177,7 +175,7 @@ class ClusteringSpec:
     def __repr__(self):
         parts = [repr(self._name)]
         parts.extend(f"{key}={value!r}" for key, value in self._options.items())
-        return f"ClusteringSpec({', '.join(parts)})"
+        return f"Spec({', '.join(parts)})"
 
 
 # Validity indices by direction: +1 maximize, -1 minimize. This is the only
@@ -199,7 +197,7 @@ _CRITERIA: dict[str, int] = {
 }
 
 _DEFAULT_CRITERION = {
-    "cluster_report": "silhouette",
+    "report": "silhouette",
     "isim_report": "isim_silhouette",
 }
 
@@ -207,7 +205,7 @@ _DEFAULT_CRITERION = {
 # switches the stage on for its criterion; a caller who switched it off and
 # asked for that criterion gets a refusal rather than a table of NaN.
 _STAGE_FLAGS = {
-    "cluster_report": {
+    "report": {
         "c_index": "compute_pair_rank_indices",
         "baker_hubert_gamma": "compute_pair_rank_indices",
     },
@@ -218,8 +216,8 @@ _STAGE_FLAGS = {
     },
 }
 
-# The pair-rank indices sort every pairwise distance, which cluster_report
-# refuses to build from a comparison, so they need a matrix input.
+# The pair-rank indices sort every pairwise distance, which report refuses to
+# build from a comparison, so they need a matrix input.
 _MATRIX_ONLY = frozenset({"c_index", "baker_hubert_gamma"})
 
 
@@ -232,14 +230,6 @@ class _Scorer(NamedTuple):
     matrix: bool
 
 
-def _is_fingerprint_batch(items):
-    try:
-        import oefp
-    except ImportError:
-        return False
-    return isinstance(items, oefp.OEFPBatch)
-
-
 def _scorer_for(items):
     """Pick the scorer for ``items``, refusing kinds no scorer accepts.
 
@@ -248,37 +238,35 @@ def _scorer_for(items):
     once for the algorithm and once for the scorer, with nothing keeping the
     two the same. A prebuilt comparison is the single definition both read.
 
+    The scorers are looked up on :mod:`._report` at each call, as the
+    package's own functions look up the native ones.
+
     :raises TypeError: For a kind outside the three accepted ones.
-    :raises ValueError: For sparse storage, which cluster_report refuses;
-        an algorithm such as leiden would otherwise cluster it and the sweep
+    :raises ValueError: For sparse storage, which report refuses; an
+        algorithm such as leiden would otherwise cluster it and the sweep
         would fail only at scoring.
     """
-    package = _package()
-    if _is_fingerprint_batch(items):
-        return _Scorer("isim_report", package.isim_report, package.ISimReport,
-                       False)
-    if isinstance(items, package.CrossDistanceMatrix):
+    if isinstance(items, Batch):
+        return _Scorer("isim_report", _report.isim_report, ISimReport, False)
+    if isinstance(items, CrossMatrix):
         raise TypeError(
-            "select_parameter() requires a SymmetricDistanceMatrix; a "
-            "CrossDistanceMatrix is rectangular and no clustering algorithm "
-            "accepts it")
-    if isinstance(items, package.SymmetricDistanceMatrix):
+            "select_parameter() requires a Matrix; a CrossMatrix is "
+            "rectangular and no clustering algorithm accepts it")
+    if isinstance(items, Matrix):
         # ValueError, not TypeError: the argument's type is right, its
         # storage is not.
-        if isinstance(items.storage, package.SparseStorage):
-            raise ValueError(  # noqa: TRY004
+        if isinstance(items.storage, SparseStorage):
+            raise ValueError(
                 "select_parameter() requires complete pairwise distances to "
                 "score every partition; SparseStorage is not supported by "
-                "cluster_report")
-        return _Scorer("cluster_report", package.cluster_report,
-                       package.ClusterReport, True)
-    if isinstance(items, _oecluster.PairwiseComparison):
-        return _Scorer("cluster_report", package.cluster_report,
-                       package.ClusterReport, False)
+                "report")
+        return _Scorer("report", _report.report, Report, True)
+    if isinstance(items, Comparison):
+        return _Scorer("report", _report.report, Report, False)
     raise TypeError(
-        "select_parameter() expects a SymmetricDistanceMatrix, a prebuilt "
-        "comparison such as FingerprintComparison(mols), or an oefp.OEFPBatch, "
-        f"not {type(items).__name__}; wrap a raw item sequence in a prebuilt "
+        "select_parameter() expects a Matrix, a prebuilt comparison such as "
+        "FingerprintComparison(mols), or a fingerprint.Batch, not "
+        f"{type(items).__name__}; wrap a raw item sequence in a prebuilt "
         "comparison so that clustering and scoring read the same distances")
 
 
@@ -313,8 +301,7 @@ def _resolve_criterion(criterion, scorer, report_options):
     if criterion in _MATRIX_ONLY and not scorer.matrix:
         raise ValueError(
             f"criterion {criterion!r} needs every pairwise distance, which "
-            "cluster_report does not build from a comparison; pass a "
-            "SymmetricDistanceMatrix")
+            "report does not build from a comparison; pass a Matrix")
     # The scorers refuse truthiness for their flags; checking here keeps a
     # non-bool from surfacing only after the first clustering has run.
     for known_flag in set(_STAGE_FLAGS[scorer.name].values()):
@@ -414,7 +401,7 @@ class ParameterSelection:
     Assignment to any attribute, public or private, raises
     ``AttributeError``: the fields are set through ``object.__setattr__`` in
     the constructor and ``__setattr__`` rejects everything after, the same
-    arrangement :class:`ClusterReport` uses.
+    arrangement :class:`Report` uses.
     """
 
     def __init__(self, spec, parameter, criterion, rows, winner_index):
@@ -431,7 +418,7 @@ class ParameterSelection:
 
     @property
     def spec(self):
-        """The :class:`ClusteringSpec` that was run."""
+        """The :class:`Spec` that was run."""
         return self._spec
 
     @property
@@ -495,11 +482,11 @@ class ParameterSelection:
                   for i, label in enumerate(labels)]
         lines = [header,
                  "   " + "  ".join(f"{label:<{width}}"
-                                   for label, width in zip(labels, widths))]
-        for index, (row, cell) in enumerate(zip(self._rows, cells)):
+                                   for label, width in zip(labels, widths, strict=True))]
+        for index, (row, cell) in enumerate(zip(self._rows, cells, strict=True)):
             marker = " * " if index == self._winner_index else "   "
             line = marker + "  ".join(f"{text:<{width}}"
-                                      for text, width in zip(cell, widths))
+                                      for text, width in zip(cell, widths, strict=True))
             if not row.eligible:
                 line += f"  rejected: {row.rejection}"
             lines.append(line.rstrip())
@@ -531,18 +518,18 @@ def select_parameter(algorithm, items, parameter, values, *, criterion=None,
     """Sweep one clustering keyword over a grid and pick a value by a
     validity index.
 
-    Every grid value is clustered with the spec, scored with
-    :func:`cluster_report` (a matrix or a prebuilt comparison) or
-    :func:`isim_report` (a fingerprint batch), and kept as a
-    :class:`SweepRow`. Argument validation runs before the first clustering,
-    so a bad call fails at once rather than after a long run. Grid points run
-    one after another in the caller's order.
+    Every grid value is clustered with the spec, scored with :func:`report`
+    (a matrix or a prebuilt comparison) or :func:`isim_report` (a fingerprint
+    batch), and kept as a :class:`SweepRow`. Argument validation runs before
+    the first clustering, so a bad call fails at once rather than after a
+    long run. Grid points run one after another in the caller's order.
 
-    :param algorithm: A :class:`ClusteringSpec`, a roster name, or a callable;
-        the last two mean a spec with no fixed options.
-    :param items: A ``SymmetricDistanceMatrix`` with complete storage, a
-        prebuilt comparison, or an ``oefp.OEFPBatch``; passed to the
-        algorithm and the scorer untouched.
+    :param algorithm: A :class:`Spec`, a roster name, or a callable; the last
+        two mean a spec with no fixed options.
+    :param items: A :class:`vallis.chem.distance.Matrix` with complete
+        storage, a prebuilt comparison, or a
+        :class:`vallis.chem.fingerprint.Batch`; passed to the algorithm and
+        the scorer untouched.
     :param parameter: The keyword to sweep.
     :param values: The grid, a non-empty iterable (not a string).
     :param criterion: A validity index; None means ``"silhouette"``, or
@@ -564,8 +551,7 @@ def select_parameter(algorithm, items, parameter, values, *, criterion=None,
         prebuilt comparison, or a criterion whose stage flag the caller set
         to False.
     """
-    spec = (algorithm if isinstance(algorithm, ClusteringSpec)
-            else ClusteringSpec(algorithm))
+    spec = algorithm if isinstance(algorithm, Spec) else Spec(algorithm)
     if not isinstance(parameter, str):
         raise TypeError(
             f"parameter must be a str naming a keyword of {spec.name}, not "

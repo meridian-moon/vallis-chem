@@ -27,6 +27,7 @@
 #include "vallis/chem/cluster/agglomerative.h"
 #include "vallis/chem/cluster/bitbirch.h"
 #include "vallis/chem/cluster/butina.h"
+#include "vallis/chem/cluster/consensus.h"
 #include "vallis/chem/cluster/dbscan.h"
 #include "vallis/chem/cluster/diversity_selection.h"
 #include "vallis/chem/cluster/hdbscan.h"
@@ -121,6 +122,9 @@ VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::maxmin_select)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::circles)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::vendi_score)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::logdet_diversity)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::coassociation_distances)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::consensus_components)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::consensus_strength)
 
 // ============================================================================
 // Conversions
@@ -2205,6 +2209,23 @@ def __reduce__(self):
     return (_rebuilt, (type(self), tuple(getattr(self, name) for name in self._FIELDS), {}))
 %}
 }
+
+// ============================================================================
+// Consensus
+// ============================================================================
+// The co-association kernels behind consensus(), which reads their structs
+// once and returns a ConsensusResult; so the structs are not exported from
+// vallis.chem.cluster. Their vectors are copied out as lists. The members of
+// ConsensusStrength are read-only: the struct is a kernel's return value, and
+// writing into it would change nothing the kernel computed.
+%feature("compactdefaultargs") vallis::chem::cluster::coassociation_distances;
+%feature("compactdefaultargs") vallis::chem::cluster::consensus_components;
+%feature("compactdefaultargs") vallis::chem::cluster::consensus_strength;
+%immutable vallis::chem::cluster::ConsensusStrength::item_consensus;
+%immutable vallis::chem::cluster::ConsensusStrength::cluster_consensus;
+%feature("naturalvar", "1");
+%include "vallis/chem/cluster/consensus.h"
+%feature("naturalvar", "0");
 
 // For tests only: what a C++ function that takes a result receives.
 %rename(_native_partition) vallis_cluster_native_partition;

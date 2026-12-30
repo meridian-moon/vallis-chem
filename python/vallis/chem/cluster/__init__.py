@@ -49,6 +49,14 @@ a set's diversity; each reports the caller's positions when a comparison
 drops items. Their results pickle and copy; :class:`ClusterActivity` and
 :class:`ClassConcordance` are the row tables' NamedTuples.
 
+:func:`select_parameter` sweeps one keyword of a clustering :class:`Spec` and
+picks a value by a validity index; :func:`stability` reruns a spec on
+resamples drawn by :meth:`vallis.chem.distance.Matrix.take` or
+:meth:`vallis.chem.fingerprint.Batch.take`, a seed drawing the subsets
+oecluster drew; and :func:`consensus` combines a sweep, a stability run or
+any sequence of partitions into a :class:`ConsensusResult`, a :class:`Result`
+that carries its co-association matrix.
+
 Errors raised by the C++ code are those of :mod:`vallis.chem.distance`.
 
 Importing this module first imports the parent package, :mod:`vallis.chem`,
@@ -118,11 +126,18 @@ from vallis.chem.cluster._algorithms import (
     murcko_scaffolds,
     sphere_exclusion,
 )
+from vallis.chem.cluster._consensus import ConsensusRecord, ConsensusResult, consensus
 from vallis.chem.cluster._diversity import (
     circles,
     logdet_diversity,
     maxmin_select,
     vendi_score,
+)
+from vallis.chem.cluster._parameter_selection import (
+    ParameterSelection,
+    Spec,
+    SweepRow,
+    select_parameter,
 )
 from vallis.chem.cluster._report import (
     ReportComparison,
@@ -137,6 +152,7 @@ from vallis.chem.cluster._report import (
     select_representatives,
 )
 from vallis.chem.cluster._sar import activity_landscape, modelability, sar_coherence
+from vallis.chem.cluster._stability import Stability, StabilityRecord, stability
 
 # The order groups the names by role.
 __all__ = [  # noqa: RUF022
@@ -212,4 +228,14 @@ __all__ = [  # noqa: RUF022
     "CirclesResult",
     "VendiResult",
     "LogDetResult",
+    "Spec",
+    "select_parameter",
+    "ParameterSelection",
+    "SweepRow",
+    "stability",
+    "Stability",
+    "StabilityRecord",
+    "consensus",
+    "ConsensusResult",
+    "ConsensusRecord",
 ]

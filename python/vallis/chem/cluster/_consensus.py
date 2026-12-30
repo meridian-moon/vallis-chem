@@ -4,14 +4,12 @@ Consensus clustering over an ensemble of partitions.
 :func:`consensus` accumulates how often each pair of items was placed in the
 same cluster, divides by how often the pair was observed together, and reads
 a partition off the resulting co-association distances. The ensemble is
-whatever the earlier workflow slices produce: the rows of a
-:func:`select_parameter` sweep, the resamples of a :func:`cluster_stability`
-run, or a sequence of partitions built by hand.
+whatever the earlier workflow steps produce: the rows of a
+:func:`select_parameter` sweep, the resamples of a :func:`stability` run, or
+a sequence of partitions built by hand.
 
-The base class is imported eagerly because :class:`ConsensusResult` subclasses
-it; the package imports this module at the end of its ``__init__`` for that
-reason. Everything else from the package is resolved at call time, as
-:mod:`._parameter_selection` does.
+:class:`ConsensusResult` is a Python subclass of :class:`Result`. The native
+kernels are looked up on :mod:`vallis.chem._cluster` at each call.
 """
 
 import math
@@ -21,10 +19,13 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import ClusteringResult, _gate
-from . import oecluster as _oecluster
-from ._parameter_selection import ClusteringSpec, _package, _roster
-from ._stability import _dense_codes, _positions, _thread_count
+from vallis.chem import _cluster
+from vallis.chem._cluster import Result
+from vallis.chem.cluster import _report
+from vallis.chem.cluster._parameter_selection import ParameterSelection, Spec, _roster
+from vallis.chem.cluster._stability import Stability, _dense_codes
+from vallis.chem.distance import DenseStorage, Matrix, MMapStorage, _facts
+from vallis.chem.distance._matrix import _positions, _thread_count
 
 # Marks a member that covers every item. A private object rather than None so
 # that a caller's own ``(None, labels)`` tuple reaches _positions and is
@@ -46,11 +47,11 @@ def _member_labels(labels, expected, what):
     """Validate one member's (or a method result's) labels.
 
     The one-dimensional check is not redundant with the length check:
-    ``ClusteringResult`` refuses nested labels, but a 2-D array can still
-    arrive: a ``ClusteringResult`` subclass may override ``labels``, and a
-    bare ``(positions, labels)`` member goes straight through
-    ``numpy.asarray``. Either way an ``(n, 1)`` array passes the size check
-    and would broadcast rather than index.
+    ``Result`` refuses nested labels, but a 2-D array can still arrive: a
+    ``Result`` subclass may override ``labels``, and a bare
+    ``(positions, labels)`` member goes straight through ``numpy.asarray``.
+    Either way an ``(n, 1)`` array passes the size check and would broadcast
+    rather than index.
 
     :raises TypeError: For a non-integer label array.
     :raises ValueError: For a non-one-dimensional array or the wrong length.
@@ -73,27 +74,23 @@ def _resolve_members(ensemble):
 
     A member is ``(positions, labels)`` with ``positions`` _FULL for a full
     partition. ``inferred`` is the item count the ensemble implies, from the
-    first full member or a :class:`ClusterStability`'s reference, or None
-    when every member is partial. Reconciling it with the caller's
-    ``num_items`` is the caller's job, so that the ensemble's own structure
-    is settled first, as the validation order requires.
+    first full member or a :class:`Stability`'s reference, or None when every
+    member is partial. Reconciling it with the caller's ``num_items`` is the
+    caller's job, so that the ensemble's own structure is settled first, as
+    the validation order requires.
 
     :raises TypeError: For an ensemble kind this function does not accept.
     :raises ValueError: For an empty ensemble or members of differing size.
     """
-    package = _package()
-
-    if isinstance(ensemble, package.ClusterStability):
+    if isinstance(ensemble, Stability):
         if ensemble.indices is None:
             raise ValueError(
-                "a ClusterStability contributes its resamples only when it "
-                "kept them; rerun cluster_stability with keep_partitions=True")
-        members = [(positions, labels)
-                   for positions, labels in zip(ensemble.indices,
-                                                ensemble.labels)]
+                "a Stability contributes its resamples only when it kept "
+                "them; rerun stability with keep_partitions=True")
+        members = list(zip(ensemble.indices, ensemble.labels, strict=True))
         return members, ensemble.reference.num_samples
 
-    if isinstance(ensemble, package.ParameterSelection):
+    if isinstance(ensemble, ParameterSelection):
         rows = ensemble.rows
         if not rows:
             raise ValueError("the ensemble is empty")
@@ -102,9 +99,9 @@ def _resolve_members(ensemble):
 
     if isinstance(ensemble, (str, bytes)) or not hasattr(ensemble, "__iter__"):
         raise TypeError(
-            "consensus() expects a ClusterStability, a ParameterSelection, or "
-            "a sequence of ClusteringResult and (positions, labels) members, "
-            f"not {type(ensemble).__name__}")
+            "consensus() expects a Stability, a ParameterSelection, or a "
+            "sequence of Result and (positions, labels) members, not "
+            f"{type(ensemble).__name__}")
 
     elements = list(ensemble)
     if not elements:
@@ -113,7 +110,7 @@ def _resolve_members(ensemble):
     members = []
     total = None
     for index, element in enumerate(elements):
-        if isinstance(element, package.ClusteringResult):
+        if isinstance(element, Result):
             # Only the first full member sets the inferred count. Later ones
             # are checked against the resolved count in _validate_members,
             # which runs after num_items itself has been validated, so a
@@ -125,8 +122,8 @@ def _resolve_members(ensemble):
             members.append(element)
         else:
             raise TypeError(
-                f"member {index} must be a ClusteringResult or a "
-                f"(positions, labels) tuple, not {type(element).__name__}")
+                f"member {index} must be a Result or a (positions, labels) "
+                f"tuple, not {type(element).__name__}")
     return members, total
 
 
@@ -179,7 +176,7 @@ def _resolve_threshold(threshold, method):
 def _resolve_method(method):
     if method is None:
         return None
-    spec = method if isinstance(method, ClusteringSpec) else ClusteringSpec(method)
+    spec = method if isinstance(method, Spec) else Spec(method)
     # Compared by identity rather than by name: a foreign callable takes its
     # own ``__name__``, and one that happens to be called ``murcko`` is still
     # a caller's function that may well read a matrix.
@@ -188,19 +185,18 @@ def _resolve_method(method):
         raise ValueError(
             f"method={spec.name!r} clusters fingerprints or molecules and "
             "cannot read the consensus distance matrix; choose an entry point "
-            "that takes a SymmetricDistanceMatrix")
+            "that takes a Matrix")
     return spec
 
 
 def _native_options(num_threads):
-    options = _oecluster.ConsensusOptions()
+    options = _cluster.ConsensusOptions()
     options.num_threads = num_threads
     return options
 
 
 def _build_matrix(members, num_items, options, output):
     """Accumulate the co-association matrix and wrap it."""
-    package = _package()
     offsets = [0]
     chunks_positions = []
     chunks_labels = []
@@ -213,24 +209,21 @@ def _build_matrix(members, num_items, options, output):
     flat_positions = np.concatenate(chunks_positions)
     flat_labels = np.concatenate(chunks_labels)
 
-    storage = (_oecluster.MMapStorage(os.fspath(output), num_items)
-               if output is not None else _oecluster.DenseStorage(num_items))
-    summary = _oecluster.coassociation_distances(
-        num_items,
-        _oecluster.SizeTVector(offsets),
-        _oecluster.SizeTVector(flat_positions.tolist()),
-        _oecluster.IntVector(flat_labels.tolist()),
-        storage,
-        options)
+    storage = (MMapStorage(os.fspath(output), num_items)
+               if output is not None else DenseStorage(num_items))
+    summary = _cluster.coassociation_distances(
+        num_items, offsets, flat_positions.tolist(), flat_labels.tolist(),
+        storage, options)
 
-    matrix = package.SymmetricDistanceMatrix(
-        storage, "consensus", None,
-        {"num_partitions": int(summary.num_partitions)},
-        {"is_distance": True, "zero_self": True, "data_integrity": "complete"})
+    facts = {"is_distance": True, "zero_self": True, "data_integrity": "complete"}
+    matrix = Matrix(storage, "consensus", None,
+                    {"num_partitions": int(summary.num_partitions)}, facts)
     # A co-association distance obeys the triangle inequality for some
     # ensembles and not others, and a method= spec runs through the ordinary
-    # clustering gate, so the probe records what is true of this one.
-    matrix._facts.update(_gate.probe_triangle(matrix.condensed, num_items))
+    # clustering gate, so the probe records what is true of this one. The
+    # matrix is new and no one else holds it yet.
+    facts.update(_facts.probe_triangle(matrix.condensed, num_items))
+    matrix._set_facts(_facts.facts_to_native(facts))
     return matrix, storage, int(summary.unobserved_pairs), int(summary.num_partitions)
 
 
@@ -247,18 +240,19 @@ class ConsensusRecord(NamedTuple):
     cluster_consensus: float
 
 
-class ConsensusResult(ClusteringResult):
+class ConsensusResult(Result):
     """Outcome of :func:`consensus`: a partition plus its evidence.
 
     The partition is canonical, `0..K-1` with `-1` for noise and
     ``clusters[k]`` holding exactly the items labelled `k`, because the
-    package's own consumers require it: ``cluster_report`` refuses a label
-    that is not its cluster's ordinal, and both it and
-    ``partition_agreement`` refuse labels beyond the signed 32-bit range.
+    package's own consumers require it: :func:`report` refuses a label that
+    is not its cluster's ordinal, and both it and :func:`partition_agreement`
+    refuse labels beyond the signed 32-bit range.
 
     Attributes other than the inherited ``labels`` and ``clusters`` are set
     here and read through properties, the convention every other result
-    subclass follows.
+    subclass follows. A result whose ``matrix`` is a :class:`Matrix` does
+    not pickle, because the matrix does not; ``copy.copy`` works.
     """
 
     def __init__(self, labels, clusters, *, matrix, threshold, spec,
@@ -268,19 +262,17 @@ class ConsensusResult(ClusteringResult):
         Construct a consensus result.
 
         :raises TypeError: If ``labels`` or ``clusters`` is refused as
-            :class:`~oecluster.ClusteringResult` describes.
+            :class:`Result` describes.
         :raises ValueError: If a label does not fit a numpy ``intp``.
         """
         super().__init__(labels, clusters)
         item_consensus.setflags(write=False)
-        self._matrix = matrix
-        self._threshold = threshold
-        self._spec = spec
-        self._num_partitions = num_partitions
-        self._unobserved_pairs = unobserved_pairs
-        self._records = tuple(records)
-        self._item_consensus = item_consensus
-        self._agreement = tuple(float(value) for value in agreement)
+        # Into __dict__, as Result keeps its own Python values.
+        self.__dict__.update(
+            _matrix=matrix, _threshold=threshold, _spec=spec,
+            _num_partitions=num_partitions, _unobserved_pairs=unobserved_pairs,
+            _records=tuple(records), _item_consensus=item_consensus,
+            _agreement=tuple(float(value) for value in agreement))
 
     @property
     def method(self):
@@ -288,7 +280,7 @@ class ConsensusResult(ClusteringResult):
 
     @property
     def matrix(self):
-        """The consensus :class:`SymmetricDistanceMatrix`."""
+        """The consensus :class:`vallis.chem.distance.Matrix`."""
         return self._matrix
 
     @property
@@ -298,7 +290,7 @@ class ConsensusResult(ClusteringResult):
 
     @property
     def spec(self):
-        """The :class:`ClusteringSpec` that extracted the partition, or None."""
+        """The :class:`Spec` that extracted the partition, or None."""
         return self._spec
 
     @property
@@ -342,6 +334,14 @@ class ConsensusResult(ClusteringResult):
         :attr:`columns`."""
         return [tuple(record) for record in self._records]
 
+    def _keywords(self):
+        """The constructor's keyword arguments, for ``Result.__reduce__``."""
+        return {"matrix": self._matrix, "threshold": self._threshold,
+                "spec": self._spec, "num_partitions": self._num_partitions,
+                "unobserved_pairs": self._unobserved_pairs,
+                "records": self._records, "item_consensus": self._item_consensus,
+                "agreement": self._agreement}
+
     def __repr__(self):
         extraction = (f"threshold={self._threshold}" if self._spec is None
                       else f"spec={self._spec!r}")
@@ -356,10 +356,10 @@ class ConsensusResult(ClusteringResult):
                   for i, name in enumerate(names)]
         lines = [header,
                  "   " + "  ".join(f"{name:<{width}}"
-                                   for name, width in zip(names, widths))]
+                                   for name, width in zip(names, widths, strict=True))]
         for cell in cells:
-            lines.append(("   " + "  ".join(f"{text:<{width}}"
-                                            for text, width in zip(cell, widths))).rstrip())
+            lines.append(("   " + "  ".join(
+                f"{text:<{width}}" for text, width in zip(cell, widths, strict=True))).rstrip())
         return "\n".join(lines)
 
 
@@ -374,21 +374,21 @@ def consensus(ensemble, *, num_items=None, threshold=None, method=None,
     ``method`` instead runs any matrix-consuming clustering spec on the
     co-association matrix.
 
-    :param ensemble: A ``ClusterStability`` (its resamples), a
-        ``ParameterSelection`` (its rows), or a sequence of
-        ``ClusteringResult`` and ``(positions, labels)`` members.
+    :param ensemble: A :class:`Stability` (its resamples), a
+        :class:`ParameterSelection` (its rows), or a sequence of
+        :class:`Result` and ``(positions, labels)`` members.
     :param num_items: The item count; inferred from a full member or a
         stability reference, required when every member is partial, and
         reconciled with the inferred value when both exist.
     :param threshold: Co-association fraction in ``[0, 1]`` for the default
         extraction; defaults to 0.5. Mutually exclusive with ``method``.
-    :param method: ``None``, or a ``ClusteringSpec``, roster name or callable
-        that accepts a ``SymmetricDistanceMatrix``. The matrix is passed by
-        reference, not copied, so the method must not write to it: a mutation
-        contaminates the retained ``matrix`` and the consensus statistics
-        computed after it, which then describe the mutated matrix rather
-        than the ensemble, while ``num_partitions`` and ``unobserved_pairs``
-        still describe the original. Writing through
+    :param method: ``None``, or a :class:`Spec`, roster name or callable
+        that accepts a :class:`vallis.chem.distance.Matrix`. The matrix is
+        passed by reference, not copied, so the method must not write to it:
+        a mutation contaminates the retained ``matrix`` and the consensus
+        statistics computed after it, which then describe the mutated matrix
+        rather than the ensemble, while ``num_partitions`` and
+        ``unobserved_pairs`` still describe the original. Writing through
         ``result.matrix.condensed`` after the call instead leaves the matrix
         disagreeing with statistics already computed from it.
     :param noise: ``"singletons"``, ``"grouped"`` or ``"excluded"``, forwarded
@@ -403,7 +403,6 @@ def consensus(ensemble, *, num_items=None, threshold=None, method=None,
         unreconcilable ensemble, both ``threshold`` and ``method``, a
         non-matrix roster name, or a spec result of the wrong size or shape.
     """
-    package = _package()
     members, inferred = _resolve_members(ensemble)
     if num_items is None:
         if inferred is None:
@@ -426,25 +425,18 @@ def consensus(ensemble, *, num_items=None, threshold=None, method=None,
     # Resolved before the matrix is built: by the time the first agreement
     # call would catch a misspelled mode, an O(N^2) matrix exists and
     # output= has left a file behind.
-    package._noise_handling(noise)
+    _report._noise_handling(noise)
 
     options = _native_options(num_threads)
     matrix, storage, unobserved_pairs, num_partitions = _build_matrix(
         members, num_items, options, output)
 
     if spec is None:
-        # list() first: the kernel returns a SWIG IntVector, which numpy
-        # would otherwise wrap as an object array, exactly as
-        # ClusteringResult converts a native Labels() vector.
         labels = np.asarray(
-            list(_oecluster.consensus_components(storage, threshold, options)),
+            _cluster.consensus_components(storage, threshold, options),
             dtype=np.intp)
     else:
         result = spec.run(matrix)
-        if not isinstance(result, package.ClusteringResult):
-            raise TypeError(
-                f"{spec!r} returned {type(result).__name__}, not a "
-                "ClusteringResult")
         if result.num_samples != num_items:
             raise ValueError(
                 f"{spec!r} returned {result.num_samples} labels for the "
@@ -455,11 +447,9 @@ def consensus(ensemble, *, num_items=None, threshold=None, method=None,
     num_clusters = int(labels.max()) + 1 if labels.size and labels.max() >= 0 else 0
     clusters = _clusters_from_labels(labels, num_clusters)
 
-    strength = _oecluster.consensus_strength(
-        storage, _oecluster.IntVector(labels.tolist()), options)
-    item_consensus = np.asarray(list(strength.item_consensus),
-                                dtype=np.float64)
-    cluster_consensus = list(strength.cluster_consensus)
+    strength = _cluster.consensus_strength(storage, labels.tolist(), options)
+    item_consensus = np.asarray(strength.item_consensus, dtype=np.float64)
+    cluster_consensus = strength.cluster_consensus
     records = tuple(
         ConsensusRecord(label, len(clusters[label]),
                         float(cluster_consensus[label]))
@@ -468,7 +458,7 @@ def consensus(ensemble, *, num_items=None, threshold=None, method=None,
     agreement = []
     for positions, codes in members:
         observed = labels if positions is _FULL else labels[positions]
-        agreement.append(package.partition_agreement(
+        agreement.append(_report.partition_agreement(
             observed, codes, noise=noise).adjusted_rand_index)
 
     return ConsensusResult(

@@ -1,17 +1,12 @@
 """
-Cluster stability by resampling, and the row-subset primitive beneath it.
+Cluster stability by resampling.
 
-:func:`take` selects items of a ``SymmetricDistanceMatrix`` or an
-``oefp.OEFPBatch`` by position through the native gathers ``take_pairs`` and
-``take_fingerprints``. :func:`cluster_stability` reruns a
-:class:`ClusteringSpec` on repeated subsamples drawn without replacement,
-matches every reference cluster to its best counterpart in each resample by
-Jaccard overlap (Hennig's clusterboot statistics), and scores each resample's
-partition against the reference with the adjusted Rand index.
-
-Everything from the package is resolved at call time rather than imported at
-the top, as :mod:`._parameter_selection` does: the package ``__init__``
-imports this module before the entry points it needs are defined there.
+:func:`stability` reruns a :class:`Spec` on repeated subsamples drawn without
+replacement, matches every reference cluster to its best counterpart in each
+resample by Jaccard overlap (Hennig's clusterboot statistics), and scores
+each resample's partition against the reference with the adjusted Rand
+index. The subsamples come from :meth:`vallis.chem.distance.Matrix.take` and
+:meth:`vallis.chem.fingerprint.Batch.take`.
 """
 
 import math
@@ -20,9 +15,12 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import _gate
-from . import oecluster as _oecluster
-from ._parameter_selection import ClusteringSpec, _is_fingerprint_batch, _package
+from vallis.chem._cluster import Result
+from vallis.chem.cluster import _report
+from vallis.chem.cluster._parameter_selection import Spec
+from vallis.chem.distance import Matrix
+from vallis.chem.distance._matrix import _thread_count
+from vallis.chem.fingerprint import Batch
 
 # Hennig's clusterboot thresholds: a best Jaccard below the first means the
 # cluster dissolved in that resample, above the second that it was recovered.
@@ -30,165 +28,7 @@ _DISSOLVED_BELOW = 0.5
 _RECOVERED_ABOVE = 0.75
 
 
-# --- take --------------------------------------------------------------------
-
-def _positions(indices, num_items):
-    """Validate ``indices`` for ``num_items`` items; returns an ``intp`` array.
-
-    ``numpy.asarray`` first, then the dtype is checked rather than coerced:
-    ``[0.9, 1.1]`` must not silently select rows 0 and 1, which is the
-    ``operator.index`` rule the package applies to labels.
-
-    :raises TypeError: For a non-1-D or non-integer array.
-    :raises ValueError: For an empty, out-of-range or repeated position.
-    """
-    positions = np.asarray(indices)
-    if positions.ndim != 1:
-        raise TypeError(
-            "indices must be a one-dimensional sequence of positions, not "
-            f"{positions.ndim}-D")
-    if positions.size == 0:
-        raise ValueError("indices must select at least one item")
-    if positions.dtype.kind not in "iu":
-        raise TypeError(
-            f"indices must be integers, not {positions.dtype}; float, boolean "
-            "and string positions are refused rather than coerced")
-    if bool(np.any(positions < 0)) or bool(np.any(positions >= num_items)):
-        raise ValueError(
-            f"indices must lie in [0, {num_items}) for {num_items} items")
-    if np.unique(positions).size != positions.size:
-        raise ValueError(
-            "indices must be distinct; a repeated position would select an "
-            "item twice")
-    return positions.astype(np.intp)
-
-
-def _thread_count(num_threads):
-    if (isinstance(num_threads, bool)
-            or not isinstance(num_threads, numbers.Integral)):
-        raise TypeError("num_threads must be an int")
-    if num_threads < 0:
-        raise ValueError("num_threads must be non-negative")
-    return int(num_threads)
-
-
-def _integrity_after_nan_exclusion(subset):
-    """What a NaN-free proper subset of a NaN-present source may claim.
-
-    A descriptor comparison under ``missing="ignore"`` scores each pair on
-    the dimensions both items have, which is subset-scored; an observed
-    NaN then escalates the stamp to NaN-present and hides it (the
-    comparison ranks an observed NaN above the policy). Excluding the NaN
-    items uncovers the subset-scored matrix underneath, not a complete
-    one. Under ``propagate`` and ``complete_case`` every remaining pair
-    was scored on the full data, so the subset is complete. A descriptor
-    matrix that records no policy (one saved before 5.16.0) is treated as
-    subset-scored, which never claims more than the data supports.
-    """
-    if subset.comparison_name != "descriptor":
-        return "complete"
-    policy = subset.params.get("missing")
-    if policy in ("propagate", "complete_case"):
-        return "complete"
-    return "subset_scored"
-
-
-def _data_facts(subset, source_facts):
-    """The facts a proper subset re-measures: the probe and NaN presence.
-
-    The comparison facts (``is_distance``, ``zero_self``, ``triangle``) and
-    a complete or subset-scored ``data_integrity`` describe the comparison
-    and are inherited by the caller; the probe and the NaN presence describe
-    the data. The NaN re-measure defers to ``_integrity_after_nan_exclusion``
-    for what a NaN-free subset may claim.
-    """
-    sparse = isinstance(subset.storage, _oecluster.SparseStorage)
-    facts = {}
-    if not sparse and source_facts["metric_probe"] != "not_run":
-        # The from_condensed defaults, so a subset is probed as a fresh
-        # precomputed matrix would be. A sparse subset is left alone: the
-        # probe needs the condensed form, which a sparse matrix would have to
-        # densify, and inheriting never claims less than the source did.
-        facts.update(_gate.probe_triangle(subset.condensed, subset.num_samples))
-    if source_facts["data_integrity"] == "nan_present":
-        # The sparse scan runs natively over the stored entries, as the metric
-        # gate's does; ``condensed`` on a sparse matrix is a densified copy.
-        if sparse:
-            finite = not subset.storage._has_nonfinite()
-        else:
-            finite = _gate._all_finite(subset.condensed)
-        facts["data_integrity"] = (_integrity_after_nan_exclusion(subset)
-                                   if finite else "nan_present")
-    return facts
-
-
-def _take_matrix(matrix, positions, num_threads):
-    package = _package()
-    source = matrix.storage
-    count = int(positions.size)
-    sparse = isinstance(source, _oecluster.SparseStorage)
-    destination = (_oecluster.SparseStorage(count, source.Cutoff()) if sparse
-                   else _oecluster.DenseStorage(count))
-    _oecluster.take_pairs(source, _oecluster.SizeTVector(positions.tolist()),
-                          destination, num_threads)
-    labels = matrix.labels
-    sliced = [labels[int(p)] for p in positions] if len(labels) else None
-    subset = package.SymmetricDistanceMatrix(
-        destination, matrix.comparison_name, sliced, dict(matrix.params),
-        matrix.facts)
-    if count < matrix.num_samples:
-        # A proper subset re-measures the data-dependent facts; a permutation
-        # of every item excluded nothing and keeps them all. ``_facts`` is the
-        # new matrix's own dict (``facts`` hands out copies), written once
-        # here before anyone else can see the subset.
-        subset._facts.update(_data_facts(subset, matrix.facts))
-    return subset
-
-
-def take(items, indices, *, num_threads=0):
-    """Select items by position, keeping the input's kind.
-
-    A ``SymmetricDistanceMatrix`` yields a new matrix over the selected items
-    in the given order (dense and memory-mapped sources become
-    ``DenseStorage``, a sparse source stays sparse with the same cutoff), with
-    the comparison name, parameters, sliced labels and the comparison facts
-    carried over. A permutation of every item inherits every fact; a proper
-    subset of a dense or memory-mapped source re-runs the triangle probe when
-    the source's had run, and a source stamped NaN-present is re-measured on
-    the subset (a NaN-free subset of an ignore-scored descriptor matrix is
-    subset-scored, not complete). An ``oefp.OEFPBatch`` yields a new batch
-    with the same fingerprint spec and the selected rows.
-
-    :param items: A ``SymmetricDistanceMatrix`` or an ``oefp.OEFPBatch``.
-    :param indices: Integer positions, distinct and in range, in any order.
-    :param num_threads: Worker threads for the dense and memory-mapped gather
-        (0 selects the hardware concurrency); ignored by the sparse and
-        fingerprint gathers, which are single passes.
-    :returns: A matrix or batch of the same kind as ``items``.
-    :raises TypeError: For another ``items`` kind, a non-1-D or non-integer
-        ``indices`` array, or a non-integer ``num_threads``.
-    :raises ValueError: For empty, out-of-range or repeated positions, or a
-        negative ``num_threads``.
-    """
-    package = _package()
-    if isinstance(items, package.SymmetricDistanceMatrix):
-        positions = _positions(indices, items.num_samples)
-        return _take_matrix(items, positions, _thread_count(num_threads))
-    if _is_fingerprint_batch(items):
-        import oefp
-        positions = _positions(indices, items.size)
-        _thread_count(num_threads)
-        native = _oecluster.take_fingerprints(
-            items, _oecluster.SizeTVector(positions.tolist()))
-        return oefp.OEFPBatch._from_native(native)
-    raise TypeError(
-        "take() expects a SymmetricDistanceMatrix or an oefp.OEFPBatch, not "
-        f"{type(items).__name__}")
-
-
-# --- cluster_stability -------------------------------------------------------
-
-class ClusterStabilityRecord(NamedTuple):
+class StabilityRecord(NamedTuple):
     """One reference cluster's stability over the resamples it appeared in."""
 
     label: int
@@ -199,12 +39,12 @@ class ClusterStabilityRecord(NamedTuple):
     evaluated: int
 
 
-class ClusterStability:
-    """Read-only outcome of :func:`cluster_stability`.
+class Stability:
+    """Read-only outcome of :func:`stability`.
 
-    ``records`` holds one :class:`ClusterStabilityRecord` per non-noise
-    reference cluster in ascending label order; ``jaccard`` is the ``(K, R)``
-    matrix behind them, NaN where a cluster had no member in a resample;
+    ``records`` holds one :class:`StabilityRecord` per non-noise reference
+    cluster in ascending label order; ``jaccard`` is the ``(K, R)`` matrix
+    behind them, NaN where a cluster had no member in a resample;
     ``agreement`` is one adjusted Rand index per resample, NaN where
     :func:`partition_agreement` leaves it undefined.
 
@@ -230,23 +70,23 @@ class ClusterStability:
         object.__setattr__(self, "_labels", labels)
 
     def __setattr__(self, name, value):
-        """ClusterStability is read-only; reject attribute assignment."""
+        """Stability is read-only; reject attribute assignment."""
         raise AttributeError(
-            f"ClusterStability is read-only; cannot set {name!r}")
+            f"Stability is read-only; cannot set {name!r}")
 
     @property
     def spec(self):
-        """The :class:`ClusteringSpec` that was resampled."""
+        """The :class:`Spec` that was resampled."""
         return self._spec
 
     @property
     def reference(self):
-        """The :class:`ClusteringResult` that was scored."""
+        """The :class:`Result` that was scored."""
         return self._reference
 
     @property
     def records(self):
-        """Tuple of :class:`ClusterStabilityRecord` in ascending label order."""
+        """Tuple of :class:`StabilityRecord` in ascending label order."""
         return self._records
 
     @property
@@ -314,7 +154,7 @@ class ClusterStability:
         return [tuple(record) for record in self._records]
 
     def __repr__(self):
-        header = (f"ClusterStability(spec={self._spec!r}, "
+        header = (f"Stability(spec={self._spec!r}, "
                   f"resamples={self._resamples}, fraction={self._fraction}, "
                   f"mean_jaccard={self.mean_jaccard:.4f}, "
                   f"mean_agreement={self.mean_agreement:.4f})")
@@ -327,29 +167,36 @@ class ClusterStability:
                   for i, name in enumerate(names)]
         lines = [header,
                  "   " + "  ".join(f"{name:<{width}}"
-                                   for name, width in zip(names, widths))]
+                                   for name, width in zip(names, widths, strict=True))]
         for cell in cells:
             line = "   " + "  ".join(f"{text:<{width}}"
-                                     for text, width in zip(cell, widths))
+                                     for text, width in zip(cell, widths, strict=True))
             lines.append(line.rstrip())
         return "\n".join(lines)
 
 
 def _item_count(items):
-    package = _package()
-    if isinstance(items, package.SymmetricDistanceMatrix):
+    if isinstance(items, Matrix):
         count = items.num_samples
-    elif _is_fingerprint_batch(items):
+    elif isinstance(items, Batch):
         count = items.size
     else:
         raise TypeError(
-            "cluster_stability() expects a SymmetricDistanceMatrix or an "
-            f"oefp.OEFPBatch, not {type(items).__name__}; compute a matrix "
-            "from a raw item sequence with pdist first")
+            "stability() expects a Matrix or a fingerprint.Batch, not "
+            f"{type(items).__name__}; compute a matrix from a raw item "
+            "sequence with pdist first")
     if count < 2:
         raise ValueError(
-            f"cluster_stability() requires at least 2 items, got {count}")
+            f"stability() requires at least 2 items, got {count}")
     return count
+
+
+def _subset(items, chosen, num_threads):
+    """The items at the sorted positions ``chosen``, of the input's kind."""
+    if isinstance(items, Matrix):
+        return items.take(chosen, num_threads=num_threads)
+    # Batch.take is a single native pass and takes no thread count.
+    return items.take(chosen)
 
 
 def _resample_count(resamples):
@@ -454,15 +301,15 @@ def _records(record_labels, row_of_label, jaccard):
                 np.count_nonzero(scores > _RECOVERED_ABOVE) / evaluated)
         else:
             mean = dissolved = recovered = math.nan
-        records.append(ClusterStabilityRecord(
+        records.append(StabilityRecord(
             int(label), int(sizes[index]), mean, dissolved, recovered,
             evaluated))
     return tuple(records)
 
 
-def cluster_stability(algorithm, items, *, resamples=100, fraction=0.5, seed=0,
-                      reference=None, noise="singletons", keep_partitions=True,
-                      num_threads=0):
+def stability(algorithm, items, *, resamples=100, fraction=0.5, seed=0,
+              reference=None, noise="singletons", keep_partitions=True,
+              num_threads=0):
     """Score how well each cluster survives resampling of the items.
 
     Draws ``resamples`` subsets of ``round(fraction * N)`` items (at least
@@ -474,22 +321,26 @@ def cluster_stability(algorithm, items, *, resamples=100, fraction=0.5, seed=0,
     resample: the adjusted Rand index between the reference restricted to
     the subset and the resample's partition.
 
+    The subsets are drawn with ``numpy.random.default_rng(seed)``, one
+    ``choice`` per resample, so a seed draws the subsets oecluster's
+    ``cluster_stability`` drew.
+
     Noise enters in two fixed ways. The Jaccard matching never treats noise
     as a cluster: a reference cluster's members that a resample labels noise
     count against its overlap through the union. ``noise`` governs only the
     agreement call, exactly as it does in :func:`partition_agreement`.
 
-    :param algorithm: A :class:`ClusteringSpec`, a roster name, or a callable;
-        a name or callable is wrapped as ``ClusteringSpec(algorithm)``.
-    :param items: A ``SymmetricDistanceMatrix`` or an ``oefp.OEFPBatch`` of
-        at least two items.
+    :param algorithm: A :class:`Spec`, a roster name, or a callable; a name
+        or callable is wrapped as ``Spec(algorithm)``.
+    :param items: A :class:`vallis.chem.distance.Matrix` or a
+        :class:`vallis.chem.fingerprint.Batch` of at least two items.
     :param resamples: Number of resamples, at least 1.
     :param fraction: Fraction of items kept per resample, in ``(0, 1]``;
         ``1`` selects every item every time.
     :param seed: A non-negative int for a reproducible draw, or None for
         fresh entropy.
-    :param reference: The :class:`ClusteringResult` to score, over all
-        ``items``; None runs the spec once on the full input.
+    :param reference: The :class:`Result` to score, over all ``items``; None
+        runs the spec once on the full input.
     :param noise: ``"singletons"``, ``"grouped"`` or ``"excluded"``,
         forwarded to :func:`partition_agreement`; checked there on the first
         resample.
@@ -497,7 +348,7 @@ def cluster_stability(algorithm, items, *, resamples=100, fraction=0.5, seed=0,
         positions and labels (two ``intp`` arrays per resample).
     :param num_threads: Worker threads for the dense and memory-mapped
         matrix gather; the spec's algorithm threads through its own options.
-    :returns: A :class:`ClusterStability`.
+    :returns: A :class:`Stability`.
     :raises TypeError: For an argument of the wrong type, including ``bool``
         where an int or float is expected.
     :raises ValueError: For an argument out of range, a reference of another
@@ -505,9 +356,7 @@ def cluster_stability(algorithm, items, *, resamples=100, fraction=0.5, seed=0,
         that returns the reference object again or relabels it during
         resampling, or labels that are not one-dimensional.
     """
-    spec = (algorithm if isinstance(algorithm, ClusteringSpec)
-            else ClusteringSpec(algorithm))
-    package = _package()
+    spec = algorithm if isinstance(algorithm, Spec) else Spec(algorithm)
     num_items = _item_count(items)
     resamples = _resample_count(resamples)
     fraction = _fraction_value(fraction)
@@ -519,9 +368,9 @@ def cluster_stability(algorithm, items, *, resamples=100, fraction=0.5, seed=0,
     keep_partitions = bool(keep_partitions)
     num_threads = _thread_count(num_threads)
     if reference is not None:
-        if not isinstance(reference, package.ClusteringResult):
+        if not isinstance(reference, Result):
             raise TypeError(
-                "reference must be a ClusteringResult or None, not "
+                "reference must be a Result or None, not "
                 f"{type(reference).__name__}")
         if reference.num_samples != num_items:
             raise ValueError(
@@ -550,12 +399,12 @@ def cluster_stability(algorithm, items, *, resamples=100, fraction=0.5, seed=0,
     for index in range(resamples):
         chosen = np.sort(rng.choice(num_items, subset_size, replace=False))
         chosen = chosen.astype(np.intp, copy=False)
-        result = spec.run(take(items, chosen, num_threads=num_threads))
+        result = spec.run(_subset(items, chosen, num_threads))
         if result is reference:
             raise ValueError(
                 f"resample {index}: {spec!r} returned the reference result "
                 "object itself; a clustering callable must return a new "
-                "ClusteringResult on every call")
+                "Result on every call")
         if result.num_samples != subset_size:
             raise ValueError(
                 f"resample {index}: {spec!r} returned {result.num_samples} "
@@ -570,7 +419,7 @@ def cluster_stability(algorithm, items, *, resamples=100, fraction=0.5, seed=0,
                 f"{labels.shape}; labels must be one-dimensional")
         codes = _dense_codes(labels)
         jaccard[:, index] = _best_jaccard(ref_rows, codes, record_labels.size)
-        agreement.append(package.partition_agreement(
+        agreement.append(_report.partition_agreement(
             ref_rows, codes, noise=noise).adjusted_rand_index)
         if keep_partitions:
             kept_indices.append(chosen)
@@ -587,7 +436,7 @@ def cluster_stability(algorithm, items, *, resamples=100, fraction=0.5, seed=0,
         raise ValueError(
             f"{spec!r} changed the reference's labels while resampling; the "
             "scored partition no longer matches stability.reference")
-    return ClusterStability(
+    return Stability(
         spec, reference, _records(record_labels, row_of_label, jaccard),
         jaccard, agreement, resamples, fraction, seed,
         tuple(kept_indices) if keep_partitions else None,

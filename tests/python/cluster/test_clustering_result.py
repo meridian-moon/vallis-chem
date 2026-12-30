@@ -258,6 +258,14 @@ def test_storage_types_are_unchanged(make):
                for cluster in result.clusters for member in cluster)
 
 
+def test_consensus_result_inherits_the_label_rule():
+    with pytest.raises(TypeError, match=r"^labels must contain integers"):
+        cluster.ConsensusResult(
+            [0.5], [[0]], matrix=None, threshold=None, spec=None,
+            num_partitions=0, unobserved_pairs=0, records=(),
+            item_consensus=np.zeros(1), agreement=())
+
+
 _SUBCLASS_SEQUENCE_FIELDS = [
     ("core_sample_indices", 2,
      lambda value: cluster.DBSCANResult(
