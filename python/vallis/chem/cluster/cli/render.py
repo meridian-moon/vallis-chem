@@ -257,7 +257,7 @@ def _csv_cell(value):
     return "" if value is None else value
 
 
-def write_output(path, payload, *, destination=None):
+def write_output(path, payload, *, destination=None, prepared=()):
     """Write results as CSV or JSON, chosen by the extension.
 
     The document is run through :func:`encode` here rather than at each call
@@ -279,9 +279,11 @@ def write_output(path, payload, *, destination=None):
     :param destination: The file to replace, resolved before the run, so that
         a link put at ``path`` since then is not followed. By default the
         links at ``path`` are resolved now.
+    :param prepared: Files from ``writing.prepared_file`` to replace their
+        destinations together with this one: all of them, or none.
     :raises ValueError: For any other extension, or for a non-finite value
         :func:`_encoded` did not reach.
-    :raises OSError: If the file cannot be written.
+    :raises OSError: If a file cannot be written.
     """
     check_output(path)
     if os.path.splitext(path)[1].lower() == ".csv":
@@ -295,4 +297,5 @@ def write_output(path, payload, *, destination=None):
         body = json.dumps(_encoded(payload["document"]), indent=2,
                           allow_nan=False) + "\n"
     data = body.encode("utf-8")
-    _write_files([(destination or os.path.realpath(path), lambda handle: handle.write(data))])
+    _write_files([(destination or os.path.realpath(path), lambda handle: handle.write(data))],
+                 prepared)

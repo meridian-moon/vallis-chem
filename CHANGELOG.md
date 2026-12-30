@@ -212,12 +212,21 @@ difference.
 - A `.csv` file or an unknown extension without `--distance` exits 2 and names
   `--distance`; oecluster exited 1. Molecules that cannot be read or compared
   exit 2 as well. A matrix file that cannot be used still exits 1.
-- `--output` is replaced through a temporary file, as `mol_distance` does it,
-  so a run that fails or is interrupted leaves the previous file; oecluster
-  wrote in place. An `--output` or `--mmap` that is a directory, a read-only
-  file, a named pipe or a device, or whose directory is not writable, is
-  refused before the input is read. An existing `--mmap` file is still written
-  in place and needs no writable directory.
+- `--output` and `--mmap` are replaced through temporary files, as
+  `mol_distance` does it, so a run that fails or is interrupted leaves the
+  previous files, and one that succeeds replaces both together; oecluster
+  wrote in place. While `consensus --mmap` runs, the disk needs room for the
+  previous matrix and the new one. A run that is killed can leave a hidden
+  `.NAME.<16 hex digits>.tmp` file, which may be deleted, or a `.bak` one, which
+  holds the previous file.
+- An `--output` or `--mmap` that is a directory, a read-only file, a named pipe
+  or a device, or whose directory is not writable, is refused before the input
+  is read. So is an `--mmap` file of another user in a sticky directory such as
+  `/tmp`.
+- oecluster created empty files at the names of `--output` and `--mmap` to see
+  whether they were one file, and then removed whatever was there. `mol_cluster`
+  tries the names in a hidden directory, so a file that another process puts at
+  one of them meanwhile is not removed.
 - `distance.load` reads an `is_distance`, `zero_self` or `triangle` fact that
   is not a boolean as `"unknown"`, so such a file clusters with a warning.
 

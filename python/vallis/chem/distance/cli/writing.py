@@ -28,20 +28,29 @@ The limits:
   leave ``.tmp`` and ``.bak`` files.
 - Where hard links are refused, and in a sticky directory, a file put back is a
   copy with the same bytes, permission bits and times.
+
+``mol_cluster`` also publishes a file that a library function has filled, the
+one of its ``--mmap`` (:func:`prepared_file`). It is not written here and can be
+very large, so nothing here copies it or the file it replaces. Where a hard link
+is not made, the previous file is renamed to its ``.bak`` name instead. Its own
+name is then missing until the new file takes it, and a kill in between leaves
+the previous file under the ``.bak`` name only.
 """
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import dataclasses
 import io
 import json
+import mmap
 import os
 import shutil
 import stat
 import unicodedata
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import IO, Any, TypeAlias
 
 import numpy as np
@@ -51,7 +60,9 @@ from vallis.chem.distance import _files
 
 __all__ = [
     "FORMATS",
+    "PreparedFile",
     "check_output",
+    "prepared_file",
     "refuse_special_file",
     "refuse_unwritable_directory",
     "refuse_unwritable_file",
@@ -62,6 +73,10 @@ __all__ = [
 FORMATS = (".npz", ".npy", ".bin", ".csv")
 
 _Body: TypeAlias = Callable[[IO[bytes]], Any]
+
+# A multiple of every platform's allocation granularity, as a mapping's offset
+# must be. The file is flushed in pieces so that it is never mapped whole.
+_FLUSHED_AT_ONCE = 1 << 30
 
 
 def _extension(path: str) -> str:
@@ -272,11 +287,88 @@ class _Replacement:
     # is not known. None where there was no file to keep.
     backup: str | None = None
     started: bool = False
+    # Set before the previous file is renamed to ``backup``.
+    set_aside: bool = False
 
     def happened(self) -> bool:
         # Asked of the directory: an interrupt can arrive after the rename and
         # before anything could be recorded here.
         return self.started and not os.path.lexists(self.temporary)
+
+    def displaced(self) -> bool:
+        """Return whether the previous file is under its backup name only."""
+        return self.set_aside and self.backup is not None and os.path.lexists(self.backup)
+
+
+@dataclasses.dataclass(kw_only=True)
+class PreparedFile(_Replacement):
+    """A new file that the caller fills, by its name in ``temporary``.
+
+    :ivar path: The destination as the user gave it, for messages.
+    :ivar mode: The permission bits it gets where there is no file to replace.
+    """
+
+    path: str
+    mode: int
+
+
+@contextlib.contextmanager
+def _reported_as(path: str) -> Iterator[None]:
+    # The user never heard of the temporary file that the error names.
+    try:
+        yield
+    except OSError as error:
+        raise OSError(error.errno, error.strerror or str(error), path) from error
+
+
+@contextlib.contextmanager
+def prepared_file(path: str, destination: str) -> Iterator[PreparedFile]:
+    """Give an empty hidden file beside ``destination``, and remove it at the end.
+
+    Fill it, then have :func:`_write_files` publish it; after that there is
+    nothing to remove. Only the user may read or write it until then, whatever
+    the bits of the file it replaces.
+
+    :param path: The destination as the user gave it, for messages.
+    :param destination: The file to replace, with its links resolved.
+    :raises OSError: If the file cannot be created.
+    """
+    with _reported_as(path):
+        name, handle = _files._open_temporary(destination)
+    try:
+        with _reported_as(path):
+            with handle:
+                # As MMapStorage creates a file: 0o644, less the umask.
+                mode = stat.S_IMODE(os.fstat(handle.fileno()).st_mode) & 0o644
+            os.chmod(name, 0o600)
+        yield PreparedFile(destination, name, path=path, mode=mode)
+    finally:
+        try:
+            _remove_if_present(name)
+        except OSError as error:
+            warnings.warn(f"{name} could not be removed ({_text(error)})", RuntimeWarning,
+                          stacklevel=2)
+
+
+def _finish_prepared(entry: PreparedFile) -> None:
+    """Flush a prepared file to disk and give it its permission bits."""
+    with _reported_as(entry.path):
+        # Windows refuses a second writer while the file is still mapped, and
+        # writes the pages out by itself.
+        if os.name != "nt":
+            with open(entry.temporary, "r+b") as handle:
+                size = os.fstat(handle.fileno()).st_size
+                # fsync alone need not write what was stored through a mapping.
+                for start in range(0, size, _FLUSHED_AT_ONCE):
+                    length = min(_FLUSHED_AT_ONCE, size - start)
+                    with mmap.mmap(handle.fileno(), length, offset=start) as window:
+                        window.flush()
+                os.fsync(handle.fileno())
+        mode = entry.mode
+        status = _status(entry.final)
+        if status is not None and not stat.S_ISLNK(status.st_mode):
+            mode = stat.S_IMODE(status.st_mode)
+        os.chmod(entry.temporary, mode)
 
 
 def _write_temporary(entries: list[_Replacement], final: str, write_body: _Body) -> None:
@@ -303,10 +395,11 @@ def _back_up(entry: _Replacement) -> None:
 
     A hard link where the directory allows it, so the file keeps its name and
     a rollback restores the same file; a copy with its bytes, permission bits
-    and times otherwise.
+    and times otherwise. The file a :class:`PreparedFile` replaces can be too
+    large to copy, so it is renamed instead and loses its name for now.
 
     :raises OSError: If the destination is neither a regular file nor a link,
-        or cannot be copied.
+        or cannot be copied or renamed.
     """
     status = _status(entry.final)
     if status is None:
@@ -324,6 +417,11 @@ def _back_up(entry: _Replacement) -> None:
             return
         except (OSError, NotImplementedError):
             pass  # No hard links here: FAT, exFAT and some network shares.
+    if isinstance(entry, PreparedFile):
+        entry.set_aside = True
+        with _reported_as(entry.path):
+            os.replace(entry.final, entry.backup)
+        return
     if stat.S_ISLNK(status.st_mode):
         os.symlink(os.readlink(entry.final), entry.backup)
         return
@@ -346,7 +444,7 @@ def _roll_back(entries: Sequence[_Replacement]) -> list[str]:
     """
     problems = []
     for entry in reversed(entries):
-        if not entry.happened():
+        if not (entry.happened() or entry.displaced()):
             continue
         try:
             if entry.backup is None:
@@ -383,7 +481,9 @@ def _text(error: BaseException) -> str:
     return str(error) or type(error).__name__
 
 
-def _write_files(files: Sequence[tuple[str, _Body]]) -> None:
+def _write_files(
+    files: Sequence[tuple[str, _Body]], prepared: Sequence[PreparedFile] = ()
+) -> None:
     """Write every file and replace its destination, or leave every one as it was.
 
     An interrupt after the last replacement but before ``complete`` is set
@@ -393,6 +493,7 @@ def _write_files(files: Sequence[tuple[str, _Body]]) -> None:
 
     :param files: The destinations, whose last component is not resolved if it
         is a link, each with the function that writes its contents.
+    :param prepared: Files that are already filled, to be published with them.
     :raises OSError: If a file cannot be written, or a destination is neither
         a regular file nor a link. If a destination could not be put back
         either, after an interrupt too, the message names it and any backup
@@ -403,12 +504,21 @@ def _write_files(files: Sequence[tuple[str, _Body]]) -> None:
     try:
         for final, body in files:
             _write_temporary(entries, final, body)
+        # Last, so that a previous file that had to be renamed is away from its
+        # name for as short a time as possible.
+        entries.extend(prepared)
+        for filled in prepared:
+            _finish_prepared(filled)
         # For a single file too: an interrupt can arrive after its rename.
         for entry in entries:
             _back_up(entry)
         for entry in entries:
             entry.started = True
-            os.replace(entry.temporary, entry.final)
+            if isinstance(entry, PreparedFile):
+                with _reported_as(entry.path):
+                    os.replace(entry.temporary, entry.final)
+            else:
+                os.replace(entry.temporary, entry.final)
         # From here on a backup may be gone, so nothing is rolled back.
         complete = True
         left = _discard(entries)

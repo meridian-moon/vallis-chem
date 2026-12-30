@@ -6,9 +6,10 @@ options arrive as ``--algorithm NAME`` plus repeatable ``--set key=value``,
 validated against the registry before any file is read. ``from vallis.chem
 import cluster`` never imports this package.
 """
-import contextlib
 import functools
 import os
+import stat
+import tempfile
 
 import rich_click as click
 
@@ -22,9 +23,12 @@ from vallis.chem.cluster._stability import _fraction_value, _seed_value, _thread
 from vallis.chem.cluster.cli import input as cli_input
 from vallis.chem.cluster.cli import registry as cli_registry
 from vallis.chem.cluster.cli import render as cli_render
-from vallis.chem.distance import _comparisons
+from vallis.chem.distance import StorageError, _comparisons
 from vallis.chem.distance.cli.options import distance_options, parse
 from vallis.chem.distance.cli.writing import (
+    _folded,
+    _write_files,
+    prepared_file,
     refuse_special_file,
     refuse_unwritable_directory,
     refuse_unwritable_file,
@@ -300,62 +304,68 @@ def _same_file(first, second):
     ``realpath`` resolves symlinks but then compares bytes, so on a
     case-folding filesystem it reports ``d.json`` and ``D.JSON`` as two
     files where there is only one. ``samefile`` asks the filesystem, which
-    is the only authority on that, but it needs both paths to exist --
-    hence :func:`_reserve`, which makes a destination exist so that this
-    can be answered rather than guessed.
+    is the only authority on that, but it needs both paths to exist. Where
+    neither does, :func:`_one_name` asks it about the names.
     """
-    if os.path.realpath(first) == os.path.realpath(second):
+    first, second = os.path.realpath(first), os.path.realpath(second)
+    if first == second:
         return True
     try:
         return os.path.samefile(first, second)
     except OSError:
+        pass
+    if os.path.exists(first) or os.path.exists(second):
         return False
+    return _one_name(first, second)
 
 
-def _reserve(targets):
-    """Create every write target that does not exist yet, and say which.
+def _one_name(first, second):
+    """Tell whether two files that do not exist yet would be one file.
 
-    Two targets that do not exist cannot be told apart by asking the
-    filesystem, and their names do not settle it in either direction: byte
-    comparison calls ``r.json`` and ``R.JSON`` two files, so on a
-    case-folding volume ``--output r.json --mmap R.JSON`` built the
-    co-association matrix, mapped it, and then let the result writer
-    truncate it in place -- exiting 0 with the artifact the user asked for
-    destroyed. Folding the case unconditionally is wrong the other way: on
-    a case-sensitive volume those really are two files and the invocation
-    is legitimate, so a blanket fold would refuse a working command there.
+    Their names do not settle it in either direction: byte comparison calls
+    ``r.json`` and ``R.JSON`` two files, so on a case-folding volume the
+    second of ``--output r.json --mmap R.JSON`` would replace the first.
+    Folding the case unconditionally is wrong the other way: on a
+    case-sensitive volume those really are two files and the invocation is
+    legitimate, so a blanket fold would refuse a working command there.
 
-    Making each one exist moves the question to the filesystem, which is
-    the only thing that knows which behaviour it has.
+    So the filesystem is asked, in a hidden directory made for it beside the
+    files: a new directory folds names as its parent does. Nothing is created
+    under the names themselves, where a file another process puts there
+    meanwhile would be taken for ours and removed.
 
-    :param targets: Resolved write targets, none of them empty. They are
-        resolved rather than as typed because that is the file the write
-        lands on; passing a symbolic link here would reserve nothing, since
-        POSIX requires ``O_CREAT | O_EXCL`` to fail with ``EEXIST`` on a
-        link whatever it points at.
-    :returns: The subset this call created, for the caller to remove again.
+    :param first: A path with its links resolved.
+    :param second: Another one.
     """
-    created = []
-    for target in targets:
-        try:
-            handle = os.open(target, os.O_CREAT | os.O_EXCL, 0o600)
-        except OSError:
-            # Already there, or not creatable at all. Each of those is
-            # settled by a check the caller runs anyway.
-            continue
-        os.close(handle)
-        created.append(target)
-    return created
+    directory, name = os.path.split(first)
+    other_directory, other_name = os.path.split(second)
+    try:
+        if not os.path.samefile(directory, other_directory):
+            return False
+    except OSError:
+        # A directory that is missing is refused by a check of its own.
+        return False
+    try:
+        with tempfile.TemporaryDirectory(
+                prefix=f".{cli_input.PROG_NAME}-", dir=directory,
+                ignore_cleanup_errors=True) as probe:
+            with open(os.path.join(probe, name), "xb"):
+                pass
+            return os.path.lexists(os.path.join(probe, other_name))
+    except OSError:
+        # It cannot be asked, so names that some filesystem folds into one
+        # are taken to be one: a refusal costs less than a lost file.
+        return _folded(name) == _folded(other_name)
 
 
-def _refuse_unusable(path, target, *, replaced):
-    """Refuse a destination that could not be written once the run is over.
+def _refuse_unusable(path, target):
+    """Refuse a destination that could not be replaced once the run is over.
+
+    Every destination is written to a new file in its directory and renamed,
+    so an existing file needs a writable directory too.
 
     :param path: The destination as the user typed it.
     :param target: The same with its links resolved.
-    :param replaced: True for ``--output``, which is written to a new file in
-        the directory and renamed. ``--mmap`` writes an existing file in
-        place, which needs nothing of the directory.
     :raises ValueError: If the target is not a file or may not be written, or
         its directory is missing or not writable.
     """
@@ -364,9 +374,28 @@ def _refuse_unusable(path, target, *, replaced):
     if not os.path.isdir(parent):
         raise ValueError(f"cannot write {path}: {parent} is not an "
                          "existing directory")
-    if replaced or not os.path.exists(target):
-        refuse_unwritable_directory(path, parent)
+    refuse_unwritable_directory(path, parent)
     refuse_unwritable_file(path, target)
+
+
+def _refuse_foreign_file(path, target):
+    """Refuse to replace a file that only its owner may rename or remove.
+
+    In a sticky directory such as /tmp a file of another user may be
+    writable, and still not be replaceable. Asked for ``--mmap``, where the
+    refusal would otherwise come after the longest runs.
+
+    :param path: The destination as the user typed it.
+    :param target: The same with its links resolved.
+    :raises ValueError: If ``target`` is such a file.
+    """
+    if not os.path.exists(target):
+        return
+    parent = os.stat(os.path.dirname(target))
+    if parent.st_mode & stat.S_ISVTX and os.geteuid() not in (
+            0, parent.st_uid, os.stat(target).st_uid):
+        raise ValueError(f"{path} belongs to another user and cannot be "
+                         "replaced in a sticky directory")
 
 
 def _check_destinations(matrix, output, mmap=None, *, molecules=False):
@@ -374,8 +403,8 @@ def _check_destinations(matrix, output, mmap=None, *, molecules=False):
 
     With input ``d.npy`` the obvious ``--output d.json`` truncates exactly
     the sidecar the run depends on, and ``--mmap`` pointed at the input
-    overwrites the matrix while it is mapped. Every command that writes
-    calls this before loading anything.
+    replaces the matrix. Every command that writes calls this before loading
+    anything.
 
     Destinations are tested against None, not for truth. ``--output ""``
     is a shell variable that did not expand, and read as falsy it meant "no
@@ -387,9 +416,8 @@ def _check_destinations(matrix, output, mmap=None, *, molecules=False):
         Its extension is checked against the writer's own list as well, so
         a destination the writer could not write is refused before the run
         rather than after it.
-    :param mmap: The ``--mmap`` path, or None. Nothing writes it through
-        :func:`cli_render.write_output`, so it carries no extension
-        contract.
+    :param mmap: The ``--mmap`` path, or None. It holds the matrix whatever
+        its name, so it carries no extension contract.
     :param molecules: True if the input is a molecule file, which has no
         sidecar.
     :returns: ``output`` and ``mmap`` with their links resolved, each None if
@@ -422,38 +450,27 @@ def _check_destinations(matrix, output, mmap=None, *, molecules=False):
     # realpath resolves a dangling link to its target without requiring the
     # target to exist, which is what makes this a simplification.
     targets = [os.path.realpath(path) for path in paths]
-    created = _reserve(targets)
-    try:
-        seen = []
-        for path, target in zip(paths, targets, strict=True):
-            for other, what in protected:
-                if _same_file(target, other):
-                    raise ValueError(f"{path} is {what}; "
-                                     "choose different files")
-            for name, other in seen:
-                if _same_file(target, other):
-                    raise ValueError(f"{path} and {name} are the same "
-                                     "file; choose different files")
-            seen.append((path, target))
-    finally:
-        for target in created:
-            # By target, not by the path the user typed: unlinking the
-            # typed path would remove a link and leave the placeholder it
-            # resolved to. Nothing has been written at this point either
-            # way, so a placeholder left behind is an empty results file
-            # for a run that never happened -- which reads as a run that
-            # succeeded and found nothing.
-            with contextlib.suppress(OSError):
-                os.unlink(target)
+    seen = []
+    for path, target in zip(paths, targets, strict=True):
+        for other, what in protected:
+            if _same_file(target, other):
+                raise ValueError(f"{path} is {what}; "
+                                 "choose different files")
+        for name, other in seen:
+            if _same_file(target, other):
+                raise ValueError(f"{path} and {name} are the same "
+                                 "file; choose different files")
+        seen.append((path, target))
     # After the collisions, so a destination that is both a collision and
     # unwritable is reported as the collision, which is the message naming
     # the file at risk. Checked at all because a write only fails once the
     # run is over -- for consensus that is after every member has clustered
-    # and the co-association matrix has been built. The placeholders are gone
-    # by now, so what is asked is the state the user left.
+    # and the co-association matrix has been built.
     resolved = dict(seen)
     for path in resolved:
-        _refuse_unusable(path, resolved[path], replaced=path == output)
+        _refuse_unusable(path, resolved[path])
+    if mmap is not None:
+        _refuse_foreign_file(mmap, resolved[mmap])
     # The user's own path, not the target: write_output dispatches on the
     # path it is handed, so that is the extension that governs.
     if output is not None:
@@ -782,7 +799,9 @@ def _member(text, registry, threads, nonmetric):
               help="How noise points count towards mean_agreement.")
 @click.option("--mmap", "mmap", default=None, metavar="PATH",
               help="Keep the co-association matrix on disk, for large N. It "
-                   "covers only the molecules that were compared.")
+                   "covers only the molecules that were compared. An existing "
+                   "file is replaced when the run has succeeded, so the disk "
+                   "needs room for both until then.")
 @_common
 @_translate
 @_reads_input
@@ -800,9 +819,8 @@ def consensus(matrix, molecules, algorithm, assignments, resamples, members, thr
     # Every destination must differ from every other and from the input, and
     # from the input's sidecar: with `d.npy` the obvious `--output d.json`
     # truncates exactly the sidecar the run depends on, and `--mmap` pointed
-    # at the input overwrites the matrix while it is mapped. --mmap is a
-    # collision only: nothing writes it through write_output, so the
-    # .csv/.json contract applies to --output alone.
+    # at the input replaces the matrix. The .csv/.json contract applies to
+    # --output alone.
     target, mapped = _check_destinations(matrix, output, mmap, molecules=molecules is not None)
 
     if threshold is not None and not 0.0 <= threshold <= 1.0:
@@ -833,6 +851,14 @@ def consensus(matrix, molecules, algorithm, assignments, resamples, members, thr
                                   "options": dict(item.options)}
                                  for item in specs]}
 
+    prepared = []
+    if mapped is not None:
+        # The library fills this hidden file, and it takes the name the user
+        # gave together with the result file. Closing the context removes it,
+        # however the run ends before that.
+        prepared.append(click.get_current_context().with_resource(
+            prepared_file(mmap, mapped)))
+
     # Every member runs over this one loaded matrix. Building a member's
     # input any other way would bypass the loader's label-collision refusal,
     # which Items would then raise as a usage error at export time.
@@ -848,11 +874,22 @@ def consensus(matrix, molecules, algorithm, assignments, resamples, members, thr
         with out.status(f"running {len(specs)} members"):
             ensemble = [item.run(loaded) for item in specs]
 
-    agreed = clustering.consensus(
-        ensemble,
-        num_items=None if bootstrap else loaded.num_samples,
-        threshold=threshold, noise=noise,
-        num_threads=_thread_count(threads), output=mapped)
+    hidden = prepared[0].temporary if prepared else None
+    try:
+        agreed = clustering.consensus(
+            ensemble,
+            num_items=None if bootstrap else loaded.num_samples,
+            threshold=threshold, noise=noise,
+            num_threads=_thread_count(threads), output=hidden)
+    except StorageError as error:
+        if hidden is None:
+            raise
+        # The message is about the hidden file: it names it, and on a full
+        # disk adds that it could not be emptied again. It is removed, and the
+        # user's own file was not touched.
+        message = str(error).replace(hidden, mmap).removesuffix(
+            "; its former size could not be restored")
+        raise StorageError(message) from None
     rows = agreed.to_table()
     labels = [int(value) for value in agreed.labels]
     # Named apart from the `noise` mode it would otherwise shadow: the mode
@@ -869,7 +906,7 @@ def consensus(matrix, molecules, algorithm, assignments, resamples, members, thr
                   f"mean_agreement={agreed.mean_agreement:.4f}")
     if output is not None:
         assigned = items.spread_labels(labels)
-        cli_render.write_output(output, {
+        payload = {
             # One row per item, so the scalars below are JSON-only, exactly
             # as stability keeps its own out of a per-cluster table.
             "header": ["id", "label"],
@@ -906,7 +943,15 @@ def consensus(matrix, molecules, algorithm, assignments, resamples, members, thr
                                  "cluster_consensus":
                                      cli_render.encode(r.cluster_consensus)}
                                 for r in agreed.records]},
-            }}, destination=target)
+            }}
+    # The mapping goes before its file is renamed: Windows would not let a
+    # failed write put the previous file back over one that is mapped.
+    del agreed
+    if output is not None:
+        cli_render.write_output(output, payload, destination=target,
+                                prepared=prepared)
+    elif prepared:
+        _write_files([], prepared)
 
 
 main = cli

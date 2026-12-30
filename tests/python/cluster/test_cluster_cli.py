@@ -8,10 +8,14 @@ import csv
 import errno
 import json
 import os
+import shutil
 import stat
+import subprocess
+import sys
 import time
 import traceback
 import warnings
+import weakref
 from pathlib import Path
 
 import click
@@ -22,7 +26,7 @@ from click.testing import CliRunner
 from openeye import oechem
 
 import vallis.chem
-from vallis.chem import _distance, cluster, distance
+from vallis.chem import _cluster, _distance, cluster, distance
 from vallis.chem.cluster import _input
 from vallis.chem.cluster import cli as cli_main
 from vallis.chem.cluster.cli import cli
@@ -2310,8 +2314,8 @@ def test_two_absent_destinations_that_are_one_file_are_refused(tmp_path):
 
 
 def test_two_absent_destinations_with_distinct_names_are_accepted(tmp_path):
-    # The converse the probe must not break: making both paths exist to ask
-    # the filesystem must not make two genuinely different names collide.
+    # The converse the probe must not break: asking the filesystem must not
+    # make two genuinely different names collide.
     out = tmp_path / "r.json"
     mapped = tmp_path / "s.bin"
     result = _run("consensus", _matrix(tmp_path), "--member",
@@ -2323,10 +2327,9 @@ def test_two_absent_destinations_with_distinct_names_are_accepted(tmp_path):
 
 
 def test_a_refused_destination_leaves_no_placeholder(tmp_path):
-    # The probe creates each absent destination so the filesystem can
-    # answer. Nothing has been written at that point, so a placeholder left
-    # behind is an empty results file for a run that never happened --
-    # which reads as a run that succeeded and found nothing.
+    # Nothing has been written at that point, so a file left behind is an
+    # empty results file for a run that never happened -- which reads as a
+    # run that succeeded and found nothing.
     out = tmp_path / "r.txt"
     result = _run("cluster", _matrix(tmp_path), "--algorithm", "butina",
                   "--set", "threshold=1.0", "--output", str(out))
@@ -2336,9 +2339,9 @@ def test_a_refused_destination_leaves_no_placeholder(tmp_path):
 
 
 def test_the_probe_does_not_disturb_an_existing_destination(tmp_path):
-    # O_EXCL leaves an existing file alone, so a destination the user means
-    # to overwrite still holds its old bytes until the writer replaces them
-    # -- and a refusal for some other reason leaves it untouched.
+    # A destination the user means to overwrite still holds its old bytes
+    # until the writer replaces them -- and a refusal for some other reason
+    # leaves it untouched.
     out = tmp_path / "r.txt"
     out.write_text("keep me", encoding="utf-8")
     result = _run("cluster", _matrix(tmp_path), "--algorithm", "butina",
@@ -2382,10 +2385,9 @@ def test_a_consensus_member_honours_allow_nonmetric(tmp_path, monkeypatch):
 
 def test_two_dangling_links_onto_one_target_are_refused(tmp_path):
     # The fourth route into the same data loss, and the reason the checks
-    # resolve first. O_CREAT | O_EXCL fails on a link whatever it points
-    # at, so reserving the typed paths reserved nothing: there were no
-    # inodes to compare, the two realpath strings differed by case, and
-    # the run wrote the JSON document over the mapped matrix.
+    # resolve first. There are no inodes to compare and the two realpath
+    # strings differ by case, so the run wrote the JSON document over the
+    # mapped matrix.
     #
     # Both directions again: on a case-sensitive filesystem the two
     # targets really are two files and the invocation is legitimate.
@@ -2399,8 +2401,8 @@ def test_two_dangling_links_onto_one_target_are_refused(tmp_path):
     if _case_folding(tmp_path):
         assert result.exit_code == 2
         assert "different files" in result.output
-        # Neither the target nor a reservation placeholder is left behind,
-        # and the links the user made are still links.
+        # The target is not left behind, and the links the user made are
+        # still links.
         assert not (tmp_path / "result.json").exists()
         assert first.is_symlink()
         assert second.is_symlink()
@@ -2414,9 +2416,7 @@ def test_two_dangling_links_onto_one_target_are_refused(tmp_path):
 def test_a_dangling_link_is_written_through_to_its_target(tmp_path):
     # The converse the resolution must not break: distinct targets are
     # accepted, and the write lands on the target rather than replacing
-    # the link. This also proves the reservation released the target --
-    # a placeholder left in place would be overwritten here and hide it,
-    # but a target deleted along with the link would not reappear.
+    # the link.
     out = tmp_path / "out.json"
     out.symlink_to(tmp_path / "written.json")
     mapped = tmp_path / "map.bin"
@@ -2433,10 +2433,8 @@ def test_a_dangling_link_is_written_through_to_its_target(tmp_path):
 
 
 def test_a_refused_link_destination_leaves_no_target_behind(tmp_path):
-    # The reservation now creates the link's target, which is a different
-    # path from the one the user typed. Cleaning up the typed path would
-    # delete the link and leave the placeholder standing -- the exact
-    # inverse of what the cleanup is for.
+    # The target is a different path from the one the user typed: neither the
+    # link may go nor a file appear at its target.
     link = tmp_path / "out.txt"
     link.symlink_to(tmp_path / "written.txt")
     result = _run("cluster", _matrix(tmp_path), "--algorithm", "butina",
@@ -3393,20 +3391,433 @@ def test_an_mmap_destination_that_cannot_be_written_is_refused_first(
 
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
                     reason="needs POSIX permissions that bind the user")
-def test_an_mmap_file_in_a_read_only_directory_is_written_in_place(tmp_path):
-    source = _matrix(tmp_path)
+def test_an_mmap_file_in_a_read_only_directory_is_refused_first(
+        tmp_path, monkeypatch):
+    # Without the directory it could only be written in place, and a run that
+    # failed would leave it half written.
+    _refuse_load(monkeypatch)
     locked = tmp_path / "locked"
     locked.mkdir()
-    mapped = locked / "c.bin"
-    mapped.write_bytes(b"")
+    mapped = _previous(locked, "c.bin")
     locked.chmod(0o555)
     try:
-        result = _run("consensus", source, "--member", "butina;threshold=1.0",
-                      "--mmap", str(mapped))
+        result = _run("consensus", str(tmp_path / "m.npz"), "--member",
+                      "butina;threshold=1.0", "--mmap", str(mapped))
     finally:
         locked.chmod(0o755)
+    assert result.exit_code == 2
+    assert (f"{mapped}: the directory {os.path.realpath(locked)} is not "
+            "writable") in result.stderr
+    assert _contents(locked) == {"c.bin": b"previous"}
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs a sticky directory")
+@pytest.mark.parametrize("sticky", [True, False], ids=["sticky", "plain"])
+def test_an_mmap_file_of_another_user_in_a_sticky_directory_is_refused_first(
+        tmp_path, monkeypatch, sticky):
+    source = _matrix(tmp_path)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o1777 if sticky else 0o777)
+    mapped = _previous(shared, "c.bin")
+    someone_else = os.stat(mapped).st_uid + 1
+    monkeypatch.setattr(os, "geteuid", lambda: someone_else)
+    if sticky:
+        _refuse_load(monkeypatch)
+    result = _run("consensus", source, "--member", "butina;threshold=1.0",
+                  "--mmap", str(mapped))
+    if sticky:
+        assert result.exit_code == 2
+        assert f"{mapped} belongs to another user" in result.stderr
+        assert _contents(shared) == {"c.bin": b"previous"}
+    else:
+        assert result.exit_code == 0, result.output
+        assert mapped.stat().st_size == 40 * 39 // 2 * 8
+
+
+# --- --mmap and --output are replaced together, or neither is ---
+
+MEMBER = ("--member", "butina;threshold=1.0")
+# The files that exist before the run, and whether --output is given.
+DESTINATIONS = {
+    "both": (("c.bin", "r.json"), True),
+    "only the matrix": (("c.bin",), True),
+    "only the results": (("r.json",), True),
+    "neither": ((), True),
+    "no --output": (("c.bin",), False),
+    "no --output, new": ((), False),
+}
+each_destination = pytest.mark.parametrize("case", list(DESTINATIONS))
+each_error = pytest.mark.parametrize(
+    "error", [OSError(errno.EIO, "injected"), KeyboardInterrupt()],
+    ids=["error", "interrupt"])
+each_side = pytest.mark.parametrize("done", [False, True],
+                                    ids=["before", "after"])
+
+
+def _contents(directory):
+    return {path.name: path.read_bytes() for path in directory.iterdir()}
+
+
+@pytest.fixture(params=["links", "no links", "sticky"])
+def backups(request, tmp_path, monkeypatch):
+    """Run where a backup is a hard link, and where none can be made."""
+    if request.param == "no links":
+        def refuse(*args, **kwargs):
+            raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
+
+        monkeypatch.setattr(os, "link", refuse)
+    elif request.param == "sticky":
+        if os.name != "posix":
+            pytest.skip("needs a sticky directory")
+        tmp_path.chmod(0o1777)
+    return request.param
+
+
+def _consensus(tmp_path, case, *options):
+    """Set the case up and return its arguments and the directory's contents."""
+    source = _matrix(tmp_path)
+    existing, output = DESTINATIONS[case]
+    for name in existing:
+        # Longer than the new matrix: an in-place write would cut it.
+        (tmp_path / name).write_bytes(f"previous {name}".encode() * 1000)
+        (tmp_path / name).chmod(0o640)
+    arguments = ["consensus", source, *MEMBER, *options,
+                 "--mmap", str(tmp_path / "c.bin"),
+                 *(["--output", str(tmp_path / "r.json")] if output else [])]
+    return arguments, _contents(tmp_path)
+
+
+def _raising(function, error, done, *, call=1):
+    """Raise ``error`` in the given call, after its work is done if ``done``."""
+    calls = []
+
+    def wrapped(*args, **kwargs):
+        calls.append(args)
+        if len(calls) != call:
+            return function(*args, **kwargs)
+        if done:
+            function(*args, **kwargs)
+        raise error
+
+    return wrapped, calls
+
+
+def _assert_unchanged(tmp_path, before, case):
+    assert _contents(tmp_path) == before
+    if os.name == "posix":
+        for name in DESTINATIONS[case][0]:
+            mode = (tmp_path / name).stat().st_mode
+            assert stat.S_IMODE(mode) == 0o640
+
+
+@each_destination
+def test_a_consensus_run_replaces_both_files(tmp_path, tmp_path_factory,
+                                             backups, case):
+    reference = tmp_path_factory.mktemp("reference")
+    assert _run(*_consensus(reference, "neither")[0]).exit_code == 0
+    wanted = _contents(reference)
+    arguments, _ = _consensus(tmp_path, case)
+    result = _run(*arguments)
     assert result.exit_code == 0, result.output
-    assert mapped.stat().st_size == 40 * 39 // 2 * 8
+    after = _contents(tmp_path)
+    existing, output = DESTINATIONS[case]
+    assert sorted(after) == sorted(
+        ["c.bin", "m.npz", *(["r.json"] if output else [])])
+    assert after["c.bin"] == wanted["c.bin"]
+    assert len(after["c.bin"]) == 40 * 39 // 2 * 8
+    if output:
+        document = json.loads(after["r.json"])
+        assert document["result"] == json.loads(wanted["r.json"])["result"]
+    if os.name == "posix":
+        umask = os.umask(0)
+        os.umask(umask)
+        new = {"c.bin": 0o644 & ~umask, "r.json": 0o666 & ~umask}
+        for name in set(after) - {"m.npz"}:
+            mode = stat.S_IMODE((tmp_path / name).stat().st_mode)
+            assert mode == (0o640 if name in existing else new[name])
+
+
+@each_destination
+@each_error
+@each_side
+def test_a_consensus_that_fails_while_computing_keeps_both_files(
+        tmp_path, monkeypatch, backups, case, error, done):
+    arguments, before = _consensus(tmp_path, case)
+    # After it, the matrix is mapped and complete.
+    failing, calls = _raising(_cluster.coassociation_distances, error, done)
+    monkeypatch.setattr(_cluster, "coassociation_distances", failing)
+    result = _run(*arguments)
+    assert calls
+    assert result.exit_code == 1, result.output
+    _assert_unchanged(tmp_path, before, case)
+
+
+# The summary is rendered for every run, the document for --output only.
+@each_error
+@pytest.mark.parametrize("case, name", [
+    *((case, "panel") for case in DESTINATIONS),
+    *((case, "_encoded") for case, (_, output) in DESTINATIONS.items()
+      if output)])
+def test_a_consensus_that_fails_while_rendering_keeps_both_files(
+        tmp_path, monkeypatch, case, error, name):
+    arguments, before = _consensus(tmp_path, case)
+    failing, calls = _raising(getattr(cli_render, name), error, True)
+    monkeypatch.setattr(cli_render, name, failing)
+    result = _run(*arguments)
+    assert calls
+    assert result.exit_code == 1, result.output
+    _assert_unchanged(tmp_path, before, case)
+
+
+@each_destination
+@each_error
+@each_side
+def test_a_consensus_that_fails_at_a_rename_keeps_both_files(
+        tmp_path, monkeypatch, backups, case, error, done):
+    existing, output = DESTINATIONS[case]
+    # One for each file, and one that sets the previous matrix aside where it
+    # cannot be linked.
+    renames = 1 + output + ("c.bin" in existing and backups != "links")
+    arguments, before = _consensus(tmp_path, case)
+    replace = os.replace
+    for call in range(1, renames + 1):
+        failing, calls = _raising(replace, error, done, call=call)
+        monkeypatch.setattr(os, "replace", failing)
+        result = _run(*arguments)
+        assert len(calls) >= call
+        assert result.exit_code == 1, result.output
+        _assert_unchanged(tmp_path, before, case)
+        if isinstance(error, OSError) and str(calls[call - 1][1]).endswith(
+                "c.bin"):
+            assert f"injected: '{tmp_path / 'c.bin'}'" in result.stderr
+            assert ".tmp" not in result.stderr
+    # There is no other rename that could fail.
+    counting, calls = _raising(replace, error, done, call=0)
+    monkeypatch.setattr(os, "replace", counting)
+    assert _run(*arguments).exit_code == 0
+    assert len(calls) == renames
+
+
+@each_error
+@each_side
+def test_a_consensus_that_fails_at_a_backup_keeps_both_files(
+        tmp_path, monkeypatch, error, done):
+    # An error is a refused link, which is no failure of the run.
+    arguments, before = _consensus(tmp_path, "both")
+    failing, calls = _raising(os.link, error, done, call=2)
+    monkeypatch.setattr(os, "link", failing)
+    if isinstance(error, OSError):
+        monkeypatch.setattr(os, "fsync", lambda descriptor: None)
+        assert _run(*arguments).exit_code == 0
+        assert _listing(tmp_path) == ["c.bin", "m.npz", "r.json"]
+        return
+    result = _run(*arguments)
+    assert len(calls) == 2
+    assert result.exit_code == 1, result.output
+    _assert_unchanged(tmp_path, before, "both")
+
+
+@pytest.mark.parametrize("failing", [False, True], ids=["success", "failure"])
+def test_a_previous_matrix_is_never_copied(tmp_path, monkeypatch, backups,
+                                           failing):
+    # It can be far larger than the disk has room for.
+    def refuse(*args, **kwargs):
+        raise AssertionError("the matrix was copied")
+
+    arguments, before = _consensus(tmp_path, "no --output")
+    inode = (tmp_path / "c.bin").stat().st_ino
+    monkeypatch.setattr(shutil, "copyfileobj", refuse)
+    if failing:
+        # The one rename with links, and the second of two without.
+        replace, _ = _raising(os.replace, OSError(errno.EIO, "injected"),
+                              True, call=1 if backups == "links" else 2)
+        monkeypatch.setattr(os, "replace", replace)
+    result = _run(*arguments)
+    assert result.exit_code == (1 if failing else 0), result.output
+    if failing:
+        _assert_unchanged(tmp_path, before, "no --output")
+        assert (tmp_path / "c.bin").stat().st_ino == inode
+    else:
+        assert _listing(tmp_path) == ["c.bin", "m.npz"]
+
+
+def test_a_previous_matrix_that_cannot_be_put_back_is_named(
+        tmp_path, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
+
+    arguments, before = _consensus(tmp_path, "no --output")
+    replace = os.replace
+    calls = []
+
+    # It is set aside, and then neither the new file nor the old one goes in.
+    def failing(first, second):
+        calls.append(first)
+        if len(calls) > 1:
+            raise OSError(errno.EIO, "injected")
+        replace(first, second)
+
+    monkeypatch.setattr(os, "link", refuse)
+    monkeypatch.setattr(os, "replace", failing)
+    result = _run(*arguments)
+    assert result.exit_code == 1
+    (backup,) = tmp_path.glob(".*")
+    assert backup.name.endswith(".bak")
+    assert backup.read_bytes() == before["c.bin"]
+    assert os.path.realpath(backup) in result.stderr
+    assert not (tmp_path / "c.bin").exists()
+
+
+def test_a_new_matrix_is_private_until_it_is_complete(tmp_path, monkeypatch):
+    arguments, before = _consensus(tmp_path, "both")
+    real = _cluster.coassociation_distances
+    seen = {}
+
+    def look(*args, **kwargs):
+        summary = real(*args, **kwargs)
+        for path in tmp_path.glob(".c.bin.*.tmp"):
+            seen[path.name] = stat.S_IMODE(path.stat().st_mode)
+        assert (tmp_path / "c.bin").read_bytes() == before["c.bin"]
+        return summary
+
+    monkeypatch.setattr(_cluster, "coassociation_distances", look)
+    result = _run(*arguments)
+    assert result.exit_code == 0, result.output
+    if os.name == "posix":
+        assert list(seen.values()) == [0o600]
+
+
+def test_the_mapping_is_gone_when_its_file_is_renamed(tmp_path, monkeypatch):
+    # Windows cannot put a previous file back over a mapped one.
+    arguments, _ = _consensus(tmp_path, "both")
+    results = []
+    alive = []
+    consensus = cluster.consensus
+    replace = os.replace
+
+    def compute(*args, **kwargs):
+        result = consensus(*args, **kwargs)
+        results.append(weakref.ref(result.matrix))
+        return result
+
+    def look(first, second):
+        alive.append(results[0]() is not None)
+        replace(first, second)
+
+    monkeypatch.setattr(cluster, "consensus", compute)
+    monkeypatch.setattr(os, "replace", look)
+    assert _run(*arguments).exit_code == 0
+    assert alive == [False, False]
+
+
+@pytest.mark.parametrize("case", ["both", "neither", "no --output"])
+def test_a_closed_pipe_keeps_both_files(tmp_path, case):
+    # The summary is printed before anything is replaced.
+    arguments, before = _consensus(tmp_path, case)
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        finished = subprocess.run(
+            [sys.executable, "-c",
+             "from vallis.chem.cluster.cli import main; main()", *arguments],
+            stdout=writer, stderr=subprocess.PIPE, timeout=120, check=False)
+    finally:
+        os.close(writer)
+    assert finished.returncode == 1, finished.stderr
+    _assert_unchanged(tmp_path, before, case)
+
+
+@pytest.mark.parametrize("existing", [True, False], ids=["existing", "new"])
+def test_a_matrix_too_large_for_the_disk_is_reported_by_its_own_name(
+        tmp_path, existing):
+    resource = pytest.importorskip("resource")
+    case = "no --output" if existing else "no --output, new"
+    arguments, before = _consensus(tmp_path, case)
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    # The 6240 bytes of the new matrix do not fit.
+    resource.setrlimit(resource.RLIMIT_FSIZE, (4096, hard))
+    try:
+        result = _run(*arguments)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    assert result.exit_code == 1
+    assert (f"MMapStorage: Failed to resize file {tmp_path / 'c.bin'}: "
+            f"{os.strerror(errno.EFBIG)}") in result.stderr
+    _assert_unchanged(tmp_path, before, case)
+
+
+def test_a_full_disk_is_reported_for_the_file_the_user_named(
+        tmp_path, monkeypatch):
+    # What MMapStorage says on a full APFS volume, where even cutting the
+    # hidden file fails. The previous matrix is as it was.
+    arguments, before = _consensus(tmp_path, "both")
+
+    def fail(*args, output, **kwargs):
+        raise distance.StorageError(
+            f"MMapStorage: Failed to write zeros to file {output}: No space "
+            "left on device; its former size could not be restored")
+
+    monkeypatch.setattr(cluster, "consensus", fail)
+    result = _run(*arguments)
+    assert result.exit_code == 1
+    assert (f"MMapStorage: Failed to write zeros to file {tmp_path / 'c.bin'}"
+            ": No space left on device") in result.stderr
+    assert "former size" not in result.stderr
+    _assert_unchanged(tmp_path, before, "both")
+
+
+def test_a_file_put_at_a_destination_during_the_checks_is_kept(
+        tmp_path, monkeypatch):
+    # Whether the two names are one file is asked while neither exists, and
+    # another process can put its own file there in the meantime.
+    source = _matrix(tmp_path)
+    # Refused for its extension, once the names have been compared.
+    names = ("r.txt", "c.bin")
+    samefile = os.path.samefile
+
+    def intrude(first, second):
+        for name in names:
+            theirs = tmp_path / f"theirs-{name}"
+            if not (tmp_path / name).exists() or not (
+                    tmp_path / name).read_bytes():
+                theirs.write_bytes(b"theirs")
+                theirs.replace(tmp_path / name)
+        return samefile(first, second)
+
+    monkeypatch.setattr(os.path, "samefile", intrude)
+    result = _run("consensus", source, *MEMBER,
+                  "--output", str(tmp_path / names[0]),
+                  "--mmap", str(tmp_path / names[1]))
+    assert result.exit_code == 2
+    assert ".csv or .json" in result.stderr
+    assert {name: _contents(tmp_path).get(name) for name in names} == {
+        name: b"theirs" for name in names}
+    assert _listing(tmp_path) == ["c.bin", "m.npz", "r.txt"]
+
+
+@pytest.mark.parametrize("names", [("r.json", "R.JSON"),
+                                   ("\u00e9.json", "e\u0301.json"),
+                                   ("r.json", "s.json")],
+                         ids=["case", "normalization", "distinct"])
+def test_two_absent_names_are_one_file_where_the_file_system_says_so(
+        tmp_path, names):
+    first, second = (str(tmp_path / name) for name in names)
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    (probe / names[0]).touch()
+    one = (probe / names[1]).exists()
+    assert cli_main._same_file(first, second) is one
+    assert _listing(tmp_path) == ["probe"]
+
+
+def test_names_that_cannot_be_tried_are_compared_folded(tmp_path, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise PermissionError(errno.EACCES, "injected")
+
+    monkeypatch.setattr(os, "mkdir", refuse)
+    assert cli_main._same_file(tmp_path / "r.json", tmp_path / "R.JSON")
+    assert not cli_main._same_file(tmp_path / "r.json", tmp_path / "s.json")
 
 
 @pytest.mark.parametrize("alias", ["same", "relative", "link"])
