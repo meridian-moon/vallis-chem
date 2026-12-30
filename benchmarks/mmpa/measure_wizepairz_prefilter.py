@@ -1,30 +1,30 @@
 """Time a WizePairZ analysis, for the prefilter before/after comparison.
 
 Run twice against the same tree: once with the extension built
-``-DOEMMPA_DISABLE_WIZEPAIRZ_PREFILTER``, once without.
+``-DVALLIS_MMPA_DISABLE_WIZEPAIRZ_PREFILTER``, once without.
 """
 
 import argparse
 import hashlib
+import importlib
 import json
 from pathlib import Path
 from time import perf_counter
 
-from benchmarks.corpus import ensure_corpus
-from benchmarks.rdkit_compare import _import_worktree_package, read_smiles
+from benchmarks.mmpa.corpus import ensure_corpus
+from benchmarks.mmpa.rdkit_compare import _import_worktree_package, read_smiles
 
 
-def _extension_fingerprint(oemmpa):
+def _extension_fingerprint():
     """Return a content hash of the extension module actually imported.
 
-    Both build trees copy ``_oemmpa.so`` into the same source-tree
-    ``python/oemmpa``, so the only reliable statement about which binary a
+    Both builds install ``_mmpa_ext`` into the same source-tree
+    ``python/vallis/chem``, so the only reliable statement about which binary a
     measurement ran against is a hash of the file that got loaded.
 
-    :param oemmpa: The imported ``oemmpa`` package.
     :returns: ``{"path": str, "sha256": str}``.
     """
-    path = Path(oemmpa._oemmpa.__file__).resolve()
+    path = Path(importlib.import_module("vallis.chem._mmpa_ext").__file__).resolve()
     return {
         "path": str(path),
         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -34,7 +34,7 @@ def _extension_fingerprint(oemmpa):
 def _pairs_digest(pairs):
     """Content hash of the whole pair set, order-independent.
 
-    ``PairCollection.to_dicts`` materializes all ten fields of every pair
+    ``MatchedPairList.to_dicts`` materializes all ten fields of every pair
     (``constant``, ``cut_count``, ``environment_smirks``, ``heavy_atom_delta``,
     ``heavy_bond_delta``, ``source_id``, ``source_variable``, ``target_id``,
     ``target_variable``, ``transform``) and is JSON-serializable, so a hash over
@@ -42,7 +42,7 @@ def _pairs_digest(pairs):
     than a count comparison. Sorted, because emission order is not part of the
     contract and a reordering is not a regression.
 
-    :param pairs: A :class:`PairCollection`.
+    :param pairs: A :class:`MatchedPairList`.
     :returns: Hex sha256 of the canonical serialization.
     """
     rows = sorted(
@@ -60,11 +60,11 @@ def measure(size, *, threads, identity_fraction):
     :returns: Dict of timings, counts, the pair-set digest and the run's
         parameters.
     """
-    oemmpa = _import_worktree_package()
-    extension = _extension_fingerprint(oemmpa)
+    mmpa = _import_worktree_package()
+    extension = _extension_fingerprint()
     rows = read_smiles(ensure_corpus(size))
 
-    analyzer = oemmpa.Analyzer(method="wizepairz")
+    analyzer = mmpa.Analyzer(method="wizepairz")
     analyzer.configure_wizepairz(identity_fraction=identity_fraction)
     report = analyzer.add_molecules(rows)
 
@@ -72,20 +72,20 @@ def measure(size, *, threads, identity_fraction):
     analyzer.analyze(int(threads))
     analyze_seconds = perf_counter() - start
 
-    options = oemmpa._oemmpa.QueryOptions()
-    options.SetSymmetric(False)
-    # Keep the pre-6.0.0 meaning: measure the unbounded pair set, not the new
+    options = mmpa.QueryOptions()
+    options.set_symmetric(False)
+    # Keep the pre-6.0.0 meaning: measure the unbounded pair set, not the
     # default bound of 10.
-    options.SetMaxVariableHeavies(-1)
+    options.set_max_variable_heavies(-1)
     start = perf_counter()
-    pairs = analyzer.pairs(options)
+    pairs = analyzer.get_pairs(options)
     pairs_seconds = perf_counter() - start
 
     return {
         "size": size,
         "threads": int(threads),
         "identity_fraction": identity_fraction,
-        "molecules": report.accepted_count,
+        "molecules": report.get_accepted_count(),
         "analyze_seconds": analyze_seconds,
         "pairs_seconds": pairs_seconds,
         "pairs": len(pairs),

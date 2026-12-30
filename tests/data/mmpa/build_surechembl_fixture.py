@@ -1,4 +1,4 @@
-"""Regenerate tests/data/surechembl_mmp_fixture.smi from public SureChEMBL.
+"""Regenerate tests/data/mmpa/surechembl_mmp_fixture.smi from public SureChEMBL.
 
 Provenance: public SureChEMBL compound dump. Sampling is deterministic
 (row-group 0, first N rows passing the filters) so the committed fixture is
@@ -17,15 +17,15 @@ its provenance manifest and that the recorded source identity matches the pinned
 public SureChEMBL digest.
 
 Usage (regenerate from public SureChEMBL):
-    python tests/data/build_surechembl_fixture.py \
-        --parquet /Users/johnss51/Downloads/compounds.parquet \
+    python tests/data/mmpa/build_surechembl_fixture.py \
+        --parquet /path/to/compounds.parquet \
         --count 40 \
-        --out tests/data/surechembl_mmp_fixture.smi
+        --out tests/data/mmpa/surechembl_mmp_fixture.smi
 
 Usage (verify committed fixture against provenance):
-    python tests/data/build_surechembl_fixture.py \
+    python tests/data/mmpa/build_surechembl_fixture.py \
         --verify \
-        --out tests/data/surechembl_mmp_fixture.smi
+        --out tests/data/mmpa/surechembl_mmp_fixture.smi
 """
 
 import argparse
@@ -148,19 +148,10 @@ def main() -> None:
 
     import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
-    # Fail-closed source guard: reject the known proprietary input by its
-    # stable path token (kept out of committed provenance text). The positive
-    # SHA-identity check below is the primary guarantee; this is defense in depth.
-    _PROPRIETARY_PATH_TOKEN = "dhu_glu" + "_ymin"
     parquet_path = Path(args.parquet).resolve()
-    if _PROPRIETARY_PATH_TOKEN in str(parquet_path):
-        print(
-            f"ERROR: refusing to read from proprietary source: {parquet_path}",
-            file=sys.stderr,
-        )
-        sys.exit(1)
 
-    # Positive-identity guard: verify the input parquet matches the pinned public source.
+    # Positive-identity guard: only the pinned public source can regenerate the
+    # fixture, whatever its path is called.
     source_sha256 = compute_sha256(parquet_path)
     if source_sha256 != EXPECTED_SOURCE_PARQUET_SHA256:
         print(

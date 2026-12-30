@@ -49,13 +49,11 @@ import json
 import sys
 from pathlib import Path
 
-from vallis.chem.mmpa import MMPAError
+from vallis.chem.mmpa import MMPAError, RingPerceptionError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 #: Pins the public corpus this measurement is allowed to read.
 PROVENANCE = REPO_ROOT / "tests" / "data" / "mmpa" / "surechembl_headtohead.provenance.json"
-#: Never read the proprietary dataset, whatever path is passed.
-PROPRIETARY_TOKEN = "dhu_glu" + "_ymin"
 #: The provenance file's molecular-weight window.
 MIN_MOL_WEIGHT = 150.0
 MAX_MOL_WEIGHT = 450.0
@@ -83,10 +81,6 @@ ALWAYS_FAILING_CLASSES = (
     "not-comparable",
     "parse-failure",
 )
-#: Both refusal messages of src/RingPerception.cpp (QUEUE_BOUND_EXCEEDED and
-#: SEARCH_INVARIANT_VIOLATED) open with these words; nothing else the bindings
-#: raise does.
-RING_PERCEPTION_REFUSAL_PREFIX = "ring perception "
 #: What the bindings raise on a structure: an MMPAError subclass for their own
 #: failures (RingPerceptionError, FragmentationError) and RuntimeError for any
 #: other C++ exception.
@@ -97,10 +91,10 @@ def classify_oemmpa_error(error):
     """The class for an error OEMMPA raised on a structure RDKit parsed.
 
     :param error: The error the bindings raised, one of ``BINDING_ERRORS``.
-    :returns: ``"oemmpa-rejects"`` for a ring-perception refusal, recognised by
-        the prefix both refusal messages share, else ``"oemmpa-errors"``.
+    :returns: ``"oemmpa-rejects"`` for a ring-perception refusal, the only
+        error raised as ``RingPerceptionError``, else ``"oemmpa-errors"``.
     """
-    if str(error).startswith(RING_PERCEPTION_REFUSAL_PREFIX):
+    if isinstance(error, RingPerceptionError):
         return "oemmpa-rejects"
     return "oemmpa-errors"
 
@@ -122,12 +116,10 @@ def check_parquet_identity(parquet):
     """Refuse to read anything but the pinned public corpus.
 
     :param parquet: Parquet path supplied on the command line.
-    :raises SystemExit: If the path is proprietary or its digest does not match
+    :raises SystemExit: If the path does not exist or its digest does not match
         the pinned public SureChEMBL parquet.
     """
     resolved = Path(parquet).resolve()
-    if PROPRIETARY_TOKEN in str(resolved):
-        sys.exit(f"ERROR: refusing to read from proprietary source: {resolved}")
     if not resolved.exists():
         sys.exit(f"ERROR: parquet not found: {resolved}")
 
@@ -176,7 +168,7 @@ def read_corpus_rows(parquet, first_row_group, limit, stereo_only=True):
         ).to_pydict()
         consumed += 1
         for identifier, smiles, mol_weight in zip(
-            table["id"], table["smiles"], table["mol_weight"]
+            table["id"], table["smiles"], table["mol_weight"], strict=True
         ):
             if len(rows) >= limit:
                 break
@@ -429,7 +421,7 @@ def main():
     render_fragment_smiles = import_worktree_renderer()
     counts = dict.fromkeys(CLASSES, 0)
     examples = {label: [] for label in CLASSES}
-    failures = dict.fromkeys(ALWAYS_FAILING_CLASSES + ("configuration-differs",), 0)
+    failures = dict.fromkeys((*ALWAYS_FAILING_CLASSES, "configuration-differs"), 0)
     waived = 0
     for identifier, smiles in rows:
         label, detail = classify(smiles, render_fragment_smiles)

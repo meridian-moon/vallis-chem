@@ -1,16 +1,18 @@
-"""Benchmark suite for OEMMPA workflows."""
+"""Benchmark suite for vallis.chem.mmpa workflows, reported under the tool name OEMMPA."""
 
 from __future__ import annotations
 
 import csv
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
-from datetime import datetime, timezone
+import functools
+import importlib.util
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from datetime import UTC, datetime
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
@@ -18,35 +20,52 @@ import rich_click as click
 from rich.console import Console
 
 if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from benchmarks.rdkit_compare import compare, run_oemmpa
-    from benchmarks.head_to_head import head_to_head_rows, DEFAULT_HEADTOHEAD_SMILES, DEFAULT_SIZES
-    from benchmarks.report import Report
-    from benchmarks.stage_benchmark import (
-        DEFAULT_SIZES as STAGE_DEFAULT_SIZES,
-        DEFAULT_THREADS as STAGE_DEFAULT_THREADS,
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from benchmarks.mmpa.head_to_head import (
+        DEFAULT_HEADTOHEAD_SMILES,
+        DEFAULT_SIZES,
+        head_to_head_rows,
+    )
+    from benchmarks.mmpa.rdkit_compare import compare, run_oemmpa
+    from benchmarks.mmpa.report import Report
+    from benchmarks.mmpa.report_html import render_html
+    from benchmarks.mmpa.stage_benchmark import DEFAULT_SIZES as STAGE_DEFAULT_SIZES
+    from benchmarks.mmpa.stage_benchmark import DEFAULT_THREADS as STAGE_DEFAULT_THREADS
+    from benchmarks.mmpa.stage_benchmark import (
         run_stage_benchmark,
         scaling_total_seconds,
     )
-    from benchmarks.report_html import render_html
 else:
+    from .head_to_head import DEFAULT_HEADTOHEAD_SMILES, DEFAULT_SIZES, head_to_head_rows
     from .rdkit_compare import compare, run_oemmpa
-    from .head_to_head import head_to_head_rows, DEFAULT_HEADTOHEAD_SMILES, DEFAULT_SIZES
     from .report import Report
+    from .report_html import render_html
+    from .stage_benchmark import DEFAULT_SIZES as STAGE_DEFAULT_SIZES
+    from .stage_benchmark import DEFAULT_THREADS as STAGE_DEFAULT_THREADS
     from .stage_benchmark import (
-        DEFAULT_SIZES as STAGE_DEFAULT_SIZES,
-        DEFAULT_THREADS as STAGE_DEFAULT_THREADS,
         run_stage_benchmark,
         scaling_total_seconds,
     )
-    from .report_html import render_html
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_ROOT = REPO_ROOT / "python"
-DEFAULT_MMPDB_ROOT = Path(
-    os.environ.get("OEMMPA_MMPDB_ROOT", "/Users/johnss51/Development/python/mmpdb")
+#: Names the local mmpdb checkout the mmpdb workflow benchmark runs.
+MMPDB_ROOT_ENVIRONMENT_VARIABLE = "VALLIS_MMPA_MMPDB_ROOT"
+#: The mmpdb checkout, or ``None`` for the mmpdb installed beside this
+#: interpreter: there is no default location.
+DEFAULT_MMPDB_ROOT = (
+    Path(os.environ[MMPDB_ROOT_ENVIRONMENT_VARIABLE])
+    if os.environ.get(MMPDB_ROOT_ENVIRONMENT_VARIABLE)
+    else None
 )
+MMPDB_UNAVAILABLE = (
+    "mmpdb is not installed beside this interpreter and no checkout is named "
+    f"(--mmpdb-root or {MMPDB_ROOT_ENVIRONMENT_VARIABLE})"
+)
+#: mmpdb's own test data, from which the workflow database is built when no
+#: checkout supplies its prebuilt copy; both give the same workflow counts.
+MMPDB_FIXTURE_DIR = REPO_ROOT / "tests" / "data" / "mmpa" / "mmpdb"
 MMPDB_CLI_CODE = "from mmpdblib.cli import main; main()"
 
 BENCHMARK_SCHEMAS = {
@@ -215,9 +234,9 @@ DEFAULT_SUITE_BENCHMARKS = (
     "persisted-cli-workflow",
     "mmpdb-workflow",
 )
-DEFAULT_SMILES = REPO_ROOT / "tests" / "data" / "mmpa_smiles.smi"
-DEFAULT_PROPERTIES = REPO_ROOT / "tests" / "data" / "mmpa_properties.csv"
-DEFAULT_RDKIT_SMILES = REPO_ROOT / "benchmarks" / "data" / "rdkit_reference.smi"
+DEFAULT_SMILES = REPO_ROOT / "tests" / "data" / "mmpa" / "mmpa_smiles.smi"
+DEFAULT_PROPERTIES = REPO_ROOT / "tests" / "data" / "mmpa" / "mmpa_properties.csv"
+DEFAULT_RDKIT_SMILES = REPO_ROOT / "benchmarks" / "mmpa" / "data" / "rdkit_reference.smi"
 DEFAULT_PROPERTY = "pIC50"
 DEFAULT_SOURCE_SMILES = "Cc1ccccc1"
 DEFAULT_TRANSFORM = "[*:1]C>>[*:1]O"
@@ -387,49 +406,40 @@ def storage_rows(smiles_path, properties_path=None, property_columns=None, repea
     properties_path = Path(properties_path) if properties_path else None
     property_columns = list(property_columns or [])
 
-    from oemmpa import DuckDBStore, duckdb_available
-
-    if not duckdb_available():
-        return [
-            {
-                "benchmark": "storage",
-                "dataset": smiles_path.name,
-                "duckdb_available": False,
-                "total_seconds": 0.0,
-            }
-        ]
+    # The store is always built, so the row always reports DuckDB available.
+    from vallis.chem.mmpa import DuckDBStore
 
     timings = []
     final_counts = {}
     for _ in range(int(repeats)):
         with TemporaryDirectory(prefix="oemmpa-storage-bench-") as tmp_dir:
             db_path = Path(tmp_dir) / "analysis.duckdb"
-            store = DuckDBStore(db_path)
+            store = DuckDBStore(str(db_path))
             start = perf_counter()
-            molecule_report = store.load_molecules_from_file(smiles_path)
+            molecule_report = store.add_molecules_from_smiles_file(str(smiles_path))
             property_report = None
             if properties_path is not None:
-                property_report = store.load_properties_from_csv(
-                    properties_path,
-                    property_columns=property_columns or None,
+                # An empty column list loads every non-ID column.
+                property_report = store.add_properties_from_csv_file(
+                    str(properties_path), "id", property_columns
                 )
             elapsed = perf_counter() - start
             timings.append(elapsed)
             final_counts = {
-                "molecule_count": molecule_report.accepted_count,
-                "compound_rows": store.row_count("compound"),
+                "molecule_count": molecule_report.get_accepted_count(),
+                "compound_rows": store.get_row_count("compound"),
                 "property_rows": (
-                    store.row_count("compound_property")
+                    store.get_row_count("compound_property")
                     if properties_path is not None
                     else 0
                 ),
                 "property_accepted_count": (
-                    property_report.accepted_count
+                    property_report.get_accepted_count()
                     if property_report is not None
                     else 0
                 ),
                 "property_rejected_count": (
-                    property_report.rejected_count
+                    property_report.get_rejected_count()
                     if property_report is not None
                     else 0
                 ),
@@ -689,8 +699,11 @@ def mmpdb_workflow_rows(
 ):
     """Benchmark MMPDB baseline workflows on the upstream fixture database.
 
-    :param mmpdb_root: Local MMPDB checkout containing ``mmpdblib``.
-    :param database_path: Optional MMPDB database path.
+    :param mmpdb_root: Local MMPDB checkout containing ``mmpdblib``, or ``None``
+        for the mmpdb installed beside this interpreter.
+    :param database_path: Optional MMPDB database path. Defaults to the
+        checkout's ``tests/test_data_2019.mmpdb``; without a checkout, to a
+        database built from mmpdb's test data in ``tests/data/mmpa/mmpdb``.
     :param property_name: Property column to use for transform and prediction.
     :param transform_smiles: Input SMILES for ``mmpdb transform``.
     :param predict_smiles: Product SMILES for ``mmpdb predict``.
@@ -699,17 +712,73 @@ def mmpdb_workflow_rows(
     :param repeats: Number of workflow repeats.
     :returns: List of CSV-ready dictionaries.
     """
-    mmpdb_root = Path(mmpdb_root)
+    mmpdb_root = Path(mmpdb_root) if mmpdb_root is not None else None
+    if not _mmpdb_available(mmpdb_root):
+        reason = MMPDB_UNAVAILABLE if mmpdb_root is None else "MMPDB checkout not found"
+        return [_unavailable_mmpdb_row(reason, mmpdb_root, database_path)]
+    time_workflow = functools.partial(
+        _time_mmpdb_workflow,
+        mmpdb_root,
+        property_name=property_name,
+        transform_smiles=transform_smiles,
+        predict_smiles=predict_smiles,
+        predict_reference=predict_reference,
+        generate_smiles=generate_smiles,
+        repeats=repeats,
+    )
+    if database_path is None and mmpdb_root is None:
+        with TemporaryDirectory(prefix="mmpdb-fixture-") as fixture_dir:
+            return time_workflow(_build_mmpdb_fixture(Path(fixture_dir)))
     database_path = (
         Path(database_path)
         if database_path is not None
-        else mmpdb_root / "tests" / "test_data_2019.mmpdb"
+        else Path(mmpdb_root) / "tests" / "test_data_2019.mmpdb"
     )
-    if not _mmpdb_available(mmpdb_root):
-        return [_unavailable_mmpdb_row("MMPDB checkout not found", mmpdb_root, database_path)]
     if not database_path.exists():
         return [_unavailable_mmpdb_row("MMPDB database not found", mmpdb_root, database_path)]
+    return time_workflow(database_path)
 
+
+def _build_mmpdb_fixture(directory):
+    """Build the workflow database from mmpdb's test data, untimed.
+
+    :param directory: Scratch directory the fragment and index files go in.
+    :returns: Path of the built database.
+    :raises RuntimeError: If mmpdb fails to fragment or index the data.
+    """
+    fragments = directory / "test_data.fragdb"
+    database = directory / "test_data.mmpdb"
+    steps = (
+        ["--quiet", "fragment", str(MMPDB_FIXTURE_DIR / "test_data.smi"), "-o", str(fragments)],
+        [
+            "--quiet",
+            "index",
+            str(fragments),
+            "-o",
+            str(database),
+            "--properties",
+            str(MMPDB_FIXTURE_DIR / "test_data.csv"),
+        ],
+    )
+    for step in steps:
+        result = _run_mmpdb(step, None)
+        if result.returncode != 0:
+            raise RuntimeError(f"mmpdb {step[1]} failed: {result.stderr.strip()}")
+    return database
+
+
+def _time_mmpdb_workflow(
+    mmpdb_root,
+    database_path,
+    *,
+    property_name,
+    transform_smiles,
+    predict_smiles,
+    predict_reference,
+    generate_smiles,
+    repeats,
+):
+    """Time the mmpdb commands of :func:`mmpdb_workflow_rows` on one database."""
     rows_by_command = {
         "list": [],
         "transform": [],
@@ -1005,16 +1074,15 @@ def suite_rows(
                 )
             )
         elif name == "mmpdb-workflow":
-            mmpdb_root_path = Path(mmpdb_root)
-            if not _mmpdb_available(mmpdb_root_path):
-                skipped.append(
-                    {
-                        "benchmark": "mmpdb-workflow",
-                        "reason": f"MMPDB checkout not found: {mmpdb_root_path}",
-                    }
+            if not _mmpdb_available(mmpdb_root):
+                reason = (
+                    MMPDB_UNAVAILABLE
+                    if mmpdb_root is None
+                    else f"MMPDB checkout not found: {mmpdb_root}"
                 )
+                skipped.append({"benchmark": "mmpdb-workflow", "reason": reason})
             else:
-                rows.extend(mmpdb_workflow_rows(mmpdb_root_path, repeats=repeats))
+                rows.extend(mmpdb_workflow_rows(mmpdb_root, repeats=repeats))
         else:
             raise click.ClickException(f"unknown benchmark: {name}")
     return rows, skipped
@@ -1099,7 +1167,7 @@ def _load_baseline_rows(baseline_path):
 def _resolve_baseline(baseline, no_baseline):
     """Resolve the active baseline CSV path from CLI options.
 
-    Auto-detects ``benchmarks/baseline.csv`` when neither flag is set.
+    Auto-detects ``benchmarks/mmpa/baseline.csv`` when neither flag is set.
 
     :param baseline: Explicit baseline CSV path from ``--baseline``, or ``None``.
     :param no_baseline: ``True`` when ``--no-baseline`` was passed.
@@ -1114,7 +1182,7 @@ def _resolve_baseline(baseline, no_baseline):
         if not baseline_path.exists():
             raise click.ClickException(f"baseline CSV not found: {baseline_path}")
         return baseline_path
-    default_baseline = REPO_ROOT / "benchmarks" / "baseline.csv"
+    default_baseline = REPO_ROOT / "benchmarks" / "mmpa" / "baseline.csv"
     return default_baseline if default_baseline.exists() else None
 
 
@@ -1158,7 +1226,10 @@ def _resolve_baseline(baseline, no_baseline):
     type=click.Path(path_type=Path),
     default=DEFAULT_MMPDB_ROOT,
     show_default=True,
-    help="MMPDB checkout root directory.",
+    help=(
+        f"MMPDB checkout root directory (default: {MMPDB_ROOT_ENVIRONMENT_VARIABLE}; "
+        "without it the mmpdb installed beside this interpreter)."
+    ),
 )
 @click.pass_context
 def benchmark_cli(
@@ -1200,8 +1271,14 @@ def benchmark_cli(
 
 
 @benchmark_cli.command("head-to-head")
-@click.option("--smiles", type=click.Path(path_type=Path), help="SMILES corpus (default: committed SureChEMBL slice).")
-@click.option("--sizes", default="100,300,500", show_default=True, help="Comma-separated molecule counts.")
+@click.option(
+    "--smiles",
+    type=click.Path(path_type=Path),
+    help="SMILES corpus (default: committed SureChEMBL slice).",
+)
+@click.option(
+    "--sizes", default="100,300,500", show_default=True, help="Comma-separated molecule counts."
+)
 @click.option("--output", type=click.Path(path_type=Path), help="Optional CSV output path.")
 @click.option("--repeats", type=int, help="Number of timed repeats.")
 @click.pass_context
@@ -1316,7 +1393,9 @@ def storage_command(ctx, smiles, properties, property_columns, output, repeats):
 @click.option("--output", type=click.Path(path_type=Path), help="Optional CSV output path.")
 @click.option("--repeats", type=int, help="Number of repeated runs.")
 @click.pass_context
-def cli_workflow_command(ctx, smiles, properties, property_name, source_smiles, transform, output, repeats):
+def cli_workflow_command(
+    ctx, smiles, properties, property_name, source_smiles, transform, output, repeats
+):
     """Benchmark Phase 5 CLI analytics workflows."""
     output = output if output is not None else ctx.obj["output"]
     repeats = repeats if repeats is not None else ctx.obj["repeats"]
@@ -1523,7 +1602,10 @@ def _print_stage_summary(records, meta):
 @click.option(
     "--parquet",
     type=click.Path(path_type=Path),
-    help="Public parquet to sample corpora from (default: OEMMPA_BENCHMARK_PARQUET / Downloads).",
+    help=(
+        "Public parquet to sample corpora from (default: VALLIS_MMPA_BENCHMARK_PARQUET; "
+        "without it the committed fixture)."
+    ),
 )
 @click.option(
     "--parallel-size",
@@ -1553,7 +1635,7 @@ def stage_benchmark_command(
     repeats = repeats if repeats is not None else ctx.obj["repeats"]
     size_list = [int(s) for s in str(sizes).split(",") if s.strip()]
     thread_list = [int(t) for t in str(threads).split(",") if t.strip()]
-    generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    generated_at = datetime.now(UTC).isoformat(timespec="seconds")
     records, meta = run_stage_benchmark(
         sizes=size_list,
         threads=thread_list,
@@ -1607,7 +1689,7 @@ def _run_cli(command_args):
     )
     start = perf_counter()
     completed = subprocess.run(
-        [sys.executable, "-m", "oemmpa", *command_args],
+        [sys.executable, "-m", "vallis.chem.mmpa.cli", *command_args],
         env=env,
         text=True,
         capture_output=True,
@@ -1618,9 +1700,8 @@ def _run_cli(command_args):
 
 def _run_mmpdb(command_args, mmpdb_root):
     env = os.environ.copy()
-    env["PYTHONPATH"] = os.pathsep.join(
-        [str(mmpdb_root), env.get("PYTHONPATH", "")]
-    )
+    if mmpdb_root is not None:
+        env["PYTHONPATH"] = os.pathsep.join([str(mmpdb_root), env.get("PYTHONPATH", "")])
     start = perf_counter()
     completed = subprocess.run(
         [sys.executable, "-c", MMPDB_CLI_CODE, *command_args],
@@ -1654,23 +1735,27 @@ def _cli_benchmark_row(command_name, dataset, result, output_path=None, database
 
 
 def _mmpdb_available(mmpdb_root):
+    """Report whether mmpdb runs from ``mmpdb_root``, or when ``None`` from this interpreter."""
+    if mmpdb_root is None:
+        return importlib.util.find_spec("mmpdblib") is not None
     return (Path(mmpdb_root) / "mmpdblib").exists()
 
 
 def _unavailable_mmpdb_row(reason, mmpdb_root, database_path):
+    # Without a checkout there is no default database either, so both may be None.
     return {
         "benchmark": "mmpdb_workflow",
         "command": "unavailable",
-        "dataset": Path(database_path).name,
+        "dataset": Path(database_path).name if database_path is not None else "",
         "available": False,
         "returncode": 0,
         "seconds": 0.0,
         "stdout_lines": 0,
         "output_rows": 0,
-        "database_bytes": _file_size(database_path),
+        "database_bytes": _file_size(database_path) if database_path is not None else 0,
         "detail_rule_rows": 0,
         "detail_pair_rows": 0,
-        "stderr": f"{reason}: {mmpdb_root}",
+        "stderr": reason if mmpdb_root is None else f"{reason}: {mmpdb_root}",
     }
 
 
@@ -1702,7 +1787,8 @@ def _read_csv_rows(path):
 
 
 def _regression_row_key(row):
-    return tuple(row.get(column, "") for column in ("benchmark", "dataset", "command", "mode", "workers", "threads", "size"))
+    columns = ("benchmark", "dataset", "command", "mode", "workers", "threads", "size")
+    return tuple(row.get(column, "") for column in columns)
 
 
 def _regression_metric_columns(baseline_row, current_row):

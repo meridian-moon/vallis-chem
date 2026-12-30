@@ -1,16 +1,21 @@
-"""Unit tests for benchmarks.report."""
+"""Unit tests for benchmarks.mmpa.report."""
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 from rich.console import Console
 
-from benchmarks.report import (
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from benchmarks.mmpa.report import (
     CliWorkflowSection,
     GlanceEntry,
     MmpdbSection,
     PersistedCliSection,
-    Report,
     RdkitSection,
+    Report,
     Section,
     StorageSection,
     ThreadScalingSection,
@@ -50,7 +55,7 @@ class TestVerdictForSecondsRatio:
 
 
 def test_wall_ratio_below_floor_is_startup_dominated():
-    from benchmarks.report import verdict_for_wall_ratio, RATIO_FLOOR_SECONDS
+    from benchmarks.mmpa.report import RATIO_FLOOR_SECONDS, verdict_for_wall_ratio
     # oemmpa fast but below the 50ms floor -> no ratio, startup-dominated.
     severity, label, ratio = verdict_for_wall_ratio(0.005, 0.004)
     assert ratio is None
@@ -60,7 +65,7 @@ def test_wall_ratio_below_floor_is_startup_dominated():
 
 
 def test_wall_ratio_above_floor_reports_faster():
-    from benchmarks.report import verdict_for_wall_ratio
+    from benchmarks.mmpa.report import verdict_for_wall_ratio
     # oemmpa 0.1s, other 0.5s, both above floor -> oemmpa 5x faster than other.
     severity, label, ratio = verdict_for_wall_ratio(0.1, 0.5)
     assert ratio == 5.0
@@ -69,8 +74,8 @@ def test_wall_ratio_above_floor_reports_faster():
 
 
 def test_wall_ratio_missing_side_is_startup_dominated():
-    from benchmarks.report import verdict_for_wall_ratio
-    severity, label, ratio = verdict_for_wall_ratio(0.1, None)
+    from benchmarks.mmpa.report import verdict_for_wall_ratio
+    _severity, label, ratio = verdict_for_wall_ratio(0.1, None)
     assert ratio is None
     assert label == "startup-dominated"
 
@@ -78,7 +83,7 @@ def test_wall_ratio_missing_side_is_startup_dominated():
 def test_wall_ratio_infinite_side_is_suppressed():
     import math
 
-    from benchmarks.report import verdict_for_wall_ratio
+    from benchmarks.mmpa.report import verdict_for_wall_ratio
     severity, label, ratio = verdict_for_wall_ratio(0.1, math.inf)
     assert (severity, label, ratio) == ("neutral", "startup-dominated", None)
 
@@ -86,7 +91,7 @@ def test_wall_ratio_infinite_side_is_suppressed():
 def test_wall_ratio_nan_side_is_suppressed():
     import math
 
-    from benchmarks.report import verdict_for_wall_ratio
+    from benchmarks.mmpa.report import verdict_for_wall_ratio
     severity, label, ratio = verdict_for_wall_ratio(math.nan, 0.1)
     assert (severity, label, ratio) == ("neutral", "startup-dominated", None)
 
@@ -280,7 +285,15 @@ class TestFormatBytes:
         assert format_bytes(1024 * 1024) == "1.0 MB"
 
 
-def _rdkit_row(*, oemmpa_pair_seconds=0.001, rdkit_seconds=0.0014, oemmpa_pair_count=12, rdkit_pair_count=11, available=True, molecule_count=10):
+def _rdkit_row(
+    *,
+    oemmpa_pair_seconds=0.001,
+    rdkit_seconds=0.0014,
+    oemmpa_pair_count=12,
+    rdkit_pair_count=11,
+    available=True,
+    molecule_count=10,
+):
     return {
         "benchmark": "rdkit_report",
         "dataset": "fixture",
@@ -304,7 +317,9 @@ def _rdkit_row(*, oemmpa_pair_seconds=0.001, rdkit_seconds=0.0014, oemmpa_pair_c
 
 class TestRdkitSection:
     def test_faster_run_is_good(self):
-        section = RdkitSection.from_rows([_rdkit_row(oemmpa_pair_seconds=0.001, rdkit_seconds=0.0014)])
+        section = RdkitSection.from_rows(
+            [_rdkit_row(oemmpa_pair_seconds=0.001, rdkit_seconds=0.0014)]
+        )
         assert section is not None
         entry = section.glance_entry()
         assert entry.severity == "good"
@@ -312,14 +327,18 @@ class TestRdkitSection:
         assert "vs RDKit" in entry.headline
 
     def test_slower_run_is_warning(self):
-        section = RdkitSection.from_rows([_rdkit_row(oemmpa_pair_seconds=0.003, rdkit_seconds=0.001)])
+        section = RdkitSection.from_rows(
+            [_rdkit_row(oemmpa_pair_seconds=0.003, rdkit_seconds=0.001)]
+        )
         assert section is not None
         entry = section.glance_entry()
         assert entry.severity == "warning"
         assert entry.verdict == "slower"
 
     def test_parity_run_is_neutral(self):
-        section = RdkitSection.from_rows([_rdkit_row(oemmpa_pair_seconds=0.0010, rdkit_seconds=0.0010)])
+        section = RdkitSection.from_rows(
+            [_rdkit_row(oemmpa_pair_seconds=0.0010, rdkit_seconds=0.0010)]
+        )
         assert section is not None
         entry = section.glance_entry()
         assert entry.severity == "neutral"
@@ -461,7 +480,9 @@ class TestThreadScalingSection:
             assert marker in text
 
 
-def _storage_row(*, available=True, total_seconds=0.04, molecule_count=3, compound_rows=3, property_rows=6):
+def _storage_row(
+    *, available=True, total_seconds=0.04, molecule_count=3, compound_rows=3, property_rows=6
+):
     return {
         "benchmark": "storage",
         "dataset": "fixture",
@@ -503,7 +524,15 @@ class TestStorageSection:
         assert "Molecules" in text
 
 
-def _cli_row(*, command, seconds=0.1, returncode=0, output_rows=10, benchmark="cli_workflow", database_size_bytes=None):
+def _cli_row(
+    *,
+    command,
+    seconds=0.1,
+    returncode=0,
+    output_rows=10,
+    benchmark="cli_workflow",
+    database_size_bytes=None,
+):
     row = {
         "benchmark": benchmark,
         "dataset": "fixture",
@@ -554,8 +583,18 @@ class TestCliWorkflowSection:
 class TestPersistedCliSection:
     def test_includes_database_column(self):
         rows = [
-            _cli_row(benchmark="persisted_cli_workflow", command="build", seconds=0.2, database_size_bytes=2048),
-            _cli_row(benchmark="persisted_cli_workflow", command="list", seconds=0.05, database_size_bytes=2048),
+            _cli_row(
+                benchmark="persisted_cli_workflow",
+                command="build",
+                seconds=0.2,
+                database_size_bytes=2048,
+            ),
+            _cli_row(
+                benchmark="persisted_cli_workflow",
+                command="list",
+                seconds=0.05,
+                database_size_bytes=2048,
+            ),
         ]
         section = PersistedCliSection.from_rows(rows)
         assert section is not None
@@ -587,7 +626,8 @@ class TestMmpdbSection:
         assert MmpdbSection.from_rows([{"benchmark": "storage"}]) is None
 
     def test_returns_none_when_unavailable(self):
-        assert MmpdbSection.from_rows([_mmpdb_row(command="list", seconds=0.1, available=False)]) is None
+        rows = [_mmpdb_row(command="list", seconds=0.1, available=False)]
+        assert MmpdbSection.from_rows(rows) is None
 
     def test_faster_than_persisted_is_good(self):
         rows = [
@@ -640,11 +680,11 @@ class TestMmpdbSection:
 
 class TestBaselineDeltaSection:
     def test_returns_none_when_baseline_rows_none(self):
-        from benchmarks.report import BaselineDeltaSection
+        from benchmarks.mmpa.report import BaselineDeltaSection
         assert BaselineDeltaSection.from_rows([_storage_row()], baseline_rows=None) is None
 
     def test_seconds_2_5x_slower_is_warning(self):
-        from benchmarks.report import BaselineDeltaSection
+        from benchmarks.mmpa.report import BaselineDeltaSection
         baseline = [
             _cli_row(command="predict", seconds=0.2),
         ]
@@ -659,7 +699,7 @@ class TestBaselineDeltaSection:
         assert "outside" in entry.headline or "metric" in entry.headline
 
     def test_all_within_ten_percent_is_neutral(self):
-        from benchmarks.report import BaselineDeltaSection
+        from benchmarks.mmpa.report import BaselineDeltaSection
         baseline = [_cli_row(command="predict", seconds=0.20, output_rows=10)]
         current = [_cli_row(command="predict", seconds=0.21, output_rows=10)]
         section = BaselineDeltaSection.from_rows(current, baseline_rows=baseline)
@@ -673,7 +713,7 @@ class TestBaselineDeltaSection:
         assert "within" in text.lower()
 
     def test_missing_current_row_flagged_as_warning(self):
-        from benchmarks.report import BaselineDeltaSection
+        from benchmarks.mmpa.report import BaselineDeltaSection
         baseline = [_cli_row(command="generate", seconds=0.3, output_rows=10)]
         current = [_cli_row(command="predict", seconds=0.2)]
         section = BaselineDeltaSection.from_rows(current, baseline_rows=baseline)
@@ -685,7 +725,7 @@ class TestBaselineDeltaSection:
         assert section.glance_entry().severity == "warning"
 
     def test_throughput_drop_is_warning(self) -> None:
-        from benchmarks.report import BaselineDeltaSection
+        from benchmarks.mmpa.report import BaselineDeltaSection
         baseline = [_scaling_row(workers=2, jobs_per_second=200)]
         current = [_scaling_row(workers=2, jobs_per_second=100)]
         section = BaselineDeltaSection.from_rows(current, baseline_rows=baseline)
@@ -700,7 +740,8 @@ class TestBaselineDeltaSection:
 
 def test_head_to_head_section_renders_and_glances():
     from rich.console import Console
-    from benchmarks.report import HeadToHeadSection
+
+    from benchmarks.mmpa.report import HeadToHeadSection
 
     rows = [
         {
@@ -726,12 +767,12 @@ def test_head_to_head_section_renders_and_glances():
 
 
 def test_head_to_head_section_absent_without_rows():
-    from benchmarks.report import HeadToHeadSection
+    from benchmarks.mmpa.report import HeadToHeadSection
     assert HeadToHeadSection.from_rows([{"benchmark": "storage"}]) is None
 
 
 def test_head_to_head_ratio_cell_parity_band():
-    from benchmarks.report import _ratio_cell
+    from benchmarks.mmpa.report import _ratio_cell
     # Within +/-10% of parity -> "parity", not a false win/loss.
     assert _ratio_cell(1.05) == "parity"
     assert _ratio_cell(0.95) == "parity"
@@ -745,7 +786,7 @@ def test_head_to_head_ratio_cell_parity_band():
 
 
 def test_head_to_head_verdict_uses_parity_band():
-    from benchmarks.report import _head_to_head_verdict
+    from benchmarks.mmpa.report import _head_to_head_verdict
     # Near-parity vs mmpdb -> neutral parity, not a spurious win.
     sev, verdict, headline = _head_to_head_verdict(
         {"actual_molecule_count": 300, "vs_mmpdb_wall_ratio": 1.05, "vs_rdkit_wall_ratio": None}
@@ -791,7 +832,12 @@ class TestReportFromRows:
             _scaling_row(workers=2, jobs_per_second=170),
             _storage_row(),
             _cli_row(command="predict", seconds=0.2),
-            _cli_row(benchmark="persisted_cli_workflow", command="build", seconds=0.3, database_size_bytes=2048),
+            _cli_row(
+                benchmark="persisted_cli_workflow",
+                command="build",
+                seconds=0.3,
+                database_size_bytes=2048,
+            ),
         ]
         report = Report.from_rows(rows, baseline_rows=None, skipped=[], baseline_path=None)
         titles = [section.title for section in report.sections]
@@ -825,7 +871,7 @@ class TestReportFromRows:
 
 
 def test_thread_scaling_baseline_below_floor_is_unmeasurable():
-    from benchmarks.report import ThreadScalingSection
+    from benchmarks.mmpa.report import ThreadScalingSection
     # 1-worker baseline wall far below the ratio floor -> "baseline too small".
     rows = [
         {"benchmark": "thread_scaling", "dataset": "d", "workers": 1,
@@ -843,7 +889,8 @@ def test_thread_scaling_baseline_below_floor_is_unmeasurable():
 
 def test_cli_workflow_section_notes_startup_domination():
     from rich.console import Console
-    from benchmarks.report import CliWorkflowSection
+
+    from benchmarks.mmpa.report import CliWorkflowSection
     rows = [
         {"benchmark": "cli_workflow", "command": "predict", "dataset": "mmpa_smiles.smi",
          "returncode": 0, "seconds": 11.5, "stdout_lines": 1, "output_rows": 1, "stderr": ""},
@@ -857,7 +904,8 @@ def test_cli_workflow_section_notes_startup_domination():
 
 def test_rdkit_section_notes_startup_domination():
     from rich.console import Console
-    from benchmarks.report import RdkitSection
+
+    from benchmarks.mmpa.report import RdkitSection
     rows = [
         {"benchmark": "rdkit_report", "dataset": "rdkit_reference.smi", "molecule_count": 5,
          "oemmpa_pair_count": 3, "oemmpa_pair_seconds": 0.01, "oemmpa_workflow_seconds": 0.02,
@@ -873,7 +921,8 @@ def test_rdkit_section_notes_startup_domination():
 
 def test_mmpdb_section_notes_startup_domination():
     from rich.console import Console
-    from benchmarks.report import MmpdbSection
+
+    from benchmarks.mmpa.report import MmpdbSection
     rows = [
         {"benchmark": "mmpdb_workflow", "command": "list", "dataset": "d.mmpdb",
          "available": True, "seconds": 0.5},
@@ -889,7 +938,8 @@ def test_mmpdb_section_notes_startup_domination():
 
 def test_thread_scaling_below_floor_renders_diagnosis():
     from rich.console import Console
-    from benchmarks.report import ThreadScalingSection
+
+    from benchmarks.mmpa.report import ThreadScalingSection
     # Below-floor 1-worker baseline -> guarded empty-rows section.
     rows = [
         {"benchmark": "thread_scaling", "dataset": "d", "workers": 1,

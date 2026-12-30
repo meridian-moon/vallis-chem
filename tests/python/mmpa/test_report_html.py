@@ -4,10 +4,14 @@ import json
 import re
 import shutil
 import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
-from benchmarks.report_html import render_html
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from benchmarks.mmpa.report_html import render_html
 
 _META = {
     "platform": "test-host",

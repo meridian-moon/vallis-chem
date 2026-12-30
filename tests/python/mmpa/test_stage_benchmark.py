@@ -3,15 +3,19 @@
 import csv
 import errno
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
-from benchmarks import corpus
-from benchmarks import stage_benchmark as sb
-from benchmarks.benchmark_suite import BENCHMARK_SCHEMAS, write_csv
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+from benchmarks.mmpa import corpus
+from benchmarks.mmpa import stage_benchmark as sb
+from benchmarks.mmpa.benchmark_suite import BENCHMARK_SCHEMAS, write_csv
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DATA_DIR = REPO_ROOT / "tests" / "data" / "mmpa"
 COMMITTED_CORPUS = DATA_DIR / "surechembl_headtohead.smi"
 #: The fixture the committed DuckDB golden snapshot was dumped from, so its
 #: series tables are an oracle for the counts the benchmark reports.
@@ -60,7 +64,8 @@ def test_oemmpa_stages_reports_every_stage_and_the_series_figures(tiny_corpus):
     persist, persist_series = result["seconds"]["persist"], result["seconds"]["persist_series"]
     if persist is not None:
         assert persist_series is not None and 0 <= persist_series <= persist
-        assert result["counts"]["database_bytes"] > result["counts"]["database_bytes_without_series"] > 0
+        counts = result["counts"]
+        assert counts["database_bytes"] > counts["database_bytes_without_series"] > 0
 
 
 def test_persist_seconds_survive_a_failed_byte_measurement(tiny_corpus, monkeypatch):
@@ -68,11 +73,6 @@ def test_persist_seconds_survive_a_failed_byte_measurement(tiny_corpus, monkeypa
     # the byte figures must not cost the two timings that were already taken.
     def out_of_space(*_args, **_kwargs):
         raise OSError(errno.ENOSPC, "No space left on device")
-
-    # Decide up front whether DuckDB is available, so a regression that drops
-    # the timings fails here instead of quietly skipping.
-    sb._import_worktree_package()
-    pytest.importorskip("oemmpa._storage")
 
     monkeypatch.setattr(sb, "_bytes_without_series", out_of_space)
     result = sb.oemmpa_stages(tiny_corpus, threads=1)
@@ -93,7 +93,7 @@ def test_series_member_rows_matches_the_materialized_row_count(tiny_corpus):
     analyzer.configure_fragmentation(max_heavy_atoms=100, max_rotatable_bonds=10)
     analyzer.add_molecules(sb.read_smiles(tiny_corpus))
     analyzer.analyze(1)
-    series = analyzer.series()
+    series = analyzer.get_series()
     assert sb._series_member_rows(series) == len(series.to_dicts())
     assert result["counts"]["series_members"] == len(series.to_dicts())
 
@@ -448,11 +448,11 @@ def test_golden_fixture_series_counts_match_the_committed_snapshot():
     # persisted store, so their row counts are what the C++ side wrote. Counting
     # the same fixture through the Python surface must agree, which is what makes
     # the pinned benchmark figures below trustworthy rather than self-referential.
-    oemmpa = sb._import_worktree_package()
-    analyzer = oemmpa.Analyzer()  # golden options: default fragmentation
+    mmpa = sb._import_worktree_package()
+    analyzer = mmpa.Analyzer()  # golden options: default fragmentation
     analyzer.add_molecules(sb.read_smiles(GOLDEN_FIXTURE))
     analyzer.analyze(1)
-    series = analyzer.series()
+    series = analyzer.get_series()
 
     golden_series = _golden_rows("series")
     golden_members = _golden_observed_member_rows()
@@ -488,7 +488,10 @@ def test_stage_records_carry_the_series_counts(tiny_corpus):
         assert record["series_count"] == result["counts"]["series"]
         assert record["series_member_count"] == result["counts"]["series_members"]
         assert record["database_bytes"] == result["counts"]["database_bytes"]
-        assert record["database_bytes_without_series"] == result["counts"]["database_bytes_without_series"]
+        assert (
+            record["database_bytes_without_series"]
+            == result["counts"]["database_bytes_without_series"]
+        )
         assert set(record) == set(BENCHMARK_SCHEMAS["stage_scaling"])
 
 
@@ -551,7 +554,7 @@ def _scaling_rows(tool="oemmpa", size=30):
 
 
 def test_console_summary_total_excludes_the_diagnostic_stage(capsys):
-    from benchmarks import benchmark_suite
+    from benchmarks.mmpa import benchmark_suite
 
     benchmark_suite._print_stage_summary(_scaling_rows(), {})
     out = capsys.readouterr().out
@@ -560,7 +563,7 @@ def test_console_summary_total_excludes_the_diagnostic_stage(capsys):
 
 
 def test_html_report_excludes_diagnostic_stages_from_totals_and_shows_series():
-    from benchmarks import report_html
+    from benchmarks.mmpa import report_html
 
     meta = {"diagnostic_stages": ["persist_series"], "generated_at": "2026-09-16T00:00:00+00:00"}
     html = report_html.render_html(_scaling_rows(), meta)
@@ -573,7 +576,9 @@ def test_html_report_excludes_diagnostic_stages_from_totals_and_shows_series():
 def test_run_stage_benchmark_records_the_corpus_it_used(tmp_path, monkeypatch):
     monkeypatch.setattr(corpus, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(corpus, "DEFAULT_PARQUET", tmp_path / "absent.parquet")
-    monkeypatch.setattr(sb, "ensure_corpus", lambda size, **_: corpus.ensure_corpus(size, cache_dir=tmp_path))
+    monkeypatch.setattr(
+        sb, "ensure_corpus", lambda size, **_: corpus.ensure_corpus(size, cache_dir=tmp_path)
+    )
     records, meta = sb.run_stage_benchmark(sizes=[30], threads=[1], repeats=1)
     assert any(r["benchmark"] == "stage_scaling" and r["tool"] == "oemmpa" for r in records)
     entry = meta["corpora"]["30"]
@@ -654,10 +659,3 @@ def test_corpus_falls_back_to_committed_slice(tmp_path):
     lines = [line for line in out.read_text().splitlines() if line.strip()]
     assert len(lines) == 20
     assert len(lines[0].split()) == 2  # "SMILES id"
-
-
-def test_corpus_rejects_proprietary_dataset(tmp_path):
-    with pytest.raises(ValueError):
-        corpus.ensure_corpus(
-            10, parquet=tmp_path / "dhu_glu_ymin.smi", cache_dir=tmp_path / "cache"
-        )

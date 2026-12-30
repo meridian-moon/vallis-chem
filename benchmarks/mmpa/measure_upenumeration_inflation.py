@@ -14,8 +14,8 @@ worktree's own cache and generates a second corpus.
 
 Run::
 
-    python -m benchmarks.measure_upenumeration_inflation --size 3000 \\
-        --corpus /abs/path/to/oemmpa/benchmarks/.corpus/n3000.smi \\
+    python -m benchmarks.mmpa.measure_upenumeration_inflation --size 3000 \\
+        --corpus /abs/path/to/vallis-chem/benchmarks/mmpa/.corpus/n3000.smi \\
         --json "$TMPDIR/after.json"
 """
 
@@ -23,25 +23,28 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 from collections import Counter
 from pathlib import Path
 
 from openeye import oechem
 
-from benchmarks.corpus import ensure_corpus
-from benchmarks.rdkit_compare import _import_worktree_package
-from benchmarks.stage_benchmark import oemmpa_stages, read_smiles
+from benchmarks.mmpa.corpus import ensure_corpus
+from benchmarks.mmpa.rdkit_compare import _import_worktree_package
+from benchmarks.mmpa.stage_benchmark import oemmpa_stages, read_smiles
 
 
-def _build_fingerprint(oemmpa) -> dict[str, str]:
+def _build_fingerprint(mmpa) -> dict[str, str]:
     """Identify which checkout's build this run actually loaded.
 
-    :param oemmpa: The imported ``oemmpa`` package.
+    :param mmpa: The imported ``vallis.chem.mmpa`` package.
     :returns: Package path, extension path, and the extension's sha256.
     """
-    package = Path(oemmpa.__file__).resolve()
-    extension = Path(oemmpa._oemmpa.__file__).resolve()
+    package = Path(mmpa.__file__).resolve()
+    extension_file = importlib.import_module("vallis.chem._mmpa_ext").__file__
+    assert extension_file is not None  # an extension module is always loaded from a file
+    extension = Path(extension_file).resolve()
     return {
         "package": str(package),
         "extension": str(extension),
@@ -52,14 +55,13 @@ def _build_fingerprint(oemmpa) -> dict[str, str]:
 def _label_names(wrapper) -> dict[int, str]:
     """Map EnumerationLabel integer values to their canonical names.
 
-    SWIG 4.5.1 flattens ``enum class`` into class attributes on
-    ``Fragmentation``: ``EnumerationLabel_ConstantUp``,
-    ``EnumerationLabel_VariableUp``, and ``EnumerationLabel__None`` (double
-    underscore: SWIG prefixes the keyword ``None`` with an underscore). They are
-    returned from getters as plain ``int``, so a label cannot be decoded with
-    ``str()``; it has to be matched by value.
+    SWIG flattens ``enum class`` into class attributes on ``Fragmentation``:
+    ``EnumerationLabel_NONE``, ``EnumerationLabel_CONSTANT_UP`` and
+    ``EnumerationLabel_VARIABLE_UP``. They are returned from getters as plain
+    ``int``, so a label cannot be decoded with ``str()``; it has to be matched
+    by value.
 
-    :param wrapper: The ``oemmpa.oemmpa`` SWIG wrapper module.
+    :param wrapper: The ``vallis.chem._mmpa`` SWIG wrapper module.
     :returns: Integer value to short label name.
     :raises SystemExit: If the discovered names are not exactly the three the
         enum declares. A wrong prefix would collapse every record into one
@@ -67,12 +69,9 @@ def _label_names(wrapper) -> dict[int, str]:
     """
     names = {}
     for attr, value in vars(wrapper.Fragmentation).items():
-        if "EnumerationLabel" in attr and isinstance(value, int):
-            # Extract suffix after "EnumerationLabel_" and strip exactly one leading underscore
-            suffix = attr.split("EnumerationLabel_", 1)[-1]
-            short_name = suffix.removeprefix("_")
-            names[value] = short_name
-    expected = {"None", "ConstantUp", "VariableUp"}
+        if attr.startswith("EnumerationLabel_") and isinstance(value, int):
+            names[value] = attr.removeprefix("EnumerationLabel_")
+    expected = {"NONE", "CONSTANT_UP", "VARIABLE_UP"}
     if set(names.values()) != expected:
         raise SystemExit(
             f"expected EnumerationLabel constants {sorted(expected)}, "
@@ -80,20 +79,17 @@ def _label_names(wrapper) -> dict[int, str]:
     return names
 
 
-def _label_counts(oemmpa, corpus: Path) -> dict[str, int]:
+def _label_counts(wrapper, corpus: Path) -> dict[str, int]:
     """Count fragmentation records by enumeration label.
 
-    :param oemmpa: The package returned by ``_import_worktree_package()``. It
-        is passed in rather than imported here: a bare ``import oemmpa`` inside
-        a worktree resolves to whichever checkout is on ``sys.path`` -- in
-        practice the installed main one -- and would silently count the wrong
-        build's records.
+    :param wrapper: The ``vallis.chem._mmpa`` SWIG wrapper module, whose
+        ``Fragmenter`` is not part of the public ``vallis.chem.mmpa`` API.
     :param corpus: SMILES file to fragment.
     :returns: Label name to record count. On a build predating up-enumeration
         every record lands under ``"unlabelled"``, which is exactly the
         baseline count the comparison needs.
     """
-    fragmenter = oemmpa.oemmpa.Fragmenter()
+    fragmenter = wrapper.Fragmenter()
     labels: Counter[str] = Counter()
     # Resolved on first use, not up front: on a build predating up-enumeration
     # the enum does not exist and looking for it would abort a legitimate
@@ -108,13 +104,13 @@ def _label_counts(oemmpa, corpus: Path) -> dict[str, int]:
             # FragmentationError here is a real finding, not noise to swallow.
             labels["unparseable"] += 1
             continue
-        for fragmentation in fragmenter.Fragment(index, mol):
-            getter = getattr(fragmentation, "GetEnumerationLabel", None)
+        for fragmentation in fragmenter.fragment(index, mol):
+            getter = getattr(fragmentation, "get_enumeration_label", None)
             if getter is None:
                 labels["unlabelled"] += 1
                 continue
             if names is None:
-                names = _label_names(oemmpa.oemmpa)
+                names = _label_names(wrapper)
             value = getter()
             if value not in names:
                 raise SystemExit(f"GetEnumerationLabel returned {value!r}, not in {names}")
@@ -137,15 +133,15 @@ def main() -> None:
     if args.corpus and not args.corpus.is_absolute():
         parser.error("--corpus must be an absolute path")
     corpus = args.corpus.resolve() if args.corpus else ensure_corpus(args.size)
-    # One guarded import for the whole run. oemmpa_stages() calls the same
-    # helper internally and gets the module from sys.modules, so both halves of
-    # the result describe one build -- the checkout this script is running in.
-    oemmpa = _import_worktree_package()
+    # One import for the whole run. oemmpa_stages() calls the same helper
+    # internally and gets the module from sys.modules, so both halves of the
+    # result describe one build.
+    mmpa = _import_worktree_package()
     result = {
         "size": args.size,
         "corpus": str(corpus),
-        "build": _build_fingerprint(oemmpa),
-        "labels": _label_counts(oemmpa, corpus),
+        "build": _build_fingerprint(mmpa),
+        "labels": _label_counts(importlib.import_module("vallis.chem._mmpa"), corpus),
         "stages": oemmpa_stages(corpus, threads=1),
     }
     args.json.write_text(json.dumps(result, indent=2, sort_keys=True), encoding="utf-8")

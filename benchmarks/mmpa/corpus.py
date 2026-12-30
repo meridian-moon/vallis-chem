@@ -1,14 +1,15 @@
 """On-demand public benchmark corpora sampled from the SureChEMBL parquet.
 
-The staged benchmark needs corpora far larger than the committed 500-molecule
-fixture. Rather than commit multi-megabyte derived data, corpora are generated on
-demand from the public SureChEMBL parquet (the same sanctioned source as the
-committed fixtures) and cached under a git-ignored directory.
+The staged benchmark reads the committed 500-molecule public fixture by default.
+Larger corpora are generated on demand from a public SureChEMBL parquet (the
+same sanctioned source as the committed fixtures) named by
+``VALLIS_MMPA_BENCHMARK_PARQUET``, and cached under a git-ignored directory.
+There is no default parquet path.
 
 Sampling is deterministic (``ORDER BY id``) so a size sweep is *nested*:
 ``n=100`` is the first 100 rows of ``n=300``, and so on, keeping the size points
 directly comparable. The same molecular-weight / connectivity filters as
-``tests/data/build_surechembl_fixture.py`` are applied so the corpus matches the
+``tests/data/mmpa/build_surechembl_fixture.py`` are applied so the corpus matches the
 committed fixtures' chemistry.
 
 Each corpus is written beside a provenance sidecar that records its source and a
@@ -19,8 +20,6 @@ source that did not produce the molecules. Each writer digests the bytes it
 published itself, so two generators racing on one cache key end either in one
 writer's consistent pair or in a mismatch the next reader rejects, never in a
 sidecar that vouches for bytes it did not write.
-
-The proprietary ``dhu_glu_ymin`` dataset is refused outright.
 """
 
 from __future__ import annotations
@@ -32,20 +31,19 @@ import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 #: Git-ignored cache for generated corpora (see ``.gitignore``).
-CACHE_DIR = REPO_ROOT / "benchmarks" / ".corpus"
-#: Committed public fixture used as an offline fallback for small sizes.
-COMMITTED_CORPUS = REPO_ROOT / "tests" / "data" / "surechembl_headtohead.smi"
-#: Default external parquet; override with ``OEMMPA_BENCHMARK_PARQUET``.
-DEFAULT_PARQUET = Path(
-    os.environ.get(
-        "OEMMPA_BENCHMARK_PARQUET",
-        "/Users/johnss51/Downloads/compounds.parquet",
-    )
+CACHE_DIR = REPO_ROOT / "benchmarks" / "mmpa" / ".corpus"
+#: Committed public fixture: the default corpus, and the source for any size it covers.
+COMMITTED_CORPUS = REPO_ROOT / "tests" / "data" / "mmpa" / "surechembl_headtohead.smi"
+#: Names the external parquet larger corpora are sampled from.
+PARQUET_ENVIRONMENT_VARIABLE = "VALLIS_MMPA_BENCHMARK_PARQUET"
+#: External parquet, or ``None``: a path exists only when the environment names one.
+DEFAULT_PARQUET = (
+    Path(os.environ[PARQUET_ENVIRONMENT_VARIABLE])
+    if os.environ.get(PARQUET_ENVIRONMENT_VARIABLE)
+    else None
 )
-#: Never sample the proprietary dataset (defense-in-depth against a stray path).
-PROPRIETARY_TOKEN = "dhu_glu_ymin"
 #: Molecular-weight window matching the committed-fixture builder.
 MIN_MOL_WEIGHT = 150.0
 MAX_MOL_WEIGHT = 450.0
@@ -56,7 +54,8 @@ def ensure_corpus(size, *, parquet=None, cache_dir=CACHE_DIR, force=False):
 
     :param size: Number of molecules requested.
     :param parquet: Optional parquet path override. ``None`` resolves from
-        ``OEMMPA_BENCHMARK_PARQUET`` then the default Downloads location.
+        ``VALLIS_MMPA_BENCHMARK_PARQUET``, and without it uses the committed
+        fixture.
     :param cache_dir: Directory for generated corpora.
     :param force: Regenerate even if a cached corpus of sufficient size exists.
     :returns: Path to a whitespace ``SMILES id`` file with at least ``size``
@@ -64,8 +63,7 @@ def ensure_corpus(size, *, parquet=None, cache_dir=CACHE_DIR, force=False):
         reused only while a sidecar vouches for its exact bytes; otherwise it is
         regenerated, or served unverified when no source remains, in which case
         the provenance reports no source rather than a stale one.
-    :raises ValueError: If ``size`` is not positive or a proprietary path is
-        supplied.
+    :raises ValueError: If ``size`` is not positive.
     :raises RuntimeError: If no corpus source can satisfy the request and no
         usable cached corpus exists.
     """
@@ -178,8 +176,8 @@ def _generate(size, out_path, parquet=None):
             return out_path
         raise _NoCorpusSource(
             f"parquet not found and the committed corpus has only {available} "
-            f"molecules (< {size}); set OEMMPA_BENCHMARK_PARQUET to the public "
-            "SureChEMBL parquet to generate larger corpora"
+            f"molecules (< {size}); set {PARQUET_ENVIRONMENT_VARIABLE} to the "
+            "public SureChEMBL parquet to generate larger corpora"
         )
     raise _NoCorpusSource("no corpus source available")
 
@@ -196,15 +194,13 @@ def resolve_parquet_source(parquet=None):
     read before it happens - a benchmark must not write its results over its own
     source - and that answer has to come from the code the generation itself uses.
 
-    :param parquet: Explicit override, or ``None`` to resolve
-        ``OEMMPA_BENCHMARK_PARQUET`` and then the default location.
-    :returns: The parquet path, or ``None`` when it does not exist.
-    :raises ValueError: If the path names the proprietary dataset.
+    :param parquet: Explicit override, or ``None`` to use
+        ``VALLIS_MMPA_BENCHMARK_PARQUET``.
+    :returns: The parquet path, or ``None`` when none is named or it does not
+        exist.
     """
     path = Path(parquet) if parquet is not None else DEFAULT_PARQUET
-    if PROPRIETARY_TOKEN in str(path):
-        raise ValueError(f"refusing to sample the proprietary dataset: {path}")
-    return path if path.exists() else None
+    return path if path is not None and path.exists() else None
 
 
 def resolve_corpus_source(parquet=None):
@@ -215,7 +211,6 @@ def resolve_corpus_source(parquet=None):
 
     :param parquet: Explicit parquet override, or ``None``.
     :returns: The source path, or ``None`` when no source is reachable.
-    :raises ValueError: If the override names the proprietary dataset.
     """
     parquet_path = resolve_parquet_source(parquet)
     if parquet_path is not None:
@@ -229,7 +224,7 @@ def _write_from_parquet(parquet, size, out_path):
     :returns: ``(count, digest)`` - the molecules written and a digest of the
         bytes this call published.
     """
-    import duckdb  # type: ignore[import-not-found]  # lazy; only for parquet generation
+    import duckdb  # lazy; only for parquet generation
 
     escaped = str(parquet).replace("'", "''")
     # Exclude disconnected species ('%.%') and dative-bond coordination compounds

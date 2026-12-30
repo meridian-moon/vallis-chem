@@ -6,8 +6,7 @@ This script is deliberately a thin wrapper over the same three
 ``tests/python/_duckdb_dump`` helpers that the test uses, and it takes the
 fixture path and the ``with_properties`` argument from that module's
 ``GOLDEN_FIXTURE`` and ``GOLDEN_WITH_PROPERTIES`` constants, so the generator
-and the test cannot drift apart. It never touches the proprietary
-``tests/data/dhu_glu_ymin.smi``.
+and the test cannot drift apart. It reads no proprietary dataset.
 
 The output is byte-reproducible without pinning a thread count: every dump
 query in ``_duckdb_dump`` orders by all of its projected columns, so the file

@@ -15,8 +15,8 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # The single input the golden fixtures and the equivalence test are both built
 # from, published here so the generator and the test cannot drift onto
-# different molecules. It is the public SureChEMBL extract; the proprietary
-# tests/data/mmpa/dhu_glu_ymin.smi is never used for a committed fixture.
+# different molecules. It is the public SureChEMBL extract; no proprietary
+# dataset is ever used for a committed fixture.
 GOLDEN_FIXTURE = REPO_ROOT / "tests" / "data" / "mmpa" / "surechembl_mmp_fixture.smi"
 
 # The golden is dumped with the synthetic properties attached. Both callers

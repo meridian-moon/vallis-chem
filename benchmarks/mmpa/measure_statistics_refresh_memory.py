@@ -30,7 +30,7 @@ Emits JSON on stdout so a before/after pair can be diffed mechanically.
 
 Run::
 
-    python benchmarks/measure_statistics_refresh_memory.py path/to/store.duckdb
+    python benchmarks/mmpa/measure_statistics_refresh_memory.py path/to/store.duckdb
 """
 
 from __future__ import annotations
@@ -44,10 +44,12 @@ import sys
 from pathlib import Path
 
 #: This script's own checkout. The child is told explicitly which build to
-#: load, because a bare ``import oemmpa`` resolves to whichever copy is
+#: load, because a bare ``import vallis.chem`` resolves to whichever copy is
 #: installed -- from any working directory, including inside a worktree -- and
 #: would make the before and after runs measure the same implementation twice.
-PYTHON_ROOT = Path(__file__).resolve().parents[1] / "python"
+PYTHON_ROOT = Path(__file__).resolve().parents[2] / "python"
+#: The store library, which holds the refresh, built into this checkout.
+STORE_LIBRARY = "libvallis_chem_mmpa_store"
 
 CHILD = """
 import sys
@@ -55,21 +57,15 @@ from pathlib import Path
 
 python_root, store_path = sys.argv[1], sys.argv[2]
 sys.path.insert(0, python_root)
-# An editable-install meta-path finder outranks sys.path entries, so drop it
-# for the duration of the import, exactly as benchmarks/rdkit_compare.py does.
-sys.meta_path[:] = [
-    finder for finder in sys.meta_path
-    if type(finder).__module__ != "_oemmpa_editable"
-]
 
-import oemmpa
+from vallis.chem import mmpa
 
-loaded = Path(oemmpa.__file__).resolve()
+loaded = Path(mmpa.__file__).resolve()
 print(f"child loaded {loaded}", file=sys.stderr)
 if Path(python_root).resolve() not in loaded.parents:
     raise SystemExit(f"child loaded {loaded}, expected a package under {python_root}")
 
-store = oemmpa.DuckDBStore(store_path)
+store = mmpa.DuckDBStore(store_path)
 store.refresh_rule_environment_statistics()
 """
 
@@ -93,17 +89,21 @@ from rule_environment_statistics
 
 
 def _build_fingerprint() -> dict[str, str]:
-    """Identify the compiled extension this run's child will load.
+    """Identify the compiled store library this run's child will load.
 
     Hashed from the file rather than from an import, so the parent never loads
-    ``oemmpa`` itself.
+    ``vallis.chem`` itself.
 
-    :returns: Extension path and its sha256.
-    :raises SystemExit: If the checkout has no built extension.
+    :returns: Library path and its sha256.
+    :raises SystemExit: If the checkout has no built store library.
     """
-    extension = PYTHON_ROOT / "oemmpa" / "_oemmpa.so"
-    if not extension.exists():
-        raise SystemExit(f"no built extension at {extension}; build this checkout first")
+    candidates = sorted((PYTHON_ROOT / "vallis" / "chem").glob(f"{STORE_LIBRARY}.*"))
+    if not candidates:
+        raise SystemExit(
+            f"no built {STORE_LIBRARY} in {PYTHON_ROOT / 'vallis' / 'chem'}; "
+            "build this checkout first"
+        )
+    extension = candidates[0]
     return {
         "extension": str(extension),
         "extension_sha256": hashlib.sha256(extension.read_bytes()).hexdigest(),
@@ -139,7 +139,7 @@ def _profile_groups(store_path: str, large_group_size: int) -> dict[str, int]:
     if row is None:
         raise SystemExit(f"no rule_environment_statistics profile available in {store_path}")
     keys = ("groups", "total_deltas", "largest_group", "large_groups")
-    return {key: int(value) for key, value in zip(keys, row)}
+    return {key: int(value) for key, value in zip(keys, row, strict=True)}
 
 
 def _require_distinguishing_store(

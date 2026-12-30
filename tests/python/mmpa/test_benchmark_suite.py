@@ -1,13 +1,16 @@
 """Tests for Phase 6 benchmark suite helpers."""
 
 import csv
+import sys
 from pathlib import Path
 
-from click.testing import CliRunner
 import pytest
+from click.testing import CliRunner
 
+REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO_ROOT))
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+DATA_DIR = REPO_ROOT / "tests" / "data" / "mmpa"
 
 
 @pytest.fixture(autouse=True)
@@ -94,7 +97,7 @@ def _write_csv(path, rows):
 
 
 def test_rdkit_report_rows_include_pair_overlap_metrics():
-    from benchmarks.benchmark_suite import rdkit_report_rows
+    from benchmarks.mmpa.benchmark_suite import rdkit_report_rows
 
     rows = rdkit_report_rows([DATA_DIR / "mmpa_smiles.smi"], repeats=1)
 
@@ -116,7 +119,7 @@ def test_rdkit_report_rows_include_pair_overlap_metrics():
 
 
 def test_thread_scaling_rows_measure_independent_analyzer_jobs():
-    from benchmarks.benchmark_suite import thread_scaling_rows
+    from benchmarks.mmpa.benchmark_suite import thread_scaling_rows
 
     rows = thread_scaling_rows(
         DATA_DIR / "mmpa_smiles.smi",
@@ -138,7 +141,7 @@ def test_thread_scaling_rows_measure_independent_analyzer_jobs():
 
 
 def test_thread_scaling_rows_emit_concurrent_and_single_job_modes():
-    from benchmarks.benchmark_suite import thread_scaling_rows
+    from benchmarks.mmpa.benchmark_suite import thread_scaling_rows
 
     rows = thread_scaling_rows(
         DATA_DIR / "mmpa_smiles.smi",
@@ -162,8 +165,7 @@ def test_thread_scaling_rows_emit_concurrent_and_single_job_modes():
 
 
 def test_storage_benchmark_reports_duckdb_availability():
-    from benchmarks.benchmark_suite import storage_rows
-    from oemmpa import duckdb_available
+    from benchmarks.mmpa.benchmark_suite import storage_rows
 
     rows = storage_rows(
         DATA_DIR / "mmpa_smiles.smi",
@@ -178,14 +180,13 @@ def test_storage_benchmark_reports_duckdb_availability():
     assert row["dataset"] == "mmpa_smiles.smi"
     assert "duckdb_available" in row
     assert "total_seconds" in row
-    if duckdb_available():
-        assert row["property_rows"] == 6
-        assert row["property_accepted_count"] == 3
-        assert row["property_rejected_count"] == 0
+    assert row["property_rows"] == 6
+    assert row["property_accepted_count"] == 3
+    assert row["property_rejected_count"] == 0
 
 
 def test_cli_workflow_benchmark_runs_phase5_commands():
-    from benchmarks.benchmark_suite import cli_workflow_rows
+    from benchmarks.mmpa.benchmark_suite import cli_workflow_rows
 
     rows = cli_workflow_rows(
         DATA_DIR / "mmpa_smiles.smi",
@@ -207,7 +208,7 @@ def test_cli_workflow_benchmark_runs_phase5_commands():
 
 
 def test_persisted_cli_workflow_rows_report_phase14_commands_and_counts():
-    from benchmarks.benchmark_suite import persisted_cli_workflow_rows
+    from benchmarks.mmpa.benchmark_suite import persisted_cli_workflow_rows
 
     rows = persisted_cli_workflow_rows(
         DATA_DIR / "mmpa_smiles.smi",
@@ -237,7 +238,7 @@ def test_persisted_cli_workflow_rows_report_phase14_commands_and_counts():
 
 
 def test_write_csv_uses_stable_schema_order(tmp_path):
-    from benchmarks.benchmark_suite import cli_workflow_rows, write_csv
+    from benchmarks.mmpa.benchmark_suite import cli_workflow_rows, write_csv
 
     output_path = tmp_path / "cli-workflow.csv"
     rows = cli_workflow_rows(
@@ -254,8 +255,7 @@ def test_write_csv_uses_stable_schema_order(tmp_path):
 
 
 def test_benchmark_cli_accepts_subcommand_options(tmp_path):
-    from benchmarks.benchmark_suite import main
-    from oemmpa import duckdb_available
+    from benchmarks.mmpa.benchmark_suite import main
 
     output_path = tmp_path / "storage.csv"
     result = main(
@@ -277,12 +277,11 @@ def test_benchmark_cli_accepts_subcommand_options(tmp_path):
     rows = list(csv.DictReader(output_path.open(newline="", encoding="utf-8")))
     assert _csv_header(output_path) == STORAGE_COLUMNS
     assert len(rows) == 1
-    if duckdb_available():
-        assert rows[0]["property_rows"] == "6"
+    assert rows[0]["property_rows"] == "6"
 
 
 def test_benchmark_cli_accepts_persisted_cli_workflow_options(tmp_path):
-    from benchmarks.benchmark_suite import main
+    from benchmarks.mmpa.benchmark_suite import main
 
     output_path = tmp_path / "persisted-cli-workflow.csv"
     result = main(
@@ -315,10 +314,15 @@ def test_benchmark_cli_accepts_persisted_cli_workflow_options(tmp_path):
 
 
 def test_mmpdb_workflow_rows_report_fixture_counts_when_available():
-    from benchmarks.benchmark_suite import DEFAULT_MMPDB_ROOT, mmpdb_workflow_rows
+    from benchmarks.mmpa.benchmark_suite import (
+        DEFAULT_MMPDB_ROOT,
+        MMPDB_UNAVAILABLE,
+        _mmpdb_available,
+        mmpdb_workflow_rows,
+    )
 
-    if not (DEFAULT_MMPDB_ROOT / "mmpdblib").exists():
-        pytest.skip(f"MMPDB checkout not found: {DEFAULT_MMPDB_ROOT}")
+    if not _mmpdb_available(DEFAULT_MMPDB_ROOT):
+        pytest.skip(MMPDB_UNAVAILABLE)
 
     rows = mmpdb_workflow_rows(DEFAULT_MMPDB_ROOT, repeats=1)
 
@@ -340,7 +344,7 @@ def test_mmpdb_workflow_rows_report_fixture_counts_when_available():
 
 
 def test_mmpdb_workflow_rows_report_unavailable_checkout(tmp_path):
-    from benchmarks.benchmark_suite import mmpdb_workflow_rows
+    from benchmarks.mmpa.benchmark_suite import mmpdb_workflow_rows
 
     rows = mmpdb_workflow_rows(tmp_path / "missing-mmpdb", repeats=1)
 
@@ -353,17 +357,23 @@ def test_mmpdb_workflow_rows_report_unavailable_checkout(tmp_path):
 
 
 def test_benchmark_cli_accepts_mmpdb_workflow_options(tmp_path):
-    from benchmarks.benchmark_suite import DEFAULT_MMPDB_ROOT, main
+    from benchmarks.mmpa.benchmark_suite import (
+        DEFAULT_MMPDB_ROOT,
+        MMPDB_UNAVAILABLE,
+        _mmpdb_available,
+        main,
+    )
 
-    if not (DEFAULT_MMPDB_ROOT / "mmpdblib").exists():
-        pytest.skip(f"MMPDB checkout not found: {DEFAULT_MMPDB_ROOT}")
+    if not _mmpdb_available(DEFAULT_MMPDB_ROOT):
+        pytest.skip(MMPDB_UNAVAILABLE)
 
     output_path = tmp_path / "mmpdb-workflow.csv"
+    # Without a named checkout the subcommand runs the installed mmpdb.
+    root_option = ["--mmpdb-root", str(DEFAULT_MMPDB_ROOT)] if DEFAULT_MMPDB_ROOT else []
     result = main(
         [
             "mmpdb-workflow",
-            "--mmpdb-root",
-            str(DEFAULT_MMPDB_ROOT),
+            *root_option,
             "--repeats",
             "1",
             "--output",
@@ -387,7 +397,7 @@ def test_benchmark_cli_accepts_mmpdb_workflow_options(tmp_path):
 def test_regression_check_rows_reports_timing_regressions_and_count_changes(
     tmp_path,
 ):
-    from benchmarks.benchmark_suite import regression_check_rows
+    from benchmarks.mmpa.benchmark_suite import regression_check_rows
 
     baseline_path = tmp_path / "baseline.csv"
     current_path = tmp_path / "current.csv"
@@ -467,7 +477,7 @@ def test_regression_check_rows_reports_timing_regressions_and_count_changes(
 
 
 def test_benchmark_cli_accepts_regression_check_options(tmp_path):
-    from benchmarks.benchmark_suite import main
+    from benchmarks.mmpa.benchmark_suite import main
 
     baseline_path = tmp_path / "baseline.csv"
     current_path = tmp_path / "current.csv"
@@ -518,7 +528,7 @@ def test_benchmark_cli_writes_csv_and_prints_leaderboard(tmp_path):
     leaderboard title, and surfaces the active baseline path in the report
     header. Uses ``--benchmarks storage --repeats 1`` to keep runtime small.
     """
-    from benchmarks.benchmark_suite import benchmark_cli
+    from benchmarks.mmpa.benchmark_suite import benchmark_cli
 
     output_path = tmp_path / "out.csv"
     baseline_path = DATA_DIR / "benchmark_baseline_fixture.csv"
@@ -547,7 +557,7 @@ def test_benchmark_cli_writes_csv_and_prints_leaderboard(tmp_path):
 
 def test_subcommand_run_omits_at_a_glance():
     """Subcommand runs render a single section and skip the glance table."""
-    from benchmarks.benchmark_suite import benchmark_cli
+    from benchmarks.mmpa.benchmark_suite import benchmark_cli
 
     runner = CliRunner()
     result = runner.invoke(
@@ -566,7 +576,7 @@ def test_subcommand_run_omits_at_a_glance():
 
 
 def test_head_to_head_schema_registered():
-    from benchmarks.benchmark_suite import BENCHMARK_SCHEMAS
+    from benchmarks.mmpa.benchmark_suite import BENCHMARK_SCHEMAS
     schema = BENCHMARK_SCHEMAS["head_to_head"]
     assert schema[:4] == ["benchmark", "dataset", "size", "actual_molecule_count"]
     assert "vs_rdkit_wall_ratio" in schema
@@ -575,18 +585,18 @@ def test_head_to_head_schema_registered():
 
 
 def test_head_to_head_in_default_suite():
-    from benchmarks.benchmark_suite import DEFAULT_SUITE_BENCHMARKS
+    from benchmarks.mmpa.benchmark_suite import DEFAULT_SUITE_BENCHMARKS
     assert "head-to-head" in DEFAULT_SUITE_BENCHMARKS
 
 
 def test_head_to_head_subcommand_smoke(tmp_path):
-    from benchmarks.benchmark_suite import main
+    from benchmarks.mmpa.benchmark_suite import main
     out = tmp_path / "h2h.csv"
     # Tiny fixture + size + 1 repeat keeps it fast; exit code 0.
     code = main(
         [
             "head-to-head",
-            "--smiles", "tests/data/surechembl_mmp_fixture.smi",
+            "--smiles", str(DATA_DIR / "surechembl_mmp_fixture.smi"),
             "--sizes", "20",
             "--repeats", "1",
             "--output", str(out),
@@ -602,7 +612,7 @@ def test_head_to_head_subcommand_smoke(tmp_path):
 def test_regression_check_keeps_head_to_head_sizes_distinct(tmp_path):
     import csv
 
-    from benchmarks.benchmark_suite import regression_check_rows
+    from benchmarks.mmpa.benchmark_suite import regression_check_rows
 
     def write(path, s100_wall, s300_wall):
         rows = [
@@ -632,7 +642,7 @@ def test_regression_check_keeps_head_to_head_sizes_distinct(tmp_path):
 def test_regression_check_keeps_single_job_thread_rows_distinct(tmp_path):
     import csv
 
-    from benchmarks.benchmark_suite import regression_check_rows
+    from benchmarks.mmpa.benchmark_suite import regression_check_rows
 
     def write(path, t1_wall, t2_wall, t4_wall):
         rows = [
@@ -656,31 +666,18 @@ def test_regression_check_keeps_single_job_thread_rows_distinct(tmp_path):
     write(cur, 1.0, 0.5, 1.0)  # threads=1,2 unchanged; threads=4 is 4x slower
     report = regression_check_rows(str(base), str(cur), max_seconds_ratio=1.25)
     by_threads = {r["command"]: r for r in report if r["metric"] == "wall_seconds"}
-    assert set(by_threads) == {"mode=single_job,threads=1", "mode=single_job,threads=2", "mode=single_job,threads=4"}
+    assert set(by_threads) == {
+        "mode=single_job,threads=1",
+        "mode=single_job,threads=2",
+        "mode=single_job,threads=4",
+    }
     assert by_threads["mode=single_job,threads=1"]["status"] == "pass"
     assert by_threads["mode=single_job,threads=2"]["status"] == "pass"
     assert by_threads["mode=single_job,threads=4"]["status"] == "regression"
 
 
-def test_invoke_benchmark_task_registered():
-    import sys
-    from pathlib import Path
-    REPO_ROOT = Path(__file__).resolve().parents[2]
-    sys.path.insert(0, str(REPO_ROOT))
-    import tasks
-    from invoke.tasks import Task
-    assert isinstance(tasks.benchmark, Task)
-    # The full suite must reject head-to-head-only options rather than build a
-    # bad argv.
-    from invoke import Context
-    from invoke.exceptions import Exit
-    import pytest as _pytest
-    with _pytest.raises(Exit):
-        tasks.benchmark(Context(), head_to_head=False, sizes="20")
-
-
 def test_thread_scaling_report_handles_missing_single_job_baseline():
-    from benchmarks.report import ThreadScalingSection
+    from benchmarks.mmpa.report import ThreadScalingSection
 
     rows = [
         {
@@ -728,48 +725,17 @@ def test_thread_scaling_report_handles_missing_single_job_baseline():
     assert section.single_job_rows[1]["speedup"] == 0.0
 
 
-def test_invoke_benchmark_builds_absolute_quoted_command():
-    import sys
-    from pathlib import Path
-    REPO_ROOT = Path(__file__).resolve().parents[2]
-    sys.path.insert(0, str(REPO_ROOT))
-    import tasks
-    from invoke import Context
-
-    class _StubContext(Context):
-        def __init__(self):
-            super().__init__()
-            self.command = None
-            self.env = None
-
-        def run(self, command, **kwargs):
-            self.command = command
-            self.env = kwargs.get("env")
-
-    ctx = _StubContext()
-    # Head-to-head with an output path containing a space — must survive as one
-    # quoted token and use the ABSOLUTE script path.
-    tasks.benchmark(ctx, head_to_head=True, sizes="20", output="out dir/res.csv", repeats=1)
-    assert ctx.command is not None
-    # Absolute script path (not a bare relative "benchmarks/benchmark_suite.py").
-    assert str((tasks.PROJECT_ROOT / "benchmarks" / "benchmark_suite.py")) in ctx.command
-    # The space-containing output path is preserved as a single shell token.
-    import shlex
-    tokens = shlex.split(ctx.command)
-    assert "out dir/res.csv" in tokens
-    assert "head-to-head" in tokens
-    assert "--sizes" in tokens and "20" in tokens
-
-
 def test_report_renders_single_job_rows_distinctly():
-    """Verify that single-job rows with different thread counts are kept distinct in the rendered report.
+    """Verify that single-job rows of different thread counts stay distinct in the report.
 
     This test exercises the report grouping logic to ensure that single-job rows
     keyed by (mode, threads) are not collapsed together when rendering.
     """
-    from benchmarks.report import Report, ThreadScalingSection, BaselineDeltaSection
-    from rich.console import Console
     import io
+
+    from rich.console import Console
+
+    from benchmarks.mmpa.report import BaselineDeltaSection, ThreadScalingSection
 
     rows = [
         {

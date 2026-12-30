@@ -10,15 +10,18 @@ stages, and which tool exposes each:
     load         add_molecules        (folded into       (folded into
                  (parse + desalt)      fragment)          fragment)
     fragment     analyze(threads)     mmpdb fragment     FragmentMol loop
-    enumerate    pairs(options)       mmpdb index        combinations grouping
-    series       series()             -                  -
-    transforms   transforms(options)  (folded into       -
-                                        index)
+    enumerate    get_pairs(options)   mmpdb index        combinations grouping
+    series       get_series()         -                  -
+    transforms   get_transforms(      (folded into       -
+                   options)             index)
     materialize  to_dicts()           -                  (built in enumerate)
-    persist      save() -> DuckDB     (folded into       -
-                                        index -> SQLite)
+    persist      save_analyzer() ->   (folded into       -
+                   DuckDB               index -> SQLite)
 
     persist_series  the share of persist spent on the series tables (diagnostic)
+
+OEMMPA is the benchmark's name for ``vallis.chem.mmpa``, kept so reports from
+before the port read the same.
 
 The comparable core across all three tools is **fragment + enumerate**. OEMMPA's
 full stack is reported so users see the true end-to-end cost, with a note that
@@ -35,22 +38,22 @@ few thousand molecules).
 
 from __future__ import annotations
 
-from collections import defaultdict
 import csv
 import importlib
 import os
-from pathlib import Path
 import platform
 import shutil
 import sqlite3
 import subprocess
 import sys
+from collections import defaultdict
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from benchmarks.mmpa.corpus import ensure_corpus, read_provenance, _count_molecules
+    from benchmarks.mmpa.corpus import _count_molecules, ensure_corpus, read_provenance
     from benchmarks.mmpa.head_to_head import (
         DEFAULT_MMPDB_EXE,
         MMPDB_DEFAULT_MAX_HEAVIES,
@@ -66,7 +69,7 @@ if __package__ in (None, ""):
         read_smiles,
     )
 else:
-    from .corpus import ensure_corpus, read_provenance, _count_molecules
+    from .corpus import _count_molecules, ensure_corpus, read_provenance
     from .head_to_head import (
         DEFAULT_MMPDB_EXE,
         MMPDB_DEFAULT_MAX_HEAVIES,
@@ -136,17 +139,17 @@ def oemmpa_stages(smiles_path, threads=1):
 
     Filters match MMPDB's index defaults so the pair surface is equal work.
     """
-    oemmpa = _import_worktree_package()
+    mmpa = _import_worktree_package()
     rows = read_smiles(smiles_path)
 
-    analyzer = oemmpa.Analyzer()
+    analyzer = mmpa.Analyzer()
     analyzer.configure_fragmentation(
         max_heavy_atoms=MMPDB_DEFAULT_MAX_HEAVIES,
         max_rotatable_bonds=MMPDB_DEFAULT_MAX_ROTATABLE_BONDS,
     )
-    options = oemmpa._oemmpa.QueryOptions()
-    options.SetSymmetric(False)
-    options.SetMaxVariableHeavies(MMPDB_DEFAULT_MAX_VARIABLE_HEAVIES)
+    options = mmpa.QueryOptions()
+    options.set_symmetric(False)
+    options.set_max_variable_heavies(MMPDB_DEFAULT_MAX_VARIABLE_HEAVIES)
 
     seconds = {}
     start = perf_counter()
@@ -155,35 +158,36 @@ def oemmpa_stages(smiles_path, threads=1):
     # Real SureChEMBL data contains a few exotic structures (dative-bond metal
     # complexes, etc.) that OEMMPA cannot parse. mmpdb warns and skips these, so
     # skip them here too rather than aborting; the accepted set is what is timed.
-    if report.rejected_count:
-        _log(f"oemmpa skipped {report.rejected_count} unparseable molecule(s)")
+    if report.get_rejected_count():
+        _log(f"oemmpa skipped {report.get_rejected_count()} unparseable molecule(s)")
 
     start = perf_counter()
     analyzer.analyze(int(threads))
     seconds["fragment"] = perf_counter() - start
 
     start = perf_counter()
-    pair_collection = analyzer.pairs(options)  # one pair enumeration
+    pair_collection = analyzer.get_pairs(options)  # one pair enumeration
     seconds["enumerate"] = perf_counter() - start
 
     start = perf_counter()
-    series = analyzer.series()  # linear in the fragmentation records; no options
+    series = analyzer.get_series()  # linear in the fragmentation records; no options
     seconds["series"] = perf_counter() - start
 
     start = perf_counter()
-    transforms = analyzer.transforms(options)  # re-enumerates pairs, then groups (no pair cache)
+    # Re-enumerates pairs, then groups them: the analyzer keeps no pair cache.
+    transforms = analyzer.get_transforms(options)
     seconds["transforms"] = perf_counter() - start
 
     start = perf_counter()
     pair_collection.to_dicts()  # bulk C++ materialization
     seconds["materialize"] = perf_counter() - start
 
-    persist = _oemmpa_persist_seconds(analyzer, options)
+    persist = _oemmpa_persist_seconds(mmpa.DuckDBStore, analyzer, options)
     seconds["persist"] = persist["seconds"]
     seconds["persist_series"] = persist["series_seconds"]
 
     counts = {
-        "molecules": report.accepted_count,
+        "molecules": report.get_accepted_count(),
         "pairs": len(pair_collection),
         "transforms": len(transforms),
         "series": len(series),
@@ -205,15 +209,15 @@ def _series_member_rows(series):
     building the dictionaries: at 10,000 molecules that is over 200,000 rows
     whose only use would be ``len()``.
 
-    :param series: ``SeriesQuery`` (any iterable of raw ``Series``).
+    :param series: ``SeriesList`` (any iterable of ``Series``).
     :returns: Total number of member-compound rows.
     """
     return sum(
-        len(member.GetMoleculeIds()) for entry in series for member in entry.GetMembers()
+        len(member.get_molecule_ids()) for entry in series for member in entry.get_members()
     )
 
 
-#: Persist figures reported when DuckDB storage is unavailable or the save fails.
+#: Persist figures reported when the save fails.
 _PERSIST_UNAVAILABLE = {
     "seconds": None,
     "series_seconds": None,
@@ -222,33 +226,29 @@ _PERSIST_UNAVAILABLE = {
 }
 
 
-def _oemmpa_persist_seconds(analyzer, options):
+def _oemmpa_persist_seconds(store_class, analyzer, options):
     """Time a DuckDB save and size the series share of the resulting store.
 
-    :param analyzer: Analyzed ``oemmpa.Analyzer`` facade.
-    :param options: Raw ``QueryOptions`` matching the enumerate step.
+    :param store_class: ``vallis.chem.mmpa.DuckDBStore``.
+    :param analyzer: Analyzed ``vallis.chem.mmpa.Analyzer``.
+    :param options: ``QueryOptions`` matching the enumerate step.
     :returns: ``seconds``, ``series_seconds``, ``database_bytes`` and
-        ``database_bytes_without_series``; every value is ``None`` when DuckDB
-        storage is unavailable or the save fails, and only the two byte figures
-        are ``None`` when the save succeeded but sizing it did not.
+        ``database_bytes_without_series``; every value is ``None`` when the
+        save fails, and only the two byte figures are ``None`` when the save
+        succeeded but sizing it did not.
     """
-    try:
-        storage = importlib.import_module("oemmpa._storage")
-        store_class = storage.DuckDBStore
-    except (ImportError, AttributeError):
-        return dict(_PERSIST_UNAVAILABLE)
     try:
         with TemporaryDirectory(prefix="oemmpa-stage-") as tmp:
             database = Path(tmp) / "out.duckdb"
             store = store_class(str(database))
             start = perf_counter()
-            # 6.0.0 keeps no pair cache, so SaveTo re-enumerates pairs: this
+            # The analyzer keeps no pair cache, so the save re-enumerates pairs: this
             # measures one pair enumeration plus persistence.
             store.save_analyzer(analyzer, query_options=options)
             elapsed = perf_counter() - start
             # Read before anything else touches the store: the next bulk append,
             # even an empty one, resets the timer.
-            series_seconds = float(store.raw.GetLastSeriesAppendSeconds())
+            series_seconds = float(store.get_last_series_append_seconds())
             # Refcounting closes the connection here, so the file is complete
             # before it is measured and copied; a probe confirmed the size and a
             # reopen are already correct without a gc.collect().
@@ -291,7 +291,7 @@ def _bytes_without_series(store_class, database, scratch, database_bytes):
     rows of constants no pair reached) are in other tables and survive the drop,
     so they stay counted in both figures.
 
-    :param store_class: ``oemmpa._storage.DuckDBStore``.
+    :param store_class: ``vallis.chem.mmpa.DuckDBStore``.
     :param database: Saved store to copy.
     :param scratch: Directory for the copy and the block-count export.
     :param database_bytes: On-disk size of ``database``.
@@ -303,11 +303,11 @@ def _bytes_without_series(store_class, database, scratch, database_bytes):
     # the drops run after it and each block count after a checkpoint.
     trimmed = store_class(str(without))
     blocks_csv = scratch / "blocks.csv"
-    trimmed.raw.Execute("checkpoint")
+    trimmed.execute("checkpoint")
     used_before, block_size = _duckdb_block_usage(trimmed, blocks_csv)
-    trimmed.raw.Execute("drop table series_member")
-    trimmed.raw.Execute("drop table series")
-    trimmed.raw.Execute("checkpoint")
+    trimmed.execute("drop table series_member")
+    trimmed.execute("drop table series")
+    trimmed.execute("checkpoint")
     used_after, _ = _duckdb_block_usage(trimmed, blocks_csv)
     del trimmed
     return database_bytes - (used_before - used_after) * block_size
@@ -326,7 +326,7 @@ def _duckdb_block_usage(store, blocks_csv):
     :returns: Used block count and block size in bytes.
     """
     destination = str(blocks_csv).replace("'", "''")
-    store.raw.Execute(
+    store.execute(
         "copy (select used_blocks, block_size from pragma_database_size()) "
         f"to '{destination}' (header, delimiter ',')"
     )
@@ -822,7 +822,6 @@ def build_meta(
         rather than as resolved; ``corpora`` states what each size really used.
     :param corpora: Mapping of size to the corpus path the run consumed.
     """
-    oemmpa = _import_worktree_package()
     return {
         "generated_at": generated_at,
         "cpu_count": os.cpu_count(),
@@ -831,7 +830,8 @@ def build_meta(
         "machine": platform.machine(),
         "processor": platform.processor() or None,
         "python_version": platform.python_version(),
-        "oemmpa_version": getattr(oemmpa, "__version__", None),
+        # The key keeps the report's tool name; the value is vallis-chem's.
+        "oemmpa_version": getattr(importlib.import_module("vallis.chem"), "__version__", None),
         "rdkit_version": _rdkit_version(),
         "duckdb_python_version": _duckdb_python_version(),
         "git_revision": _git_revision(),

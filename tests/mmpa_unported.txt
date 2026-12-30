@@ -1,11 +1,7 @@
 # Imported oemmpa test modules that are not ported yet. tests/conftest.py skips
 # every path listed here; the task that rewrites a file deletes its line.
 # Plan Task 30 removes this list and the guard.
-tests/python/mmpa/test_benchmark_report.py
-tests/python/mmpa/test_benchmark_suite.py
 tests/python/mmpa/test_docs_boundary.py
 tests/python/mmpa/test_docs_build.py
 tests/python/mmpa/test_docs_examples.py
 tests/python/mmpa/test_duckdb_runtime_conflict.py
-tests/python/mmpa/test_report_html.py
-tests/python/mmpa/test_stage_benchmark.py
