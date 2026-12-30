@@ -1008,6 +1008,12 @@ static std::vector<Row>* vallis_mmpa_new_kept_rows(const std::vector<Row>& rows,
 // ============================================================================
 // Include STL typemaps
 // ============================================================================
+// SWIG_NO_EXPORT_ITERATOR_METHODS drops the begin/end/rbegin/rend, iterator
+// insert/erase and __iter__ wrappers of the vectors. Each holds a C++
+// iterator into the vector's buffer, which a later append or resize frees.
+// Python then iterates through __getitem__, which bounds-checks every step
+// and returns elements by value. It must precede the first container include.
+#define SWIG_NO_EXPORT_ITERATOR_METHODS
 %include "std_string.i"
 %include "std_vector.i"
 %include "stdint.i"
@@ -1151,6 +1157,37 @@ VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesSimilarityEvidence)
 VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesNetworkNode)
 VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesNetworkEdge)
 
+// SWIG_NO_EXPORT_ITERATOR_METHODS (above) also drops SWIG's __iter__, and the
+// __getitem__ fallback then doubles the cost of iterating a list (30,476 pairs:
+// 28.7 ms to 55.3 ms). _elements() converts every element as __getitem__ does,
+// into a tuple of owned copies, in one call that holds no C++ iterator: an
+// append or resize during iteration frees nothing the iteration still reads,
+// and iteration yields the list as it was when it began.
+%define VALLIS_MMPA_FAST_ITER(TYPE)
+%extend std::vector<TYPE> {
+    PyObject* _elements() const {
+        const Py_ssize_t count = static_cast<Py_ssize_t>($self->size());
+        PyObject* elements = PyTuple_New(count);
+        if (!elements) {
+            return nullptr;
+        }
+        for (Py_ssize_t index = 0; index < count; ++index) {
+            PyObject* element = swig::from(static_cast<const TYPE&>((*$self)[index]));
+            if (!element) {
+                Py_DECREF(elements);
+                return nullptr;
+            }
+            PyTuple_SET_ITEM(elements, index, element);
+        }
+        return elements;
+    }
+    %pythoncode %{
+def __iter__(self):
+    return iter(self._elements())
+    %}
+}
+%enddef
+
 // ============================================================================
 // Template instantiations for container types
 // ============================================================================
@@ -1190,6 +1227,34 @@ VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesNetworkEdge)
 %template(SeriesSimilarityEvidenceVector) std::vector<vallis::chem::mmpa::SeriesSimilarityEvidence>;
 %template(SeriesNetworkNodeVector) std::vector<vallis::chem::mmpa::SeriesNetworkNode>;
 %template(SeriesNetworkEdgeVector) std::vector<vallis::chem::mmpa::SeriesNetworkEdge>;
+
+// Every class above except StringVector, which is _io's: _mmpa imports it
+// rather than wrapping it again.
+VALLIS_MMPA_FAST_ITER(unsigned int)
+VALLIS_MMPA_FAST_ITER(std::vector<unsigned int>)
+VALLIS_MMPA_FAST_ITER(double)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::LoadError)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::AcceptedMolecule)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::CutBond)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::Fragmentation)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::EnvironmentFingerprint)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::QueryEnvironment)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::QueryEnvironmentMatch)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::PairEnvironmentSmirks)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::MatchedPair)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::RuleEnvironmentStatistics)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::Transform)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::TransformProduct)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::GeneratedProduct)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::TransformStatistics)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::SeriesMember)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::Series)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::SubstituentRanking)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::SubstituentRankingEvidence)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::SeriesSimilarity)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::SeriesSimilarityEvidence)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::SeriesNetworkNode)
+VALLIS_MMPA_FAST_ITER(vallis::chem::mmpa::SeriesNetworkEdge)
 
 // to_dicts() builds every row in one call (matched_pair_dicts and its
 // siblings above). These run with the GIL held: they create Python objects.

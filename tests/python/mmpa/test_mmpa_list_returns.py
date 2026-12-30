@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from vallis.chem import mmpa
+from vallis.chem import _mmpa, mmpa
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -244,3 +244,93 @@ def test_every_struct_vector_accessor_returns_an_owning_copy():
             if f"new vallis::chem::mmpa::{element}(*result)" not in source:
                 views.append(f"{vector}.{accessor}")
     assert views == []
+
+
+# Every vector class _mmpa instantiates: the *List names the API map gives
+# oemmpa's collections and the *Vector names it keeps. StringVector is _io's,
+# which _mmpa imports rather than wraps again.
+MMPA_VECTORS = sorted(
+    name
+    for name, cls in vars(_mmpa).items()
+    if name.endswith(("List", "Vector")) and isinstance(cls, type) and hasattr(cls, "push_back")
+)
+ITERATOR_METHODS = ["begin", "end", "rbegin", "rend", "iterator", "insert", "erase"]
+
+
+def test_every_mmpa_vector_is_collected():
+    assert len(MMPA_VECTORS) == 25
+    assert {"MatchedPairList", "SeriesMemberVector", "UnsignedIntVectorVector"} <= set(
+        MMPA_VECTORS
+    )
+
+
+@pytest.mark.parametrize("name", MMPA_VECTORS)
+def test_mmpa_vectors_iterate_without_swig_iterators(name):
+    # Main's container rule (SWIG_NO_EXPORT_ITERATOR_METHODS): a SWIG iterator
+    # points into the vector's buffer, which an append or resize frees. The
+    # class's own __iter__ replaces SWIG's; without it Python would fall back
+    # to one __getitem__ call per element, at twice the cost.
+    cls = getattr(_mmpa, name)
+    assert [method for method in ITERATOR_METHODS if hasattr(cls, method)] == []
+    assert "__iter__" in vars(cls)
+
+
+PRIMITIVE_VECTORS = (
+    ("UnsignedIntVector", [3, 1, 2]),
+    ("DoubleVector", [0.5, -1.5, 2.25]),
+    ("UnsignedIntVectorVector", [[1, 2], [], [3]]),
+)
+
+
+@pytest.mark.parametrize(
+    ("list_name", "values"), PRIMITIVE_VECTORS, ids=[name for name, _ in PRIMITIVE_VECTORS]
+)
+def test_primitive_iteration_matches_indexing(list_name, values):
+    items = getattr(_mmpa, list_name)(values)
+
+    assert list(items) == [items[index] for index in range(len(items))]
+    assert len(list(items)) == len(values)
+
+
+@pytest.mark.parametrize(
+    ("list_name", "produce", "field"), LIST_CASES, ids=[name for name, _, _ in LIST_CASES]
+)
+def test_iteration_matches_indexing(list_name, produce, field, tmp_path):
+    items = produce(_analyze(MOLECULES), "CC", "Cc1ccncc1", tmp_path)
+    assert type(items) is getattr(mmpa, list_name)
+    assert len(items) > 0
+
+    iterated = list(items)
+    assert [type(item) for item in iterated] == [type(items[0])] * len(items)
+    assert [field(item) for item in iterated] == [
+        field(items[index]) for index in range(len(items))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("list_name", "produce", "field"), LIST_CASES, ids=[name for name, _, _ in LIST_CASES]
+)
+def test_appending_during_iteration_leaves_the_iteration_intact(
+    list_name, produce, field, tmp_path
+):
+    # Iteration reads the list as it was when iteration began. Enough appends
+    # to reallocate the vector free the buffer a SWIG iterator would still
+    # point into; the elements yielded before and after the appends must both
+    # be the original ones.
+    benzene_dir = tmp_path / "benzenes"
+    pyridine_dir = tmp_path / "pyridines"
+    benzene_dir.mkdir()
+    pyridine_dir.mkdir()
+    items = produce(_analyze(MOLECULES), "CC", "Cc1ccncc1", benzene_dir)
+    filler = produce(_analyze(PYRIDINES), "Oc1ccccc1", "Fc1ccccc1", pyridine_dir)[0]
+    before = [field(items[index]) for index in range(len(items))]
+
+    iterator = iter(items)
+    first = next(iterator)
+    for _ in range(64):
+        items.append(filler)
+    gc.collect()
+    rest = list(iterator)
+
+    assert [field(item) for item in (first, *rest)] == before
+    assert len(items) == len(before) + 64
