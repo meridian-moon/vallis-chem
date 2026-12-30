@@ -654,10 +654,11 @@ def _restamped(matrix, **facts):
                            matrix.labels, matrix.params,
                            facts={**matrix.facts, **facts})
 
-# Dice is the repo's canonical non-metric fingerprint distance. This is the test
-# that pins the require_comparable decision: if someone later "fixes" the gate to
-# require_metric for consistency with the other clustering entry points, this is
-# what tells them they changed the contract.
+
+# At a converged PAM solution every medoid is also the within-cluster medoid of
+# its own cluster: otherwise swapping in the better member would lower the total
+# and the verification pass would have taken that swap. This cross-checks two
+# independently written implementations.
 def test_every_medoid_is_its_own_cluster_s_representative():
     from vallis.chem import cluster
 
@@ -670,6 +671,14 @@ def test_every_medoid_is_its_own_cluster_s_representative():
         assert chosen == result.medoids[label]
 
 
+# The global optimum here is a tie: items 2 and 3 both sum to 30.0 across the
+# whole set. The two implementations land on the same item by different rules --
+# k_medoids breaks ties toward the smaller item index, while representative
+# stable-sorts on score and so returns whichever tied item came first in the
+# caller's list -- so they coincide only because the list passed here ascends.
+# Each index is therefore asserted outright rather than merely against the
+# other: a bare equality survives a fixture drifting out of the tie, since both
+# implementations would then agree on whatever the new sole winner was.
 def test_single_cluster_agrees_with_the_global_representative():
     from vallis.chem import cluster
 
@@ -685,6 +694,10 @@ def test_single_cluster_agrees_with_the_global_representative():
         list(reversed(range(dm.num_samples))), dm, method="medoid") == 3
 
 
+# Dice is the repo's canonical non-metric fingerprint distance. This is the test
+# that pins the require_comparable decision: if someone later "fixes" the gate to
+# require_metric for consistency with the other clustering entry points, this is
+# what tells them they changed the contract.
 def test_a_non_metric_matrix_clusters_with_no_flag_at_all():
     from vallis.chem import cluster
 
@@ -758,9 +771,10 @@ def test_a_subset_scored_matrix_is_refused():
         cluster.k_medoids(dm, n_clusters=2)
 
 
-# The comparison forms: clustering without a materialized matrix.
-
-
+# The asymmetry from the design: k_medoids accepts a Dice matrix that
+# report refuses, because the internal validity indices do lean on
+# metric behavior where PAM does not. Tested so it stays documented behavior
+# rather than an accident.
 def test_report_still_requires_the_stronger_gate():
     from vallis.chem import cluster
 
@@ -781,6 +795,9 @@ def test_report_accepts_a_metric_k_medoids_result():
     report = cluster.report(result, dm)
 
     assert report.num_clusters == 2
+
+
+# The comparison forms: clustering without a materialized matrix.
 
 
 @pytest.mark.parametrize("init", ["build", "farthest_first", "explicit"])
