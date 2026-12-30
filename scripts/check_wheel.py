@@ -42,6 +42,7 @@ _NON_BINARY = [
     "_fingerprint_options.py", "_presentation.py",
     "distance/_comparisons.py", "distance/_facts.py", "distance/_matrix.py",
     "cluster/_algorithms.py", "cluster/_input.py", "cluster/_report.py",
+    "cluster/_sar.py", "cluster/_diversity.py",
     *(f"{module}/__init__.py" for module in _MODULES),
     "health/cli/__init__.py", "health/cli/__main__.py",
     *(f"_{module}.py" for module in _MODULES),

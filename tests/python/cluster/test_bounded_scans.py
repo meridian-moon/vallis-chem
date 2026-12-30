@@ -8,12 +8,14 @@ The C- and F-order ``_all_finite`` cases have no control: they guard layouts
 the replaced scan already met.
 """
 
+import re
 import tracemalloc
 
 import numpy as np
 import pytest
 
 from vallis.chem import distance
+from vallis.chem.cluster._diversity import _require_kernel_distances
 from vallis.chem.distance import _facts as _gate
 from vallis.chem.distance import _files, _matrix
 from vallis.chem.distance._matrix import _upper_triangle
@@ -353,6 +355,40 @@ def _kernel_matrix(n=2049, seed=4):
     return distance.Matrix.from_condensed(values, check=False)
 
 
+@pytest.mark.parametrize("kernel", ["complement", "laplacian"])
+def test_the_kernel_range_check_stays_within_the_bound(kernel, monkeypatch):
+    monkeypatch.setattr(_gate, "_FINITE_SCAN_CHUNK", _CHUNK)
+    matrix = _kernel_matrix()
+    condensed = matrix.condensed
+
+    def old():
+        mask = condensed < 0.0
+        if kernel == "complement":
+            mask |= condensed > 1.0
+        mask.any()
+
+    assert _overhead(old) > _BOUND
+    assert _overhead(lambda: _require_kernel_distances(
+        matrix, kernel, "vendi_score")) <= _BOUND
+
+
+@pytest.mark.parametrize("chunk", [1, 3, 1024])
+@pytest.mark.parametrize("position, value, kernel", [
+    (0, -0.1, "laplacian"), (2, 1.5, "complement"), (5, -0.2, "complement"),
+])
+def test_the_kernel_range_check_names_the_same_first_pair(
+        chunk, position, value, kernel, monkeypatch):
+    monkeypatch.setattr(_gate, "_FINITE_SCAN_CHUNK", chunk)
+    values = np.full(6, 0.5)
+    values[position] = value
+    if position != 5:
+        values[5] = -0.3  # a later offender must not be the one reported
+    matrix = distance.Matrix.from_condensed(values, check=False)
+    pairs = {0: "d(0, 1)", 2: "d(0, 3)", 5: "d(2, 3)"}
+    with pytest.raises(ValueError, match=re.escape(f"{pairs[position]} = {value!r}")):
+        _require_kernel_distances(matrix, kernel, "vendi_score")
+
+
 def _spy_on_chunks(monkeypatch):
     calls = []
     real = _gate._chunks
@@ -373,3 +409,8 @@ def test_sparse_entry_validation_scans_through_chunks(monkeypatch):
     assert calls
 
 
+def test_the_kernel_range_check_scans_through_chunks(monkeypatch):
+    matrix = _kernel_matrix(n=10)
+    calls = _spy_on_chunks(monkeypatch)
+    _require_kernel_distances(matrix, "complement", "vendi_score")
+    assert calls

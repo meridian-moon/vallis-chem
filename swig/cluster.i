@@ -37,7 +37,10 @@
 #include "vallis/chem/cluster/murcko_scaffold.h"
 #include "vallis/chem/cluster/partition_agreement.h"
 #include "vallis/chem/cluster/report.h"
+#include "vallis/chem/cluster/diversity_selection.h"
 #include "vallis/chem/cluster/representative.h"
+#include "vallis/chem/cluster/sar_coherence.h"
+#include "vallis/chem/cluster/set_diversity.h"
 #include "vallis/chem/cluster/sphere_exclusion.h"
 #include "vallis/chem/cluster/types.h"
 
@@ -111,6 +114,13 @@ VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::scaffold_agreement)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::representative)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::rank_representatives)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::select_representatives)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::sar_coherence)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::activity_landscape)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::modelability)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::maxmin_select)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::circles)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::vendi_score)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::logdet_diversity)
 
 // ============================================================================
 // Conversions
@@ -1719,6 +1729,480 @@ def _adopt(self):
 def __reduce__(self):
     """Rebuild from the attributes as they are now, through the constructor."""
     return (_rebuilt, (type(self), (_namespace(self, ("member", "score", "metrics")),), {}))
+%}
+}
+
+// ============================================================================
+// SAR scores and diversity
+// ============================================================================
+// SARCoherence, ActivityLandscape and Modelability, and the results of
+// maxmin_select, circles, vendi_score and logdet_diversity, follow the
+// reports' rule: a Python function copies the C++ fields into Python values
+// once, and an object built by hand or unpickled holds only what it was
+// given, so the C++ object behind a proxy is never read after that copy.
+// Their C++ fields are wrapped under the field name with a leading
+// underscore, for that one copy. The per-row tables are tuples of the
+// NamedTuples ClusterActivity and ClassConcordance, whose C++ structs are
+// wrapped under private names. As oecluster's __slots__ classes did, each
+// class lets a field be reassigned and refuses a new attribute.
+VALLIS_CLUSTER_STRUCT_LIST(vallis::chem::cluster::ClusterActivity)
+VALLIS_CLUSTER_STRUCT_LIST(vallis::chem::cluster::ClassConcordance)
+
+// Struct members of class type (the vectors, the class strings) are read and
+// written by value, as in the reports above.
+%feature("naturalvar", "1");
+
+%rename("%(regex:/^vallis::chem::cluster::[A-Za-z]+::(.*)$/_\\1/)s", %$isvariable, %$ismember,
+        regextarget=1, fullname=1)
+    "^vallis::chem::cluster::(SARCoherence|ActivityLandscape|Modelability|MaxMinSelection|CirclesResult|VendiResult|LogDetResult)::";
+%rename(_ClusterActivity) vallis::chem::cluster::ClusterActivity;
+%rename(_ClassConcordance) vallis::chem::cluster::ClassConcordance;
+
+// The diversity results carry Python fields their C++ structs lack (the
+// caller positions normalization dropped, and names for the enums), so their
+// docstrings are oecluster's rather than the headers'.
+%feature("docstring") vallis::chem::cluster::MaxMinSelection
+"A farthest-first selection, returned by :func:`vallis.chem.cluster.maxmin_select`.
+
+:ivar indices: Selected items in selection order, initial entries first, as
+    positions in the caller's input.
+:ivar pick_distances: Each pick's distance to the earlier selection when it
+    was picked; NaN for the seed and for every initial entry. Never
+    increases after them.
+:ivar stop: Why the selection stopped: ``\"count\"``, ``\"threshold\"`` or
+    ``\"exhausted\"``.
+:ivar excluded: ``[original_index, reason]`` pairs for the items
+    normalization dropped; empty outside the named-comparison path.";
+
+%feature("docstring") vallis::chem::cluster::CirclesResult
+"A #Circles packing, returned by :func:`vallis.chem.cluster.circles`.
+
+:ivar count: Number of members; the #Circles value. A lower bound on the
+    packing number under either method.
+:ivar members: Members as positions in the caller's input, in pick order
+    (``\"maxmin\"``) or input order (``\"sequential\"``). Pairwise strictly
+    farther apart than the threshold.
+:ivar threshold: The distance threshold the packing was built at.
+:ivar method: ``\"maxmin\"`` or ``\"sequential\"``.
+:ivar excluded: ``[original_index, reason]`` pairs for the items
+    normalization dropped; empty outside the named-comparison path.";
+
+%feature("docstring") vallis::chem::cluster::VendiResult
+"A Vendi score, returned by :func:`vallis.chem.cluster.vendi_score`.
+
+:ivar score: The Vendi score; between 1 and ``size`` for a PSD kernel.
+:ivar order: 1 or 2.
+:ivar size: Number of items scored, after normalization.
+:ivar kernel: ``\"complement\"`` or ``\"laplacian\"``.
+:ivar min_eigenvalue: The smallest kernel eigenvalue, on the scale of K;
+    None for order 2.
+:ivar negative_mass: Sum of ``|lambda| / size`` over the eigenvalues order 1
+    dropped as negative; None for order 2.
+:ivar excluded: ``[original_index, reason]`` pairs for the items
+    normalization dropped; empty outside the named-comparison path.";
+
+%feature("docstring") vallis::chem::cluster::LogDetResult
+"A log-determinant diversity, returned by :func:`vallis.chem.cluster.logdet_diversity`.
+
+:ivar score: ``log det(K + ridge I)``, or ``-inf`` when the ridged kernel
+    is not numerically positive definite.
+:ivar ridge: The ridge added to every eigenvalue.
+:ivar size: Number of items scored, after normalization.
+:ivar kernel: ``\"complement\"`` or ``\"laplacian\"``.
+:ivar min_eigenvalue: The smallest kernel eigenvalue, before the ridge.
+:ivar nonpositive_count: Number of ridged eigenvalues at or below the
+    tolerance; nonzero exactly when ``score`` is ``-inf``.
+:ivar excluded: ``[original_index, reason]`` pairs for the items
+    normalization dropped; empty outside the named-comparison path.";
+
+// Ahead of the headers: the classes they define read these names in their
+// bodies, which run when the module is imported.
+%pythoncode %{
+def _scorecard_to_table(self):
+    """Return ``(metric_name, value)`` rows, one per reported scalar.
+
+    The per-row tables -- :attr:`SARCoherence.clusters` and
+    :attr:`Modelability.classes` -- are not rows here. They are read as
+    sequences; a table nested in a table cell does not render.
+
+    :returns: A list of ``(str, value)`` pairs.
+    """
+    return [(name, getattr(self, name)) for name in self._TABLE_FIELDS]
+
+
+def _scorecard_repr(self):
+    return _format_metric_table(self.to_table(), ("value",))
+
+
+def _set_field(self, name, value):
+    """Reassign a field and refuse a new attribute, as a ``__slots__`` class does."""
+    # SWIG sets its own two through here.
+    if name in ("this", "thisown") or name in type(self)._FIELDS:
+        object.__setattr__(self, name, value)
+        return
+    raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+
+
+class ClusterActivity(_typing.NamedTuple):
+    """One row of a :class:`SARCoherence`'s per-cluster table.
+
+    A ``NamedTuple`` for the same reasons as :class:`Record`: immutable
+    without a hand-written ``__setattr__``, and it feeds
+    ``pandas.DataFrame(coherence.clusters)`` directly. pandas is not a
+    dependency.
+
+    Every field defaults, mirroring the C++ struct value for value. The two
+    statistics default to NaN rather than 0.0, because a zero mean activity is
+    a real measurement rather than the absence of one.
+
+    :ivar label: The cluster's label. Under ``noise="grouped"`` the merged noise
+        row reports -1; under ``noise="singletons"`` each noise sample keeps its
+        own label, so several rows may share a label and are distinguished by
+        position. Keying the table by label -- ``{row.label: row for row in
+        coherence.clusters}`` -- silently discards all but the last of them.
+    :ivar num_scored: Samples in this cluster with a finite activity.
+    :ivar mean_activity: Their mean activity.
+    :ivar stddev_activity: Their population standard deviation, NaN for every
+        row whose num_scored is below 2, whatever kind of row it is: a spread
+        over one sample is not defined. That covers the singleton noise rows
+        and both routes an ordinary cluster takes there -- holding a single
+        member, or having missing activity thin it down to one.
+    """
+
+    label: int = 0
+    num_scored: int = 0
+    mean_activity: float = float("nan")
+    stddev_activity: float = float("nan")
+
+
+class ClassConcordance(_typing.NamedTuple):
+    """One row of a :class:`Modelability`'s per-class table.
+
+    A ``NamedTuple`` on the same terms as :class:`ClusterActivity`.
+
+    :ivar label: The class string, as it appears in the input.
+    :ivar num_members: Scored samples carrying it -- those with a non-empty
+        class string.
+    :ivar fraction_same_class: The fraction of those whose nearest scored
+        neighbour shares the class. NaN when this is the only scored class,
+        where no molecule has a neighbour that could differ.
+    """
+
+    label: str = ""
+    num_members: int = 0
+    fraction_same_class: float = float("nan")
+%}
+
+%include "vallis/chem/cluster/sar_coherence.h"
+%include "vallis/chem/cluster/diversity_selection.h"
+%include "vallis/chem/cluster/set_diversity.h"
+%feature("naturalvar", "0");
+
+// Each class declares its default constructor in its %extend, ahead of its
+// Python __init__, for the reason given above the reports' classes.
+%extend vallis::chem::cluster::SARCoherence {
+SARCoherence() {
+    return new vallis::chem::cluster::SARCoherence();
+}
+%pythoncode %{
+# Field order mirrors the C++ struct; to_table() emits all but the row table.
+_FIELDS = ("num_samples", "num_scored", "num_clusters", "eta_squared", "omega_squared",
+           "clusters")
+_TABLE_FIELDS = _FIELDS[:-1]
+
+def __init__(self, native_coherence):
+    """Construct a coherence scorecard from a coherence result.
+
+    Internal constructor; call :func:`vallis.chem.cluster.sar_coherence`
+    instead. Any object with the scorecard's attribute names will do, which
+    is how one is unpickled. The C++ result behind this object is
+    default-constructed and never read.
+
+    :param native_coherence: A coherence result, or an object with the same
+        attributes.
+    """
+    _cluster_ext.SARCoherence_swiginit(self, _cluster_ext.new_SARCoherence())
+    self._capture(native_coherence)
+
+def _capture(self, source):
+    self.__dict__.update(
+        num_samples=int(source.num_samples),
+        num_scored=int(source.num_scored),
+        num_clusters=int(source.num_clusters),
+        eta_squared=float(source.eta_squared),
+        omega_squared=float(source.omega_squared),
+        clusters=tuple(
+            ClusterActivity(
+                label=int(row.label),
+                num_scored=int(row.num_scored),
+                mean_activity=float(row.mean_activity),
+                stddev_activity=float(row.stddev_activity),
+            )
+            for row in source.clusters),
+    )
+
+def _adopt(self):
+    """Copy this result's C++ fields into Python, once; returns ``self``."""
+    self._capture(_NativeFields(self))
+    return self
+
+to_table = _scorecard_to_table
+__repr__ = _scorecard_repr
+__setattr__ = _set_field
+
+def __reduce__(self):
+    """Rebuild from the attributes as they are now, through the constructor."""
+    return (_rebuilt, (type(self), (_namespace(self, self._FIELDS),), {}))
+%}
+}
+
+%extend vallis::chem::cluster::ActivityLandscape {
+ActivityLandscape() {
+    return new vallis::chem::cluster::ActivityLandscape();
+}
+%pythoncode %{
+# Field order mirrors the C++ struct; every field is a scalar metric row.
+_FIELDS = ("num_samples", "num_scored", "num_pairs_scored", "num_cliffs", "cliff_density",
+           "num_zero_distance_pairs", "max_sali", "mean_sali", "rmodi", "activity_stddev")
+_TABLE_FIELDS = _FIELDS
+_COUNTS = ("num_samples", "num_scored", "num_pairs_scored", "num_cliffs",
+           "num_zero_distance_pairs")
+
+def __init__(self, native_landscape):
+    """Construct a landscape scorecard from a landscape result.
+
+    Internal constructor; call :func:`vallis.chem.cluster.activity_landscape`
+    instead. Any object with the scorecard's attribute names will do, which
+    is how one is unpickled. The C++ result behind this object is
+    default-constructed and never read.
+
+    :param native_landscape: A landscape result, or an object with the same
+        attributes.
+    """
+    _cluster_ext.ActivityLandscape_swiginit(self, _cluster_ext.new_ActivityLandscape())
+    self._capture(native_landscape)
+
+def _capture(self, source):
+    self.__dict__.update(
+        {name: (int if name in ActivityLandscape._COUNTS else float)(getattr(source, name))
+         for name in ActivityLandscape._FIELDS})
+
+def _adopt(self):
+    """Copy this result's C++ fields into Python, once; returns ``self``."""
+    self._capture(_NativeFields(self))
+    return self
+
+to_table = _scorecard_to_table
+__repr__ = _scorecard_repr
+__setattr__ = _set_field
+
+def __reduce__(self):
+    """Rebuild from the attributes as they are now, through the constructor."""
+    return (_rebuilt, (type(self), (_namespace(self, self._FIELDS),), {}))
+%}
+}
+
+%extend vallis::chem::cluster::Modelability {
+Modelability() {
+    return new vallis::chem::cluster::Modelability();
+}
+%pythoncode %{
+# Field order mirrors the C++ struct; to_table() emits all but the row table.
+_FIELDS = ("num_samples", "num_scored", "num_classes", "modi", "classes")
+_TABLE_FIELDS = _FIELDS[:-1]
+
+def __init__(self, native_modelability):
+    """Construct a modelability scorecard from a modelability result.
+
+    Internal constructor; call :func:`vallis.chem.cluster.modelability`
+    instead. Any object with the scorecard's attribute names will do, which
+    is how one is unpickled. The C++ result behind this object is
+    default-constructed and never read.
+
+    :param native_modelability: A modelability result, or an object with the
+        same attributes.
+    """
+    _cluster_ext.Modelability_swiginit(self, _cluster_ext.new_Modelability())
+    self._capture(native_modelability)
+
+def _capture(self, source):
+    self.__dict__.update(
+        num_samples=int(source.num_samples),
+        num_scored=int(source.num_scored),
+        num_classes=int(source.num_classes),
+        modi=float(source.modi),
+        classes=tuple(
+            ClassConcordance(
+                label=str(row.label),
+                num_members=int(row.num_members),
+                fraction_same_class=float(row.fraction_same_class),
+            )
+            for row in source.classes),
+    )
+
+def _adopt(self):
+    """Copy this result's C++ fields into Python, once; returns ``self``."""
+    self._capture(_NativeFields(self))
+    return self
+
+to_table = _scorecard_to_table
+__repr__ = _scorecard_repr
+__setattr__ = _set_field
+
+def __reduce__(self):
+    """Rebuild from the attributes as they are now, through the constructor."""
+    return (_rebuilt, (type(self), (_namespace(self, self._FIELDS),), {}))
+%}
+}
+
+%extend vallis::chem::cluster::MaxMinSelection {
+MaxMinSelection() {
+    return new vallis::chem::cluster::MaxMinSelection();
+}
+%pythoncode %{
+# Field order mirrors the constructor's.
+_FIELDS = ("indices", "pick_distances", "stop", "excluded")
+
+def __init__(self, indices, pick_distances, stop, excluded):
+    """Construct a selection from values already copied out of native memory.
+
+    The C++ selection behind this object is default-constructed and never
+    read.
+
+    :param indices: Selected caller positions.
+    :param pick_distances: One distance per index.
+    :param stop: Stop reason name.
+    :param excluded: ``[original_index, reason]`` pairs.
+    """
+    _cluster_ext.MaxMinSelection_swiginit(self, _cluster_ext.new_MaxMinSelection())
+    self.__dict__.update(indices=indices, pick_distances=pick_distances, stop=stop,
+                         excluded=excluded)
+
+__setattr__ = _set_field
+
+def __repr__(self):
+    return (f"MaxMinSelection(indices={self.indices!r}, "
+            f"stop={self.stop!r}, excluded={len(self.excluded)})")
+
+def __reduce__(self):
+    """Rebuild from the attributes as they are now, through the constructor."""
+    return (_rebuilt, (type(self), tuple(getattr(self, name) for name in self._FIELDS), {}))
+%}
+}
+
+%extend vallis::chem::cluster::CirclesResult {
+CirclesResult() {
+    return new vallis::chem::cluster::CirclesResult();
+}
+%pythoncode %{
+# Field order mirrors the constructor's.
+_FIELDS = ("count", "members", "threshold", "method", "excluded")
+
+def __init__(self, count, members, threshold, method, excluded):
+    """Construct a packing from values already copied out of native memory.
+
+    The C++ packing behind this object is default-constructed and never read.
+
+    :param count: Number of members.
+    :param members: Member caller positions.
+    :param threshold: The distance threshold.
+    :param method: Method name.
+    :param excluded: ``[original_index, reason]`` pairs.
+    """
+    _cluster_ext.CirclesResult_swiginit(self, _cluster_ext.new_CirclesResult())
+    self.__dict__.update(count=count, members=members, threshold=threshold, method=method,
+                         excluded=excluded)
+
+__setattr__ = _set_field
+
+def __repr__(self):
+    return (f"CirclesResult(count={self.count}, "
+            f"threshold={self.threshold!r}, method={self.method!r}, "
+            f"excluded={len(self.excluded)})")
+
+def __reduce__(self):
+    """Rebuild from the attributes as they are now, through the constructor."""
+    return (_rebuilt, (type(self), tuple(getattr(self, name) for name in self._FIELDS), {}))
+%}
+}
+
+%extend vallis::chem::cluster::VendiResult {
+VendiResult() {
+    return new vallis::chem::cluster::VendiResult();
+}
+%pythoncode %{
+# Field order mirrors the constructor's.
+_FIELDS = ("score", "order", "size", "kernel", "min_eigenvalue", "negative_mass", "excluded")
+
+def __init__(self, score, order, size, kernel, min_eigenvalue, negative_mass, excluded):
+    """Construct a result from values already copied out of native memory.
+
+    The C++ result behind this object is default-constructed and never read.
+
+    :param score: The score.
+    :param order: The order.
+    :param size: Items scored.
+    :param kernel: Kernel name.
+    :param min_eigenvalue: Smallest eigenvalue, or None.
+    :param negative_mass: Dropped negative mass, or None.
+    :param excluded: ``[original_index, reason]`` pairs.
+    """
+    _cluster_ext.VendiResult_swiginit(self, _cluster_ext.new_VendiResult())
+    self.__dict__.update(score=score, order=order, size=size, kernel=kernel,
+                         min_eigenvalue=min_eigenvalue, negative_mass=negative_mass,
+                         excluded=excluded)
+
+__setattr__ = _set_field
+
+def __repr__(self):
+    return (f"VendiResult(score={self.score!r}, order={self.order}, "
+            f"size={self.size}, kernel={self.kernel!r}, "
+            f"excluded={len(self.excluded)})")
+
+def __reduce__(self):
+    """Rebuild from the attributes as they are now, through the constructor."""
+    return (_rebuilt, (type(self), tuple(getattr(self, name) for name in self._FIELDS), {}))
+%}
+}
+
+%extend vallis::chem::cluster::LogDetResult {
+LogDetResult() {
+    return new vallis::chem::cluster::LogDetResult();
+}
+%pythoncode %{
+# Field order mirrors the constructor's.
+_FIELDS = ("score", "ridge", "size", "kernel", "min_eigenvalue", "nonpositive_count",
+           "excluded")
+
+def __init__(self, score, ridge, size, kernel, min_eigenvalue, nonpositive_count, excluded):
+    """Construct a result from values already copied out of native memory.
+
+    The C++ result behind this object is default-constructed and never read.
+
+    :param score: The score.
+    :param ridge: The ridge.
+    :param size: Items scored.
+    :param kernel: Kernel name.
+    :param min_eigenvalue: Smallest eigenvalue before the ridge.
+    :param nonpositive_count: Ridged eigenvalues at or below tolerance.
+    :param excluded: ``[original_index, reason]`` pairs.
+    """
+    _cluster_ext.LogDetResult_swiginit(self, _cluster_ext.new_LogDetResult())
+    self.__dict__.update(score=score, ridge=ridge, size=size, kernel=kernel,
+                         min_eigenvalue=min_eigenvalue, nonpositive_count=nonpositive_count,
+                         excluded=excluded)
+
+__setattr__ = _set_field
+
+def __repr__(self):
+    return (f"LogDetResult(score={self.score!r}, ridge={self.ridge!r}, "
+            f"size={self.size}, "
+            f"nonpositive_count={self.nonpositive_count}, "
+            f"excluded={len(self.excluded)})")
+
+def __reduce__(self):
+    """Rebuild from the attributes as they are now, through the constructor."""
+    return (_rebuilt, (type(self), tuple(getattr(self, name) for name in self._FIELDS), {}))
 %}
 }
 

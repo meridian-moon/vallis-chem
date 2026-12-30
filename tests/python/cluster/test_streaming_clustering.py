@@ -5,11 +5,13 @@ Compare(min, max), so every parity test builds that matrix rather than
 calling pdist, whose batched kernels may differ in the last bit.
 """
 
+import inspect
 
 import pytest
 from openeye import oechem
 
 from vallis.chem import cluster, distance
+from vallis.chem.cluster import _input
 
 FP_SMILES = ["CCO", "CCCO", "CCCCO", "c1ccccc1", "Cc1ccccc1", "CCc1ccccc1",
              "CC(=O)O", "CC(=O)OC", "CCN", "CCCN", "C1CCCCC1", "c1ccncc1",
@@ -111,6 +113,37 @@ def test_the_input_and_the_distance_are_required(entry, second):
         function(matrix)
     with pytest.raises(TypeError, match="expects a Matrix"):
         function(distance_matrix=_mols(FP_SMILES[:4]), **{second: 0.5})
+
+
+def test_there_is_one_sentinel_shared_by_every_entry_point():
+    # A second _MISSING = object() would leave the older entry points
+    # comparing against a different object and silently treating "not given"
+    # as a real argument.
+    sentinel = _input.MISSING
+    for function, names in ((cluster.butina, ("items", "threshold",
+                                              "distance_matrix")),
+                            (cluster.dbscan, ("items", "eps",
+                                              "distance_matrix")),
+                            (cluster.report, ("items",
+                                              "distance_matrix")),
+                            (cluster.activity_landscape, ("items",
+                                                          "activity")),
+                            (cluster.modelability, ("items",
+                                                    "activity_classes"))):
+        parameters = inspect.signature(function).parameters
+        for name in names:
+            assert parameters[name].default is sentinel, (function, name)
+
+    matrix = distance.pdist(_mols(FP_SMILES[:4]), "fingerprint")
+    result = cluster.butina(matrix, 0.5)
+    with pytest.raises(TypeError, match="missing required argument: 'items'"):
+        cluster.report(result)
+    with pytest.raises(TypeError,
+                       match="missing required argument: 'activity'"):
+        cluster.activity_landscape(matrix)
+    with pytest.raises(TypeError,
+                       match="missing required argument: 'activity_classes'"):
+        cluster.modelability(matrix)
 
 
 def test_a_dropped_item_is_refused():

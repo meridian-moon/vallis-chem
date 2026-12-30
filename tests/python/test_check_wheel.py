@@ -31,7 +31,8 @@ COMPLETE = [
     "vallis/chem/distance/_comparisons.py", "vallis/chem/distance/_facts.py",
     "vallis/chem/distance/_matrix.py",
     "vallis/chem/cluster/_algorithms.py", "vallis/chem/cluster/_input.py",
-    "vallis/chem/cluster/_report.py",
+    "vallis/chem/cluster/_report.py", "vallis/chem/cluster/_sar.py",
+    "vallis/chem/cluster/_diversity.py",
     *(f"vallis/chem/{module}/__init__.py" for module in MODULES),
     "vallis/chem/health/cli/__init__.py", "vallis/chem/health/cli/__main__.py",
     *(f"vallis/chem/_{module}.py" for module in MODULES),
@@ -144,7 +145,8 @@ def test_manifest_requires_distance_files(tmp_path, missing, pattern):
 
 
 @pytest.mark.parametrize(
-    "missing", ["cluster/_algorithms.py", "cluster/_input.py", "cluster/_report.py"])
+    "missing", ["cluster/_algorithms.py", "cluster/_input.py", "cluster/_report.py",
+                "cluster/_sar.py", "cluster/_diversity.py"])
 def test_manifest_requires_cluster_files(tmp_path, missing):
     files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
     assert len(files) == len(COMPLETE) - 1

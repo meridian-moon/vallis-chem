@@ -8,14 +8,11 @@ from array import array
 from fractions import Fraction
 
 import numpy as np
-import oecluster
 import pytest
-from oecluster import (
-    ClusteringResult,
-    DenseStorage,
-    SparseStorage,
-    SymmetricDistanceMatrix,
-)
+
+from vallis.chem import _cluster, cluster
+from vallis.chem.cluster import Result
+from vallis.chem.distance import DenseStorage, Matrix, SparseStorage
 
 
 def _line_dm(coordinates, facts=None):
@@ -29,9 +26,9 @@ def _line_dm(coordinates, facts=None):
     storage = DenseStorage(n)
     for i in range(n):
         for j in range(i + 1, n):
-            storage.Set(i, j, abs(coordinates[i] - coordinates[j]))
+            storage.set(i, j, abs(coordinates[i] - coordinates[j]))
     labels = [f"m{i}" for i in range(n)]
-    return SymmetricDistanceMatrix(storage, "test", labels, {}, facts)
+    return Matrix(storage, "test", labels, {}, facts)
 
 
 # Three points 0.25 apart end to end: d(0,1) = d(1,2) = 0.25, d(0,2) = 0.5.
@@ -49,7 +46,7 @@ _COHERENCE_ACTIVITY = [1.0, 3.0, 5.0, 7.0, 9.0, 11.0]
 
 
 def test_sar_coherence_decomposes_a_three_cluster_fixture():
-    coherence = oecluster.sar_coherence(_COHERENCE_LABELS, _COHERENCE_ACTIVITY)
+    coherence = cluster.sar_coherence(_COHERENCE_LABELS, _COHERENCE_ACTIVITY)
 
     assert coherence.num_samples == 6
     assert coherence.num_scored == 6
@@ -60,7 +57,7 @@ def test_sar_coherence_decomposes_a_three_cluster_fixture():
 
 
 def test_sar_coherence_reports_the_per_cluster_table():
-    coherence = oecluster.sar_coherence(_COHERENCE_LABELS, _COHERENCE_ACTIVITY)
+    coherence = cluster.sar_coherence(_COHERENCE_LABELS, _COHERENCE_ACTIVITY)
 
     assert isinstance(coherence.clusters, tuple)
     assert [row.label for row in coherence.clusters] == [0, 1, 2]
@@ -68,63 +65,47 @@ def test_sar_coherence_reports_the_per_cluster_table():
     assert [row.mean_activity for row in coherence.clusters] == [2.0, 6.0, 10.0]
     # Population standard deviation of {1, 3} and of each other pair.
     assert [row.stddev_activity for row in coherence.clusters] == [1.0, 1.0, 1.0]
-    assert isinstance(coherence.clusters[0], oecluster.ClusterActivity)
+    assert isinstance(coherence.clusters[0], cluster.ClusterActivity)
 
 
 def test_sar_coherence_accepts_a_clustering_result(monkeypatch):
-    """A ClusteringResult takes the result overload, and the answers agree.
+    """A Result takes the result overload, and the answers agree.
 
     Agreement alone does not pin the dispatch. ``_agreement_labels`` opens with
-    ``getattr(value, "labels", value)``, so a ClusteringResult handed to the
+    ``getattr(value, "labels", value)``, so a Result handed to the
     label branch is decomposed and scored perfectly well -- deleting the
     ``isinstance`` branch from ``sar_coherence`` leaves every assertion below
-    the spies passing. It takes two spies to say what the branches did, and
-    neither says it alone. The conversion spy pins that the result branch
-    converts and that the label branch never does; it says nothing about what
-    was then handed to the extension, and a branch that converted a result and
-    passed the label vector on regardless would satisfy it. The native spy
-    pins that, by recording the argument type of each call: a native
-    ``ClusteringResult`` for the first, a native ``IntVector`` for the second.
+    the spy passing. The result branch hands the result itself to the
+    extension, whose ``const Result&`` conversion reads its Python labels, so
+    there is no Python conversion to spy on; the native spy says what each
+    branch did, by recording the argument type of each call: the result
+    for the first, the coerced label ``list`` for the second.
 
     That the two *native* overloads agree on a shared labeling is pinned in
-    ``tests/python/test_native_bindings.py``; what this test pins is the
+    ``tests/python/cluster/test_cluster_native_bindings.py``; what this test pins is the
     Python-side choice between them.
     """
-    calls = []
-    real_conversion = oecluster._native_clustering_result
-
-    def spy(result):
-        calls.append(result)
-        return real_conversion(result)
-
-    monkeypatch.setattr(oecluster, "_native_clustering_result", spy)
-
     # The call site looks this up on the extension module at call time, so
     # patching the attribute there intercepts the dispatch itself.
     native_argument_types = []
-    real_native = oecluster._oecluster.sar_coherence
+    real_native = _cluster.sar_coherence
 
     def native_spy(*args, **kwargs):
         native_argument_types.append(type(args[0]).__name__)
         return real_native(*args, **kwargs)
 
-    monkeypatch.setattr(oecluster._oecluster, "sar_coherence", native_spy)
+    monkeypatch.setattr(_cluster, "sar_coherence", native_spy)
 
     dm = _line_dm([0.0, 0.1, 0.2, 5.0, 5.1, 5.2])
-    result = oecluster.dbscan(dm, 0.3, min_samples=2)
+    result = cluster.dbscan(dm, 0.3, min_samples=2)
     activity = [1.0, 1.2, 0.9, 7.0, 7.4, 7.1]
 
-    from_result = oecluster.sar_coherence(result, activity)
-    from_labels = oecluster.sar_coherence(list(result.labels), activity)
-
-    # Once, for the result call. The label call must not reach the conversion,
-    # or the two branches are not the two branches.
-    assert len(calls) == 1
-    assert calls[0] is result
+    from_result = cluster.sar_coherence(result, activity)
+    from_labels = cluster.sar_coherence(list(result.labels), activity)
 
     # And each call reached the native overload named for the argument it was
     # given, in that order.
-    assert native_argument_types == ["ClusteringResult", "IntVector"]
+    assert native_argument_types == ["DBSCANResult", "list"]
 
     # Two degenerate answers agree as readily as two correct ones: had dbscan
     # returned one cluster, or all noise, the three equalities below would hold
@@ -140,8 +121,8 @@ def test_sar_coherence_accepts_a_clustering_result(monkeypatch):
 
 
 def test_sar_coherence_excludes_noise_by_default():
-    coherence = oecluster.sar_coherence([-1, 0, 0, 1, 1],
-                                        [9.0, 1.0, 3.0, 5.0, 7.0])
+    coherence = cluster.sar_coherence([-1, 0, 0, 1, 1],
+                                      [9.0, 1.0, 3.0, 5.0, 7.0])
 
     assert coherence.num_samples == 5
     assert coherence.num_scored == 4
@@ -165,9 +146,9 @@ def test_sar_coherence_honours_every_noise_spelling():
     labels = [-1, -1, 0, 0, 1, 1]
     activity = [9.0, 10.0, 1.0, 3.0, 5.0, 7.0]
 
-    excluded = oecluster.sar_coherence(labels, activity, noise="excluded")
-    grouped = oecluster.sar_coherence(labels, activity, noise="grouped")
-    singletons = oecluster.sar_coherence(labels, activity, noise="singletons")
+    excluded = cluster.sar_coherence(labels, activity, noise="excluded")
+    grouped = cluster.sar_coherence(labels, activity, noise="grouped")
+    singletons = cluster.sar_coherence(labels, activity, noise="singletons")
 
     assert excluded.num_clusters == 2
     assert grouped.num_clusters == 3
@@ -201,21 +182,21 @@ def test_sar_coherence_honours_every_noise_spelling():
 
 def test_sar_coherence_rejects_an_unknown_noise_spelling():
     with pytest.raises(ValueError, match="Unknown noise handling"):
-        oecluster.sar_coherence(_COHERENCE_LABELS, _COHERENCE_ACTIVITY,
-                                noise="drop")
+        cluster.sar_coherence(_COHERENCE_LABELS, _COHERENCE_ACTIVITY,
+                              noise="drop")
 
 
 def test_a_cluster_row_has_no_spread_below_two_scored_members():
     """Both routes an ordinary cluster takes to a one-member row.
 
-    :class:`oecluster.ClusterActivity` states one rule for every row, so both
+    :class:`cluster.ClusterActivity` states one rule for every row, so both
     of its ordinary-cluster routes are pinned here: a two-member cluster whose
     second measurement is missing, and a cluster that only ever held one
     member. Neither label is negative, so neither NaN is the singleton-noise
     case that ``test_sar_coherence_honours_every_noise_spelling`` covers.
     """
-    coherence = oecluster.sar_coherence([0, 0, 1, 1],
-                                        [1.0, float("nan"), 5.0, 7.0])
+    coherence = cluster.sar_coherence([0, 0, 1, 1],
+                                      [1.0, float("nan"), 5.0, 7.0])
 
     # A NaN measurement is dropped rather than refused, which is what thins
     # this cluster to one scored member.
@@ -228,7 +209,7 @@ def test_a_cluster_row_has_no_spread_below_two_scored_members():
     # The other route, with nothing missing anywhere: cluster 0 genuinely holds
     # one member. The two-member row beside it stays finite, so the NaN is a
     # reading about the row rather than about the call.
-    singleton = oecluster.sar_coherence([0, 1, 1], [1.0, 5.0, 6.0])
+    singleton = cluster.sar_coherence([0, 1, 1], [1.0, 5.0, 6.0])
     assert [row.num_scored for row in singleton.clusters] == [1, 2]
     assert math.isnan(singleton.clusters[0].stddev_activity)
     assert singleton.clusters[1].stddev_activity == 0.5
@@ -249,7 +230,7 @@ def test_sar_coherence_publishes_a_weaker_than_chance_omega_squared():
     tells the two metrics apart: a layer publishing ``eta_squared`` into both
     slots fails the second.
     """
-    coherence = oecluster.sar_coherence([0, 1, 0, 1], [0.0, 1.0, 2.0, 3.0])
+    coherence = cluster.sar_coherence([0, 1, 0, 1], [0.0, 1.0, 2.0, 3.0])
 
     assert coherence.num_scored == 4
     assert coherence.num_clusters == 2
@@ -274,13 +255,13 @@ def test_the_published_omega_squared_chance_expectations_hold():
     Neither figure is sampled. One active has only two distinguishable
     placements, and five actives is a hypergeometric over how many of the five
     land inside the cluster, so both expectations are exact enumerations
-    through :func:`oecluster.sar_coherence` itself.
+    through :func:`cluster.sar_coherence` itself.
     """
     n, size = 100, 11
     labels = [0] * size + [i + 1 for i in range(n - size)]
 
     def omega(activity):
-        return oecluster.sar_coherence(labels, activity).omega_squared
+        return cluster.sar_coherence(labels, activity).omega_squared
 
     in_cluster = [1.0] + [0.0] * (n - 1)
     singleton = [0.0] * size + [1.0] + [0.0] * (n - size - 1)
@@ -327,14 +308,14 @@ def test_sar_coherence_reports_its_two_undefined_effect_sizes():
     valid one -- and in the second case as the opposite of what the finite
     metric beside it reports.
     """
-    flat = oecluster.sar_coherence([0, 0, 1, 1], [5.0, 5.0, 5.0, 5.0])
+    flat = cluster.sar_coherence([0, 0, 1, 1], [5.0, 5.0, 5.0, 5.0])
 
     assert flat.num_scored == 4
     assert flat.num_clusters == 2
     assert math.isnan(flat.eta_squared)
     assert math.isnan(flat.omega_squared)
 
-    singletons = oecluster.sar_coherence([0, 1, 2], [1.0, 2.0, 3.0])
+    singletons = cluster.sar_coherence([0, 1, 2], [1.0, 2.0, 3.0])
 
     assert singletons.num_scored == 3
     assert singletons.num_clusters == 3
@@ -346,7 +327,7 @@ def test_sar_coherence_rejects_a_length_mismatch():
     """Both directions and both overloads, on an ordinary fixture: four cases.
 
     The four are short then overlong on the bare-label overload, then short
-    then overlong on the ClusteringResult overload. Both directions are needed
+    then overlong on the Result overload. Both directions are needed
     on each because ``!=`` is the only comparison that catches both: narrowing
     that overload's guard to ``<`` keeps refusing a short activity while letting
     an overlong one reach native code, where it comes back as ``RuntimeError``
@@ -362,26 +343,26 @@ def test_sar_coherence_rejects_a_length_mismatch():
     """
     with pytest.raises(ValueError, match="activity has 2 entries but the "
                                          "clustering has 4 samples"):
-        oecluster.sar_coherence([0, 0, 1, 1], [1.0, 2.0])
+        cluster.sar_coherence([0, 0, 1, 1], [1.0, 2.0])
 
     with pytest.raises(ValueError, match="activity has 4 entries but the "
                                          "clustering has 3 samples"):
-        oecluster.sar_coherence([0, 0, 1], [1.0, 2.0, 3.0, 4.0])
+        cluster.sar_coherence([0, 0, 1], [1.0, 2.0, 3.0, 4.0])
 
-    # The ClusteringResult overload measures against ``result.num_samples``
+    # The Result overload measures against ``result.num_samples``
     # rather than a coerced label vector, so it is a second check and needs both
     # of its own directions.
-    result = ClusteringResult([0, 0, 1], [[0, 1], [2]])
+    result = Result([0, 0, 1], [[0, 1], [2]])
 
     with pytest.raises(ValueError, match="activity has 4 entries but the "
                                          "clustering has 3 samples"):
-        oecluster.sar_coherence(result, [1.0, 2.0, 3.0, 4.0])
+        cluster.sar_coherence(result, [1.0, 2.0, 3.0, 4.0])
 
-    four_samples = ClusteringResult([0, 0, 1, 1], [[0, 1], [2, 3]])
+    four_samples = Result([0, 0, 1, 1], [[0, 1], [2, 3]])
 
     with pytest.raises(ValueError, match="activity has 2 entries but the "
                                          "clustering has 4 samples"):
-        oecluster.sar_coherence(four_samples, [1.0, 2.0])
+        cluster.sar_coherence(four_samples, [1.0, 2.0])
 
 
 def test_sar_coherence_reports_an_empty_labeling_as_a_length_mismatch():
@@ -390,15 +371,15 @@ def test_sar_coherence_reports_an_empty_labeling_as_a_length_mismatch():
     By the time the overload split is reached the activity is already known to
     be non-empty, so there is no empty labeling that is not also a length
     mismatch. A separate emptiness refusal on the sequence branch -- which the
-    ClusteringResult branch has no equivalent of -- would give the same input
+    Result branch has no equivalent of -- would give the same input
     shape two different messages depending on how the caller spelled the empty
     clustering.
     """
     with pytest.raises(ValueError) as from_sequence:
-        oecluster.sar_coherence([], [1.0])
+        cluster.sar_coherence([], [1.0])
 
     with pytest.raises(ValueError) as from_result:
-        oecluster.sar_coherence(ClusteringResult([], []), [1.0])
+        cluster.sar_coherence(Result([], []), [1.0])
 
     assert str(from_sequence.value) == (
         "activity has 1 entries but the clustering has 0 samples")
@@ -413,30 +394,30 @@ def test_sar_coherence_rejects_an_empty_clustering_result():
     docstring promises for an empty activity.
     """
     with pytest.raises(ValueError, match="non-empty activity"):
-        oecluster.sar_coherence(ClusteringResult([], []), [])
+        cluster.sar_coherence(Result([], []), [])
 
 
 def test_sar_coherence_rejects_an_out_of_range_result_label():
     """Both overloads report an unrepresentable label the same way.
 
-    ClusteringResult keeps its labels in an intp array and validates no
+    Result keeps its labels in an intp array and validates no
     range, so the failure only happens while filling the native int vector.
     """
-    result = ClusteringResult([0, 2 ** 40], [[0], [1]])
+    result = Result([0, 2 ** 40], [[0], [1]])
 
     with pytest.raises(ValueError, match="32-bit signed int"):
-        oecluster.sar_coherence(result, [1.0, 2.0])
+        cluster.sar_coherence(result, [1.0, 2.0])
 
 
 def test_sar_coherence_rejects_a_mapping_activity():
     """A Mapping iterates its keys, so a dict would score the indices."""
     with pytest.raises(TypeError, match="not a mapping"):
-        oecluster.sar_coherence([0, 0], {0: 1.0, 1: 2.0})
+        cluster.sar_coherence([0, 0], {0: 1.0, 1: 2.0})
 
 
 def test_sar_coherence_rejects_a_string_activity_value():
     with pytest.raises(TypeError, match="sequence of floats"):
-        oecluster.sar_coherence([0, 0], ["1.0", "2.0"])
+        cluster.sar_coherence([0, 0], ["1.0", "2.0"])
 
 
 def test_the_activity_entry_points_reject_a_bytes_like_activity():
@@ -447,9 +428,9 @@ def test_the_activity_entry_points_reject_a_bytes_like_activity():
     """
     for bad in (b"12", bytearray(b"12"), memoryview(b"12")):
         with pytest.raises(TypeError, match="not a bytes-like object"):
-            oecluster.sar_coherence([0, 0], bad)
+            cluster.sar_coherence([0, 0], bad)
     with pytest.raises(TypeError, match="not a bytes-like object"):
-        oecluster.activity_landscape(_line_dm(_SALI_COORDS), b"123")
+        cluster.activity_landscape(_line_dm(_SALI_COORDS), b"123")
 
 
 def test_the_activity_entry_points_reject_a_nested_bytes_like_value():
@@ -465,10 +446,10 @@ def test_the_activity_entry_points_reject_a_nested_bytes_like_value():
     """
     for bad in (b"1", bytearray(b"1"), memoryview(b"1")):
         with pytest.raises(TypeError, match="must be a sequence of floats"):
-            oecluster.sar_coherence([0, 0], [bad, 2.0])
+            cluster.sar_coherence([0, 0], [bad, 2.0])
         with pytest.raises(TypeError, match="must be a sequence of floats"):
-            oecluster.activity_landscape(_line_dm(_SALI_COORDS),
-                                         [bad, 2.0, 3.0])
+            cluster.activity_landscape(_line_dm(_SALI_COORDS),
+                                       [bad, 2.0, 3.0])
 
 
 def test_the_activity_entry_points_reject_an_oversized_activity_value():
@@ -483,10 +464,10 @@ def test_the_activity_entry_points_reject_an_oversized_activity_value():
     expected = "activity must contain values that fit a double"
 
     with pytest.raises(ValueError, match=expected):
-        oecluster.sar_coherence([0, 0], [10 ** 1000, 1.0])
+        cluster.sar_coherence([0, 0], [10 ** 1000, 1.0])
     with pytest.raises(ValueError, match=expected):
-        oecluster.activity_landscape(_line_dm(_SALI_COORDS),
-                                     [10 ** 1000, 1.0, 2.0])
+        cluster.activity_landscape(_line_dm(_SALI_COORDS),
+                                   [10 ** 1000, 1.0, 2.0])
 
 
 def test_sar_coherence_accepts_any_iterable_of_activity_values():
@@ -508,7 +489,7 @@ def test_sar_coherence_accepts_any_iterable_of_activity_values():
     )
 
     for activity in forms:
-        coherence = oecluster.sar_coherence(_COHERENCE_LABELS, activity)
+        coherence = cluster.sar_coherence(_COHERENCE_LABELS, activity)
         assert coherence.eta_squared == pytest.approx(0.9142857142857143,
                                                       abs=1e-12)
 
@@ -529,7 +510,7 @@ def test_the_activity_guard_names_types_rather_than_testing_for_buffers():
     # measurements. b"12" is refused by name; the same bytes held by an array
     # are not, and score as 49 and 50.
     for column in (array("B", b"12"), np.frombuffer(b"12", dtype="u1")):
-        assert oecluster.sar_coherence(
+        assert cluster.sar_coherence(
             [0, 0], column).clusters[0].mean_activity == 49.5
 
     # An mmap exports a buffer too and is refused all the same -- not for
@@ -537,24 +518,24 @@ def test_the_activity_guard_names_types_rather_than_testing_for_buffers():
     with mmap.mmap(-1, 2) as mapped:
         mapped[:] = b"12"
         with pytest.raises(TypeError, match="sequence of floats"):
-            oecluster.sar_coherence([0, 0], mapped)
+            cluster.sar_coherence([0, 0], mapped)
 
     # Element position: float() reads a numpy scalar numerically but parses a
     # nested byte-format array as the text its bytes spell, so array("B", b"1")
     # scores 1.0 here rather than the 49 its byte holds.
-    assert oecluster.sar_coherence(
+    assert cluster.sar_coherence(
         [0, 0], [array("B", b"1"), array("B", b"2")],
     ).clusters[0].mean_activity == 1.5
-    assert oecluster.sar_coherence(
+    assert cluster.sar_coherence(
         [0, 0], [np.uint8(49), np.uint8(50)],
     ).clusters[0].mean_activity == 49.5
 
     # float() converts neither of these, so they are refused rather than
     # silently misread.
     with pytest.raises(TypeError, match="sequence of floats"):
-        oecluster.sar_coherence([0, 0], [array("d", [1.0]), array("d", [2.0])])
+        cluster.sar_coherence([0, 0], [array("d", [1.0]), array("d", [2.0])])
     with pytest.raises(TypeError, match="sequence of floats"):
-        oecluster.sar_coherence([0, 0], np.array([[1.0, 2.0], [3.0, 4.0]]))
+        cluster.sar_coherence([0, 0], np.array([[1.0, 2.0], [3.0, 4.0]]))
 
 
 def test_sar_coherence_rejects_a_misspelled_keyword():
@@ -565,19 +546,19 @@ def test_sar_coherence_rejects_a_misspelled_keyword():
     arguments puts the refusal in Python, and the control below shows the
     refusal is about the spelling rather than the option being unsupported.
     """
-    assert oecluster.sar_coherence(_COHERENCE_LABELS, _COHERENCE_ACTIVITY,
-                                   noise="grouped").num_clusters == 3
+    assert cluster.sar_coherence(_COHERENCE_LABELS, _COHERENCE_ACTIVITY,
+                                 noise="grouped").num_clusters == 3
 
     # The misspelling is the subject of the test, so pyright flagging it is the
     # static half of the same finding rather than a defect to fix.
     with pytest.raises(TypeError, match="noize"):
-        oecluster.sar_coherence(
+        cluster.sar_coherence(
             _COHERENCE_LABELS, _COHERENCE_ACTIVITY,
             noize="grouped")  # pyright: ignore[reportCallIssue]
 
 
 def test_sar_coherence_to_table_and_repr():
-    coherence = oecluster.sar_coherence(_COHERENCE_LABELS, _COHERENCE_ACTIVITY)
+    coherence = cluster.sar_coherence(_COHERENCE_LABELS, _COHERENCE_ACTIVITY)
     table = coherence.to_table()
 
     assert [name for name, _ in table] == [
@@ -598,7 +579,7 @@ def test_sar_coherence_to_table_and_repr():
     # NaN separates num_samples from num_scored, and no two cells of this
     # fixture hold the same value, so no label paired with the wrong attribute
     # survives.
-    assert oecluster.sar_coherence(
+    assert cluster.sar_coherence(
         _COHERENCE_LABELS, [1.0, 3.0, 5.0, float("nan"), 9.0, 11.0],
     ).to_table() == [
         ("num_samples", 6),
@@ -634,14 +615,14 @@ def test_the_row_tables_survive_the_native_result():
     future refactor that starts handing back the native vector fails here with
     an IndexError instead of shipping silent truncation.
     """
-    cluster_row = oecluster.sar_coherence(_COHERENCE_LABELS,
-                                          _COHERENCE_ACTIVITY).clusters[1]
-    assert cluster_row == oecluster.ClusterActivity(
+    cluster_row = cluster.sar_coherence(_COHERENCE_LABELS,
+                                        _COHERENCE_ACTIVITY).clusters[1]
+    assert cluster_row == cluster.ClusterActivity(
         label=1, num_scored=2, mean_activity=6.0, stddev_activity=1.0)
 
-    class_row = oecluster.modelability(_line_dm(_MODI_COORDS),
-                                       _MODI_CLASSES).classes[1]
-    assert class_row == oecluster.ClassConcordance(
+    class_row = cluster.modelability(_line_dm(_MODI_COORDS),
+                                     _MODI_CLASSES).classes[1]
+    assert class_row == cluster.ClassConcordance(
         label="B", num_members=1, fraction_same_class=0.0)
 
 
@@ -664,8 +645,8 @@ def test_the_row_tables_are_ordered_by_first_appearance():
     Two statistics are asserted beside each label list so the rows are shown to
     travel with their labels rather than the labels merely being in some order.
     """
-    coherence = oecluster.sar_coherence([7, 7, 4, 7, 9, 9],
-                                        [1.0, 2.0, 10.0, 3.0, 20.0, 22.0])
+    coherence = cluster.sar_coherence([7, 7, 4, 7, 9, 9],
+                                      [1.0, 2.0, 10.0, 3.0, 20.0, 22.0])
 
     assert coherence.num_clusters == 3
     assert coherence.num_scored == 6
@@ -677,8 +658,8 @@ def test_the_row_tables_are_ordered_by_first_appearance():
     # 4 and 5, so every reordering carries a different mean into each position.
     assert [row.mean_activity for row in coherence.clusters] == [2.0, 10.0, 21.0]
 
-    report = oecluster.modelability(_line_dm([0.0, 0.1, 1.0, 0.2, 2.0, 2.1]),
-                                    ["M", "M", "C", "M", "T", "T"])
+    report = cluster.modelability(_line_dm([0.0, 0.1, 1.0, 0.2, 2.0, 2.1]),
+                                  ["M", "M", "C", "M", "T", "T"])
 
     # First appearance ["M", "C", "T"]; ascending label ["C", "M", "T"];
     # descending ["T", "M", "C"]; ascending num_members ["C", "T", "M"];
@@ -700,8 +681,8 @@ def test_activity_landscape_matches_a_hand_fixture():
     in-band neighbour is closer than its nearest out-of-band one and rmodi is
     zero.
     """
-    landscape = oecluster.activity_landscape(_line_dm(_SALI_COORDS),
-                                             _SALI_ACTIVITY)
+    landscape = cluster.activity_landscape(_line_dm(_SALI_COORDS),
+                                           _SALI_ACTIVITY)
 
     assert landscape.num_samples == 3
     assert landscape.num_scored == 3
@@ -730,8 +711,8 @@ def test_activity_landscape_separates_its_three_missing_data_counts():
     pair is 0-2, at distance 0.25 with three log units between them, so SALI is
     12.0 and the spread is that of ``{0, 3}``.
     """
-    landscape = oecluster.activity_landscape(_line_dm([0.0, 0.1, 0.25]),
-                                             [0.0, float("nan"), 3.0])
+    landscape = cluster.activity_landscape(_line_dm([0.0, 0.1, 0.25]),
+                                           [0.0, float("nan"), 3.0])
 
     assert landscape.num_samples == 3
     assert landscape.num_scored == 2
@@ -763,7 +744,7 @@ def test_activity_landscape_undefines_every_metric_below_two_scored():
     reached the entry point with three samples rather than having been emptied
     or refused.
     """
-    landscape = oecluster.activity_landscape(
+    landscape = cluster.activity_landscape(
         _line_dm([0.0, 0.1, 0.25]), [1.0, float("nan"), float("nan")])
 
     assert landscape.num_samples == 3
@@ -783,8 +764,8 @@ def test_activity_landscape_counts_zero_distance_pairs_apart_from_sali():
     SALI statistics rather than contributing an infinity that would poison
     both the maximum and the mean.
     """
-    landscape = oecluster.activity_landscape(_line_dm([0.0, 0.0, 0.5]),
-                                             [0.0, 1.0, 2.0])
+    landscape = cluster.activity_landscape(_line_dm([0.0, 0.0, 0.5]),
+                                           [0.0, 1.0, 2.0])
 
     assert landscape.num_pairs_scored == 3
     assert landscape.num_zero_distance_pairs == 1
@@ -795,8 +776,8 @@ def test_activity_landscape_counts_zero_distance_pairs_apart_from_sali():
 
 def test_activity_landscape_reports_rmodi_one_for_flat_activity():
     """Flat activity has a zero band, and every pair sits inside it."""
-    landscape = oecluster.activity_landscape(_line_dm(_SALI_COORDS),
-                                             [2.0, 2.0, 2.0])
+    landscape = cluster.activity_landscape(_line_dm(_SALI_COORDS),
+                                           [2.0, 2.0, 2.0])
 
     assert landscape.activity_stddev == 0.0
     assert landscape.rmodi == 1.0
@@ -806,8 +787,8 @@ def test_activity_landscape_reports_rmodi_one_for_flat_activity():
     # These three values are not what the geometry always says. The same three
     # points with a rising activity score the opposite on every one of them,
     # so the assertions above are reading the activity and not a constant.
-    rising = oecluster.activity_landscape(_line_dm(_SALI_COORDS),
-                                          _SALI_ACTIVITY)
+    rising = cluster.activity_landscape(_line_dm(_SALI_COORDS),
+                                        _SALI_ACTIVITY)
     assert rising.rmodi == 0.0
     assert rising.num_cliffs == 2
     assert rising.max_sali == 8.0
@@ -822,11 +803,11 @@ def test_activity_landscape_thresholds_move_the_cliff_count():
     on its own would also pass for an implementation that ignored the keyword
     and happened to agree with it.
     """
-    default = oecluster.activity_landscape(_line_dm(_SALI_COORDS),
-                                           _SALI_ACTIVITY)
-    wider = oecluster.activity_landscape(
+    default = cluster.activity_landscape(_line_dm(_SALI_COORDS),
+                                         _SALI_ACTIVITY)
+    wider = cluster.activity_landscape(
         _line_dm(_SALI_COORDS), _SALI_ACTIVITY, distance_threshold=0.6)
-    stricter = oecluster.activity_landscape(
+    stricter = cluster.activity_landscape(
         _line_dm(_SALI_COORDS), _SALI_ACTIVITY, activity_threshold=2.5)
 
     assert default.num_cliffs == 2
@@ -855,9 +836,9 @@ def test_activity_landscape_rmodi_delta_moves_rmodi():
     dm = _line_dm([0.0, 0.1, 0.3, 0.6, 1.0, 1.5])
     activity = [1.0, 1.2, 3.0, 3.1, 8.0, 8.4]
 
-    default = oecluster.activity_landscape(dm, activity)
-    narrow = oecluster.activity_landscape(dm, activity, rmodi_delta=0.05)
-    wide = oecluster.activity_landscape(dm, activity, rmodi_delta=3.0)
+    default = cluster.activity_landscape(dm, activity)
+    narrow = cluster.activity_landscape(dm, activity, rmodi_delta=0.05)
+    wide = cluster.activity_landscape(dm, activity, rmodi_delta=3.0)
 
     assert default.rmodi == pytest.approx(0.8333333333333334, abs=1e-12)
     assert narrow.rmodi == pytest.approx(0.16666666666666666, abs=1e-12)
@@ -896,18 +877,18 @@ def test_the_zero_boundary_of_a_threshold_is_forwarded_and_not_clamped():
     cliff_dm = _line_dm([0.0, 0.05, 1.0])
     cliff_activity = [0.0, 5.0, 9.0]
 
-    assert oecluster.activity_landscape(
+    assert cluster.activity_landscape(
         cliff_dm, cliff_activity, distance_threshold=0.0).num_cliffs == 0
-    assert oecluster.activity_landscape(
+    assert cluster.activity_landscape(
         cliff_dm, cliff_activity, distance_threshold=0.1).num_cliffs == 1
 
     band_dm = _line_dm([0.0, 0.1, 0.25])
     band_activity = [0.0, 0.1, 5.0]
 
-    at_zero = oecluster.activity_landscape(band_dm, band_activity,
-                                           rmodi_delta=0.0)
-    widened = oecluster.activity_landscape(band_dm, band_activity,
-                                           rmodi_delta=0.05)
+    at_zero = cluster.activity_landscape(band_dm, band_activity,
+                                         rmodi_delta=0.0)
+    widened = cluster.activity_landscape(band_dm, band_activity,
+                                         rmodi_delta=0.05)
 
     # No two activities are equal, so the zero band is empty for every molecule
     # and none of the three is counted. At 0.05 the band spans 0.117 either
@@ -932,23 +913,23 @@ def test_a_zero_distance_pair_is_a_cliff_at_or_above_the_activity_threshold():
     """
     dm = _line_dm([0.0, 0.0, 1.0])
 
-    equal = oecluster.activity_landscape(dm, [5.0, 5.0, 9.0])
-    differing = oecluster.activity_landscape(dm, [5.0, 9.0, 9.0])
+    equal = cluster.activity_landscape(dm, [5.0, 5.0, 9.0])
+    differing = cluster.activity_landscape(dm, [5.0, 9.0, 9.0])
 
     assert equal.num_zero_distance_pairs == 1
     assert differing.num_zero_distance_pairs == 1
     assert equal.num_cliffs == 0
     assert differing.num_cliffs == 1
 
-    at_zero = oecluster.activity_landscape(dm, [5.0, 5.0, 9.0],
-                                           activity_threshold=0.0)
+    at_zero = cluster.activity_landscape(dm, [5.0, 5.0, 9.0],
+                                         activity_threshold=0.0)
     assert at_zero.num_zero_distance_pairs == 1
     assert at_zero.num_cliffs == 1
 
 
 def test_activity_landscape_to_table_and_repr():
-    landscape = oecluster.activity_landscape(_line_dm(_SALI_COORDS),
-                                             _SALI_ACTIVITY)
+    landscape = cluster.activity_landscape(_line_dm(_SALI_COORDS),
+                                           _SALI_ACTIVITY)
     table = landscape.to_table()
 
     assert [name for name, _ in table] == [
@@ -967,7 +948,7 @@ def test_activity_landscape_to_table_and_repr():
     # num_samples, num_scored and num_pairs_scored alike. Two coincident
     # points and one NaN drive all ten cells apart, so no label paired with
     # the wrong attribute survives.
-    assert oecluster.activity_landscape(
+    assert cluster.activity_landscape(
         _line_dm([0.0, 0.0, 0.3, 0.9, 2.0]),
         [1.0, 1.0, 4.0, float("nan"), 5.0],
     ).to_table() == [
@@ -989,21 +970,21 @@ def test_activity_landscape_to_table_and_repr():
 
 
 def test_activity_landscape_rejects_a_non_matrix():
-    with pytest.raises(TypeError, match="SymmetricDistanceMatrix"):
-        oecluster.activity_landscape([[0.0, 0.25], [0.25, 0.0]], [1.0, 2.0])
+    with pytest.raises(TypeError, match="Matrix"):
+        cluster.activity_landscape([[0.0, 0.25], [0.25, 0.0]], [1.0, 2.0])
 
 
 def test_activity_landscape_rejects_sparse_storage():
     """ValueError, not TypeError: the argument's type is right, its storage
     is not."""
     storage = SparseStorage(3, 0.9)
-    storage.Set(0, 1, 0.25)
-    storage.Set(1, 2, 0.25)
-    storage.Finalize()
-    dm = SymmetricDistanceMatrix(storage, "test", ["a", "b", "c"], {})
+    storage.set(0, 1, 0.25)
+    storage.set(1, 2, 0.25)
+    storage.finalize()
+    dm = Matrix(storage, "test", ["a", "b", "c"], {})
 
     with pytest.raises(ValueError, match="SparseStorage"):
-        oecluster.activity_landscape(dm, _SALI_ACTIVITY)
+        cluster.activity_landscape(dm, _SALI_ACTIVITY)
 
 
 def test_activity_landscape_rejects_a_length_mismatch():
@@ -1019,11 +1000,11 @@ def test_activity_landscape_rejects_a_length_mismatch():
 
     with pytest.raises(ValueError, match="activity has 2 entries but the "
                                          "matrix covers 3 samples"):
-        oecluster.activity_landscape(dm, [1.0, 2.0])
+        cluster.activity_landscape(dm, [1.0, 2.0])
 
     with pytest.raises(ValueError, match="activity has 4 entries but the "
                                          "matrix covers 3 samples"):
-        oecluster.activity_landscape(dm, [1.0, 2.0, 3.0, 4.0])
+        cluster.activity_landscape(dm, [1.0, 2.0, 3.0, 4.0])
 
 
 def test_activity_landscape_rejects_an_empty_activity():
@@ -1031,13 +1012,13 @@ def test_activity_landscape_rejects_an_empty_activity():
     check and only the emptiness check stands between this call and a
     RuntimeError from C++."""
     with pytest.raises(ValueError, match="non-empty activity"):
-        oecluster.activity_landscape(_line_dm([]), [])
+        cluster.activity_landscape(_line_dm([]), [])
 
 
 def test_activity_landscape_rejects_a_negative_num_threads():
     with pytest.raises(ValueError, match="num_threads must be non-negative"):
-        oecluster.activity_landscape(_line_dm(_SALI_COORDS), _SALI_ACTIVITY,
-                                     num_threads=-1)
+        cluster.activity_landscape(_line_dm(_SALI_COORDS), _SALI_ACTIVITY,
+                                   num_threads=-1)
 
 
 def test_activity_landscape_refuses_every_bad_threshold_as_value_error():
@@ -1060,13 +1041,13 @@ def test_activity_landscape_refuses_every_bad_threshold_as_value_error():
     # pytest.raises below would report as a missing ValueError.
     thresholds = (
         ("distance_threshold",
-         lambda value: oecluster.activity_landscape(
+         lambda value: cluster.activity_landscape(
              dm, _SALI_ACTIVITY, distance_threshold=value)),
         ("activity_threshold",
-         lambda value: oecluster.activity_landscape(
+         lambda value: cluster.activity_landscape(
              dm, _SALI_ACTIVITY, activity_threshold=value)),
         ("rmodi_delta",
-         lambda value: oecluster.activity_landscape(
+         lambda value: cluster.activity_landscape(
              dm, _SALI_ACTIVITY, rmodi_delta=value)),
     )
 
@@ -1102,12 +1083,12 @@ def test_activity_landscape_refuses_every_bad_threshold_as_value_error():
 
 def test_activity_landscape_rejects_a_misspelled_keyword():
     """A typo'd tuning keyword refuses; see the coherence case for why."""
-    assert oecluster.activity_landscape(
+    assert cluster.activity_landscape(
         _line_dm(_SALI_COORDS), _SALI_ACTIVITY,
         distance_threshold=0.6).num_cliffs == 3
 
     with pytest.raises(TypeError, match="distance_treshold"):
-        oecluster.activity_landscape(
+        cluster.activity_landscape(
             _line_dm(_SALI_COORDS), _SALI_ACTIVITY,
             distance_treshold=0.6)  # pyright: ignore[reportCallIssue]
 
@@ -1117,7 +1098,7 @@ def test_activity_landscape_refuses_subset_scored_distances():
     dm = _line_dm(_SALI_COORDS, facts={'data_integrity': "subset_scored"})
 
     with pytest.raises(ValueError) as excinfo:
-        oecluster.activity_landscape(dm, _SALI_ACTIVITY)
+        cluster.activity_landscape(dm, _SALI_ACTIVITY)
 
     message = str(excinfo.value)
     assert "activity_landscape" in message
@@ -1126,14 +1107,14 @@ def test_activity_landscape_refuses_subset_scored_distances():
 
     # The refusal is the recorded fact's doing and not something about this
     # fixture: the identical geometry without the stamp scores.
-    assert oecluster.activity_landscape(_line_dm(_SALI_COORDS),
-                                        _SALI_ACTIVITY).num_cliffs == 2
+    assert cluster.activity_landscape(_line_dm(_SALI_COORDS),
+                                      _SALI_ACTIVITY).num_cliffs == 2
 
 
 def test_modelability_matches_a_hand_fixture():
     """0 and 1 are each other's nearest neighbour and share class A; 2 and 3
     are each other's and do not. So A scores 2/3, B scores 0, MODI is 1/3."""
-    report = oecluster.modelability(_line_dm(_MODI_COORDS), _MODI_CLASSES)
+    report = cluster.modelability(_line_dm(_MODI_COORDS), _MODI_CLASSES)
 
     assert report.num_samples == 4
     assert report.num_scored == 4
@@ -1145,13 +1126,13 @@ def test_modelability_matches_a_hand_fixture():
     assert report.classes[0].fraction_same_class == pytest.approx(
         2.0 / 3.0, abs=1e-12)
     assert report.classes[1].fraction_same_class == 0.0
-    assert isinstance(report.classes[0], oecluster.ClassConcordance)
+    assert isinstance(report.classes[0], cluster.ClassConcordance)
 
 
 def test_modelability_reports_nan_for_a_single_class():
     """With one class no molecule has a neighbour that could differ."""
-    report = oecluster.modelability(_line_dm([0.0, 0.1, 0.5]),
-                                    ["A", "A", "A"])
+    report = cluster.modelability(_line_dm([0.0, 0.1, 0.5]),
+                                  ["A", "A", "A"])
 
     assert report.num_classes == 1
     assert math.isnan(report.modi)
@@ -1160,8 +1141,8 @@ def test_modelability_reports_nan_for_a_single_class():
     # NaN is not this geometry's standing answer. Relabelling the far point
     # gives the same three molecules two classes and a real score, so the two
     # NaN assertions above are reading the annotation.
-    two_classes = oecluster.modelability(_line_dm([0.0, 0.1, 0.5]),
-                                         ["A", "A", "B"])
+    two_classes = cluster.modelability(_line_dm([0.0, 0.1, 0.5]),
+                                       ["A", "A", "B"])
     assert two_classes.modi == 0.5
 
 
@@ -1171,8 +1152,8 @@ def test_modelability_ignores_empty_class_strings():
     Dropping sample 1 leaves 0, 2 and 3, whose nearest scored neighbours are
     2, 3 and 2 -- every one of them a class change.
     """
-    report = oecluster.modelability(_line_dm(_MODI_COORDS),
-                                    ["A", "", "B", "A"])
+    report = cluster.modelability(_line_dm(_MODI_COORDS),
+                                  ["A", "", "B", "A"])
 
     assert report.num_samples == 4
     assert report.num_scored == 3
@@ -1181,14 +1162,14 @@ def test_modelability_ignores_empty_class_strings():
 
     # Zero is not what these four points always score: annotating sample 1 as
     # A rather than dropping it moves the index to 1/3.
-    annotated = oecluster.modelability(_line_dm(_MODI_COORDS), _MODI_CLASSES)
+    annotated = cluster.modelability(_line_dm(_MODI_COORDS), _MODI_CLASSES)
     assert annotated.modi == pytest.approx(1.0 / 3.0, abs=1e-12)
 
 
 def test_modelability_rejects_a_bare_str():
     """A str is iterable, so without the guard "AAB" is three annotations."""
     with pytest.raises(TypeError, match="not a single str"):
-        oecluster.modelability(_line_dm([0.0, 0.1, 0.5]), "AAB")
+        cluster.modelability(_line_dm([0.0, 0.1, 0.5]), "AAB")
 
 
 def test_modelability_accepts_any_iterable_of_class_strings():
@@ -1198,14 +1179,14 @@ def test_modelability_accepts_any_iterable_of_class_strings():
     block = ["A"] * 30 + ["B"] * 30
     expected = 0.9666666666666667
 
-    assert oecluster.modelability(dm, block).modi == pytest.approx(
+    assert cluster.modelability(dm, block).modi == pytest.approx(
         expected, abs=1e-12)
-    assert oecluster.modelability(dm, tuple(block)).modi == pytest.approx(
+    assert cluster.modelability(dm, tuple(block)).modi == pytest.approx(
         expected, abs=1e-12)
-    assert oecluster.modelability(
+    assert cluster.modelability(
         dm, (label for label in block)).modi == pytest.approx(
             expected, abs=1e-12)
-    assert oecluster.modelability(
+    assert cluster.modelability(
         dm, np.array(block, dtype=object)).modi == pytest.approx(
             expected, abs=1e-12)
 
@@ -1213,16 +1194,16 @@ def test_modelability_accepts_any_iterable_of_class_strings():
 def test_modelability_refuses_a_non_matrix_and_a_negative_thread_count():
     """Both guards are documented on the signature and neither was pinned;
     without them the caller gets AttributeError and a SWIG OverflowError."""
-    with pytest.raises(TypeError, match="expects a SymmetricDistanceMatrix"):
-        oecluster.modelability([[0.0]], _MODI_CLASSES)
+    with pytest.raises(TypeError, match="expects a Matrix"):
+        cluster.modelability([[0.0]], _MODI_CLASSES)
     with pytest.raises(ValueError, match="num_threads must be non-negative"):
-        oecluster.modelability(_line_dm(_MODI_COORDS), _MODI_CLASSES,
-                               num_threads=-1)
+        cluster.modelability(_line_dm(_MODI_COORDS), _MODI_CLASSES,
+                             num_threads=-1)
 
 
 def test_modelability_rejects_a_non_string_class():
     with pytest.raises(TypeError, match="sequence of class strings"):
-        oecluster.modelability(_line_dm([0.0, 0.1, 0.5]), [0, 0, 1])
+        cluster.modelability(_line_dm([0.0, 0.1, 0.5]), [0, 0, 1])
 
 
 def test_modelability_rejects_a_length_mismatch():
@@ -1238,39 +1219,39 @@ def test_modelability_rejects_a_length_mismatch():
 
     with pytest.raises(ValueError, match="activity_classes has 2 entries but "
                                          "the matrix covers 4 samples"):
-        oecluster.modelability(dm, ["A", "B"])
+        cluster.modelability(dm, ["A", "B"])
 
     with pytest.raises(ValueError, match="activity_classes has 5 entries but "
                                          "the matrix covers 4 samples"):
-        oecluster.modelability(dm, ["A", "B", "A", "B", "A"])
+        cluster.modelability(dm, ["A", "B", "A", "B", "A"])
 
 
 def test_modelability_rejects_empty_activity_classes():
     """Per entry point, like the SparseStorage refusal: the zero-sample case
     slips past a length check that compares 0 with 0."""
     with pytest.raises(ValueError, match="non-empty activity_classes"):
-        oecluster.modelability(_line_dm([]), [])
+        cluster.modelability(_line_dm([]), [])
 
 
 def test_modelability_rejects_sparse_storage():
     """The refusal is per entry point, so testing it through
     activity_landscape alone would leave this one free to forget it."""
     storage = SparseStorage(4, 0.9)
-    storage.Set(0, 1, 0.1)
-    storage.Set(1, 2, 0.4)
-    storage.Set(2, 3, 0.2)
-    storage.Finalize()
-    dm = SymmetricDistanceMatrix(storage, "test", ["a", "b", "c", "d"], {})
+    storage.set(0, 1, 0.1)
+    storage.set(1, 2, 0.4)
+    storage.set(2, 3, 0.2)
+    storage.finalize()
+    dm = Matrix(storage, "test", ["a", "b", "c", "d"], {})
 
     with pytest.raises(ValueError, match="SparseStorage"):
-        oecluster.modelability(dm, _MODI_CLASSES)
+        cluster.modelability(dm, _MODI_CLASSES)
 
 
 def test_modelability_refuses_subset_scored_distances():
     dm = _line_dm(_MODI_COORDS, facts={'data_integrity': "subset_scored"})
 
     with pytest.raises(ValueError) as excinfo:
-        oecluster.modelability(dm, _MODI_CLASSES)
+        cluster.modelability(dm, _MODI_CLASSES)
 
     # The caller name as well as the refusal: the gate interpolates whatever
     # string it is handed, so a message asserted on "not mutually comparable"
@@ -1279,24 +1260,24 @@ def test_modelability_refuses_subset_scored_distances():
     assert "not mutually comparable" in str(excinfo.value)
 
     # As in the landscape case: the same geometry without the stamp scores.
-    assert oecluster.modelability(
+    assert cluster.modelability(
         _line_dm(_MODI_COORDS), _MODI_CLASSES).modi == pytest.approx(
             1.0 / 3.0, abs=1e-12)
 
 
 def test_modelability_rejects_a_misspelled_keyword():
     """A typo'd tuning keyword refuses; see the coherence case for why."""
-    assert oecluster.modelability(_line_dm(_MODI_COORDS), _MODI_CLASSES,
-                                  num_threads=1).num_classes == 2
+    assert cluster.modelability(_line_dm(_MODI_COORDS), _MODI_CLASSES,
+                                num_threads=1).num_classes == 2
 
     with pytest.raises(TypeError, match="num_theads"):
-        oecluster.modelability(
+        cluster.modelability(
             _line_dm(_MODI_COORDS), _MODI_CLASSES,
             num_theads=1)  # pyright: ignore[reportCallIssue]
 
 
 def test_modelability_to_table_and_repr():
-    report = oecluster.modelability(_line_dm(_MODI_COORDS), _MODI_CLASSES)
+    report = cluster.modelability(_line_dm(_MODI_COORDS), _MODI_CLASSES)
     table = report.to_table()
 
     assert [name for name, _ in table] == [
@@ -1310,7 +1291,7 @@ def test_modelability_to_table_and_repr():
     # Every cell, for the reason given in
     # test_sar_coherence_to_table_and_repr. One unannotated sample separates
     # num_samples from num_scored, which the fixture above reads as 4 alike.
-    assert oecluster.modelability(
+    assert cluster.modelability(
         _line_dm(_MODI_COORDS), ["A", "", "B", "A"],
     ).to_table() == [
         ("num_samples", 4),
@@ -1332,8 +1313,8 @@ def test_modelability_to_table_and_repr():
     # A NaN field renders as a cell rather than blanking the row or raising in
     # the formatter. The fixture above is all-finite and cannot show it; a
     # single-class matrix gives a NaN modi.
-    flat = repr(oecluster.modelability(_line_dm(_MODI_COORDS),
-                                       ["A", "A", "A", "A"]))
+    flat = repr(cluster.modelability(_line_dm(_MODI_COORDS),
+                                     ["A", "A", "A", "A"]))
     assert flat.splitlines()[-1].split() == ["modi", "nan"]
 
 
@@ -1350,8 +1331,8 @@ def test_the_matrix_metrics_agree_across_thread_counts():
     count cannot move the last digit."""
     dm, activity = _thread_fixture()
 
-    one = oecluster.activity_landscape(dm, activity, num_threads=1)
-    many = oecluster.activity_landscape(dm, activity, num_threads=4)
+    one = cluster.activity_landscape(dm, activity, num_threads=1)
+    many = cluster.activity_landscape(dm, activity, num_threads=4)
 
     # Two empty or all-zero tables would agree as readily as two correct ones.
     # This fixture finds cliffs and leaves every reported scalar finite, so the
@@ -1366,14 +1347,14 @@ def test_the_matrix_metrics_agree_across_thread_counts():
     # return, so an equality over it agrees about silence. Pinning the
     # single-thread value first makes the equality an agreement about a number.
     block = ["A"] * 30 + ["B"] * 30
-    one_thread = oecluster.modelability(dm, block, num_threads=1).modi
+    one_thread = cluster.modelability(dm, block, num_threads=1).modi
     assert one_thread == pytest.approx(0.9666666666666667, abs=1e-12)
-    assert one_thread == oecluster.modelability(dm, block, num_threads=4).modi
+    assert one_thread == cluster.modelability(dm, block, num_threads=4).modi
 
     # The degenerate annotation still agrees across thread counts, but it is no
     # longer the only thing the modelability half of this test rests on.
-    assert (oecluster.modelability(dm, ["A", "B"] * 30, num_threads=1).modi ==
-            oecluster.modelability(dm, ["A", "B"] * 30, num_threads=4).modi)
+    assert (cluster.modelability(dm, ["A", "B"] * 30, num_threads=1).modi ==
+            cluster.modelability(dm, ["A", "B"] * 30, num_threads=4).modi)
 
 
 class _IndexOnly:
@@ -1387,9 +1368,9 @@ class _IndexOnly:
 
 
 _SAR_CALLS = [
-    lambda **kw: oecluster.activity_landscape(
+    lambda **kw: cluster.activity_landscape(
         _line_dm(_SALI_COORDS), _SALI_ACTIVITY, **kw),
-    lambda **kw: oecluster.modelability(
+    lambda **kw: cluster.modelability(
         _line_dm(_MODI_COORDS), _MODI_CLASSES, **kw),
 ]
 
@@ -1416,15 +1397,15 @@ def test_the_matrix_metrics_are_safe_under_concurrent_calls():
     that nothing is shared across calls, so every thread gets the same answer
     whether or not the calls actually overlapped. The GIL release itself is
     asserted against the interface file, in
-    ``tests/python/test_native_bindings.py``.
+    ``tests/python/cluster/test_cluster_native_bindings.py``.
     """
     dm, activity = _thread_fixture()
     # The block annotation rather than an alternating one, for the reason given
     # in the thread-count test: an alternating annotation scores exactly 0.0, so
     # pooled calls that computed nothing would satisfy the final equality.
     classes = ["A"] * 30 + ["B"] * 30
-    expected = oecluster.activity_landscape(dm, activity).to_table()
-    expected_modi = oecluster.modelability(dm, classes).modi
+    expected = cluster.activity_landscape(dm, activity).to_table()
+    expected_modi = cluster.modelability(dm, classes).modi
 
     # Same control as the thread-count test: pin what the threads are agreeing
     # about, so that a constant or empty answer cannot satisfy the equalities.
@@ -1433,9 +1414,9 @@ def test_the_matrix_metrics_are_safe_under_concurrent_calls():
     assert expected_modi == pytest.approx(0.9666666666666667, abs=1e-12)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        futures = [pool.submit(oecluster.activity_landscape, dm, activity)
+        futures = [pool.submit(cluster.activity_landscape, dm, activity)
                    for _ in range(8)]
-        modi_futures = [pool.submit(oecluster.modelability, dm, classes)
+        modi_futures = [pool.submit(cluster.modelability, dm, classes)
                         for _ in range(8)]
         results = [future.result().to_table() for future in futures]
         modis = [future.result().modi for future in modi_futures]
@@ -1447,27 +1428,28 @@ def test_the_matrix_metrics_are_safe_under_concurrent_calls():
 
 
 def test_native_refusals_surface_as_runtime_error():
-    """SWIG maps every ``std::exception`` to ``RuntimeError``, and A3 adds no
-    ``ValueError`` mapping -- the same contract
+    """The native refusals raise ``std::invalid_argument``, which maps to
+    ``ValueError`` here (oecluster mapped every ``std::exception`` to
+    ``RuntimeError``; the name is kept for its ID) -- the same contract
     ``test_partition_error_surfaces_as_runtime_error`` pins for A1.
 
-    So the conditions Python cannot see for itself arrive as ``RuntimeError``,
+    So the conditions Python cannot see for itself arrive as ``ValueError``,
     and the docstrings say so. A negative distance is the interesting one: the
     gate measures finiteness, which a negative number passes, so the refusal
     can only come from C++.
     """
-    with pytest.raises(RuntimeError, match=r"activity\[1\] is infinite"):
-        oecluster.sar_coherence([0, 0, 1], [1.0, math.inf, 3.0])
+    with pytest.raises(ValueError, match=r"activity\[1\] is infinite"):
+        cluster.sar_coherence([0, 0, 1], [1.0, math.inf, 3.0])
 
     negative_storage = DenseStorage(3)
-    negative_storage.Set(0, 1, -0.25)
-    negative_storage.Set(0, 2, 0.5)
-    negative_storage.Set(1, 2, 0.25)
-    negative = SymmetricDistanceMatrix(
+    negative_storage.set(0, 1, -0.25)
+    negative_storage.set(0, 2, 0.5)
+    negative_storage.set(1, 2, 0.25)
+    negative = Matrix(
         negative_storage, "test", ["m0", "m1", "m2"], {}, None)
 
-    with pytest.raises(RuntimeError, match="finite and non-negative"):
-        oecluster.modelability(negative, ["A", "A", "B"])
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        cluster.modelability(negative, ["A", "A", "B"])
 
 
 def test_the_sar_coherence_surface_is_exported():
@@ -1477,15 +1459,15 @@ def test_the_sar_coherence_surface_is_exported():
                 "SARCoherence", "ClusterActivity", "ActivityLandscape",
                 "Modelability", "ClassConcordance")
 
-    missing = [name for name in exported if name not in oecluster.__all__]
+    missing = [name for name in exported if name not in cluster.__all__]
     assert missing == []
-    assert all(hasattr(oecluster, name) for name in exported)
+    assert all(hasattr(cluster, name) for name in exported)
 
 
 # The published-parity fixture. Six points on a line, listed in ascending
 # activity rather than ascending position -- sample 1 sits at 0.60, between
 # samples 3 and 4 -- and annotated into two classes that cut across the listing
-# order. tests/assets/sar_coherence_reference.py derives every literal below
+# order. tests/python/cluster/sar_coherence_reference.py derives every literal below
 # straight from the published definitions; it is documentation, not a
 # dependency.
 _PARITY_COORDS = [0.0, 0.60, 0.40, 0.45, 0.80, 0.85]
@@ -1502,7 +1484,7 @@ def test_modelability_matches_the_published_definition():
     test_modelability_matches_a_hand_fixture -- 1/3 against 0.5 -- not this
     one.
     """
-    report = oecluster.modelability(_line_dm(_PARITY_COORDS), _PARITY_CLASSES)
+    report = cluster.modelability(_line_dm(_PARITY_COORDS), _PARITY_CLASSES)
 
     assert report.modi == pytest.approx(0.8333333333333333, abs=1e-12)
     assert [row.label for row in report.classes] == ["A", "B"]
@@ -1523,8 +1505,8 @@ def test_rmodi_matches_the_published_definition():
     nothing this test is about. ``rmodi`` keeps its tolerance -- 2/3 is not
     representable.
     """
-    landscape = oecluster.activity_landscape(_line_dm(_PARITY_COORDS),
-                                             _PARITY_ACTIVITY)
+    landscape = cluster.activity_landscape(_line_dm(_PARITY_COORDS),
+                                           _PARITY_ACTIVITY)
 
     assert landscape.activity_stddev == 0.8225975119502045
     assert landscape.rmodi == pytest.approx(0.6666666666666666, abs=1e-12)
@@ -1555,8 +1537,8 @@ def test_rmodi_counts_a_neighbour_exactly_on_the_band():
     below 1.0, turns the inclusive test exclusive, leaves samples 2, 3 and 4
     with no in-band neighbour and moves rmodi from 0.6 to 0.2.
     """
-    landscape = oecluster.activity_landscape(_line_dm(_BOUNDARY_COORDS),
-                                             _BOUNDARY_ACTIVITY)
+    landscape = cluster.activity_landscape(_line_dm(_BOUNDARY_COORDS),
+                                           _BOUNDARY_ACTIVITY)
 
     assert landscape.activity_stddev == 1.6
     assert landscape.rmodi == pytest.approx(0.6, abs=1e-12)
@@ -1592,18 +1574,18 @@ def test_the_default_rmodi_delta_is_the_published_value():
     fails a non-strict implementation, which the published-parity fixture
     cannot -- it reaches neither RMODI boundary.
     """
-    assert inspect.signature(oecluster.activity_landscape).parameters[
+    assert inspect.signature(cluster.activity_landscape).parameters[
         "rmodi_delta"].default == 0.625
 
     distance_matrix = _line_dm(_DELTA_COORDS)
-    defaulted = oecluster.activity_landscape(distance_matrix, _DELTA_ACTIVITY)
+    defaulted = cluster.activity_landscape(distance_matrix, _DELTA_ACTIVITY)
 
     assert defaulted.activity_stddev == pytest.approx(0.4, abs=1e-12)
-    assert defaulted.rmodi == oecluster.activity_landscape(
+    assert defaulted.rmodi == cluster.activity_landscape(
         distance_matrix, _DELTA_ACTIVITY, rmodi_delta=0.625).rmodi
     assert defaulted.rmodi == pytest.approx(0.4, abs=1e-12)
-    assert oecluster.activity_landscape(
+    assert cluster.activity_landscape(
         distance_matrix, _DELTA_ACTIVITY, rmodi_delta=0.45).rmodi == 0.0
-    assert oecluster.activity_landscape(
+    assert cluster.activity_landscape(
         distance_matrix, _DELTA_ACTIVITY, rmodi_delta=0.8,
     ).rmodi == pytest.approx(0.6, abs=1e-12)

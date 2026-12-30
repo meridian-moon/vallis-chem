@@ -279,8 +279,10 @@ def _classes(n):
 
 
 def _fields(scorecard):
+    # The scorecards are SWIG classes, which cannot have oecluster's
+    # __slots__; _FIELDS names the same fields.
     return tuple(getattr(scorecard, name)
-                 for name in type(scorecard).__slots__)
+                 for name in type(scorecard)._FIELDS)
 
 
 def _landscape(items, **options):

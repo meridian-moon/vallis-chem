@@ -112,6 +112,25 @@ def test_nearest_assignment_moves_items_to_their_closest_center():
     assert nearest.centers == first.centers == (0, 2)
 
 
+def test_the_three_call_styles_agree():
+    mols = _mols(FP_SMILES)
+    by_matrix = cluster.sphere_exclusion(
+        distance.pdist(mols, "fingerprint"), 0.75)
+    by_object = cluster.sphere_exclusion(
+        distance.FingerprintComparison(mols), 0.75)
+    by_name = cluster.sphere_exclusion(mols, 0.75, comparison="fingerprint")
+
+    assert list(by_matrix.centers) == [0, 3, 5, 6, 10]
+    packing = cluster.circles(mols, comparison="fingerprint",
+                              threshold=0.75, method="sequential")
+    assert list(by_matrix.centers) == packing.members
+    for other in (by_object, by_name):
+        assert other.clusters == by_matrix.clusters
+        assert other.labels.tolist() == by_matrix.labels.tolist()
+        assert other.centers == by_matrix.centers
+        assert other.excluded == []
+
+
 @pytest.mark.parametrize("reordering", [False, True])
 def test_the_neighbors_order_matches_butina_on_fingerprints(reordering):
     matrix = distance.pdist(_mols(FP_SMILES), "fingerprint")

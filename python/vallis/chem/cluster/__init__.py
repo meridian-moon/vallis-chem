@@ -39,6 +39,16 @@ label counts. :class:`Report` and :class:`ISimReport` are read-only; they,
 :class:`PartitionAgreement`, :class:`Representative` and
 :class:`RepresentativeMetrics` pickle and copy.
 
+:func:`sar_coherence` scores how much of an activity's variance a clustering
+explains, reading a result's labels as Python holds them;
+:func:`activity_landscape` and :func:`modelability` score an activity or
+class annotation against the distances, in the same three forms.
+:func:`maxmin_select` picks a diverse subset, :func:`circles` counts the
+#Circles packing, and :func:`vendi_score` and :func:`logdet_diversity` score
+a set's diversity; each reports the caller's positions when a comparison
+drops items. Their results pickle and copy; :class:`ClusterActivity` and
+:class:`ClassConcordance` are the row tables' NamedTuples.
+
 Errors raised by the C++ code are those of :mod:`vallis.chem.distance`.
 
 Importing this module first imports the parent package, :mod:`vallis.chem`,
@@ -50,6 +60,7 @@ loads. It imports neither ``openeye.oechem`` nor SciPy.
 # first loads _cluster_ext first, and the import orders the cross-extension
 # tests run stay distinct.
 from vallis.chem._cluster import (
+    ActivityLandscape,
     AgglomerativeOptions,
     AgglomerativeResult,
     BitBirchOptions,
@@ -58,6 +69,9 @@ from vallis.chem._cluster import (
     BitBirchResult,
     ButinaOptions,
     ButinaResult,
+    CirclesResult,
+    ClassConcordance,
+    ClusterActivity,
     DBSCANOptions,
     DBSCANResult,
     HDBSCANOptions,
@@ -70,6 +84,9 @@ from vallis.chem._cluster import (
     KMedoidsResult,
     KNNGraph,
     LeidenResult,
+    LogDetResult,
+    MaxMinSelection,
+    Modelability,
     MurckoResult,
     PartitionAgreement,
     PartitionAgreementRequested,
@@ -81,7 +98,9 @@ from vallis.chem._cluster import (
     RepresentativeOptions,
     RepresentativeWeights,
     Result,
+    SARCoherence,
     SphereExclusionResult,
+    VendiResult,
 )
 from vallis.chem.cluster._algorithms import (
     agglomerative,
@@ -99,6 +118,12 @@ from vallis.chem.cluster._algorithms import (
     murcko_scaffolds,
     sphere_exclusion,
 )
+from vallis.chem.cluster._diversity import (
+    circles,
+    logdet_diversity,
+    maxmin_select,
+    vendi_score,
+)
 from vallis.chem.cluster._report import (
     ReportComparison,
     compare_reports,
@@ -111,6 +136,7 @@ from vallis.chem.cluster._report import (
     scaffold_agreement,
     select_representatives,
 )
+from vallis.chem.cluster._sar import activity_landscape, modelability, sar_coherence
 
 # The order groups the names by role.
 __all__ = [  # noqa: RUF022
@@ -170,4 +196,20 @@ __all__ = [  # noqa: RUF022
     "RepresentativeMetrics",
     "RepresentativeOptions",
     "RepresentativeWeights",
+    "sar_coherence",
+    "activity_landscape",
+    "modelability",
+    "SARCoherence",
+    "ClusterActivity",
+    "ActivityLandscape",
+    "Modelability",
+    "ClassConcordance",
+    "maxmin_select",
+    "circles",
+    "vendi_score",
+    "logdet_diversity",
+    "MaxMinSelection",
+    "CirclesResult",
+    "VendiResult",
+    "LogDetResult",
 ]

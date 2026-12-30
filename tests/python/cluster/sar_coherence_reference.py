@@ -4,13 +4,12 @@ Transcribed from ``src/rogi/modi.py`` in coleygroup/rogi (MIT licence), which
 implements Golbraikh et al. (2014) for MODI and Ruiz and Gomez-Nieto (2018)
 for RMODI. rogi is not a dependency of this project, and nothing imports this
 module: it exists so the parity literals pinned in
-``tests/python/test_sar_coherence.py`` can be re-derived by hand if the C++
-implementation ever has to be argued from first principles again.
+``tests/python/cluster/test_sar_coherence.py`` can be re-derived by hand if
+the C++ implementation ever has to be argued from first principles again.
 
 Run it directly to print the values the parity tests pin::
 
-    /Users/johnss51/Applications/micromamba/envs/main/bin/python \\
-        tests/assets/sar_coherence_reference.py
+    python tests/python/cluster/sar_coherence_reference.py
 """
 
 import numpy as np
@@ -65,7 +64,7 @@ def rmodi(condensed, activity, delta=0.625):
     The ``np.inf`` sentinels decide the cases the publication does not cover:
     a sample with no in-band neighbour does not count, one with no out-of-band
     neighbour does, and one with neither does not.
-    ``include/oecluster/clustering/SARCoherence.h`` documents the same choice
+    ``include/vallis/chem/cluster/sar_coherence.h`` documents the same choice
     for the two one-sided cases -- a molecule with no neighbour on one side
     keeps that side's minimum at +infinity and the comparison still decides --
     so parity there would confirm the library's convention rather than the
