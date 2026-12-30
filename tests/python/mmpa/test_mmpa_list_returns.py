@@ -308,8 +308,9 @@ def test_iteration_matches_indexing(list_name, produce, field, tmp_path):
 
 
 # Lists whose sizes sit on the edges of the blocks __iter__ copies: empty, one
-# element, exactly the first block, one past it, and several doubled blocks.
-BLOCK_EDGE_SIZES = (0, 1, 16, 17, 5000)
+# element, exactly the first block, one past it, several doubled blocks, and
+# one past two blocks at the 4096-element cap (16 + 32 + ... + 2048 + 2 * 4096).
+BLOCK_EDGE_SIZES = (0, 1, 16, 17, 5000, 12273)
 
 
 @pytest.mark.parametrize("size", BLOCK_EDGE_SIZES)
