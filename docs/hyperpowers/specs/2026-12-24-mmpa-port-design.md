@@ -645,3 +645,13 @@ oemmpa repository; publishing waits for vallis-chem 0.7.0 to be installable.
   port, which BACKLOG.md records. Rejected: scrubbing every mention, which
   churns reviewed code and hides why parity choices were made; scrubbing only
   the shipped code; fixing the older files in this port.
+- **The port releases as 0.11.0, after main is merged into the branch.** The
+  user chose this on 2026-12-30. While the port ran, main released 0.7.0
+  through 0.10.0, and merging main into the branch conflicted in 18 files,
+  among them the CMake files, the wheel workflow and the wheel and symbol
+  checks. Every "0.7.0" in this spec reads 0.11.0. A new task merges main and
+  re-runs the stage 5 checks before the documentation task, so the version
+  bump, the changelog and the wheel run are written against main's files.
+  Rejected: writing 0.11.0 now and resolving the conflicts at finish, which
+  leaves the documentation and wheel tasks working on stale files and the
+  final review looking at code never tested on top of main.
