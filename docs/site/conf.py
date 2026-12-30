@@ -104,8 +104,8 @@ QUIET                = YES
 # -- Python API ----------------------------------------------------------------
 
 PYTHON_MODULES = [
-    "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
-    "desalt", "geometry", "hierarchy",
+    "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity",
+    "distance", "cluster", "grid", "desalt", "geometry", "hierarchy",
 ]  # fmt: skip
 
 # autodoc reads the built package, and without it every Python page would be empty.

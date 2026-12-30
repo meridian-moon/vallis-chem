@@ -175,6 +175,28 @@ form.
    print(similarity.cdist(query, library, similarity.Metric.tanimoto()))  # 1 x 3
    print(similarity.pdist(library, similarity.Metric.jaccard(), num_threads=4))
 
+Cluster molecules
+-----------------
+
+``distance.pdist`` computes a distance matrix from molecules, and the functions of
+``cluster`` take it.
+
+.. code-block:: python
+
+   from vallis.chem import cluster, distance, io
+
+   mols = list(io.read("tests/data/cluster/molecules.smi"))
+   dm = distance.pdist(mols, "fingerprint")
+   result = cluster.butina(dm, threshold=0.4)
+   print(result.num_clusters)  # 148
+
+The ``mol_distance`` and ``mol_cluster`` commands do the same with files:
+
+.. code-block:: bash
+
+   mol_distance tests/data/cluster/molecules.smi -o distances.npz --distance fingerprint
+   mol_cluster cluster distances.npz --algorithm butina --set threshold=0.4 --output clusters.csv
+
 More examples
 -------------
 
