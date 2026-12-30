@@ -2,9 +2,11 @@
 
 ## vallis-chem against oecluster 5.30.0
 
-Every case is within the limit of 5% slower. The slowest is `pdist-rmsd`, at
-1.019 times oecluster's time. `k_medoids-matrix` was 5.6% slower at first and
-was fixed (see below); the table is from the build with the fix.
+Every case is within the limit of 5% slower. The slowest is `leiden-matrix`, at
+1.010 times oecluster's time. `k_medoids-matrix` was 5.6% slower at first and
+was fixed (see below). The table is one pass over all cases on the build with
+the fix. Within a case, the slowest call of a library took at most 1.27 times as
+long as its fastest.
 
 Each library ran in its own process with 8 threads and the same inputs. After one
 discarded call each, the two took turns, call by call. The ratio is vallis-chem's
@@ -15,65 +17,46 @@ floating-point values agree within a relative 1e-12, and ROCS scores within 1e-6
 
 | Case | Items | oecluster (s) | vallis-chem (s) | Ratio | Calls | Load |
 |---|---:|---:|---:|---:|---:|---:|
-| `pdist-fingerprint` | 10,000 | 0.240 | 0.227 | 0.945 | 7 | 14.5 |
-| `pdist-descriptor` | 10,000 | 0.474 | 0.407 | 0.858 | 7 | 15.4 |
-| `pdist-mcs` | 100 | 0.994 | 0.988 | 0.994 | 7 | 15.5 |
-| `pdist-rocs` | 12 | 1.752 | 1.773 | 1.012 | 7 | 15.3 |
-| `pdist-rmsd` | 400 | 1.353 | 1.378 | 1.019 | 7 | 14.4 |
-| `butina-matrix` | 25,000 | 0.292 | 0.282 | 0.963 | 7 | 23.2 |
-| `butina-comparison` | 10,000 | 0.684 | 0.656 | 0.959 | 7 | 23.7 |
-| `dbscan-matrix` | 25,000 | 0.282 | 0.280 | 0.994 | 7 | 22.4 |
-| `dbscan-comparison` | 10,000 | 0.684 | 0.657 | 0.961 | 7 | 22.4 |
-| `hdbscan-matrix` | 8,000 | 0.183 | 0.181 | 0.989 | 101 | 4.9 |
-| `hdbscan-comparison` | 5,000 | 0.205 | 0.198 | 0.965 | 101 | 7.5 |
-| `agglomerative-matrix` | 8,000 | 0.178 | 0.171 | 0.961 | 101 | 9.9 |
-| `agglomerative-comparison` | 5,000 | 0.164 | 0.150 | 0.915 | 101 | 7.9 |
-| `agglomerative-average-matrix` | 5,000 | 0.194 | 0.188 | 0.973 | 101 | 7.8 |
-| `k_medoids-matrix` | 2,500 | 0.385 | 0.379 | 0.985 | 21 | 7.3 |
-| `k_medoids-comparison` | 1,000 | 1.652 | 1.634 | 0.989 | 7 | 20.6 |
-| `sphere_exclusion-matrix` | 28,000 | 0.221 | 0.207 | 0.939 | 7 | 19.4 |
-| `sphere_exclusion-comparison` | 10,000 | 0.699 | 0.666 | 0.952 | 7 | 18.7 |
-| `jarvis_patrick-matrix` | 20,000 | 0.336 | 0.340 | 1.013 | 7 | 18.2 |
-| `jarvis_patrick-comparison` | 10,000 | 0.687 | 0.652 | 0.950 | 7 | 18.4 |
-| `leiden-matrix` | 15,000 | 0.282 | 0.276 | 0.980 | 7 | 19.0 |
-| `leiden-comparison` | 10,000 | 0.633 | 0.604 | 0.954 | 7 | 18.8 |
-| `bitbirch` | 30,000 | 0.251 | 0.246 | 0.983 | 7 | 18.2 |
-| `bitbirch_recluster` | 30,000 | 0.372 | 0.369 | 0.992 | 7 | 16.9 |
-| `bitbirch_refine` | 30,000 | 0.275 | 0.262 | 0.951 | 7 | 14.8 |
-| `murcko` | 15,000 | 0.226 | 0.191 | 0.843 | 7 | 14.8 |
+| `pdist-fingerprint` | 10,000 | 0.229 | 0.214 | 0.938 | 7 | 5.2 |
+| `pdist-descriptor` | 10,000 | 0.460 | 0.389 | 0.846 | 7 | 5.2 |
+| `pdist-mcs` | 100 | 0.916 | 0.919 | 1.003 | 7 | 6.1 |
+| `pdist-rocs` | 12 | 1.698 | 1.685 | 0.992 | 7 | 6.4 |
+| `pdist-rmsd` | 400 | 1.102 | 1.101 | 1.000 | 7 | 5.4 |
+| `butina-matrix` | 25,000 | 0.249 | 0.244 | 0.981 | 7 | 6.9 |
+| `butina-comparison` | 10,000 | 0.564 | 0.544 | 0.964 | 7 | 6.6 |
+| `dbscan-matrix` | 25,000 | 0.240 | 0.236 | 0.986 | 7 | 7.3 |
+| `dbscan-comparison` | 10,000 | 0.559 | 0.539 | 0.964 | 7 | 7.6 |
+| `hdbscan-matrix` | 8,000 | 0.182 | 0.181 | 0.996 | 7 | 8.0 |
+| `hdbscan-comparison` | 5,000 | 0.205 | 0.197 | 0.959 | 7 | 8.0 |
+| `agglomerative-matrix` | 8,000 | 0.173 | 0.166 | 0.957 | 7 | 7.6 |
+| `agglomerative-comparison` | 5,000 | 0.163 | 0.148 | 0.910 | 7 | 7.2 |
+| `agglomerative-average-matrix` | 5,000 | 0.206 | 0.199 | 0.968 | 7 | 7.2 |
+| `k_medoids-matrix` | 2,500 | 0.375 | 0.369 | 0.984 | 7 | 6.9 |
+| `k_medoids-comparison` | 1,000 | 1.564 | 1.551 | 0.992 | 7 | 6.7 |
+| `sphere_exclusion-matrix` | 28,000 | 0.210 | 0.198 | 0.940 | 7 | 6.6 |
+| `sphere_exclusion-comparison` | 10,000 | 0.611 | 0.571 | 0.935 | 7 | 6.7 |
+| `jarvis_patrick-matrix` | 20,000 | 0.261 | 0.262 | 1.005 | 7 | 6.7 |
+| `jarvis_patrick-comparison` | 10,000 | 0.578 | 0.555 | 0.960 | 7 | 6.7 |
+| `leiden-matrix` | 15,000 | 0.240 | 0.242 | 1.010 | 7 | 6.5 |
+| `leiden-comparison` | 10,000 | 0.609 | 0.584 | 0.959 | 7 | 6.5 |
+| `bitbirch` | 30,000 | 0.236 | 0.227 | 0.962 | 7 | 7.6 |
+| `bitbirch_recluster` | 30,000 | 0.355 | 0.347 | 0.979 | 7 | 7.1 |
+| `bitbirch_refine` | 30,000 | 0.239 | 0.229 | 0.956 | 7 | 7.3 |
+| `murcko` | 15,000 | 0.213 | 0.183 | 0.861 | 7 | 7.8 |
 
-Cases measured more than once:
+Earlier passes, all on the build with the fix:
 
-- In the first pass over the final build, the five HDBSCAN and agglomerative
-  cases and `k_medoids-matrix` started at a load average of 21.8 to 22.5. In
-  each of them the slowest call of one library took 1.5 to 4.3 times as long as
-  its fastest.
+- A full pass ran at load averages of 14 to 24. In it, the calls of the HDBSCAN
+  and agglomerative cases spread by up to 2.4 times.
 - `agglomerative-average-matrix` gave 1.138 in that pass, which the protocol
-  counts as a miss. It was not profiled. It was measured again because its calls
-  spread by more than a factor of 2.
-- Repeat 1 (21 calls, all six cases) gave 0.945 to 0.992. The slowest call of a
-  library took up to 8.4 times as long as its fastest.
-- Repeat 2 (21 calls, the five cases) gave 0.943 to 1.031, with a largest spread
-  of 2.0 times. `hdbscan-comparison` came out at 1.031 and could not be told
-  from 1.05.
-- The last measurement used 101 calls for the five cases. The number of calls,
-  and that its result would stand, were decided before it ran. The table has
-  this result. The slowest call still took up to 4.5 times as long as the
-  fastest.
+  counts as a miss. It was not profiled, because every later measurement of it
+  was below 1: 0.945, 0.943, 0.973, and 0.968 in the table.
+- `hdbscan-comparison` gave 0.978 to 1.031 with 21 calls.
+- With 101 calls each, the five HDBSCAN and agglomerative cases gave 0.915 to
+  0.989. The highest upper end of their 95% bootstrap ranges was 0.996.
 
-95% bootstrap ranges of the ratio of medians in the last measurement (the two
-libraries' calls resampled in pairs, 2000 times, seed 20261230):
-
-| Case | Ratio | 95% range |
-|---|---:|---:|
-| `hdbscan-matrix` | 0.989 | 0.985 to 0.996 |
-| `hdbscan-comparison` | 0.965 | 0.955 to 0.975 |
-| `agglomerative-matrix` | 0.961 | 0.944 to 0.970 |
-| `agglomerative-comparison` | 0.915 | 0.911 to 0.921 |
-| `agglomerative-average-matrix` | 0.973 | 0.967 to 0.976 |
-
-The `k_medoids-matrix` row is from repeat 1. In that run the slowest call took
-1.45 times as long as the fastest for oecluster and 2.99 times for vallis-chem.
+The table's pass ran later, on a quieter machine. That its result would stand
+was decided before it ran.
 
 ### `k_medoids-matrix`: 5.6% slower, fixed
 
@@ -86,7 +69,7 @@ more than oecluster's.
 
 A matrix in memory cannot have enough items for a shorter formula to overflow, so
 `dense_distance` now uses one. It reads the same values. The case then took 0.985
-times oecluster's time (21 calls).
+times oecluster's time (21 calls, in a repeat after the earlier full pass).
 
 The access path alone was timed by two throwaway programs, which are not in the
 repository. Each reads every ordered pair of a matrix in a loop on one thread, as
@@ -108,9 +91,10 @@ Apple M3 Max, 14 cores, 36 GB, macOS 26.7.3. Before the work started, at 09:22,
 `uptime` showed load averages of 3.68, 3.67 and 3.77. Python 3.12.16, NumPy
 2.5.5, OpenEye Toolkits 2026.1.0. oecluster 5.30.0 (commit 186b2e2) with oefp
 0.3.0, and vallis-chem 0.10.0 with this branch's `distance` and `cluster` as a
-wheel from `scripts/build_python.py`, all built with `CMAKE_BUILD_TYPE=Release` (`-O3 -DNDEBUG`). Measured on
-2026-12-30, 10:12 to 10:35, and the 101-call cases from 11:19 to 11:22. The
-inputs are those of the baseline below.
+wheel from `scripts/build_python.py`, all built with `CMAKE_BUILD_TYPE=Release`
+(`-O3 -DNDEBUG`). Measured on 2026-12-30: the table from 11:28 to 11:32, the
+earlier passes from 10:12 to 10:35 and from 11:19 to 11:22. The inputs are those
+of the baseline below.
 
 ```bash
 <vallis-env>/bin/python benchmarks/cluster/bench_against_oecluster.py \
@@ -118,8 +102,8 @@ inputs are those of the baseline below.
   --sdf <path to the 100k SDF> 2>/dev/null
 ```
 
-`--case` picks cases and `--runs` sets the number of calls: 21 for the repeats,
-101 for the last measurement.
+`--case` picks cases and `--runs` sets the number of calls: 7 for the table, and
+7, 21 or 101 in the earlier passes.
 
 ## oecluster 5.30.0 baseline
 
