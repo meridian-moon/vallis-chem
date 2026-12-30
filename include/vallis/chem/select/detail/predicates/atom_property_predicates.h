@@ -84,19 +84,28 @@ private:
 /**
  * @brief Matches atoms by chain identifier.
  *
- * Chain ID is a single character from the PDB hierarchy.
+ * Compares the whole chain ID, OEResidue::GetExtChainID(), without the spaces
+ * around it and with its case. A blank ID is the empty string.
+ *
+ * The canonical text puts the ID in double quotes unless it is a letter or digit
+ * followed by letters, digits, "_" and "-". The selection language has no escape
+ * for a double quote, so the canonical text of an ID that contains one does not
+ * parse.
  *
  * @code
  * // Selection: chain A
+ * // Selection: chain A-2
+ * // Selection: chain "my chain"
+ * // Selection: chain ""          (atoms without a chain ID)
  * @endcode
  */
 class ChainPredicate : public Predicate {
 public:
     /**
      * @brief Construct chain predicate.
-     * @param chain_id Single-character chain identifier.
+     * @param chain_id Whole chain identifier, without quotes.
      */
-    explicit ChainPredicate(std::string chain_id);
+    explicit ChainPredicate(const std::string& chain_id);
 
     bool Evaluate(Context& ctx, const OEChem::OEAtomBase& atom) const override;
     [[nodiscard]] std::string ToCanonical() const override;

@@ -28,6 +28,7 @@
 #include "cif_table.h"
 #include "mmcif_carriers.h"
 #include "pdb_format.h"
+#include "structure_chains.h"
 #include "vallis/chem/io/structure/pdb_records.h"
 
 namespace vallis::chem::io::structure {
@@ -476,6 +477,16 @@ struct ModelIndex {
     std::vector<std::pair<std::string, std::string>> entity_chain; ///< (entity, chain), first seen
     std::vector<std::pair<std::string, std::string>>
         entity_asym; ///< (entity, label asym), first seen
+    /// An atom has a blank chain and none has one called NULL, so NULL in a list means the blank
+    /// one. A blank chain that only records name is left to read_blank_chains, which needs them.
+    bool null_is_blank = false;
+
+    /// The chains in the text of an item that lists author chains.
+    std::vector<std::string> ChainList(const std::string& text) const {
+        std::vector<std::string> chains = split_list(text, ',');
+        if (null_is_blank) null_to_blank(chains);
+        return chains;
+    }
 
     /// \param partner_atoms build partners, which only connection partners
     /// read; every atom of every model costs two keys.
@@ -492,6 +503,11 @@ struct ModelIndex {
             if (std::find(v.begin(), v.end(), std::make_pair(a, b)) == v.end())
                 v.emplace_back(a, b);
         };
+        const auto has_chain = [&s](const std::string& id) {
+            return std::any_of(s.models[0].chains.begin(), s.models[0].chains.end(),
+                               [&id](const Chain& c) { return c.auth_id == id; });
+        };
+        null_is_blank = has_chain("") && !has_chain(BLANK_CHAIN_NAME);
         for (const Chain& c : s.models[0].chains) {
             for (const Residue& r : c.residues) {
                 label_asym_chain.emplace(r.label_asym_id, c.auth_id);
@@ -766,7 +782,7 @@ void read_entities(const gemmi::cif::Block& block, const std::vector<CategoryIte
             e.polymer_type = poly.Str(p, "type", "");
             const std::string strands = poly.Str(p, "pdbx_strand_id", "");
             strands_given = !strands.empty();
-            e.strand_ids = split_list(strands, ',');
+            e.strand_ids = index.ChainList(strands);
             ledger.Hold(poly, p, {"type", "pdbx_strand_id"});
             poly_taken.insert(p);
             break;
@@ -813,7 +829,7 @@ void read_entities(const gemmi::cif::Block& block, const std::vector<CategoryIte
             }
             CompndItems items;
             items.description = e.description;
-            items.chains = join(e.strand_ids, ", ");
+            items.chains = chain_list(e.strand_ids, ", ");
             items.fragment = text_of(entity, row, "pdbx_fragment");
             items.synonym = synonym;
             items.ec = text_of(entity, row, "pdbx_ec");
@@ -1484,8 +1500,11 @@ void read_crystal(const gemmi::cif::Block& block, RowLedger& ledger, Structure& 
 
 /// Operator ids of an oper_expression such as "1", "(1-60)" or "(1,2,6)";
 /// false for products ("(X0)(1-60)") and non-numeric ids, which REMARK 350
-/// cannot express.
-bool parse_oper_expression(std::string expr, std::vector<int>& ids) {
+/// cannot express. False too, before it is spelled out, for a range longer
+/// than the \p operators the file defines, which names one it does not
+/// define, and for more than MAX_ASSEMBLY_OPERATIONS ids: the row stays whole
+/// then, and list_assemblies refuses it.
+bool parse_oper_expression(std::string expr, std::size_t operators, std::vector<int>& ids) {
     if (!expr.empty() && expr.front() == '(' && expr.back() == ')') {
         expr = expr.substr(1, expr.size() - 2);
     }
@@ -1500,7 +1519,9 @@ bool parse_oper_expression(std::string expr, std::vector<int>& ids) {
                    !parse_int(part.substr(dash + 1), last) || last < first) {
             return false;
         }
-        for (int id = first; id <= last; ++id) ids.push_back(id);
+        const auto count = static_cast<std::size_t>(last - first) + 1;
+        if (count > operators || count > MAX_ASSEMBLY_OPERATIONS - ids.size()) return false;
+        for (std::size_t i = 0; i < count; ++i) ids.push_back(first + static_cast<int>(i));
     }
     return !ids.empty();
 }
@@ -1577,7 +1598,8 @@ void read_assemblies(const gemmi::cif::Block& block, const ModelIndex& index, Ro
             if (gen.Str(g, "assembly_id", "") != a.id) continue;
             AssemblyGen ag;
             expressible = expressible &&
-                          parse_oper_expression(gen.Str(g, "oper_expression", ""), ag.oper_ids) &&
+                          parse_oper_expression(gen.Str(g, "oper_expression", ""),
+                                                s.operators.size(), ag.oper_ids) &&
                           std::all_of(ag.oper_ids.begin(), ag.oper_ids.end(), known);
             // REMARK 350 names author chains; label subchains map through the
             // atoms, unless the writer carried chains the list cannot name
@@ -1589,7 +1611,7 @@ void read_assemblies(const gemmi::cif::Block& block, const ModelIndex& index, Ro
                 if (carried.Str(c, "assembly_id", "") == a.id &&
                     carried.Str(c, "oper_expression", "") == gen.Str(g, "oper_expression", "") &&
                     carried.Str(c, "asym_id_list", "") == asym_id_list) {
-                    ag.chains = split_list(carried.Str(c, "auth_asym_id_list", ""), ',');
+                    ag.chains = index.ChainList(carried.Str(c, "auth_asym_id_list", ""));
                     break;
                 }
             }
@@ -1814,6 +1836,16 @@ bool ParsedMetadata::HasAtomTable() const {
            !find_table(impl_->doc.blocks[0], "_atom_site").columns.empty();
 }
 
+std::vector<std::string> ParsedMetadata::AssemblyIds() const {
+    if (impl_->doc.blocks.empty()) return {};
+    const Table assembly = find_table(impl_->doc.blocks[0], "_pdbx_struct_assembly");
+    std::vector<std::string> out;
+    out.reserve(assembly.Rows());
+    for (std::size_t row = 0; row < assembly.Rows(); ++row)
+        out.push_back(assembly.Str(row, "id", ""));
+    return out;
+}
+
 void read_metadata(const gemmi::cif::Block& block, Structure& s) {
     const ModelIndex index(s, find_table(block, "_struct_conn").Rows() > 0);
     const std::vector<CategoryItems> cats = categories_in_order(block);
@@ -1832,6 +1864,7 @@ void read_metadata(const gemmi::cif::Block& block, Structure& s) {
     collect_extra_items(block, cats, ledger, s);
     collect_extra_rows(block, cats, ledger, s);
     collect_extra_categories(block, cats, s);
+    read_blank_chains(s);
 }
 
 std::vector<RawCategory> raw_categories(const gemmi::cif::Block& block) {

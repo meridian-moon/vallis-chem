@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -20,6 +21,7 @@
 #include "mmcif_write_internal.h"
 #include "oemol_internal.h"
 #include "pdb_format.h"
+#include "structure_chains.h"
 #include "vallis/chem/io/exceptions.h"
 #include "vallis/chem/io/structure/pdb_records.h"
 
@@ -563,8 +565,14 @@ void write_header(const Structure& s, OEChem::OEMolBase& mol) {
     // So a block that has the table gets a new one, which names the residues as s does.
     std::map<BlockContent, std::string> blocks;
     std::vector<std::pair<OEChem::OEMolBase*, const std::string*>> new_blocks;
+    // The column of a PDB record holds one character, so the pairs leave out the records of a chain
+    // with a longer id. A block has them all.
+    const std::set<std::string> chains = chain_names(s).ids;
+    const bool needs_block = std::any_of(
+        chains.begin(), chains.end(), [](const std::string& id) { return !fits_chain_column(id); });
     const auto render = [&](OEChem::OEMolBase& m) {
-        if (!has_block(&m)) return;
+        const bool gets_pairs = has_pairs(&m) || (new_pairs && &m == &mol);
+        if (!has_block(&m) && !(needs_block && gets_pairs)) return;
         const BlockContent content =
             has_atom_table(m) ? BlockContent::HEADER_WITH_ATOMS : BlockContent::HEADER;
         auto it = blocks.find(content);

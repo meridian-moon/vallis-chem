@@ -18,6 +18,7 @@ def test_namespace():
         "NeighborGrid",
         "PointSuperposition",
         "RigidTransform",
+        "solvent_accessible_areas",
         "superpose_points",
     ]
 

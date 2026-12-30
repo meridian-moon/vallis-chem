@@ -389,13 +389,14 @@ void merge_connections(const std::vector<Connection>& parsed, Structure& s, std:
 
 } // namespace
 
-void write_annotations(const Structure& s, std::vector<PdbRecord>& out) {
-    emit_helices(s.meta, s.helices, out);
-    emit_sheets(s.sheets, out);
-    emit_ssbonds(s.connections, out);
-    emit_links(s.connections, out);
-    emit_cispeps(s.cispeps, out);
-    emit_sites(s.sites, out);
+void write_annotations(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids) {
+    emit_helices(s.meta, recordable(s.helices, ids), out);
+    emit_sheets(recordable(s.sheets, ids), out);
+    const std::vector<Connection> connections = recordable(s.connections, ids);
+    emit_ssbonds(connections, out);
+    emit_links(connections, out);
+    emit_cispeps(recordable(s.cispeps, ids), out);
+    emit_sites(recordable(s.sites, ids), out);
 }
 
 void read_annotations(const std::vector<PdbRecord>& records, Structure& s) {

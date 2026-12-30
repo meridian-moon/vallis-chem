@@ -1,4 +1,4 @@
-"""vallis.chem.geometry - neighbor search and superposition of points.
+"""vallis.chem.geometry - neighbor search, superposition and accessible areas.
 
 Importing this module first imports the parent package, :mod:`vallis.chem`,
 which prepares the OpenEye runtime before the ``_geometry_ext`` extension
@@ -20,6 +20,10 @@ and ``translation`` read as lists; to change one, assign it whole. ``transform``
 is a copy, so keep it in a variable before changing it. A rotation you assign is
 not checked, and :meth:`RigidTransform.inverse` needs a true rotation.
 
+:func:`solvent_accessible_areas` measures how much of each sphere a solvent
+probe can touch (Shrake-Rupley), given the centers and radii of all spheres and,
+if there are any, their alternate location codes. It returns a numpy array.
+
 Example::
 
     from vallis.chem import geometry
@@ -31,13 +35,23 @@ Example::
     reference = [(5.0, 0.0, 0.0), (5.0, 1.0, 0.0), (3.0, 0.0, 0.0)]
     fit = geometry.superpose_points(reference, mobile)  # fit.rmsd is 0 to rounding
     fit.transform.apply((1.0, 0.0, 0.0))  # [5.0, 1.0, 0.0] to rounding
+
+    areas = geometry.solvent_accessible_areas([(0.0, 0.0, 0.0), (2.0, 0.0, 0.0)], [1.7, 1.5])
+    areas.round(1)  # array([85.5, 65.5])
 """
 
 from vallis.chem._geometry import (
     NeighborGrid,
     PointSuperposition,
     RigidTransform,
+    solvent_accessible_areas,
     superpose_points,
 )
 
-__all__ = ["NeighborGrid", "PointSuperposition", "RigidTransform", "superpose_points"]
+__all__ = [
+    "NeighborGrid",
+    "PointSuperposition",
+    "RigidTransform",
+    "solvent_accessible_areas",
+    "superpose_points",
+]

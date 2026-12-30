@@ -1,11 +1,11 @@
-#ifndef VALLIS_HEALTH_DETAIL_SASA_H
-#define VALLIS_HEALTH_DETAIL_SASA_H
+#ifndef VALLIS_GEOMETRY_SASA_H
+#define VALLIS_GEOMETRY_SASA_H
 
 #include <array>
 #include <cstddef>
 #include <vector>
 
-namespace vallis::chem::health::geometry {
+namespace vallis::chem::geometry {
 
 /// \brief Test points per sphere in solvent_accessible_areas.
 constexpr std::size_t SASA_POINT_COUNT = 960;
@@ -16,18 +16,6 @@ struct SasaSphere {
     double radius = 0.0;           ///< Atomic radius in angstroms, without the probe.
     char alternate_location = ' '; ///< Blank (' ' or '\0') or one conformer code.
 };
-
-/// \brief Point k (0 <= k < n) of the golden-section spiral on the unit sphere.
-///
-/// z = 1 - (2k + 1)/n, r = sqrt(1 - z^2), phi = k * pi * (3 - sqrt(5)), and the
-/// point is (r cos phi, r sin phi, z).
-std::array<double, 3> spiral_point(std::size_t k, std::size_t n);
-
-/// \brief Whether a sphere covers a point: strictly closer than the radius.
-///
-/// A point exactly on the sphere's surface is not covered.
-bool sphere_covers(const std::array<double, 3>& center, double radius,
-                   const std::array<double, 3>& point);
 
 /// \brief Shrake-Rupley solvent-accessible areas of selected spheres, in square angstroms.
 ///
@@ -49,11 +37,14 @@ bool sphere_covers(const std::array<double, 3>& center, double radius,
 ///
 /// \returns One area per entry of targets, in the same order; NaN for a
 ///          target whose center or radius is not finite.
+/// \throws std::invalid_argument if a target is not the index of a sphere,
+///     point_count is 0 or above 1,000,000, probe_radius is negative or not
+///     finite, or a radius is negative or too large to compute with.
 std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& spheres,
                                              const std::vector<std::size_t>& targets,
                                              double probe_radius,
                                              std::size_t point_count = SASA_POINT_COUNT);
 
-} // namespace vallis::chem::health::geometry
+} // namespace vallis::chem::geometry
 
-#endif // VALLIS_HEALTH_DETAIL_SASA_H
+#endif // VALLIS_GEOMETRY_SASA_H

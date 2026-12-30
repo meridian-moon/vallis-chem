@@ -144,6 +144,11 @@ std::string helix_conf_id(std::size_t i);
 /// `_struct_sheet_order` and `_pdbx_struct_sheet_hbond`).
 std::string strand_range_id(const Strand& strand);
 
+/// \brief The most operations one `_pdbx_struct_assembly_gen.oper_expression`
+/// may give. The reader keeps a row with more whole, and list_assemblies and
+/// expand_assembly refuse it; real files stay far below (2buk: 60).
+constexpr std::size_t MAX_ASSEMBLY_OPERATIONS = 100000;
+
 /// \brief `_pdbx_struct_assembly_gen.oper_expression` of operator ids: "1"
 /// for one id, else a parenthesised list with runs of three or more as
 /// ranges ("(1-60)", "(1,2,6)").
@@ -424,7 +429,8 @@ public:
     /// \brief Entity id -> the author chains `_vallis_entity_atom_chains`
     /// recorded as holding the entity's atoms when the OEChem block was
     /// written (spec 10.3); an empty list for a null value. Empty for a block
-    /// without the category, which 0.7.2 and older wrote.
+    /// without the category, which 0.7.2 and older wrote. The rows are those of
+    /// entity_atom_chains_table: sequenced entities have one only beside a long chain id.
     std::map<std::string, std::vector<std::string>> EntityAtomChains() const;
 
     /// \brief Label component id -> the name the OEChem block's SEQRES pairs
@@ -437,6 +443,9 @@ public:
     /// \brief True when the block has an `_atom_site` table, as one from OEChem's mmCIF reader
     /// does.
     bool HasAtomTable() const;
+
+    /// \brief The ids of `_pdbx_struct_assembly`, in the order of the block.
+    std::vector<std::string> AssemblyIds() const;
 
 private:
     struct Impl;

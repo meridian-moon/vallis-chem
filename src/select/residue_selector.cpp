@@ -8,6 +8,8 @@
 #include "vallis/chem/select/select.h"
 #include "vallis/chem/select/selection.h"
 
+#include "residue_text.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <limits>
@@ -19,6 +21,8 @@
 #include <oechem.h>
 
 namespace vallis::chem::select {
+
+using detail::trim;
 
 namespace {
 int parse_selector_residue_number(const std::string& token) {
@@ -35,14 +39,6 @@ int parse_selector_residue_number(const std::string& token) {
     } catch (const std::exception&) {
         throw SelectionError("Invalid residue number in selector: " + token);
     }
-}
-
-std::string trim(const std::string& text) {
-    const auto first = text.find_first_not_of(" \t");
-    if (first == std::string::npos) {
-        return "";
-    }
-    return text.substr(first, text.find_last_not_of(" \t") - first + 1);
 }
 
 // An empty field is a wildcard, so a field that is blank but present must not become empty.
@@ -66,7 +62,7 @@ Selector Selector::FromAtom(const OEChem::OEAtomBase& atom) {
 
 Selector Selector::FromResidue(const OEChem::OEResidue& res) {
     return {blank_as_space(res.GetName()), res.GetResidueNumber(),
-            blank_as_space(trim(res.GetExtChainID())), std::string(1, res.GetInsertCode())};
+            blank_as_space(detail::chain_id_of(res)), std::string(1, res.GetInsertCode())};
 }
 
 Selector Selector::FromString(const std::string& selector_str) {

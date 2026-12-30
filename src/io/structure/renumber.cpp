@@ -1,5 +1,6 @@
 /// \file renumber.cpp
-/// \brief renumber_residues: the residues of a Structure and of its header records.
+/// \brief renumber_residues, and the traversal of the header records it shares with the edits of
+/// chains (residue_edit.h).
 ///
 /// Every decision is made on a copy of the header families, and the models' new numbers are
 /// collected beside them, so a residue without a place throws before the Structure changes.
@@ -25,6 +26,7 @@
 #include "mmcif_write_internal.h"
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
+#include "residue_edit.h"
 
 namespace vallis::chem::io::structure {
 
@@ -55,6 +57,21 @@ std::optional<Position> place(const ResidueRenumbering& renumbering, const Resid
         normalize_insertion_code(key->insertion_code) == normalize_insertion_code(id.icode);
     return Position{key->number, same_code ? id.icode : key->insertion_code};
 }
+
+/// A renumbering as the records see it: every chain keeps its id.
+class RenumberingMap final : public ResidueMap {
+public:
+    explicit RenumberingMap(const ResidueRenumbering& renumbering) : renumbering_(renumbering) {}
+
+    std::optional<ResiduePlace> Place(const ResidueId& id) const override {
+        const std::optional<Position> position = place(renumbering_, id);
+        if (!position) return std::nullopt;
+        return ResiduePlace{id.chain, position->number, position->icode};
+    }
+
+private:
+    const ResidueRenumbering& renumbering_;
+};
 
 FiledItems::iterator find_item(FiledItems& items, const std::string& name) {
     return std::find_if(items.begin(), items.end(),
@@ -199,50 +216,85 @@ std::string raw_code(char icode) {
     return icode == ' ' ? RAW_UNKNOWN : raw_from_text(std::string(1, icode));
 }
 
-/// Gives the residue that \p names finds in \p items its new position. A null or a text that is no
-/// number names no residue. When the residue has no place, nothing changes and it is returned.
-std::optional<ResidueId> move_items(FiledItems& items, const ResidueItems& names,
-                                    const ResidueRenumbering& renumbering) {
-    std::optional<int> number = whole_int(filed_text(items, names.number));
-    if (!number && names.copy != nullptr) number = whole_int(filed_text(items, names.copy));
-    if (!number) return std::nullopt;
-    ResidueId id{filed_text(items, names.chain), *number, ' ',
-                 names.name == nullptr ? std::string() : filed_text(items, names.name)};
-    for (const char* code : names.codes) {
-        const std::string text = filed_text(items, code);
-        if (id.icode == ' ' && !text.empty()) id.icode = text[0];
+/// Gives \p items the text \p chain for the item \p name, where that is not what it has.
+void set_chain(FiledItems& items, const char* name, const std::string& chain) {
+    const auto it = find_item(items, name);
+    if (it != items.end() && text_from_raw(it->second) != chain) it->second = raw_from_text(chain);
+}
+
+/// Gives the residues that \p residues finds in \p items their new places. A null or a text that is
+/// no number names no residue, but the chain beside it still changes. When a residue has no place,
+/// nothing changes and it is returned.
+std::optional<ResidueId> move_items(FiledItems& items, const std::vector<ResidueItems>& residues,
+                                    const ResidueMap& map) {
+    struct Move {
+        const ResidueItems* names;
+        ResidueId id;
+        std::optional<int> number;
+        ResiduePlace to;
+    };
+    // Two residues can share an item (the chain of _struct_ref_seq), so all are read first.
+    std::vector<Move> moves;
+    for (const ResidueItems& names : residues) {
+        std::optional<int> number = whole_int(filed_text(items, names.number));
+        if (!number && names.copy != nullptr) number = whole_int(filed_text(items, names.copy));
+        ResidueId id{filed_text(items, names.chain), number.value_or(0), ' ',
+                     names.name == nullptr ? std::string() : filed_text(items, names.name)};
+        if (!number) {
+            if (id.chain.empty()) continue;
+            const std::optional<std::string> chain = map.PlaceChain(id.chain);
+            if (!chain) return id;
+            moves.push_back({&names, id, number, {*chain, 0, ' '}});
+            continue;
+        }
+        // Without the item, a row does not say which chain it means, a blank one included.
+        const bool has_chain = find_item(items, names.chain) != items.end();
+        if (!has_chain && map.PlaceChain("") != std::optional<std::string>("")) continue;
+        for (const char* code : names.codes) {
+            const std::string text = filed_text(items, code);
+            if (id.icode == ' ' && !text.empty()) id.icode = text[0];
+        }
+        const std::optional<ResiduePlace> to = map.Place(id);
+        if (!to) return id;
+        moves.push_back({&names, id, number, *to});
     }
-    const std::optional<Position> position = place(renumbering, id);
-    if (!position) return id;
-    for (const char* name : {names.number, names.copy}) {
-        if (name != nullptr && whole_int(filed_text(items, name)) == number)
-            find_item(items, name)->second = std::to_string(position->number);
+    for (const Move& move : moves) {
+        const ResidueItems& names = *move.names;
+        if (move.to.chain != move.id.chain) set_chain(items, names.chain, move.to.chain);
+        if (!move.number) continue;
+        for (const char* name : {names.number, names.copy}) {
+            if (name != nullptr && whole_int(filed_text(items, name)) == move.number)
+                find_item(items, name)->second = std::to_string(move.to.number);
+        }
+        if (move.to.icode == move.id.icode) continue;
+        bool written = false;
+        for (const char* code : names.codes) {
+            const auto it = find_item(items, code);
+            if (it == items.end()) continue;
+            it->second = raw_code(move.to.icode);
+            written = true;
+        }
+        if (!written && move.to.icode != ' ')
+            items.emplace_back(names.codes.front(), raw_code(move.to.icode));
     }
-    if (position->icode == id.icode) return std::nullopt;
-    bool written = false;
-    for (const char* code : names.codes) {
-        const auto it = find_item(items, code);
-        if (it == items.end()) continue;
-        it->second = raw_code(position->icode);
-        written = true;
-    }
-    if (!written && position->icode != ' ')
-        items.emplace_back(names.codes.front(), raw_code(position->icode));
     return std::nullopt;
 }
 
 /// One residue a record names, by the fields that hold it.
 struct NamedResidue {
     ResidueId id;
+    std::string* chain;
     int* number;
     char* icode;
     Carrier carrier;
     /// False where the format gives the residue no name (DBREF), so an empty one says nothing.
     bool has_name = true;
+    /// True where the record is of a chain even if it names no residue in it.
+    bool has_chain = false;
 };
 
 NamedResidue named(ResidueId& id, Carrier carrier) {
-    return {id, &id.seq_num, &id.icode, std::move(carrier), true};
+    return {id, &id.chain, &id.seq_num, &id.icode, std::move(carrier)};
 }
 
 /// False for a field that names no residue. The readers store such a field as number 0: with an
@@ -256,26 +308,60 @@ bool names_residue(const NamedResidue& r) {
     });
 }
 
-/// Gives the residues of one record their new positions. When one has no place, nothing changes
+/// True for a field that names neither a residue nor a chain, such as the registration of a sheet's
+/// first strand. It is not a residue of the blank chain.
+bool names_nothing(const NamedResidue& r) {
+    return !r.has_chain && r.id.chain.empty() && !names_residue(r);
+}
+
+/// The chain filed for \p r beside a record; empty when none is.
+std::string filed_chain(const NamedResidue& r, FiledItems* items) {
+    return items == nullptr ? std::string() : filed_text(*items, r.carrier.items->chain);
+}
+
+/// Gives the residues of one record their new places. When one has no place, nothing changes
 /// and that residue is returned.
 std::optional<ResidueId> move_residues(const std::vector<NamedResidue>& residues,
-                                       const ResidueRenumbering& renumbering) {
-    std::vector<std::optional<Position>> positions;
-    positions.reserve(residues.size());
+                                       const ResidueMap& map) {
+    struct Move {
+        std::optional<std::string> chain;
+        std::optional<Position> position;
+        std::vector<std::string> filed_chains; ///< for the rows of the carrier
+    };
+    // Two residues can share a field (the chain of a DBREF), so all are read first.
+    std::vector<Move> moves;
+    moves.reserve(residues.size());
     for (const NamedResidue& r : residues) {
-        if (!names_residue(r)) {
-            positions.emplace_back();
-            continue;
+        Move move;
+        if (names_residue(r)) {
+            std::optional<ResiduePlace> to = map.Place(r.id);
+            if (!to) return r.id;
+            move.chain = std::move(to->chain);
+            move.position = Position{to->number, to->icode};
+        } else if (!names_nothing(r)) {
+            move.chain = map.PlaceChain(r.id.chain);
+            if (!move.chain) return r.id;
         }
-        positions.push_back(place(renumbering, r.id));
-        if (!positions.back()) return r.id;
+        for (FiledItems* items : r.carrier.rows) {
+            const std::string chain = filed_chain(r, items);
+            const auto to = chain.empty() ? chain : map.PlaceChain(chain);
+            if (!to) return r.id;
+            move.filed_chains.push_back(*to);
+        }
+        moves.push_back(std::move(move));
     }
     for (std::size_t i = 0; i < residues.size(); ++i) {
-        if (!positions[i]) continue;
         const NamedResidue& r = residues[i];
-        const bool new_code = *r.icode != positions[i]->icode;
-        *r.number = positions[i]->number;
-        *r.icode = positions[i]->icode;
+        const Move& move = moves[i];
+        for (std::size_t k = 0; k < r.carrier.rows.size(); ++k) {
+            if (!move.filed_chains[k].empty())
+                set_chain(*r.carrier.rows[k], r.carrier.items->chain, move.filed_chains[k]);
+        }
+        if (move.chain) *r.chain = *move.chain;
+        if (!move.position) continue;
+        const bool new_code = *r.icode != move.position->icode;
+        *r.number = move.position->number;
+        *r.icode = move.position->icode;
         for (FiledItems* items : r.carrier.rows) {
             if (items == nullptr) continue;
             // The writer prefers a filed value over the model's, and a filed null over a model
@@ -292,27 +378,6 @@ std::optional<ResidueId> move_residues(const std::vector<NamedResidue>& residues
         }
     }
     return std::nullopt;
-}
-
-/// Applies \p f to each header family renumber_residues changes, in \p a and \p b.
-template <typename A, typename B, typename F>
-void for_each_family(A& a, B& b, F f) {
-    f(a.missing_residues, b.missing_residues);
-    f(a.missing_atoms, b.missing_atoms);
-    f(a.dbrefs, b.dbrefs);
-    f(a.seqadvs, b.seqadvs);
-    f(a.modres, b.modres);
-    f(a.het_text, b.het_text);
-    f(a.het_atom_counts, b.het_atom_counts);
-    f(a.helices, b.helices);
-    f(a.sheets, b.sheets);
-    f(a.connections, b.connections);
-    f(a.cispeps, b.cispeps);
-    f(a.sites, b.sites);
-    f(a.extra_items, b.extra_items);
-    f(a.extra_rows, b.extra_rows);
-    f(a.extra_pdb_records, b.extra_pdb_records);
-    f(a.extra_pdb_positions, b.extra_pdb_positions);
 }
 
 /// SSBOND serials as the mmCIF reader counts them: one for each residue pair.
@@ -343,24 +408,17 @@ std::invalid_argument residues_meet(const std::string& first, const std::string&
                                  " would both become " + to);
 }
 
-/// The residues with atoms that _pdbx_poly_seq_scheme lists, by "label_asym_id|label_seq_id".
-using ObservedResidues = std::map<std::string, ResidueId>;
-
-/// The renumbering of a Structure that holds copies of the header families and nothing else.
-class HeaderRenumbering {
+/// The edit of a Structure that holds copies of the header families and nothing else.
+class HeaderEdit {
 public:
-    /// \p het_keys gives the new het_key of each residue of the models by its old one, and
-    /// \p observed the result of observed_positions, with the old numbers.
-    HeaderRenumbering(Structure& header, const ResidueRenumbering& renumbering,
-                      std::map<std::string, std::string> het_keys, ObservedResidues observed)
-        : s_(header),
-          map_(renumbering),
-          het_keys_(std::move(het_keys)),
-          observed_(std::move(observed)) {
+    /// The arguments of edit_header_residues.
+    HeaderEdit(Structure& header, const ResidueMap& map,
+               std::map<std::string, std::string> het_keys, ObservedResidues observed)
+        : s_(header), map_(map), het_keys_(std::move(het_keys)), observed_(std::move(observed)) {
         for (const auto& [from, to] : het_keys_) het_sources_[to].insert(from);
     }
 
-    /// Renumbers every family, in the order a PDB file has them.
+    /// Edits every family, in the order a PDB file has them.
     std::vector<DroppedRecord> Run() {
         MissingResidues();
         WholeRows("_pdbx_unobs_or_zero_occ_residues");
@@ -405,7 +463,7 @@ private:
         dropped_.push_back({record, residue});
     }
 
-    /// Renumbers the records of a category keyed by identity_keys. \p rows_of(record) is the
+    /// Edits the records of a category keyed by identity_keys. \p rows_of(record) is the
     /// number of its rows, \p residues_of(record, rows) what it names, and
     /// \p drop(record, residue) reports a record without a place, which is removed.
     template <typename T, typename RowsOf, typename ResiduesOf, typename OnDrop>
@@ -476,22 +534,29 @@ private:
         OneRowRecords(s_.dbrefs, "_struct_ref_seq", "DBREF",
                       [](DbRef& d, const std::vector<FiledItems*>& rows) {
                           return std::vector<NamedResidue>{{{d.chain, d.seq_begin, d.ins_begin, ""},
+                                                            &d.chain,
                                                             &d.seq_begin,
                                                             &d.ins_begin,
                                                             carrier("_struct_ref_seq", 0, rows),
-                                                            false},
+                                                            false,
+                                                            true},
                                                            {{d.chain, d.seq_end, d.ins_end, ""},
+                                                            &d.chain,
                                                             &d.seq_end,
                                                             &d.ins_end,
                                                             carrier("_struct_ref_seq", 1, rows),
-                                                            false}};
+                                                            false,
+                                                            true}};
                       });
     }
 
     void SeqAdvs() {
         OneRowRecords(s_.seqadvs, "_struct_ref_seq_dif", "SEQADV",
                       [](SeqAdv& a, const std::vector<FiledItems*>& rows) {
-                          return std::vector{named(a.res, carrier("_struct_ref_seq_dif", 0, rows))};
+                          // A deletion names the chain and no residue.
+                          NamedResidue r = named(a.res, carrier("_struct_ref_seq_dif", 0, rows));
+                          r.has_chain = true;
+                          return std::vector{std::move(r)};
                       });
     }
 
@@ -530,13 +595,14 @@ private:
 
     /// Moves \p id; false when it has no place, which is reported once for each residue.
     bool PlaceHet(ResidueId& id) {
-        const std::optional<Position> position = place(map_, id);
-        if (!position) {
+        const std::optional<ResiduePlace> to = map_.Place(id);
+        if (!to) {
             if (lost_het_.insert(het_key(id)).second) Drop("HET", id);
             return false;
         }
-        id.seq_num = position->number;
-        id.icode = position->icode;
+        id.chain = to->chain;
+        id.seq_num = to->number;
+        id.icode = to->icode;
         return true;
     }
 
@@ -566,11 +632,23 @@ private:
         VerbatimHet();
     }
 
+    /// The chain of the residue \p id of a HET record: of those its column can stand for, the one
+    /// whose atoms have the residue, else the first.
+    std::string ChainOfColumn(ResidueId id) const {
+        const std::vector<std::string> chains = map_.ChainsOfColumn(id.chain);
+        for (const std::string& chain : chains) {
+            id.chain = chain;
+            if (het_keys_.count(het_key(id)) != 0) return chain;
+        }
+        return chains.front();
+    }
+
     /// The HET records kept verbatim. Alone among the families, HET can have some beside the ones
     /// the writer derives (a repeat, or a residue without HETATM atoms), and a file must not give
     /// one residue both numbers.
     void VerbatimHet() {
-        constexpr std::size_t NUMBER = 7; // column 14, in a value that starts at column 7
+        constexpr std::size_t CHAIN = 6; // column 13, in a value that starts at column 7
+        constexpr std::size_t NUMBER = 7;
         constexpr std::size_t WIDTH = 4;
         std::vector<PdbRecord> records;
         std::vector<int> positions;
@@ -580,22 +658,22 @@ private:
             const std::optional<int> position = i < s_.extra_pdb_positions.size()
                                                     ? std::optional(s_.extra_pdb_positions[i])
                                                     : std::nullopt;
-            const std::string line = join_line(record);
-            const std::optional<int> number = whole_int(col(line, 14, 17));
-            if (trim_tag(record.first) == "HET" && number) {
-                ResidueId id{col(line, 13, 13), *number, col_raw(line, 18, 18)[0],
-                             col(line, 8, 10)};
-                const std::string old_key = het_key(id);
-                if (!PlaceHet(id)) {
+            if (std::optional<ResidueId> named = het_record_residue(record)) {
+                ResidueId id = std::move(*named);
+                id.chain = ChainOfColumn(id);
+                const ResidueId old = id;
+                if (!PlaceHet(id) || !map_.ColumnNames(id.chain)) {
                     if (position && *position >= 0) removed.push_back(*position);
                     continue;
                 }
-                MoveHetData(old_key, het_key(id));
+                MoveHetData(het_key(old), het_key(id));
                 std::string& value = record.second;
                 value.resize(std::max(value.size(), NUMBER + WIDTH + 1), ' ');
                 std::array<char, 16> text{};
                 std::snprintf(text.data(), text.size(), "%4d%c", id.seq_num, id.icode);
                 value.replace(NUMBER, WIDTH + 1, text.data());
+                // The column holds one character. ChainsOfColumn finds a longer id again.
+                if (id.chain != old.chain) value[CHAIN] = id.chain.empty() ? ' ' : id.chain[0];
                 value.erase(value.find_last_not_of(' ') + 1);
             }
             if (position) positions.push_back(*position);
@@ -674,6 +752,23 @@ private:
             s_.extra_items["_pdbx_struct_sheet_hbond"] = std::move(new_rows.hbond);
     }
 
+    static void ClearRegistration(Strand& strand) {
+        strand.cur_atom.clear();
+        strand.cur = ResidueId();
+        strand.prev_atom.clear();
+        strand.prev = ResidueId();
+    }
+
+    /// True when \p r, or what is filed for it, names a chain that goes.
+    bool LosesChain(const NamedResidue& r) const {
+        if (!names_nothing(r) && !map_.PlaceChain(r.id.chain)) return true;
+        return std::any_of(r.carrier.rows.begin(), r.carrier.rows.end(),
+                           [&r, this](FiledItems* items) {
+                               const std::string chain = filed_chain(r, items);
+                               return !chain.empty() && !map_.PlaceChain(chain);
+                           });
+    }
+
     void OneSheet(Sheet& sheet, SheetRows& old_rows, SheetRows& new_rows) {
         const auto take = [](FiledRows& rows, const std::string& key) {
             const auto it = rows.find(key);
@@ -698,12 +793,21 @@ private:
                 row.hbond = take(old_rows.hbond, PairKey(sheet, k));
             }
             Strand& st = sheet.strands[k];
-            const auto lost = move_residues(
-                {named(st.begin, carrier("_struct_sheet_range", 0, {&row.range})),
-                 named(st.end, carrier("_struct_sheet_range", 1, {&row.range})),
-                 named(st.cur, carrier("_pdbx_struct_sheet_hbond", 1, {&row.hbond})),
-                 named(st.prev, carrier("_pdbx_struct_sheet_hbond", 0, {&row.hbond}))},
-                map_);
+            const NamedResidue cur =
+                named(st.cur, carrier("_pdbx_struct_sheet_hbond", 1, {&row.hbond}));
+            const NamedResidue prev =
+                named(st.prev, carrier("_pdbx_struct_sheet_hbond", 0, {&row.hbond}));
+            // The registration is of this strand and the one before it, so a chain that goes with
+            // the other strand does not take this one along.
+            if (LosesChain(cur) || LosesChain(prev)) {
+                ClearRegistration(st);
+                row.hbond.clear();
+            }
+            const auto lost =
+                move_residues({named(st.begin, carrier("_struct_sheet_range", 0, {&row.range})),
+                               named(st.end, carrier("_struct_sheet_range", 1, {&row.range})),
+                               named(st.cur, cur.carrier), named(st.prev, prev.carrier)},
+                              map_);
             sense *= st.sense;
             if (lost) {
                 Drop("SHEET", *lost);
@@ -713,10 +817,7 @@ private:
             row.strand = st;
             if (after_removed) {
                 row.strand.sense = left.empty() ? 0 : sense;
-                row.strand.cur_atom.clear();
-                row.strand.cur = ResidueId();
-                row.strand.prev_atom.clear();
-                row.strand.prev = ResidueId();
+                ClearRegistration(row.strand);
                 row.order.clear();
                 row.hbond.clear();
             }
@@ -782,7 +883,7 @@ private:
                             s_.extra_rows.end());
     }
 
-    /// Renumbers the rows of \p category kept whole. A row that names a residue without a place is
+    /// Edits the rows of \p category kept whole. A row that names a residue without a place is
     /// removed and reported.
     void WholeRows(const std::string& category) {
         const NumberedCategory& numbered = numbered_category(category);
@@ -795,11 +896,7 @@ private:
                 FiledItems items;
                 for (std::size_t i = 0; i < values.size(); ++i)
                     items.emplace_back(raw.items[i], std::move(values[i]));
-                std::optional<ResidueId> lost;
-                for (const ResidueItems& names : numbered.residues) {
-                    if (!lost) lost = move_items(items, names, map_);
-                }
-                if (lost) {
+                if (const auto lost = move_items(items, numbered.residues, map_)) {
                     ReportRow(numbered, items, *lost, lost_atoms);
                     continue;
                 }
@@ -936,11 +1033,11 @@ private:
         FiledNumbers("_pdbx_poly_seq_scheme", 0, observed_);
     }
 
-    /// Renumbers the residue at \p index in the filed rows of \p category that give both a chain
-    /// and a number; a residue without a place loses its number. A null or empty chain is the blank
-    /// one. The rows at the positions \p observed stay: what the scheme files for a residue with
-    /// atoms is the depositor's own numbering. The chain does not tell those rows apart, because a
-    /// null one is filed for them too.
+    /// Edits the residue at \p index in the filed rows of \p category that give both a chain
+    /// and a number; a residue without a place loses its number, and with its chain the rest. A
+    /// null or empty chain is the blank one. The rows at the positions \p observed stay: what the
+    /// scheme files for a residue with atoms is the depositor's own numbering. The chain does not
+    /// tell those rows apart, because a null one is filed for them too.
     void FiledNumbers(const std::string& category, std::size_t index,
                       const ObservedResidues& observed = {}) {
         const ResidueItems& names = numbered_category(category).residues.at(index);
@@ -949,13 +1046,35 @@ private:
         for (auto& [key, items] : rows->second) {
             const bool has_atoms = observed.count(SchemePosition(key)) != 0;
             if (has_atoms || find_item(items, names.chain) == items.end()) continue;
-            if (!move_items(items, names, map_)) continue;
+            const auto residue = move_items(items, {names}, map_);
+            if (!residue) continue;
+            if (!map_.PlaceChain(residue->chain)) {
+                ClearResidue(category, items, names);
+                continue;
+            }
             std::vector<const char*> lost = names.codes;
             lost.push_back(names.number);
             if (names.copy != nullptr) lost.push_back(names.copy);
             for (const char* name : lost) {
                 const auto it = find_item(items, name);
                 if (it != items.end()) it->second = RAW_UNKNOWN;
+            }
+        }
+    }
+
+    /// Makes every item of the residue \p names finds a null, the label ids of a third partner too.
+    static void ClearResidue(const std::string& category, FiledItems& items,
+                             const ResidueItems& names) {
+        const std::string partner = category == "_struct_conn" ? "pdbx_ptnr3_" : "";
+        for (auto& [name, value] : items) {
+            const std::string item = lower(name);
+            const auto is = [&item](const char* other) {
+                return other != nullptr && item == lower(other);
+            };
+            if (is(names.name) || is(names.chain) || is(names.number) || is(names.copy) ||
+                std::any_of(names.codes.begin(), names.codes.end(), is) ||
+                (!partner.empty() && item.starts_with(partner))) {
+                value = RAW_UNKNOWN;
             }
         }
     }
@@ -977,8 +1096,17 @@ private:
         for (auto row = rows->second.begin(); row != rows->second.end();) {
             FiledItems& items = row->second;
             const auto residue = observed_.find(SchemePosition(row->first));
-            const std::optional<Position> position =
-                residue == observed_.end() ? std::nullopt : place(map_, residue->second);
+            const std::optional<ResiduePlace> position =
+                residue == observed_.end() ? std::nullopt : map_.Place(residue->second);
+            if (position && position->chain != residue->second.chain) {
+                const std::string chain = filed_text(items, names.chain);
+                const auto to = chain.empty() ? std::nullopt : map_.PlaceChain(chain);
+                if (to) {
+                    set_chain(items, names.chain, *to);
+                } else {
+                    erase_item(&items, names.chain);
+                }
+            }
             if (position && position->icode != residue->second.icode) {
                 for (const char* code : names.codes) erase_item(&items, code);
             }
@@ -994,7 +1122,7 @@ private:
     }
 
     Structure& s_;
-    const ResidueRenumbering& map_;
+    const ResidueMap& map_;
     std::map<std::string, std::string> het_keys_;
     /// The old het_keys of the residues that get each new one.
     std::map<std::string, std::set<std::string>> het_sources_;
@@ -1029,21 +1157,6 @@ std::vector<Position> model_positions(const Structure& s, const ResidueRenumberi
     return out;
 }
 
-/// Each residue with atoms by the start of its row key in _pdbx_poly_seq_scheme. The first model's,
-/// and the first at a position, as for the writer of that category.
-ObservedResidues observed_positions(const Structure& s) {
-    ObservedResidues out;
-    if (s.models.empty()) return out;
-    for (const Chain& c : s.models[0].chains) {
-        for (const Residue& r : c.residues) {
-            if (r.label_seq_id)
-                out.emplace(compose_key({r.label_asym_id, std::to_string(*r.label_seq_id)}),
-                            ResidueId{c.auth_id, r.seq_num, r.icode, r.name});
-        }
-    }
-    return out;
-}
-
 /// The new het_key of every residue of the models by its old one, from the result of
 /// model_positions.
 std::map<std::string, std::string> model_het_keys(const Structure& s,
@@ -1064,26 +1177,59 @@ std::map<std::string, std::string> model_het_keys(const Structure& s,
 
 } // namespace
 
+std::optional<ResidueId> het_record_residue(const PdbRecord& record) {
+    if (trim_tag(record.first) != "HET") return std::nullopt;
+    const std::string line = join_line(record);
+    const std::optional<int> number = whole_int(col(line, 14, 17));
+    if (!number) return std::nullopt;
+    return ResidueId{col(line, 13, 13), *number, col_raw(line, 18, 18)[0], col(line, 8, 10)};
+}
+
+ObservedResidues observed_positions(const Structure& s) {
+    ObservedResidues out;
+    if (s.models.empty()) return out;
+    for (const Chain& c : s.models[0].chains) {
+        for (const Residue& r : c.residues) {
+            if (r.label_seq_id)
+                out.emplace(compose_key({r.label_asym_id, std::to_string(*r.label_seq_id)}),
+                            ResidueId{c.auth_id, r.seq_num, r.icode, r.name});
+        }
+    }
+    return out;
+}
+
+std::vector<DroppedRecord> edit_header_residues(Structure& header, const ResidueMap& map,
+                                                std::map<std::string, std::string> het_keys,
+                                                ObservedResidues observed) {
+    return HeaderEdit(header, map, std::move(het_keys), std::move(observed)).Run();
+}
+
+ResidueFingerprints::ResidueFingerprints(const Structure& s)
+    : het_absent_(!s.meta.het_absent.empty() && residue_fingerprint(s, false) == s.meta.het_absent),
+      water_formul_absent_(!s.meta.water_formul_absent.empty() &&
+                           residue_fingerprint(s, true) == s.meta.water_formul_absent) {
+    if (s.meta.labels_derived.empty()) return;
+    for (std::size_t i = 0; i < s.models.size() && !labelled_; ++i) {
+        if (label_fingerprint(s.models[i]) == s.meta.labels_derived) labelled_ = i;
+    }
+}
+
+void ResidueFingerprints::Update(Structure& s) const {
+    if (het_absent_) s.meta.het_absent = residue_fingerprint(s, false);
+    if (water_formul_absent_) s.meta.water_formul_absent = residue_fingerprint(s, true);
+    if (labelled_) s.meta.labels_derived = label_fingerprint(s.models[*labelled_]);
+}
+
 std::vector<DroppedRecord> renumber_residues(Structure& s,
                                              const hierarchy::ResidueRenumbering& renumbering) {
     if (!renumbering.ChangesAnything()) return {};
     const std::vector<Position> positions = model_positions(s, renumbering);
     Structure header;
     for_each_family(header, s, [](auto& to, const auto& from) { to = from; });
-    std::vector<DroppedRecord> dropped =
-        HeaderRenumbering(header, renumbering, model_het_keys(s, positions), observed_positions(s))
-            .Run();
+    std::vector<DroppedRecord> dropped = edit_header_residues(
+        header, RenumberingMap(renumbering), model_het_keys(s, positions), observed_positions(s));
 
-    // A fingerprint says that its residues are the ones that were read. It moves with them only
-    // while that holds.
-    const bool het_absent =
-        !s.meta.het_absent.empty() && residue_fingerprint(s, false) == s.meta.het_absent;
-    const bool water_formul_absent = !s.meta.water_formul_absent.empty() &&
-                                     residue_fingerprint(s, true) == s.meta.water_formul_absent;
-    const auto labelled = std::find_if(s.models.begin(), s.models.end(), [&s](const Model& m) {
-        return !s.meta.labels_derived.empty() && label_fingerprint(m) == s.meta.labels_derived;
-    });
-
+    const ResidueFingerprints fingerprints(s);
     auto position = positions.begin();
     for (Model& m : s.models) {
         for (Chain& c : m.chains) {
@@ -1095,9 +1241,7 @@ std::vector<DroppedRecord> renumber_residues(Structure& s,
         }
     }
     for_each_family(s, header, [](auto& to, auto& from) { to = std::move(from); });
-    if (het_absent) s.meta.het_absent = residue_fingerprint(s, false);
-    if (water_formul_absent) s.meta.water_formul_absent = residue_fingerprint(s, true);
-    if (labelled != s.models.end()) s.meta.labels_derived = label_fingerprint(*labelled);
+    fingerprints.Update(s);
     // Rows that lost their last record: a site, a sheet, a reference, a connection type.
     if (!dropped.empty()) drop_unwritten_extra_items(s);
     return dropped;

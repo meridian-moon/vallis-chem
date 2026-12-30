@@ -929,7 +929,8 @@ void write_private(const Structure& s, const WrittenHeader& header,
             // chains were edited); the item's list takes its place.
             const bool stale_chain = given[i].first == "CHAIN" && std::string(record) == "COMPND" &&
                                      !e.strand_ids.empty() &&
-                                     compnd_chain_ids(given[i].second) != e.strand_ids;
+                                     compnd_chain_ids(given[i].second) !=
+                                         compnd_chain_ids(chain_list(e.strand_ids, ","));
             // A value is always quoted, so a literal "." or "?" is told from
             // the null that stands for an item's value.
             const bool from_item =
@@ -1029,13 +1030,12 @@ void write_private(const Structure& s, const WrittenHeader& header,
                 };
                 ++row;
                 if (derived_assembly_chains(label_chains, written(lists)) == g.chains) continue;
-                std::string listed;
-                for (const std::string& c : g.chains) listed += (listed.empty() ? "" : ",") + c;
                 chains.rows.push_back(
                     {cif_quote(written(ids), "_vallis_assembly_chains.assembly_id"),
                      cif_quote(written(expressions), "_vallis_assembly_chains.oper_expression"),
                      cif_quote(written(lists), "_vallis_assembly_chains.asym_id_list"),
-                     cif_quote(listed, "_vallis_assembly_chains.auth_asym_id_list")});
+                     cif_quote(chain_list(g.chains, ","),
+                               "_vallis_assembly_chains.auth_asym_id_list")});
             }
         }
     }

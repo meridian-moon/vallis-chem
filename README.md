@@ -10,7 +10,9 @@ vallis-chem provides eleven modules in the `vallis.chem` package:
 
 - **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
-  handlers from your own libraries.
+  handlers from your own libraries. It renames and removes chains with the
+  header records that name them, and builds biological assemblies and
+  symmetry mates.
 - **health** assesses molecule health. Its assessments report atom
   clashes, invalid valence, coincident or duplicated atoms and non-finite
   coordinates, and, for small molecules, bond lengths against Allen et al.
@@ -40,8 +42,9 @@ vallis-chem provides eleven modules in the `vallis.chem` package:
 - **desalt** removes salt and solvent components from molecules, using
   patterns compiled into the library. It is imported from oedesalt 0.1.3.
 - **geometry** finds the points near a position with a uniform grid
-  (`NeighborGrid`) and superposes one set of points on another
-  (`superpose_points`).
+  (`NeighborGrid`), superposes one set of points on another
+  (`superpose_points`) and measures the solvent-accessible areas of spheres
+  (`solvent_accessible_areas`).
 - **hierarchy** groups a molecule's atoms into residues (`ResidueTable`) and
   looks them up by residue key, chain, atom name, residue selector and distance;
   `ResidueRenumbering` maps old residue keys to new ones.
@@ -375,6 +378,288 @@ in the mmCIF categories the library does not model
 (`Structure::extra_pdb_records`, `HET` excepted), which include a record family
 the PDB reader could not decode.
 [`renumber.h`](include/vallis/chem/io/structure/renumber.h) gives every rule.
+
+### Chains, assemblies and symmetry mates
+
+`rename_chains` and `remove_chains` change the chains of a molecule in place,
+in its atoms and in every header record that names a chain: SEQRES, DBREF,
+SEQADV, MODRES, HET, HELIX, SHEET, SSBOND, LINK, CISPEP, SITE, REMARK 350, 465
+and 470, the entities, and the mmCIF items kept beside them. A chain is named by
+its whole id, `OEResidue::GetExtChainID()`, which is the author chain of an
+mmCIF file; `""` is the chain of atoms without an id. Free text, mmCIF label
+ids and the mmCIF categories that the library does not model keep the old
+names; [`structure/chains.h`](include/vallis/chem/io/structure/chains.h) gives
+every rule. A call that raises leaves the molecule as it was.
+
+- `rename_chains(mol, names)` applies all new names at once, so
+  `{"A": "B", "B": "A"}` swaps two chains. It raises `ValueError` for a chain
+  the molecule lacks, a new name that is empty or has a comma, a colon, a
+  semicolon, a quotation mark, white space or a control character, and a name
+  that two chains would share.
+- `remove_chains(mol, chains)` takes out the atoms and the records of the
+  chains. SITE and SHEET lose only the residues or strands of a removed chain,
+  every other record that names one goes, and so do an entity and an assembly
+  that have no chain left. It raises `ValueError` for a chain the
+  molecule lacks.
+- An annotation set attached to the molecule names residues by chain, so
+  `rename_chains` refuses to rename while one is attached, unless `attached` is
+  `io.AttachedAnnotations_CLEAR`, which removes the set, or
+  `io.AttachedAnnotations_REWRITE`, which replaces it by its
+  `annotation.rename_chains` copy. `remove_chains` leaves the set as it is, and
+  its residues of a removed chain are reported as unresolved.
+- PDB records have one column for a chain. A molecule read from a PDB file gets
+  an MMCIF block in its header when a chain gets a longer name, and its PDB data
+  pairs leave out the records of that chain, so the block has every record under
+  the right name and an mmCIF file keeps them all.
+
+`list_assemblies(mol)` reads the biological assemblies of REMARK 350 or of
+mmCIF's assembly categories, in the order of the file. Each has an id, what the
+authors and software call it, and its parts: author chains and the operations
+applied to them. An operation of mmCIF can be a product such as `(X0)(1-60)`,
+which gives `X0-1` to `X0-60`, the right factor applied first. Where mmCIF gives
+only part of an author chain to an assembly, such as the protein without its
+ligand, the whole chain counts. Sub-assemblies of point, helical and
+icosahedral entries are left out, as REMARK 350 leaves them out. The order is
+lost in one case: a file that mixes assemblies REMARK 350 can express with ones
+made by a product of operators gets its numeric assembly ids sorted when io's
+own mmCIF reader reads it, which keeps the two kinds apart. Read by OEChem's
+mmCIF reader, it keeps its order.
+
+A range of operators such as `(1-60)` may hold no more integers than the file
+defines operators, and an expression may give at most 100000 operations (2BUK
+gives 60); a file with an expression beyond either raises `ValueError`, before
+its operations are spelled out. This guards a file that `io.read` reads.
+OEChem's own `oemolistream` spells out the ranges itself while it reads an mmCIF
+file, so there a hostile range such as `(1-20000000)` takes some 1.3 GB before
+vallis-chem sees the molecule.
+
+`expand_assembly(mol, id="1")` builds an assembly as a new molecule, with a copy
+of each of its chains for each different operation applied to it; chains the
+molecule lacks are passed over. `symmetry_mates(mol, distance)` builds the
+molecule and its crystal around it: the chains of `mol` unchanged, then a copy
+of every whole chain of the crystal that has an atom within `distance`
+angstroms of an atom of `mol`. Both leave `mol` unchanged and return an
+`Expansion`: the new `molecule`, and in `copies` one `ChainCopy` for each of its
+chains, in its order, with the new id (`chain`), the chain it is a copy of
+(`source`), the operation (`operation`) and the `geometry.RigidTransform` that
+moved it (`transform`).
+
+- A copy has the atoms, bonds, charges, residue data, occupancies and B-factors
+  of its source, with its anisotropic B-factors rotated. A bond between two
+  chains is copied when one operation copies both. Atom serial numbers are
+  counted anew.
+- Atoms on a symmetry axis are copied like all others, so copies can lie on one
+  another: assembly 3 of 4INS has three zinc ions at each of two places, each
+  with an occupancy of 0.33, as wwPDB's assembly file has them. Count such atoms
+  once where it matters, as for areas (see [geometry](#geometry)) or clashes.
+  `symmetry_mates` leaves out only a copy that lies on its own chain, every atom
+  within 0.2 angstroms of its source, such as an ion on an axis that is a chain
+  of its own.
+- The header of the new molecule describes it. Each record that names chains is
+  there once for every operation that copied all of them, with the new names;
+  helices, sheets and sites get new ids where theirs are taken, and label ids of
+  copies follow the `-2` rule below. It lacks what is true of the input only:
+  links to a symmetry mate, the crystal cell, the space group, ORIGX, SCALE,
+  MTRIX, REMARK 290 and every assembly. So a second call would not copy the
+  copies, and `symmetry_mates` refuses the new molecule. An annotation set
+  attached to `mol` is not carried. Rows of mmCIF categories that the library
+  keeps whole, such as `_pdbx_refine_tls_group`, are repeated the same way;
+  anisotropic displacements in such rows hold for the frame of `mol`, so a copy
+  that moves has none, and the TLS groups of a copy that moves keep their
+  `refine_tls_id`, whose origin and tensors are those of the frame of `mol`.
+- `expand_assembly` raises `ValueError` when the molecule has no assemblies or
+  none with the id (the message lists the ids), an operation of the assembly is
+  not defined in the file, or the molecule has none of its chains.
+- `symmetry_mates` reads the cell and space group of CRYST1, or `_cell` and
+  `_symmetry`, by gemmi's space-group tables, in the frame SCALE gives where it
+  differs from the cell's. Its operations are all those of the space group, the
+  centering included, with cell translations, and `ChainCopy.operation` is the
+  triplet with the translation, such as `-y+1,x-y,z`. An improper operation, as
+  in `P -1`, makes a mirror image, whose transform has determinant -1. Copies by
+  non-crystallographic symmetry are not made: a file whose MTRIX records are not
+  marked as given lacks those chains, and `expand_assembly` may build them. It
+  raises `ValueError` for a molecule without a cell (or with the cell of 1
+  angstrom of a structure without a crystal), an unknown space group, a cell
+  that a lattice cannot have, a molecule without atoms, or a distance that is
+  not finite and positive. It also refuses a search of more than 100000
+  operations with cell translations, or more than 10000 copies of chains, which
+  only a cell far smaller than the distance or the molecule calls for: 4INS makes
+  54 copies at 5 angstroms, 1IGT 48 at 25 angstroms.
+
+The copies of a chain are named in one of two ways:
+
+- `names="numbered"` (`CopyNames::NUMBERED`, the default): the first copy of a
+  chain keeps its id and the next ones are `A-2`, `A-3` and so on, as in
+  wwPDB's assembly files. The copy by the identity is the first wherever its
+  operation stands. A name that is taken is passed over, so a molecule with the
+  chains `A` and `A-2` gets `A-3` for the second copy of `A`. An mmCIF file
+  keeps these names.
+- `names="short"` (`CopyNames::SHORT`): every chain has one character. A chain
+  keeps its own when that has one character and is free, and the others get the
+  free ones from A to Z, a to z and 0 to 9, in the order of the result. More
+  than 62 chains raise `ValueError`.
+
+PDB and Maestro files hold one character for a chain, so write the result to
+them with `"short"`. OEChem's PDB writer gives a chain with a longer id a free
+character of its own choosing, without a word (the `A-2` of assembly 5 of 4INS
+becomes `C`), and as soon as one atom has a longer id it takes none of the PDB
+data pairs, so the file has hardly any header. `OEWriteMolecule` gives the
+molecule it writes those names as well; io's writers write a copy. A Maestro
+file keeps the first character, so `A`, `A-2` and `A-3` become one chain `A`.
+The same holds for a molecule whose chains `rename_chains` gave longer names.
+
+#### Python
+
+The examples run one after another on 4INS, insulin, which has a crystal, seven
+assemblies, and zinc ions on its three-fold axis.
+
+```python
+from openeye import oechem
+from vallis.chem import io, select
+
+mol = oechem.OEGraphMol()
+oechem.OEReadMolecule(oechem.oemolistream("tests/data/4INS.pdb"), mol)
+
+for assembly in io.list_assemblies(mol)[2:4]:
+    print(assembly.id, assembly.software_unit, assembly.parts)
+
+# Assembly 3: chains A to D, each copied by operations 1, 2 and 3
+dodecamer = io.expand_assembly(mol, "3")
+for copy in dodecamer.copies[3:6]:
+    print(copy.chain, copy.source, copy.operation)
+
+# The zinc ions lie on the three-fold axis, so their copies coincide
+for index in select.select(dodecamer.molecule, "elem Zn"):
+    atom = dodecamer.molecule.GetAtom(oechem.OEHasAtomIdx(index))
+    residue = oechem.OEAtomGetResidue(atom)
+    x, y, z = dodecamer.molecule.GetCoords(atom)
+    print(residue.GetExtChainID(), f"z={z:.2f}", f"occupancy={residue.GetOccupancy():.2f}")
+
+# One character for each chain, for PDB and Maestro files
+short = io.expand_assembly(mol, "3", names="short")
+print("".join(copy.chain for copy in short.copies))
+
+# Every chain of the crystal with an atom within 5 angstroms of the molecule
+mates = io.symmetry_mates(mol, 5.0)
+print(len(mates.copies), mates.copies[4].chain, mates.copies[4].operation)
+
+# Rename and remove chains, in the atoms and in the header
+io.rename_chains(mol, {"A": "A1", "B": "B1"})
+io.remove_chains(mol, {"C", "D"})
+print(oechem.OEHasMMCIFData(mol), [assembly.id for assembly in io.list_assemblies(mol)])
+print(io.list_assemblies(mol)[0].parts)
+```
+
+```text
+3 DODECAMERIC [AssemblyPart(chains=['A', 'B', 'C', 'D'], operations=['1', '2', '3'])]
+4 HEXAMERIC [AssemblyPart(chains=['C', 'D'], operations=['1', '2', '3'])]
+D D 1
+A-2 A 2
+B-2 B 2
+B z=7.89 occupancy=0.33
+D z=-8.04 occupancy=0.33
+B-2 z=7.89 occupancy=0.33
+D-2 z=-8.04 occupancy=0.33
+B-3 z=7.89 occupancy=0.33
+D-3 z=-8.04 occupancy=0.33
+ABCDEFGHIJKL
+58 A-2 x,y,z-1
+True ['1', '3', '5', '6', '7']
+[AssemblyPart(chains=['A1', 'B1'], operations=['1'])]
+```
+
+Assemblies 2 and 4 had only the chains C and D, so they went with them. The
+names `A1` and `B1` gave the molecule an MMCIF block.
+
+#### C++
+
+The functions are in `vallis/chem/io.h`. `expand_assembly` and
+`symmetry_mates` fill a result molecule, which must be another molecule than
+`mol`, and return the copies; they throw `std::invalid_argument` where Python
+raises `ValueError`. Two functions are C++ only: `crystal_symmetry` gives the
+cell (`grid::UnitCell`), the space group, its operations (`grid::SymOp`, the
+identity first) and the fractional frame, or nothing for a molecule without a
+crystal; `symmetry_images` gives every image of an atom, under every operation
+and cell translation but the identity, that lies within a distance of given
+centers, images that fall on their own atom included. It refuses a search of
+more than 100000 operations with cell translations, as `symmetry_mates` does,
+and returns at most 1000000 images, refusing when there would be more.
+
+```cpp
+#include <oechem.h>
+#include <vallis/chem/io.h>
+
+#include <array>
+#include <iostream>
+#include <optional>
+#include <string>
+
+using namespace vallis::chem;
+
+OEChem::OEGraphMol mol;
+OEChem::oemolistream ifs("tests/data/4INS.pdb");
+OEChem::OEReadMolecule(ifs, mol);
+
+// Assembly 5 with one-character names, for a PDB file
+OEChem::OEGraphMol hexamer;
+for (const io::ChainCopy& copy : io::expand_assembly(mol, hexamer, "5", io::CopyNames::SHORT)) {
+    std::cout << copy.chain << " is " << copy.source << " by " << copy.operation << "\n";
+}
+
+// The crystal, and the images of atoms within 2.2 angstroms of chain B's zinc ion
+const std::optional<io::CrystalSymmetry> crystal = io::crystal_symmetry(mol);
+std::cout << crystal->space_group << ", " << crystal->operations.size() << " operations\n";
+const OEChem::OEAtomBase* zinc = mol.GetAtom(OEChem::OEHasAtomicNum(30));
+std::array<double, 3> center{};
+mol.GetCoords(zinc, center.data());
+const auto trim = [](std::string text) {
+    text.erase(0, text.find_first_not_of(' '));
+    return text.substr(0, text.find_last_not_of(' ') + 1);
+};
+for (const io::SymmetryImage& image : io::symmetry_images(mol, {center}, 2.2)) {
+    const OEChem::OEAtomBase* atom = mol.GetAtom(OEChem::OEHasAtomIdx(image.atom));
+    const OEChem::OEResidue residue = OEChem::OEAtomGetResidue(atom);
+    std::cout << trim(residue.GetName()) << " " << residue.GetResidueNumber() << " "
+              << trim(atom->GetName()) << " (" << image.operation.ToString() << ")\n";
+}
+
+io::rename_chains(mol, {{"A", "C"}, {"C", "A"}});  // swap two chains
+io::remove_chains(mol, {"D"});
+for (const io::AssemblyInfo& assembly : io::list_assemblies(mol)) {
+    std::cout << assembly.id << ":";
+    for (const std::string& chain : assembly.parts.front().chains) std::cout << " " << chain;
+    std::cout << "\n";
+}
+```
+
+```text
+A is A by 1
+B is B by 1
+C is A by 2
+D is B by 2
+E is A by 3
+F is B by 3
+H 3, 9 operations
+HIS 10 NE2 (-y,x-y,z)
+ZN 101 ZN (-y,x-y,z)
+HOH 213 O (-y,x-y,z)
+HIS 10 NE2 (-x+y,-x,z)
+ZN 101 ZN (-x+y,-x,z)
+HOH 213 O (-x+y,-x,z)
+1: C B
+2: A
+3: C B A
+4: A
+5: C B
+6: C B
+7: C B A
+```
+
+The zinc ion lies on the three-fold axis, so two of its images fall on it, and
+two images each of the NE2 of histidine 10 and of a water of chain B lie within
+2.2 angstroms of it: the same atoms of three copies of the chain hold the ion.
+Swapping `A` and `C` renamed them in REMARK 350, and removing `D` left every
+assembly a chain.
 
 ### Maestro files
 
@@ -1086,7 +1371,8 @@ descriptor::Batch again = descriptor::Batch::FromArrow(io::read_table("descripto
 `ligand around 5` into predicate trees and evaluates them against OpenEye
 molecules. A selection can be used as an OpenEye atom predicate, anywhere OEChem
 accepts one, or turned into atom indices, residue selectors and atom-bond sets.
-It was ported from oeselect 1.4.1; the language is unchanged.
+It was ported from oeselect 1.4.1; the language is unchanged, except that a chain
+is named by its whole id (see [Chain ids](#chain-ids)).
 
 ### Python
 
@@ -1338,13 +1624,26 @@ OEChem::OEAtomBondSet abset3 = select::atom_bond_set(selector);
 | `name`              | Atom name (glob patterns)     | `name CA`, `name C*`, `name CA+CB+N`    |
 | `resn`              | Residue name (glob patterns)  | `resn ALA`, `resn AL*`                  |
 | `resi`              | Residue number                | `resi 42`, `resi 1-100`, `resi > 50`    |
-| `chain`             | Chain identifier              | `chain A`                               |
+| `chain`             | Whole chain identifier        | `chain A`, `chain A-2`, `chain "my id"` |
 | `elem`              | Element symbol                | `elem C`, `elem Fe`                     |
 | `index`             | Atom index (zero-based)       | `index 0`, `index 0-99`, `index >= 100` |
 | `id` / `serial`     | Atom serial number            | `id 42`, `id 1-100`, `id > 50`          |
-| `alt`               | Alternate location            | `alt A`                                 |
+| `alt`               | Alternate location (a letter) | `alt A`                                 |
 | `b` / `bfactor`     | B-factor (temperature factor) | `b > 30.0`, `b 20.0-50.0`               |
 | `frag` / `fragment` | Fragment number               | `frag 1`, `frag 1-3`                    |
+
+#### Chain ids
+
+`chain`, `bychain`, `byres` and the chain field of `//chain/resi/name` compare
+the whole chain id, `OEResidue::GetExtChainID()`, without the spaces around it.
+So `chain A` does not take the atoms of a chain `AA` or `A-2`. Upper and lower
+case differ.
+
+An id is written as it is when it is a letter or digit followed by letters,
+digits, `_` and `-`. Any other id goes in double quotes, such as `chain "my id"`
+or `//"my id"/42/CA`, and `chain ""` takes the atoms without a chain id. An id
+that contains a double quote cannot be written: there is no escape for it, and
+the canonical text of a predicate made in C++ with such an id does not parse.
 
 #### Component Types
 
@@ -1397,12 +1696,12 @@ OEChem::OEAtomBondSet abset3 = select::atom_bond_set(selector);
 
 Operator precedence from highest to lowest: `not`, `and`, `or`, `xor`. Parentheses override precedence.
 
-| Operator | Aliases | Description         |
-|----------|---------|---------------------|
-| `not`    | `!`     | Logical negation    |
-| `and`    | `&`     | Logical conjunction |
-| `or`     | `\|`    | Logical disjunction |
-| `xor`    | `^`     | Exclusive or        |
+| Operator | Description         |
+|----------|---------------------|
+| `not`    | Logical negation    |
+| `and`    | Logical conjunction |
+| `or`     | Logical disjunction |
+| `xor`    | Exclusive or        |
 
 #### Special Keywords
 
@@ -1420,6 +1719,8 @@ The `//chain/resi/name` syntax provides compact selections. Omitted fields act a
 //A/42/      chain A, residue 42, all atoms
 ///100/      any chain, residue 100, all atoms
 //A/42/CA    chain A, residue 42, atom name CA
+//A-2/42/CA  chain A-2, residue 42, atom name CA
+//""/42/CA   atoms without a chain id, residue 42, atom name CA
 ```
 
 #### Multi-value Syntax
@@ -1896,6 +2197,21 @@ the line is arbitrary: it is the same for the same input, but can change with
 its last digits, so do not apply such a motion to points off the line. One point
 gives a translation only.
 
+`solvent_accessible_areas` gives the solvent-accessible area of spheres by
+Shrake and Rupley's method, in square angstroms for lengths in angstroms. The
+probe radius, 1.4 by default, is added to every radius. Each sphere measured
+carries `point_count` points (960 by default) spread evenly over it, and its
+area is the share of them that no other sphere covers; a point exactly on
+another sphere is not covered. Every sphere covers the others, and `targets`
+chooses the ones measured, all by default. Two spheres with different
+alternate location codes never cover each other, and one without a code takes
+part with every code: it is measured once with each code of the spheres that
+overlap it, and gets the largest of these areas. A sphere whose center or
+radius is not finite covers nothing, and its area is NaN. The function knows
+spheres only, so the radii of atoms are yours to choose, and so is what counts:
+copies of an atom that lie on one another, as in an assembly or among
+symmetry mates, cover part of each other.
+
 ### Python
 
 ```python
@@ -1933,6 +2249,52 @@ Each access to `fit.transform` returns a copy, as do `rotation` and
 or weight is not a finite number, a weight is negative, all weights are 0 or the
 coordinates are too large to compute with.
 
+The area of the zinc ion of chain B of 4INS, alone, in its hexamer, and in its
+hexamer with the copies of the ion that lie on it left out:
+
+```python
+from openeye import oechem
+from vallis.chem import geometry, io, select
+
+mol = oechem.OEGraphMol()
+oechem.OEReadMolecule(oechem.oemolistream("tests/data/4INS.pdb"), mol)
+RADII = {"C": 1.7, "N": 1.55, "O": 1.52, "S": 1.8, "Zn": 1.39}
+
+
+def zinc_area(molecule, spheres):
+    """The area of chain B's zinc ion among the atoms that `spheres` selects."""
+    indices = select.select(molecule, spheres)
+    atoms = [molecule.GetAtom(oechem.OEHasAtomIdx(i)) for i in indices]
+    centers = [molecule.GetCoords(atom) for atom in atoms]
+    radii = [RADII[oechem.OEGetAtomicSymbol(atom.GetAtomicNum())] for atom in atoms]
+    codes = [oechem.OEAtomGetResidue(atom).GetAlternateLocation() for atom in atoms]
+    zinc = indices.index(select.select(molecule, "chain B and elem Zn")[0])
+    areas = geometry.solvent_accessible_areas(
+        centers, radii, alternate_locations=codes, targets=[zinc]
+    )
+    return round(float(areas[0]), 1)
+
+
+print(zinc_area(mol, "not water"))
+hexamer = io.expand_assembly(mol, "5").molecule
+print(zinc_area(hexamer, "not water"))
+print(zinc_area(hexamer, "not water and not (elem Zn and not chain B)"))
+```
+
+```text
+59.4
+5.2
+15.7
+```
+
+Three histidines of the hexamer hold the ion. Its two copies lie on it and
+cover part of it, so count such atoms
+once. Centers that are not an `(n, 3)` array of numbers, radii or codes that
+differ from them in number, a code longer than one character, a target that is
+not the index of a sphere, no points or more than 1,000,000, a probe radius
+that is negative or not finite, or a radius that is negative or too large raise
+`ValueError`.
+
 ### C++
 
 ```cpp
@@ -1967,6 +2329,30 @@ const std::array<double, 3> back = fit.transform.Inverse().Apply(moved);  // mob
 ```
 
 `superpose_points` throws `std::invalid_argument` where Python raises
+`ValueError`.
+
+```cpp
+#include <vallis/chem/geometry/sasa.h>
+
+#include <cstdio>
+#include <vector>
+
+using vallis::chem::geometry::SasaSphere;
+using vallis::chem::geometry::solvent_accessible_areas;
+
+const std::vector<SasaSphere> spheres{{{0.0, 0.0, 0.0}, 1.7}, {{2.0, 0.0, 0.0}, 1.5, 'A'}};
+const std::vector<double> areas = solvent_accessible_areas(spheres, {0, 1}, 1.4);
+std::printf("%.1f %.1f\n", areas[0], areas[1]);
+```
+
+```text
+85.5 65.5
+```
+
+`SasaSphere` holds a center, a radius without the probe and an alternate
+location code (`' '` for none). The targets are indices into the spheres, and
+`point_count` is the last argument, `SASA_POINT_COUNT` (960) by default.
+`solvent_accessible_areas` throws `std::invalid_argument` where Python raises
 `ValueError`.
 
 ## hierarchy
@@ -2160,7 +2546,7 @@ consumer needs in order to compile:
 | `detail/` headers in the SDK | Why |
 |------------------------------|-----|
 | `detail/{identity,lazy_cache,record_producer}.h`, `descriptor/detail/{batch_columns,build,mordred_intermediates}.h`, `fingerprint/detail/{build,count_rows}.h`, `io/detail/{arrow_abi,parse_util}.h`, `select/detail/{context,parser}.h` | a public header or an `.i` file in the SDK includes them, directly or through another header |
-| `health/detail/{common,measure,row_span,sasa}.h` | vallis-bio's health assessments and tests include them |
+| `health/detail/{common,measure,row_span}.h` | vallis-bio's health assessments and tests include them |
 | `detail/sequence/{align,differences,fasta,identity,matrices,residue_codes}.h` | vallis-bio's sequence module publishes them |
 
 The build leaves the other `detail/` headers out.

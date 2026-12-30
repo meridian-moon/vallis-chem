@@ -35,6 +35,7 @@ using namespace vallis::chem::annotation;
 %include "exception.i"
 %include "std_vector.i"
 %include "std_pair.i"
+%include "sequence_in.i"
 
 // annotation shares libvallis_chem's version, so the macros come from the
 // one header that defines it rather than from a second copy here. It precedes
@@ -444,12 +445,15 @@ ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::ConstructResidue>)
 %include "vallis/chem/annotation/motifs.h"
 
 // ============================================================================
-// Renumbering
+// Renumbering and renaming chains
 // ============================================================================
 // Python names the component by keyword. SWIG supports keywords for one signature
 // only, so the default must not become an overload.
 %feature("kwargs") vallis::chem::annotation::renumber_residues;
 %feature("compactdefaultargs") vallis::chem::annotation::renumber_residues;
+%feature("kwargs") vallis::chem::annotation::rename_chains;
+%feature("compactdefaultargs") vallis::chem::annotation::rename_chains;
+VALLIS_CHAIN_ARGUMENTS
 
 %include "vallis/chem/annotation/renumber.h"
 

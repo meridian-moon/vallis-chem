@@ -277,6 +277,155 @@ struct WriterConfig {
 }  // namespace vallis::chem::io
 
 // ============================================================================
+// Chains
+// ============================================================================
+// A chain the molecule lacks and a name it cannot take are bad arguments, so
+// std::invalid_argument is a ValueError here; elsewhere in this module it stays a
+// RuntimeError.
+%define IO_CHAIN_FUNCTION(NAME)
+%feature("kwargs") NAME;
+%feature("compactdefaultargs") NAME;
+%exception NAME {
+    try {
+        $action
+    } catch (const std::invalid_argument& e) {
+        SWIG_exception(SWIG_ValueError, e.what());
+    } catch (const vallis::chem::io::FormatError& e) {
+        PyErr_SetString(_io_py_FormatError, e.what());
+        SWIG_fail;
+    } catch (const vallis::chem::io::Error& e) {
+        PyErr_SetString(_io_py_Error, e.what());
+        SWIG_fail;
+    } catch (const std::exception& e) {
+        SWIG_exception(SWIG_RuntimeError, e.what());
+    } catch (...) {
+        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
+    }
+}
+%enddef
+IO_CHAIN_FUNCTION(vallis::chem::io::rename_chains)
+IO_CHAIN_FUNCTION(vallis::chem::io::remove_chains)
+
+%include "sequence_in.i"
+VALLIS_CHAIN_ARGUMENTS
+
+// Python passes an enumerator as an int, so a value outside the enumeration is
+// refused here.
+%typemap(check) vallis::chem::io::AttachedAnnotations {
+    if (static_cast<int>($1) < 0 ||
+        static_cast<int>($1) > static_cast<int>(vallis::chem::io::AttachedAnnotations::REWRITE)) {
+        SWIG_exception_fail(
+            SWIG_ValueError,
+            "in method '$symname', argument $argnum is not a value of AttachedAnnotations");
+    }
+}
+
+%include "vallis/chem/io/chains.h"
+
+// ============================================================================
+// Assemblies and symmetry mates
+// ============================================================================
+// crystal_symmetry and symmetry_images are C++ only. The results come back as
+// plain tuples and lists, which the package turns into NamedTuples: ChainCopy
+// holds a geometry.RigidTransform, which the geometry extension alone wraps,
+// and nothing here refers into a C++ object.
+IO_CHAIN_FUNCTION(vallis::chem::io::_list_assemblies)
+IO_CHAIN_FUNCTION(vallis::chem::io::_expand_assembly)
+IO_CHAIN_FUNCTION(vallis::chem::io::_symmetry_mates)
+
+%{
+#include "vallis/chem/io/assembly.h"
+#include "vallis/chem/io/symmetry.h"
+
+namespace vallis::chem::io {
+namespace {
+
+/// New reference to a str, or nullptr with the Python error set.
+PyObject* assembly_text(const std::string& text) {
+    return PyUnicode_FromStringAndSize(text.data(), static_cast<Py_ssize_t>(text.size()));
+}
+
+/// New reference to a list of \p values converted by \p convert, which returns a new reference or
+/// nullptr; nullptr with the Python error set when one fails.
+template <typename T, typename Convert>
+PyObject* assembly_list(const std::vector<T>& values, Convert convert) {
+    PyObject* list = PyList_New(static_cast<Py_ssize_t>(values.size()));
+    if (list == nullptr) return nullptr;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        PyObject* item = convert(values[i]);
+        if (item == nullptr) {
+            Py_DECREF(list);
+            return nullptr;
+        }
+        PyList_SetItem(list, static_cast<Py_ssize_t>(i), item);
+    }
+    return list;
+}
+
+PyObject* assembly_texts(const std::vector<std::string>& values) {
+    return assembly_list(values, assembly_text);
+}
+
+PyObject* assembly_numbers(const std::array<double, 3>& values) {
+    return Py_BuildValue("[ddd]", values[0], values[1], values[2]);
+}
+
+/// (chain, source, operation, rotation, translation) for each copy.
+PyObject* chain_copies(const std::vector<ChainCopy>& copies) {
+    return assembly_list(copies, [](const ChainCopy& c) -> PyObject* {
+        const auto& r = c.transform.rotation;
+        PyObject* rotation =
+            Py_BuildValue("[[ddd][ddd][ddd]]", r[0][0], r[0][1], r[0][2], r[1][0], r[1][1],
+                          r[1][2], r[2][0], r[2][1], r[2][2]);
+        if (rotation == nullptr) return nullptr;
+        return Py_BuildValue("(NNNNN)", assembly_text(c.chain), assembly_text(c.source),
+                             assembly_text(c.operation), rotation,
+                             assembly_numbers(c.transform.translation));
+    });
+}
+
+}  // namespace
+}  // namespace vallis::chem::io
+%}
+
+%inline %{
+namespace vallis::chem::io {
+// (id, author_unit, software_unit, [(chains, operations), ...]) for each assembly.
+PyObject* _list_assemblies(const OEChem::OEMolBase& mol) {
+    const std::vector<AssemblyInfo> assemblies = list_assemblies(mol);
+    return assembly_list(assemblies, [](const AssemblyInfo& a) -> PyObject* {
+        PyObject* parts = assembly_list(a.parts, [](const AssemblyPart& p) -> PyObject* {
+            PyObject* chains = assembly_texts(p.chains);
+            PyObject* operations = chains == nullptr ? nullptr : assembly_texts(p.operations);
+            if (operations == nullptr) {
+                Py_XDECREF(chains);
+                return nullptr;
+            }
+            return Py_BuildValue("(NN)", chains, operations);
+        });
+        if (parts == nullptr) return nullptr;
+        return Py_BuildValue("(NNNN)", assembly_text(a.id), assembly_text(a.author_unit),
+                             assembly_text(a.software_unit), parts);
+    });
+}
+
+// (chain, source, operation, rotation, translation) for each chain of the result.
+PyObject* _expand_assembly(const OEChem::OEMolBase& mol, OEChem::OEMolBase& result,
+                           const std::string& id, bool short_names) {
+    return chain_copies(
+        expand_assembly(mol, result, id, short_names ? CopyNames::SHORT : CopyNames::NUMBERED));
+}
+
+// As _expand_assembly, for the symmetry mates within distance.
+PyObject* _symmetry_mates(const OEChem::OEMolBase& mol, OEChem::OEMolBase& result,
+                          double distance, bool short_names) {
+    return chain_copies(symmetry_mates(mol, result, distance,
+                                       short_names ? CopyNames::SHORT : CopyNames::NUMBERED));
+}
+}  // namespace vallis::chem::io
+%}
+
+// ============================================================================
 // In-memory serialization (Capability A)
 // ============================================================================
 %{
