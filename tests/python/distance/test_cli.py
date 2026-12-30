@@ -8,7 +8,9 @@ tests/cli/oepdist_fp_*.cmake: oepdist's ``fp`` flags are now
 
 import csv
 import errno
+import gzip
 import json
+import math
 import os
 import re
 import stat
@@ -459,6 +461,211 @@ def test_an_unreadable_record_is_skipped_and_named(tmp_path, capfd, kind, quiet)
     assert any(f'"{bad}"' in line for line in warning.splitlines()), warning
 
 
+def _sdf_text(*titled):
+    """Return the text of an SDF file with one record per ``(SMILES, title)``."""
+    stream = oechem.oemolostream()
+    stream.SetFormat(oechem.OEFormat_SDF)
+    stream.openstring()
+    for smiles, title in titled:
+        mol = oechem.OEGraphMol()
+        assert oechem.OESmilesToMol(mol, smiles)
+        mol.SetTitle(title)
+        oechem.OEWriteMolecule(stream, mol)
+    return stream.GetString().decode("utf-8")
+
+
+def _damage(text, record, counts="garbage"):
+    """Replace the counts line of the given record, counted from 0."""
+    lines = text.splitlines(keepends=True)
+    places = [index for index, line in enumerate(lines) if line.rstrip().endswith("V2000")]
+    lines[places[record]] = counts + "\n"
+    return "".join(lines)
+
+
+def _write_sdf(path, text):
+    if path.suffix == ".gz":
+        path.write_bytes(gzip.compress(text.encode("utf-8")))
+    else:
+        path.write_text(text, encoding="utf-8")
+
+
+THREE_RECORDS = (("c1ccccc1", "benzene"), ("CCN", "ethylamine"), ("CCO", "ethanol"))
+NO_ATOMS = "  0  0  0     0  0  0  0  0  0999 V2000"
+LETTERS = "  x  y  0     0  0  0  0  0  0999 V2000"
+# OEChem warns about this one and names the title; the others it drops silently.
+TOO_MANY = "  9  2  0     0  0  0  0  0  0999 V2000"
+
+
+def _unread_lines(result):
+    return [line for line in result.stderr.splitlines() if "not read" in line]
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+@pytest.mark.parametrize("extension", [".sdf", ".sdf.gz"])
+@pytest.mark.parametrize("counts", ["garbage", LETTERS, NO_ATOMS, TOO_MANY])
+def test_an_sdf_record_that_is_not_read_is_reported_once(tmp_path, capfd, extension, counts,
+                                                         quiet):
+    path = tmp_path / f"three{extension}"
+    _write_sdf(path, _damage(_sdf_text(*THREE_RECORDS), 1, counts))
+    args = [path, "-o", tmp_path / "d.npz", "--distance", "fingerprint"]
+    result = run(*args, *(["--quiet"] if quiet else []))
+    assert result.exit_code == 0, result.output
+    assert distance.load(str(tmp_path / "d.npz")).labels == ["benzene", "ethanol"]
+    assert _unread_lines(result) == [
+        f"mol_distance: {path}: record 1, counting from 0 (ethylamine), was not read and is "
+        "left out"]
+    # Looking for the record does not repeat OEChem's own warning.
+    warnings = capfd.readouterr().err
+    assert warnings.count("Error reading molecule") == (1 if counts == TOO_MANY else 0)
+
+
+def test_unread_records_with_repeated_titles_are_told_apart(tmp_path):
+    path = tmp_path / "poses.sdf"
+    text = _sdf_text(("CCO", "pose"), ("CCO", "pose"), ("CCO", ""), ("CCO", "pose"), ("CCO", ""))
+    path.write_text(_damage(_damage(text, 4), 1))
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", "fingerprint")
+    assert result.exit_code == 0, result.output
+    assert distance.load(str(tmp_path / "d.npz")).labels == ["pose", "mol_1", "pose"]
+    assert _unread_lines(result) == [
+        f"mol_distance: {path}: record 1, counting from 0 (pose), was not read and is left out",
+        f"mol_distance: {path}: record 4, counting from 0 (untitled), was not read and is "
+        "left out"]
+
+
+@pytest.mark.parametrize(("titles", "expected"), [
+    (("A", "B", "C"), "record 2, counting from 0 (B), was not read and is left out"),
+    (("A", "A", "A"), "1 of its 3 records was not read and is left out; which could not be "
+                      "established"),
+])
+def test_a_sound_record_lost_after_an_empty_one_is_named_or_counted(tmp_path, titles, expected):
+    # OEChem takes the "$$$$" of an empty record as a title and skips to the
+    # next "$$$$", past the sound record in between.
+    first, second, third = (_sdf_text(("CCO", title)) for title in titles)
+    path = tmp_path / "empty_record.sdf"
+    path.write_text(first + "$$$$\n" + second + third)
+    lines = []
+    molecules = read_molecules(str(path), lines.append)
+    assert [mol.GetTitle() for mol in molecules] == [titles[0], titles[2]]
+    assert lines == [f"{path}: {expected}"]
+
+
+def test_a_file_whose_every_record_is_damaged_names_them_and_exits_2(tmp_path):
+    path = tmp_path / "bad.sdf"
+    path.write_text(_damage(_sdf_text(("CCO", "ethanol")), 0))
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", "fingerprint")
+    assert result.exit_code == 2
+    assert "record 0, counting from 0 (ethanol), was not read" in result.stderr
+    assert "holds no molecule" in result.stderr
+
+
+def test_a_gzip_file_that_ends_early_is_reported(tmp_path):
+    path = tmp_path / "short.sdf.gz"
+    data = gzip.compress(_sdf_text(*(THREE_RECORDS * 100)).encode("utf-8"))
+    path.write_bytes(data[: len(data) // 2])
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", "fingerprint")
+    assert result.exit_code == 0, result.output
+    assert f"{path}: its records could not be counted, so some may be missing" in result.stderr
+
+
+@pytest.mark.parametrize("extension", [".sdf", ".sdf.gz"])
+@pytest.mark.parametrize("kind", ["clean", "repeated titles", "no last delimiter",
+                                  "blank lines after", "line endings"])
+def test_a_valid_sdf_reports_no_unread_record(tmp_path, capfd, extension, kind):
+    text = _sdf_text(*THREE_RECORDS)
+    if kind == "repeated titles":
+        text = _sdf_text(("CCO", "same"), ("CCN", "same"), ("CCC", ""))
+    elif kind == "no last delimiter":
+        text = text.removesuffix("$$$$\n")
+    elif kind == "blank lines after":
+        text += "\n  \n"
+    elif kind == "line endings":
+        text = text.replace("\n", "\r\n")
+    path = tmp_path / f"valid{extension}"
+    if extension == ".sdf":
+        path.write_bytes(text.encode("utf-8"))
+    else:
+        _write_sdf(path, text)
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", "fingerprint", "--quiet")
+    assert result.exit_code == 0, result.output
+    assert distance.load(str(tmp_path / "d.npz")).num_samples == 3
+    assert result.stderr == ""
+    assert capfd.readouterr().err == ""
+
+
+def test_a_multi_conformer_sdf_reports_no_unread_record(tmp_path):
+    # Consecutive records of one molecule: each is an item of its own.
+    path = DATA_DIR / "conformers.sdf"
+    lines = []
+    molecules = read_molecules(str(path), lines.append)
+    assert lines == []
+    assert len(molecules) == path.read_text().count("$$$$")
+    assert {mol.NumConfs() for mol in molecules} == {1}
+
+
+def test_a_stale_index_file_does_not_make_up_unread_records(tmp_path):
+    # OEMolDatabase trusts an index beside the file, even one of older contents.
+    path = tmp_path / "mols.sdf"
+    path.write_text(_sdf_text(*THREE_RECORDS))
+    assert oechem.OECreateMolDatabaseIdx(str(path))
+    path.write_text(_sdf_text(*THREE_RECORDS[:2]))
+    lines = []
+    assert len(read_molecules(str(path), lines.append)) == 2
+    assert lines == []
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+def test_excluded_molecules_are_reported(tmp_path, quiet):
+    path = tmp_path / "ions.smi"
+    path.write_text("CCO a\nCCN b\n[Na+] na\n[U]\nCCCC\nO=C(O)C d\n")
+    args = [path, "-o", tmp_path / "d.npz", "--distance", "descriptor"]
+    result = run(*args, *(["--quiet"] if quiet else []))
+    assert result.exit_code == 0, result.output
+    # An untitled molecule keeps the label of its place in the file, so the
+    # excluded mol_3 cannot be taken for a row of the matrix.
+    assert distance.load(str(tmp_path / "d.npz")).labels == ["a", "b", "mol_4", "d"]
+    excluded = [line for line in result.stderr.splitlines() if "is excluded" in line]
+    assert excluded == [
+        f"mol_distance: {path}: molecule {index}, counting from 0 ({label}), is excluded from "
+        "the matrix: missing-descriptor"
+        for index, label in ((2, "na"), (3, "mol_3"))]
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+def test_excluded_molecules_of_two_inputs_are_reported_with_their_file(tmp_path, quiet):
+    first = tmp_path / "first.smi"
+    first.write_text("CCO a\n[Na+] na\nCCN b\n")
+    second = tmp_path / "second.smi"
+    second.write_text("[U] u\nCCCC c\nO=C(O)C d\n")
+    args = [first, second, "-o", tmp_path / "d.npz", "--distance", "descriptor"]
+    result = run(*args, *(["--quiet"] if quiet else []))
+    assert result.exit_code == 0, result.output
+    assert distance.load(str(tmp_path / "d.npz")).shape == (2, 2)
+    excluded = [line for line in result.stderr.splitlines() if "is excluded" in line]
+    assert excluded == [
+        f"mol_distance: {first}: molecule 1, counting from 0 (na), is excluded from the matrix: "
+        "missing-descriptor",
+        f"mol_distance: {second}: molecule 0, counting from 0 (u), is excluded from the matrix: "
+        "missing-descriptor"]
+
+
+@pytest.mark.parametrize("extension", [".npz", ".npy", ".bin", ".csv"])
+def test_a_title_that_is_not_utf8_is_escaped(tmp_path, extension):
+    path = tmp_path / "latin1.smi"
+    path.write_bytes(b"c1ccccc1 benzene\nCCO \xb5-ethanol\nCCN \xc2\xb5-amine\n")
+    output = tmp_path / f"d{extension}"
+    result = run(path, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == 0, result.output
+    if extension == ".npz":
+        labels = distance.load(str(output)).labels
+    elif extension == ".csv":
+        with open(output, newline="", encoding="utf-8") as handle:
+            labels = next(csv.reader(handle))[1:]
+    else:
+        labels = json.loads((tmp_path / "d.json").read_text(encoding="utf-8"))["row_labels"]
+    # The escape health's reports write for the same title; valid UTF-8 stays.
+    assert labels == ["benzene", "\\udcb5-ethanol", "\u00b5-amine"]
+
+
 def test_an_empty_file_exits_2(tmp_path):
     path = tmp_path / "empty.smi"
     path.write_text("")
@@ -547,6 +754,37 @@ def test_a_failure_while_computing_keeps_the_output(three, tmp_path, monkeypatch
     assert "injected failure" in plain(result.stderr)
     assert {path: path.read_bytes() for path in files} == files
     assert listing(tmp_path) == before
+
+
+@pytest.mark.parametrize("error", [distance.ComparisonError, ValueError, TypeError])
+@pytest.mark.parametrize("function", ["_pdist", "_cdist_into_address"])
+def test_a_failure_while_scoring_exits_1_whatever_its_type(three, tmp_path, monkeypatch, function,
+                                                          error):
+    def fail(*args, **kwargs):
+        raise error("injected failure")
+
+    monkeypatch.setattr(_distance, function, fail)
+    inputs = [three] if function == "_pdist" else [three, three]
+    result = run(*inputs, "-o", tmp_path / "d.npz", "--distance", "fingerprint")
+    assert result.exit_code == 1, result.output
+    assert "computing the matrix failed: injected failure" in plain(result.stderr)
+    assert listing(tmp_path) == ["mols.smi"]
+
+
+def test_a_comparison_that_refuses_the_molecules_exits_2(tmp_path):
+    # Raised as a ComparisonError too, but while the comparison is built.
+    path = tmp_path / "two.sdf"
+    stream = oechem.oemolistream(str(DATA_DIR / "conformers.sdf"))
+    records = [oechem.OEMol(mol) for mol in stream.GetOEMols()]
+    stream.close()
+    other = next(mol for mol in records if mol.NumAtoms() != records[0].NumAtoms())
+    out = oechem.oemolostream(str(path))
+    oechem.OEWriteMolecule(out, records[0])
+    oechem.OEWriteMolecule(out, other)
+    out.close()
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", "rmsd")
+    assert result.exit_code == 2, result.output
+    assert "share one topology" in plain(result.stderr)
 
 
 @pytest.mark.parametrize(("extension", "failing_call"),
@@ -710,6 +948,56 @@ def test_a_molecule_without_3d_coordinates_is_refused_by_name(three, tmp_path, n
     assert "molecule 0 (benzene)" in plain(result.stderr)
     assert "3D coordinates" in plain(result.stderr)
     assert listing(tmp_path) == ["mols.smi"]
+
+
+def _benzene_poses(path, coordinates):
+    """Write one benzene ring per ``(title, coordinate rule)``, each with a 3D header."""
+    out = oechem.oemolostream(str(path))
+    for title, place in coordinates:
+        mol = oechem.OEMol()
+        assert oechem.OESmilesToMol(mol, "c1ccccc1")
+        ring = [(1.4 * math.cos(k * math.pi / 3), 1.4 * math.sin(k * math.pi / 3))
+                for k in range(6)]
+        mol.SetCoords(oechem.OEFloatArray([value for x, y in ring for value in place(x, y)]))
+        mol.SetDimension(3)
+        mol.SetTitle(title)
+        oechem.OEWriteMolecule(out, mol)
+    out.close()
+
+
+@pytest.mark.parametrize("name", ["rocs", "rmsd"])
+@pytest.mark.parametrize(("place", "has"), [
+    (lambda x, y: (x, y, 0.0), "only flat ones, of dimension 2"),
+    (lambda x, y: (0.0, 0.0, 0.0), "none"),
+])
+def test_flat_coordinates_under_a_3d_header_are_refused_by_name(tmp_path, name, place, has):
+    path = tmp_path / "poses.sdf"
+    _benzene_poses(path, [("tilted", lambda x, y: (x, 0.6 * y, 0.8 * y)), ("flat", place)])
+    assert [mol.GetDimension() for mol in read_molecules(str(path))] == [3, 3]
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", name)
+    assert result.exit_code == 2, result.output
+    assert f"molecule 1 (flat) of INPUT has {has}" in plain(result.stderr)
+    assert listing(tmp_path) == ["poses.sdf"]
+
+
+@pytest.mark.parametrize("name", ["rocs", "rmsd"])
+def test_a_planar_molecule_with_3d_coordinates_is_accepted(tmp_path, name):
+    # ROCSComparison takes a planar molecule unless every z is 0.
+    path = tmp_path / "poses.sdf"
+    _benzene_poses(path, [("tilted", lambda x, y: (x, 0.6 * y, 0.8 * y)),
+                          ("raised", lambda x, y: (x, y, 5.0))])
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", name)
+    assert result.exit_code == 0, result.output
+    assert distance.load(str(tmp_path / "d.npz")).labels == ["tilted", "raised"]
+
+
+def test_the_similarity_csv_has_a_zero_diagonal_and_help_says_so(three, tmp_path):
+    result = run(three, "-o", tmp_path / "d.csv", "--distance", "fingerprint", "--similarity")
+    assert result.exit_code == 0, result.output
+    with open(tmp_path / "d.csv", newline="", encoding="utf-8") as handle:
+        rows = list(csv.reader(handle))[1:]
+    assert [row[index + 1] for index, row in enumerate(rows)] == ["0", "0", "0"]
+    assert "has 0 on its diagonal, with --similarity too" in plain(run("--help").output)
 
 
 def test_the_installed_molecules_give_a_500_item_matrix(tmp_path):

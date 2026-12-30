@@ -23,6 +23,7 @@ which prepares the OpenEye runtime before the ``_distance_ext`` extension
 loads. It imports neither ``openeye.oechem`` nor SciPy.
 """
 
+import contextlib
 import errno
 import math
 import operator
@@ -105,6 +106,22 @@ def _thread_count(num_threads):
     if num_threads < 0:
         raise ValueError("num_threads must be non-negative")
     return num_threads
+
+
+@contextlib.contextmanager
+def _scoring():
+    """
+    Mark an exception raised while pairs are scored.
+
+    A comparison raises the same types when it refuses its input and when a
+    pair fails, and the command lines give the two different exit statuses, so
+    the exception carries ``raised_while_scoring = True`` out of here.
+    """
+    try:
+        yield
+    except Exception as error:
+        error.raised_while_scoring = True
+        raise
 
 
 def _read_reader(items):
@@ -280,7 +297,8 @@ def pdist(items, comparison, *, similarity=False, num_threads=0, chunk_size=256,
         storage = _mapped_pdist(comparison_obj, os.fspath(output), n, options)
     else:
         storage = SparseStorage(n, cutoff) if sparse else DenseStorage(n)
-        _distance._pdist(comparison_obj, storage, options)
+        with _scoring():
+            _distance._pdist(comparison_obj, storage, options)
 
     # After the computation, never before it: a comparison can only discover a
     # non-finite distance while it scores pairs.
@@ -324,7 +342,8 @@ def _mapped_pdist(comparison_obj, path, n, options):
             if _names_a_file(path):
                 raise
         else:
-            _distance._pdist(comparison_obj, storage, options)
+            with _scoring():
+                _distance._pdist(comparison_obj, storage, options)
             return storage
     # A dangling link is written through, as an open of the path would.
     destination = os.path.realpath(path)
@@ -348,7 +367,8 @@ def _mapped_pdist(comparison_obj, path, n, options):
         # Before any pair is scored, so a volume that cannot publish the file
         # costs no computation.
         _check_hard_links(temporary, directory, path)
-        _distance._pdist(comparison_obj, storage, options)
+        with _scoring():
+            _distance._pdist(comparison_obj, storage, options)
         _publish_new(temporary, destination, path)
     except BaseException:
         del storage
@@ -592,7 +612,8 @@ def cdist(items_a, items_b, comparison, *, similarity=False, num_threads=0,
     if progress is not None:
         options.progress = progress
 
-    _distance._cdist_into_address(comparison_obj, n_a, output.ctypes.data, options)
+    with _scoring():
+        _distance._cdist_into_address(comparison_obj, n_a, output.ctypes.data, options)
     facts = _facts.facts_from_comparison(comparison_obj)
     # As in pdist: a nan_present stamped from the missing-value policy alone
     # is checked against the distances just computed. A filtered run rewrites

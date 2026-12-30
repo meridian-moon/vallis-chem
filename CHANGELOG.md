@@ -157,18 +157,29 @@ difference.
 - A `.npz` output keeps the labels, the parameters and the facts.
 - The output's extension, its directory and that it is not an input file are
   checked before any molecule is read. An existing output, and its sidecar,
-  are replaced through a temporary file in the same directory, so a failed run
-  leaves them as they were; oepdist wrote in place.
+  are replaced through a temporary file in the same directory, so a run that
+  fails while computing or writing leaves them as they were; oepdist wrote in
+  place. A `.npy` or `.bin` file and its sidecar are renamed one after the
+  other once both are written, so a failure between the two renames leaves the
+  new array beside the old sidecar.
 - The `.npy` and `.bin` files hold the bytes oepdist wrote, and the `.json`
   sidecar the same JSON, `numbits` included, now through a JSON encoder: a
   title with a newline or another control character no longer makes it
   invalid. The sidecar of a distance other than `fingerprint` records each of
   its options with its value, then `metric` where it has one, and
-  `similarity`.
+  `similarity`. For `rocs` that renames two of oepdist's keys: `score` is
+  `score_type` and `color_ff` is `color_ff_type`; `similarity` is new.
 - A `.csv` title holding a comma, a quote or a newline is quoted as CSV quotes
-  it.
+  it. The `.csv` table of one input has 0 on its diagonal, with `--similarity`
+  too, as oepdist's did.
+- A title that is not valid UTF-8 is escaped (`\udcb5-ethanol`) in every
+  format; oepdist wrote its bytes as they were.
+- A molecule left out of the matrix is reported on standard error, with
+  `--quiet` too: one that `descriptor` excludes for a missing value, and an SDF
+  record that OEChem could not read, some of which it drops without a warning.
 - `rocs` and `rmsd` refuse a molecule without 3D coordinates before scoring
-  any pair, naming its position, its title and its input.
+  any pair, naming its position, its title and its input. The coordinates
+  decide, not the file's header: a molecule whose z values are all 0 is refused.
 
 ## 0.9.0
 

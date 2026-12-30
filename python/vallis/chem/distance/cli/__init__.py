@@ -11,10 +11,12 @@ imports this package.
 from __future__ import annotations
 
 import contextlib
+import functools
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, TypeAlias
 
 import rich_click as click
+from openeye import oechem
 from rich.console import Console
 from rich.progress import BarColumn, Progress, TaskProgressColumn, TextColumn, TimeRemainingColumn
 
@@ -30,7 +32,7 @@ from vallis.chem.distance.cli.options import (
     parse,
     recorded_params,
 )
-from vallis.chem.distance.cli.reading import labels_of, read_molecules
+from vallis.chem.distance.cli.reading import excluded_molecules, labels_of, read_molecules
 from vallis.chem.distance.cli.writing import check_output, write
 
 __all__ = ["build_matrix", "main", "make_cli"]
@@ -40,8 +42,8 @@ ProgressCallback: TypeAlias = Callable[[int, int], None]
 # build(items_a, items_b or None, spec, num_threads=, cutoff=, progress=)
 Builder: TypeAlias = Callable[..., AnyMatrix]
 
-# Exceptions that say the request or the molecules are unusable, as opposed to
-# a failure while scoring pairs.
+# Exceptions that say the request or the molecules are unusable, unless pdist
+# or cdist marked them as raised while scoring pairs.
 _INPUT_ERRORS = (TypeError, ValueError, distance.ComparisonError)
 
 # The distances that read 3D coordinates.
@@ -113,15 +115,23 @@ def _progress_bar(enabled: bool) -> Iterator[ProgressCallback | None]:
 
 
 def _require_3d(name: str, sets: Sequence[tuple[str, Sequence[Any]]]) -> None:
-    """Refuse a molecule without 3D coordinates, naming it, for a distance that needs them."""
+    """Refuse a molecule without 3D coordinates, naming it, for a distance that needs them.
+
+    The dimension is measured from the coordinates, as ROCSComparison measures
+    it: the one a molecule reports can come from an SDF header over flat or
+    missing coordinates. A planar molecule passes unless every z is 0, and only
+    the active conformer counts.
+    """
     if name not in _NEEDS_3D:
         return
     for set_name, mols in sets:
         for index, (mol, label) in enumerate(zip(mols, labels_of(mols), strict=True)):
-            if mol.GetDimension() != 3:
+            dimension = oechem.OEGetDimensionFromCoords(mol)
+            if dimension < 3:
+                has = f"only flat ones, of dimension {dimension}" if dimension else "none"
                 raise ValueError(
                     f"--distance {name} needs 3D coordinates, but molecule {index} ({label}) "
-                    f"of {set_name} has none"
+                    f"of {set_name} has {has}"
                 )
 
 
@@ -197,8 +207,10 @@ def make_cli(
     :param build: Called as ``build(items_a, items_b, spec, num_threads=,
         cutoff=, progress=)``, with ``items_b`` None for one input; returns
         the ``Matrix`` or ``CrossMatrix``. A ``TypeError``, ``ValueError`` or
-        ``ComparisonError`` it raises is an input problem; any other
-        exception a failure while computing.
+        ``ComparisonError`` it raises is an input problem, unless ``pdist`` or
+        ``cdist`` raised it while scoring pairs; that, and any other
+        exception, is a failure while computing. The items ``pdist`` or
+        ``cdist`` recorded as excluded are reported on standard error.
     :returns: The click command.
     """
 
@@ -214,7 +226,11 @@ def make_cli(
         "INPUT2, and write it to OUTPUT.\n\n"
         "The extension of OUTPUT picks the format: .npz keeps the labels, the parameters "
         "and the facts; .npy and .bin hold the bare array with a .json sidecar beside it; "
-        ".csv holds the labelled table.\n\n"
+        ".csv holds the labelled table, which for one INPUT has 0 on its diagonal, with "
+        "--similarity too.\n\n"
+        "A molecule that is left out is reported on standard error, with --quiet too: one "
+        "the distance excludes, and an SDF record that could not be read. Molecules and "
+        "records count from 0.\n\n"
         "Exit status 0 means the matrix was written, 2 a usage or input problem, and 1 a "
         "failure while computing or writing.",
     )
@@ -297,12 +313,16 @@ def make_cli(
                     cutoff=cutoff,
                     progress=progress,
                 )
-        except _INPUT_ERRORS as error:
-            _report_problem(prog_name, str(error))
-            ctx.exit(2)
         except Exception as error:
+            scoring = getattr(error, "raised_while_scoring", False)
+            if isinstance(error, _INPUT_ERRORS) and not scoring:
+                _report_problem(prog_name, str(error))
+                ctx.exit(2)
             _report_problem(prog_name, f"computing the matrix failed: {error}")
             ctx.exit(1)
+
+        for message in excluded_molecules(matrix.params, list(zip(inputs, sets, strict=True))):
+            _report_problem(prog_name, message)
 
         try:
             write(matrix, output)
@@ -326,6 +346,6 @@ main = make_cli(
     "mol_distance",
     vallis.chem.__version__,
     distance._comparisons.supported_comparisons(),
-    read_molecules,
+    lambda path: read_molecules(path, functools.partial(_report_problem, "mol_distance")),
     build_matrix,
 )
