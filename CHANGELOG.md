@@ -1,5 +1,169 @@
 # Changelog
 
+## 0.11.0
+
+vallis-chem 0.11.0 adds the `mmpa` module, matched molecular pair analysis,
+imported from oemmpa 6.0.0 (commit `9a6e2e1`) without its history, and the
+`mol_mmpa` command. The change is additive for vallis-chem's own callers: no
+existing name, header or behavior changes. oemmpa's users move to a new API;
+what changes for them is listed under Changed for oemmpa users, and
+[`docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv`](docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv)
+gives the vallis-chem name, or the reason for the removal, of every public C++
+and Python name of oemmpa 6.0.0.
+
+### Added: mmpa
+
+- `vallis::chem::mmpa` in C++ (headers under `include/vallis/chem/mmpa/`,
+  umbrella `vallis/chem/mmpa.h`) and `vallis.chem.mmpa` in Python (the SWIG
+  extension `_mmpa_ext`, interface `mmpa.i`). It finds matched molecular pairs
+  with four methods (`fragmentation`, `dmcss`, `oemedchem` and `wizepairz`),
+  summarizes and predicts property changes by transform, with Kramer
+  uncertainty statistics, generates products, finds opportunities for a
+  molecule, and finds and queries matched molecular series (Matsy ranking,
+  series similarity and series networks).
+- The pairs, transforms, environments and series are oemmpa 6.0.0's. oemmpa's
+  mmpdb and RDKit parity suite runs unchanged, with its fixtures and golden
+  store tables.
+- The DuckDB store, `DuckDBStore`, is a second shared library,
+  `libvallis_chem_mmpa_store`, which links `libvallis_chem`. It holds DuckDB
+  1.5.4, built from source as a static library with its symbols hidden, so the
+  `duckdb` Python package of any version can be loaded in the same process.
+  Code that does not use the store does not load DuckDB.
+- Stores keep oemmpa's `dataset.oemmpa_schema_version` column, so a store
+  written by oemmpa 6.0.0 opens in vallis-chem and one written by vallis-chem
+  opens in oemmpa 6.0.0.
+- `mol_mmpa` (also `python -m vallis.chem.mmpa.cli`) is oemmpa's command line
+  with the same subcommands, options, outputs and exit codes: `build`, `list`,
+  `series`, `series-rank`, `series-similar`, `series-network`,
+  `refresh-stats`, `predict`, `generate` and `rgroup2smarts`.
+- The mmpa lists (`MatchedPairList`, `TransformList` and the others) follow the
+  rule of every vallis-chem module and have no SWIG iterator methods. `for`
+  copies their elements out in blocks of 16, then twice as many each time up to
+  4096, one C++ call per block, and holds no C++ iterator, so appending to a
+  list while iterating over it is safe. Iterating over 30,476 pairs takes
+  15.4 ms, where SWIG's iterator, which oemmpa used, took 28.7 ms, and reading
+  the first pair takes 0.008 ms. The lists and results export the
+  Arrow PyCapsule interface, so pyarrow and polars read them, and have
+  `to_dicts`, `to_dataframe` and a notebook preview.
+- Analysis, saving, store reads, queries and statistics release the GIL.
+  Analyzing with more than one thread switches OEChem's memory pool to its
+  thread-safe System mode for the rest of the process, as oemmpa did.
+- Analysis, saving and store reads are no slower than oemmpa 6.0.0's on the
+  500-molecule SureChEMBL fixture, with one and with eight threads
+  (`benchmarks/mmpa/compare_oemmpa.py`).
+- The wheel's SDK ships mmpa's headers, `mmpa.i` and the store library. Its
+  CMake package has the imported target `VallisChem::vallis_chem_mmpa_store`.
+
+### Changed for oemmpa users
+
+Python:
+
+- `import oemmpa` becomes `from vallis.chem import mmpa`. There is no
+  compatibility shim. `oemmpa.__version__` and `__version_info__` are
+  `vallis.chem.__version__` and `__version_info__`.
+- oemmpa's Python classes over its SWIG module are gone. The SWIG classes are
+  the public classes, with snake_case methods named after the C++ methods, so
+  some names change: `Analyzer.pairs()` is `get_pairs()`, `transforms()` is
+  `get_transforms()`, `add_molecules_from_file` is
+  `add_molecules_from_smiles_file`, and `PairResult`, `PairCollection` and
+  `TransformCollection` are `MatchedPair`, `MatchedPairList` and
+  `TransformList`. Results are read by value, and the `.raw` and `._raw_pair`
+  handles are gone.
+- `analyze_dataframe` returns the `Analyzer`, where it returned an
+  `AnalysisResult`. Its members are `Analyzer` methods: `pairs` and
+  `transforms` are `query_pairs()` and `query_transforms(objective)`, `series`
+  is `get_series(SeriesSelection)`, `summary()` is `get_summary()`,
+  `opportunities(...)` is `find_opportunities(...)`, and `load_report` is
+  `get_load_report()`. `PairQuery` and `TransformQuery` filter and rank in
+  C++.
+- `find_opportunities` returns one `Opportunity`, as `opportunities` returned
+  one `OpportunityResult`.
+- Methods that returned a dict or JSON text return a struct with `to_dict()`:
+  `get_summary()` returns an `AnalysisSummary` or a `DatabaseSummary`, and
+  `DuckDBStore.get_fragment_options()` a `FragmentationSettings`, or `None`
+  where oemmpa returned `{}`.
+- Options that oemmpa built as dataclasses are SWIG structs constructed by
+  keyword: `Objective`, `GenerateOptions`, `OpportunityOptions`,
+  `KramerConfig`, `SeriesSelection` (oemmpa's `SeriesSelectionOptions`, which
+  gains `constant`) and `RuleSelection`, which replaces both `Selection` and
+  `RuleSelectionOptions`. `Selection`'s aliases `substructure_smarts` and
+  `substructure` are gone; use `variable_smarts`.
+- `RuleEnvironmentMatch` is `RuleEnvironmentStatistics`, and its
+  `supporting_pairs()` is
+  `DuckDBStore.get_pairs_for_rule_environment(rule_environment_id)`.
+- `configure_fragmentation` leaves an omitted keyword as it is and changes all
+  of the given ones or none. `None` clears `max_heavy_atoms` and
+  `max_rotatable_bonds` and is a `TypeError` for the others.
+- Errors are typed. A store error raises `StorageError`, where oemmpa raised
+  `RuntimeError`, and an invalid source molecule for `apply_transform_smirks`,
+  `generate_products`, `find_opportunities` and the other transform functions
+  raises `InvalidMoleculeError`, where oemmpa raised `ValueError`. Both derive
+  from `MMPAError`. A lookup that finds nothing still raises `KeyError`.
+- The series results report `environment_radius` -1 for stored series, where
+  oemmpa reported `None`.
+- Removed: `calculate_molecular_weight` (use `vallis.chem.descriptor`),
+  `duckdb_available()` (the store is always built), `ObjectiveAnalysis` and
+  `AnalysisResult.objective` (pass `objective=` to `query_transforms`,
+  `generate` and `find_opportunities`), the `Uncertainty*` wrapper types
+  (`UncertaintyTransformStatisticsResult`, its collection and the
+  rule-environment pair, whose Kramer values are now in the `kramer` field of
+  `TransformStatistics` and `RuleEnvironmentStatistics`), and the `model=` hook
+  with `TransformEffectModel` and `AnalyticKramerModel`.
+- Statistics, the Kramer overlay and `ExperimentalUncertainty` are C++, and
+  the store and `compute_transform_statistics` share one implementation of the
+  delta statistics. SciPy is no longer needed at runtime. A kurtosis that oemmpa
+  printed as an exact 0 can differ from it by about 1e-17.
+- Importing `vallis.chem.mmpa` no longer checks for a clashing DuckDB, since
+  the store's DuckDB is private.
+
+C++:
+
+- Namespace `OEMMPA` is `vallis::chem::mmpa`, `OEMMPAError` is `MMPAError`, and
+  `oemmpa/FooBar.h` is `vallis/chem/mmpa/foo_bar.h` (`oemmpa/oemmpa.h` is
+  `vallis/chem/mmpa.h`). The code is part of the shared `libvallis_chem`, and
+  the store is in `libvallis_chem_mmpa_store`.
+- `Analyzer` desalts with the bundled salt patterns from the start, as oemmpa's
+  Python `Analyzer` did; oemmpa's C++ `Analyzer` did not desalt.
+  `ClearDesalting` turns it off.
+- `Analyzer::AddMolecule` returns the external ID, given or generated
+  (`molecule_N`), where it returned the internal ID, and the analyzer looks
+  molecules up by external ID, as in `GetStrippedNames`.
+- `ConfigureFragmentation` takes one `FragmentationUpdate` of `std::optional`
+  fields, which also holds `max_up_enumerations`, in place of 16 positional
+  arguments with `set_*` and `clear_*` flags. -1 clears `max_heavy_atoms` and
+  `max_rotatable_bonds`. The `SetFragmentation*` and `ClearFragmentation*`
+  setters are gone.
+- `Analyzer::SaveTo` is `DuckDBStore::SaveAnalyzer`, because the core library
+  does not link the store.
+- `calculate_molecular_weight` and the macros `OEMMPA_HAS_DUCKDB` and
+  `OEMMPA_HAS_OEMEDCHEM` are gone; the store and OEMedChem are always built.
+
+Both:
+
+- The environment variable `OEMMPA_ANALYZE_THREADS` is
+  `VALLIS_MMPA_ANALYZE_THREADS`.
+- The `oemmpa` command is `mol_mmpa`.
+
+### Build and test
+
+- OEMedChem is now a required OpenEye library.
+- The first build in a new build directory downloads DuckDB 1.5.4 and builds
+  it; `VALLIS_DUCKDB_PREFIX` names a directory with a build to reuse. The wheel
+  workflow caches the build on Linux and macOS.
+- The package license is `MIT AND BSD-3-Clause`: `src/mmpa/ring_perception.cpp`
+  is derived from RDKit. `THIRD_PARTY_NOTICES.txt` and `LICENSES/` gain RDKit,
+  DuckDB and the libraries DuckDB bundles.
+- `scripts/check_wheel.py` requires mmpa's files and the store library, and
+  `scripts/check_exported_symbols.py` checks that the store library exports no
+  DuckDB symbol; given a directory, it checks every vallis-chem library below
+  it.
+- `tests/python/test_api_map.py` reads every `*-api-map.tsv` under
+  `docs/hyperpowers/specs/`, and `tests/migration/test_oemmpa_inventory.py`
+  fails when a public name of oemmpa 6.0.0 has no row in the mmpa map.
+- pandas, polars, pyarrow, RDKit, SciPy and the `duckdb` package are optional
+  test dependencies of the mmpa tests, which skip what is not installed. The
+  parity tests compare with committed mmpdb output and do not need mmpdb.
+
 ## 0.10.0
 
 vallis-chem 0.10.0 adds solvent-accessible areas of spheres to `geometry`, and to

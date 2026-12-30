@@ -1,12 +1,14 @@
 # vallis-chem
 
 Molecule I/O, molecule health checks, atom selection, structure annotations,
-fingerprints, descriptors, similarity, density grids, desalting and residue
-tables on the [OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
-(`libvallis_chem`) with Python bindings built with SWIG. Molecules created
-with `openeye.oechem` in Python pass to C++ without serialization.
+fingerprints, descriptors, similarity, density grids, desalting, residue tables
+and matched molecular pair analysis on the
+[OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
+(`libvallis_chem`, with the matched pair store in a second,
+`libvallis_chem_mmpa_store`) with Python bindings built with SWIG. Molecules
+created with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides eleven modules in the `vallis.chem` package:
+vallis-chem provides twelve modules in the `vallis.chem` package:
 
 - **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
@@ -48,6 +50,10 @@ vallis-chem provides eleven modules in the `vallis.chem` package:
 - **hierarchy** groups a molecule's atoms into residues (`ResidueTable`) and
   looks them up by residue key, chain, atom name, residue selector and distance;
   `ResidueRenumbering` maps old residue keys to new ones.
+- **mmpa** finds matched molecular pairs with four methods, summarizes and
+  predicts property changes by transform, with Kramer uncertainty statistics,
+  finds and ranks matched molecular series, and saves analyses to a DuckDB
+  store. It is imported from oemmpa 6.0.0.
 
 Fingerprint and descriptor batches are built from io readers on worker
 threads, keep each molecule's title and record index, and export to Arrow
@@ -55,15 +61,18 @@ without copying their numeric storage (descriptor validity, bool and string
 columns are packed on the first export and kept); io reads and writes them as
 Parquet and Arrow IPC files.
 
-The `mol_doctor` command runs the assessments on structure files. The package
+The `mol_doctor` command runs the assessments on structure files, and
+`mol_mmpa` runs matched pair analyses of SMILES and property files. The package
 also ships a build SDK, so that other libraries (vallis-bio, which adds the
 protein checks) compile against vallis-chem and share its single copy of the
 library.
 
 vallis-chem is built from oeio 0.7.6, the chemistry half of oehealth
-0.4.0, oeselect 1.4.1, oefp 0.3.0, maptitude 0.6.5 and oedesalt 0.1.3. oefp's
-names map to vallis-chem's in
-[`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`](docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv).
+0.4.0, oeselect 1.4.1, oefp 0.3.0, maptitude 0.6.5, oedesalt 0.1.3 and oemmpa
+6.0.0. oefp's names map to vallis-chem's in
+[`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`](docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv),
+and oemmpa's in
+[`docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv`](docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv).
 See [CHANGELOG.md](CHANGELOG.md).
 
 ## Install from PyPI
@@ -107,6 +116,10 @@ neither is a dependency.
   what this configure would build (Arrow release, options, compiler versions,
   macOS deployment target); otherwise Arrow is rebuilt into that directory, and
   the configure output says why.
+- Network access also for DuckDB 1.5.4, which the first build in a new build
+  directory downloads and compiles as a static library for the mmpa store. Set
+  `VALLIS_DUCKDB_PREFIX` to a directory that already holds that build to reuse
+  it; a prefix that holds DuckDB 1.5.4 is used as it is.
 
 ## Install and build
 
@@ -116,7 +129,8 @@ Each checkout has its own virtual environment. Install `openeye-toolkits` into
 it from OpenEye's package index alone, then numpy, the command line
 dependencies (click, rich, rich-click) and pytest from PyPI. The conformance
 tests also use pyarrow, polars, RDKit, SciPy and scikit-learn, and skip what
-is not installed; none of them is a runtime dependency.
+is not installed; none of them is a runtime dependency. The mmpa tests also use
+pandas and the `duckdb` package.
 
 ```bash
 uv venv --python 3.12
@@ -157,8 +171,9 @@ cmake --build --preset local
 
 The build writes the extensions (`_io_ext`, `_health_ext`, `_select_ext`,
 `_annotation_ext`, `_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`,
-`_grid_ext`, `_desalt_ext`, `_geometry_ext`, `_hierarchy_ext`),
-their SWIG proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
+`_grid_ext`, `_desalt_ext`, `_geometry_ext`, `_hierarchy_ext`, `_mmpa_ext`),
+their SWIG proxies, `libvallis_chem` and `libvallis_chem_mmpa_store` into
+`python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
 Install the Python package for development. The editable install puts
@@ -201,6 +216,7 @@ vallis-chem's headers or `.i` files change.
 | `VALLIS_CHEM_UNIVERSAL2` | OFF | Build a macOS universal2 binary |
 | `VALLIS_CHEM_USE_STABLE_ABI` | ON | Use the Python stable ABI (abi3) |
 | `VALLIS_ARROW_PREFIX` | `<build>/_deps/arrow-install` | Install prefix of the private static Arrow; a build there is reused when its `vallis-arrow-options.txt` matches, and otherwise replaced |
+| `VALLIS_DUCKDB_PREFIX` | `<build>/_deps/duckdb-install` | Install prefix of the private static DuckDB; a build of the pinned version there is used as it is |
 
 The `tsan` preset builds the C++ tests with ThreadSanitizer into `build/tsan`
 (`-fsanitize=thread -g`, no Python bindings). Like `debug`, it needs a user
@@ -2462,13 +2478,367 @@ const auto chain_a = vallis::chem::hierarchy::select_residues(
 `residues_near` throws `std::invalid_argument` for the bad input listed above.
 `annotation::ResidueKey` is the same type.
 
+## mmpa
+
+`mmpa` is matched molecular pair analysis. It finds the pairs of molecules that
+differ by one change at one to three attachment points, groups them by that
+change (the transform, written as SMIRKS such as `[*:1]C>>[*:1]O`), summarizes
+the property differences of each transform, predicts the effect of a transform
+on a new molecule, and finds matched molecular series. Analyses can be saved to
+a DuckDB file, whose tables follow mmpdb's database (compounds, properties,
+rules, environments, constants and pairs) and also hold the series.
+
+The module was imported from oemmpa 6.0.0 (commit `9a6e2e1`). The pairs,
+transforms, environments and series it finds are oemmpa's, and oemmpa's mmpdb
+and RDKit parity suite runs unchanged. The analysis is compiled into
+`libvallis_chem`; the store is a second shared library,
+`libvallis_chem_mmpa_store`, which holds a private copy of DuckDB 1.5.4.
+
+An `Analyzer` runs one of four methods, named when it is created:
+
+| Method | Finds pairs by |
+|--------|----------------|
+| `fragmentation` (the default) | cutting one to three non-ring single bonds of each molecule with mmpdb's cut rules and matching the fragments; the only method that enumerates series by itself |
+| `dmcss` | the disconnected maximum common substructure of each pair of molecules |
+| `oemedchem` | OpenEye OEMedChem's matched pair analyzer |
+| `wizepairz` | WizePairZ (Warner et al., *J. Chem. Inf. Model.* 2010, 50, 1350-1357): a maximum common substructure with unspecified cores, kept when it holds at least 90% of the larger molecule's heavy atoms (`configure_wizepairz(identity_fraction=...)`), and environment SMIRKS for radii 1 to 4 (`max_environment_radius`, at most 5) |
+
+An `Analyzer` desalts every molecule added to it with desalt's bundled salt
+patterns. `configure_desalting`, `configure_desalting_from_files` and
+`clear_desalting` change that, and `get_stripped_names(id)` names the patterns
+that removed something.
+
+### Python
+
+```python
+from vallis.chem import mmpa
+
+analyzer = mmpa.Analyzer()  # the fragmentation method
+analyzer.add_molecule("Cc1ccccc1", "tol")
+analyzer.add_molecule("Oc1ccccc1", "phenol")
+analyzer.add_property("tol", "pIC50", 6.0)
+analyzer.add_property("phenol", "pIC50", 7.0)
+analyzer.analyze()
+
+pairs = analyzer.get_pairs()  # a MatchedPairList with one pair in each direction
+len(pairs)  # 2
+pairs[0].get_transform_smiles()  # "[*:1]C>>[*:1]O"
+pairs[0].property_delta("pIC50")  # 1.0
+pairs[0].to_dict()  # source_id, target_id, constant, transform, cut_count and more
+analyzer.get_summary().to_dict()
+# {'method': 'fragmentation', 'molecules': 2, 'pairs': 2, 'transforms': 2,
+#  'series': 1, 'properties': ['pIC50']}
+```
+
+`add_molecule` takes a SMILES or an OpenEye molecule and returns its ID; without
+one it makes up `molecule_1`, `molecule_2` and so on, never an ID already given.
+Molecules also come from files and dataframes:
+
+```python
+analyzer = mmpa.Analyzer("dmcss")
+analyzer.add_molecules_from_smiles_file("tests/data/mmpa/mmpa_smiles.smi")
+analyzer.add_properties_from_csv_file(
+    "tests/data/mmpa/mmpa_properties.csv", "id", ["pIC50", "logD"]
+)
+analyzer.analyze(threads=4)
+
+import pandas as pd
+
+frame = pd.DataFrame({
+    "smiles": ["Cc1ccccc1", "Oc1ccccc1", "Nc1ccccc1", "not a smiles"],
+    "id": ["tol", "phenol", "aniline", "bad"],
+    "pIC50": [6.0, 7.0, 6.5, 5.0],
+})
+analyzer = mmpa.analyze_dataframe(frame, smiles="smiles", id="id", properties=["pIC50"])
+report = analyzer.get_load_report()
+report.get_rejected_count()  # 1
+report.get_errors()[0].message  # "invalid SMILES: not a smiles"
+```
+
+A row that cannot be read is recorded in the load report and the others load.
+`analyze(threads=None)` reads the worker count from
+`VALLIS_MMPA_ANALYZE_THREADS`, or uses one. `configure_fragmentation` changes
+the fragmentation settings, all or nothing: an omitted keyword keeps its value,
+and `None` clears `max_heavy_atoms` or `max_rotatable_bonds`.
+
+The queries chain, and each step returns a new query over the same pairs or
+transforms. Their filters, SMARTS matches and rankings run in C++:
+
+```python
+analyzer = mmpa.Analyzer()
+values = {
+    "c1ccccc1": {"C": 5.0, "O": 6.0, "N": 6.5, "F": 7.0},
+    "c1ccncc1": {"C": 5.2, "O": 6.1, "N": 6.8, "F": 7.3, "Cl": 7.9},
+    "c1ccsc1": {"C": 4.8, "O": 5.5, "F": 6.4, "Cl": 7.1},
+}
+for core, row in values.items():
+    for group, pic50 in row.items():
+        analyzer.add_property(analyzer.add_molecule(group + core), "pIC50", pic50)
+analyzer.analyze()
+
+# Pairs in which pIC50 rises and the source group is a methyl, with the delta
+improving = analyzer.query_pairs().with_delta("pIC50").improves("pIC50")
+improving.where_from_matches("[CH3]").to_dicts()[0]["pIC50_delta"]  # 1.0
+
+objective = mmpa.Objective(property_name="pIC50", direction="higher")
+best = analyzer.query_transforms(objective).improves().top(3)
+best.get_statistics()[0].transform  # "[*:1]C>>[*:1]Cl"
+
+products = analyzer.generate("Cc1ccccc1", objective=objective, min_evidence=2)
+products.to_dicts()[0]["smiles"]  # "c1ccc(cc1)Cl"
+opportunity = analyzer.find_opportunities("Cc1ccccc1", objective=objective)
+opportunity
+# Opportunity(molecule_id='Cc1ccccc1', source_smiles='Cc1ccccc1', rules=5, pairs=14, products=5)
+```
+
+`find_opportunities` returns one `Opportunity`: the improving transforms for the
+molecule, the observed pairs that support them and the products they make.
+
+#### Statistics and Kramer uncertainty
+
+`compute_transform_statistics` gives each transform's count, mean, standard
+deviation, quartiles, skewness, kurtosis, paired t and p-value, with the
+arithmetic the store uses. Given an `ExperimentalUncertainty`, each row also
+gets the uncertainty statistics of Kramer et al., *J. Med. Chem.* 2014, 57,
+3786-3802, in its `kramer` field: the minimum significant difference, whether
+the mean reaches it, confidence limits, q-values and the share of the observed
+variance that experimental error accounts for. The quantiles are computed in
+C++, so SciPy is not needed.
+
+```python
+analyzer = mmpa.Analyzer()
+for smiles, cid, pic50 in [
+    ("Cc1ccccc1", "tol", 6.0), ("Oc1ccccc1", "phenol", 7.0),
+    ("Cc1ccccn1", "mpy", 5.0), ("Oc1ccccn1", "hpy", 8.0),
+]:
+    analyzer.add_molecule(smiles, cid)
+    analyzer.add_property(cid, "pIC50", pic50)
+analyzer.analyze()
+
+# sigma_exp is known here; from_replicate_groups and from_measurements estimate it
+uncertainty = mmpa.ExperimentalUncertainty.from_sigma({"pIC50": 0.5})
+statistics = mmpa.compute_transform_statistics(
+    analyzer.get_transforms(), "pIC50", uncertainty=uncertainty
+)
+row = statistics["[*:1]C>>[*:1]O"]
+row.count, row.avg  # (2, 2.0)
+row.kramer.significant  # True
+row.kramer.minimum_significant_difference  # 0.97998...
+
+mmpa.predict_transform_delta(statistics, "[*:1]C>>[*:1]O").predicted_delta  # 2.0
+```
+
+`predict_transform_delta` raises `KeyError` for a transform with no row, as
+every lookup that finds nothing does (an unknown molecule ID, a property the
+uncertainty does not cover).
+
+#### The store
+
+```python
+store = analyzer.save("analysis.duckdb")  # a DuckDBStore; the file is created
+store.get_summary().to_dict()["pairs"]  # 4: one direction of each pair, as mmpdb stores them
+store.get_rule_environment_statistics("pIC50")  # a RuleEnvironmentStatisticsList
+
+# Predict phenol's pIC50 from toluene's, through the rule environments of C>>O
+prediction = mmpa.predict_query_property_delta(
+    store, "Oc1ccccc1", "Cc1ccccc1", "pIC50", value=6.0
+)
+prediction.transform, prediction.predicted_value  # ("[*:1]C>>[*:1]O", 7.0)
+```
+
+`save` writes the molecules, properties, pairs, rule environments and series in
+one transaction. An analysis with series goes only into an empty store, so
+rebuild a store rather than add to it. `mmpa.open_store(path,
+read_only=True)` opens a saved store, and several processes can read it at once.
+`predict_query_property_delta` and `find_query_environments` select rule
+environments with a `RuleSelection` or its fields as keywords.
+
+The store's DuckDB is built into `libvallis_chem_mmpa_store` with its symbols
+hidden, so the `duckdb` Python package, of any version, can be imported in the
+same process. `mmpa.duckdb_library_version()` gives the version the store uses.
+Stores keep oemmpa's `dataset.oemmpa_schema_version` column, so a store written
+by oemmpa 6.0.0 opens here and one written here opens in oemmpa 6.0.0.
+
+#### Series
+
+A matched molecular series is a set of molecules that share a constant part
+and differ at one place. The fragmentation method enumerates them; an MCS
+method does so with `series=True` through an extra fragmentation pass. The
+store answers three series queries: `rank_next_substituents` (Matsy) ranks the
+groups to make next, `find_similar_series` finds series whose groups order like
+the query's, and `series_network` connects similar series.
+
+```python
+analyzer = mmpa.Analyzer()
+for core, row in values.items():  # the values of the query example above
+    for group, pic50 in row.items():
+        analyzer.add_property(analyzer.add_molecule(group + core), "pIC50", pic50)
+analyzer.analyze()
+store = analyzer.save("series.duckdb")
+
+series = store.get_series(mmpa.SeriesSelection(min_series_length=4))
+[s.get_constant_smiles() for s in series]
+# ['[*:1]c1ccccc1', '[*:1]c1ccncc1', '[*:1]c1ccsc1']
+
+query = {"[*:1]C": 5.0, "[*:1]O": 6.0, "[*:1]F": 7.0}
+ranking = mmpa.rank_next_substituents(
+    store, "pIC50", "higher", rgroups=query, support_ladder=(2, 1)
+)
+ranking.to_dicts()[0]
+# {'rgroup': '[*:1]Cl', 'rgroup_num_heavies': 1, 'wins': 2, 'support': 2, 'fraction': 1.0}
+mmpa.find_similar_series(store, "pIC50", rgroups=query).to_dicts()[0]["spearman"]  # 1.0
+len(mmpa.series_network(store, "pIC50").to_dicts())  # 6 edges
+```
+
+#### Lists, tables and errors
+
+Results come in lists such as `MatchedPairList`, `TransformList`,
+`TransformStatisticsList` and `SeriesList`. They take `len`, indexing and `for`,
+and their elements are copies: changing one leaves the list as it was. `for`
+copies the elements out in blocks (16, then twice as many each time up to
+4096), one C++ call per block, so reading the first few elements of a long
+list is cheap. The lists hold no C++ iterator, as in every vallis-chem module,
+so appending to a list while iterating over it is safe, and the loop reaches
+the appended elements. The lists and the query and series results have
+`to_dicts()`, `to_dataframe("pandas")` or `to_dataframe("polars")`, a notebook
+preview and the Arrow PyCapsule interface, so `pyarrow.table(pairs)` and
+`polars.DataFrame(pairs)` read them. Importing `vallis.chem.mmpa` imports no
+OpenEye module, pandas, polars, RDKit or SciPy; RDKit is needed only by the
+R-group helpers (`rgroup_smiles_to_smarts` and the others).
+
+Errors from the C++ code are subclasses of `MMPAError`: `AnalysisStateError`
+(a query before `analyze`), `DuplicateIdError`, `InvalidMoleculeError`,
+`InvalidQueryError` (also a `ValueError`), `MissingPropertyError`,
+`FragmentationError` and its subclass `RingPerceptionError`,
+`EnvironmentFingerprintError` and `StorageError`. An invalid argument raises
+`ValueError`, and a lookup that finds nothing `KeyError`. Analysis, saving,
+store reads, queries and statistics release the GIL.
+
+### C++
+
+```cpp
+#include <vallis/chem/mmpa.h>
+#include <vallis/chem/mmpa/duckdb_store.h>  // the store library
+
+#include <iostream>
+#include <tuple>
+
+using namespace vallis::chem::mmpa;
+
+Analyzer analyzer;  // fragmentation; desalts with the bundled salt patterns
+for (const auto& [smiles, id, pic50] : {std::tuple{"Cc1ccccc1", "tol", 6.0},
+                                        std::tuple{"Oc1ccccc1", "phenol", 7.0},
+                                        std::tuple{"Cc1ccccn1", "mpy", 5.0},
+                                        std::tuple{"Oc1ccccn1", "hpy", 8.0}}) {
+    analyzer.AddProperty(analyzer.AddMolecule(smiles, id), "pIC50", pic50);
+}
+
+FragmentationUpdate update;  // empty fields keep their settings
+update.max_cuts = 2;
+update.max_heavy_atoms = -1;  // no limit
+analyzer.ConfigureFragmentation(update);
+analyzer.Analyze();
+
+for (const MatchedPair& pair : analyzer.GetPairs()) {
+    std::cout << pair.GetSourceExternalId() << " -> " << pair.GetTargetExternalId() << ' '
+              << pair.GetTransformSmiles() << ' ' << pair.GetPropertyDelta("pIC50") << '\n';
+}
+
+const auto statistics = compute_transform_statistics(
+    analyzer.GetTransforms(), "pIC50", 1, ExperimentalUncertainty::FromSigma(0.5, "pIC50"));
+const Prediction prediction = predict_transform_delta(statistics, "[*:1]C>>[*:1]O");
+// prediction.predicted_delta is 2.0, and prediction.kramer->significant is true
+
+DuckDBStore store("analysis.duckdb");
+store.SaveAnalyzer(analyzer);
+```
+
+`Analyzer::AddMolecule` returns the molecule's external ID, given or made up,
+and the analyzer looks molecules up by it. `ConfigureFragmentation` takes a
+`FragmentationUpdate` of `std::optional` fields and changes all of them or, when
+one is refused, none. `SaveAnalyzer(analyzer)` stores both directions of each
+pair; pass a `QueryOptions` with `SetSymmetric(false)` to store one, as Python's
+`save` does unless it is given `index_mode="openeye-native"`. A lookup that
+finds nothing throws `std::out_of_range`, and an invalid argument
+`std::invalid_argument`; the module's own errors derive from `MMPAError`.
+
+`vallis/chem/mmpa.h` includes every header but the store's. The store is in
+`libvallis_chem_mmpa_store`, which links `libvallis_chem`; a CMake project that
+uses it links the SDK target `VallisChem::vallis_chem_mmpa_store` (see
+[SDK for downstream libraries](#sdk-for-downstream-libraries)), and one that does
+not links `VallisChem::vallis_chem` alone and does not load DuckDB.
+
+### mol_mmpa
+
+The `mol_mmpa` command runs the common file-based analyses, writing
+tab-separated tables to standard output or to `--output`.
+`python -m vallis.chem.mmpa.cli` runs the same command.
+
+```bash
+mol_mmpa build --smiles tests/data/mmpa/mmpa_smiles.smi \
+  --properties tests/data/mmpa/mmpa_properties.csv --property pIC50 \
+  --output mmpa.duckdb
+mol_mmpa list mmpa.duckdb                     # row counts of the store
+mol_mmpa series --database mmpa.duckdb
+mol_mmpa series-rank --database mmpa.duckdb --property pIC50 --direction higher \
+  --rgroup '[*:1]C=6.0' --rgroup '[*:1]O=7.0'
+
+# Without a store: statistics, one prediction and products
+mol_mmpa refresh-stats --smiles tests/data/mmpa/mmpa_smiles.smi \
+  --properties tests/data/mmpa/mmpa_properties.csv --property pIC50
+mol_mmpa predict --smiles tests/data/mmpa/mmpa_smiles.smi \
+  --properties tests/data/mmpa/mmpa_properties.csv --property pIC50 \
+  --transform '[*:1]C>>[*:1]O'
+mol_mmpa generate --smiles tests/data/mmpa/mmpa_smiles.smi \
+  --properties tests/data/mmpa/mmpa_properties.csv --property pIC50 \
+  --source Cc1ccccc1
+
+mol_mmpa rgroup2smarts '*c1ccccc1O' '*F'      # R-group SMILES to cut SMARTS
+```
+
+`build` takes mmpdb's defaults for fragment filtering (`--max-heavies 100`,
+`--max-rotatable-bonds 10`, `--max-variable-heavies 10`) and stores one
+direction of each pair; `none` lifts a limit and `--symmetric` stores both
+directions. `--method` chooses one of the four methods. Every input is desalted
+unless `--no-desalt` is given, which also makes the results comparable with
+mmpdb's. `series-similar` and `series-network` are the other series queries,
+and `predict --sigma-exp pIC50=0.5` adds the Kramer statistics. `mol_mmpa
+<command> --help` lists every option. The exit status is 2 for a usage or input
+error.
+
+### Moving from oemmpa
+
+oemmpa 6.0.0's Python API was a layer of Python classes over its SWIG module.
+vallis-chem has no such layer: the SWIG classes are the public classes, with
+snake_case methods, and the results are SWIG structs and lists with `to_dict()`
+or `to_dicts()`. There is no `import oemmpa` shim. The most used names:
+
+| oemmpa 6.0.0 | vallis-chem |
+|--------------|-------------|
+| `import oemmpa`, `from oemmpa import Analyzer` | `from vallis.chem import mmpa`, `mmpa.Analyzer` |
+| `Analyzer.pairs()`, `Analyzer.transforms()` | `get_pairs()`, `get_transforms()` |
+| `PairResult`, `PairCollection`, `TransformCollection` | `MatchedPair`, `MatchedPairList`, `TransformList` |
+| `Analyzer.add_molecules_from_file` | `add_molecules_from_smiles_file` |
+| `analyze_dataframe`, which returned an `AnalysisResult` | `analyze_dataframe`, which returns the `Analyzer` |
+| `AnalysisResult.pairs`, `AnalysisResult.transforms` | `Analyzer.query_pairs()`, `query_transforms(objective)` |
+| `AnalysisResult.summary()`, a dict | `Analyzer.get_summary()`, an `AnalysisSummary` with `to_dict()` |
+| `AnalysisResult.objective(...)`, `opportunities(...)` | `objective=` on `query_transforms`, `generate` and `find_opportunities`, which returns one `Opportunity` |
+| the `oemmpa` command | `mol_mmpa` |
+| C++ `OEMMPA::`, `<oemmpa/oemmpa.h>`, `OEMMPAError`, `Analyzer::SaveTo` | `vallis::chem::mmpa::`, `<vallis/chem/mmpa.h>`, `MMPAError`, `DuckDBStore::SaveAnalyzer` |
+
+[`docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv`](docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv)
+gives the vallis-chem name, or the reason for the removal, of every public C++
+and Python name of oemmpa 6.0.0, and the [CHANGELOG](CHANGELOG.md) entry for
+0.11.0 lists what behaves differently.
+
 ## Command line
 
 Installing the package installs the `mol_doctor` command, which runs the
 assessments on structure files without writing Python. `python -m
 vallis.chem.health.cli` runs the same command. `mol_doctor list` names the
 suites and assessments it can run; `mol_doctor check` assesses every molecule of
-every file it is given, in any format OEChem reads.
+every file it is given, in any format OEChem reads. The package also installs
+`mol_mmpa`, described under [mmpa](#mol_mmpa).
 
 ```bash
 mol_doctor list
@@ -2528,15 +2898,16 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"`, `%import "grid.i"`, `%import "desalt.i"`, `%import "geometry.i"` or `%import "hierarchy.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"`, `%import "grid.i"`, `%import "desalt.i"`, `%import "geometry.i"`, `%import "hierarchy.i"` or `%import "mmpa.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
-| `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` |
+| `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` and `libvallis_chem_mmpa_store` |
 
 The first three raise `FileNotFoundError` when vallis-chem has not been built.
 A consuming CMake project finds the package with
 `find_package(VallisChem <vallis.chem.__version__> EXACT CONFIG REQUIRED PATHS <get_cmake_dir()>
-NO_DEFAULT_PATH)` and links the imported target `VallisChem::vallis_chem`. The
-match is exact: a library built against one vallis-chem version works only with
+NO_DEFAULT_PATH)` and links the imported target `VallisChem::vallis_chem`, or
+`VallisChem::vallis_chem_mmpa_store` for the mmpa store, which brings
+`VallisChem::vallis_chem` with it. The match is exact: a library built against one vallis-chem version works only with
 that version.
 
 Headers under a `detail/` directory are internal: they are in a `detail`
@@ -2559,14 +2930,17 @@ anything the SDK holds.
 ```
 include/vallis/chem/<module>.h   Umbrella header of each module
 include/vallis/chem/<module>/    Public headers of io, health, select, annotation, fingerprint,
-                                 descriptor, similarity, grid, desalt, geometry, hierarchy
+                                 descriptor, similarity, grid, desalt, geometry, hierarchy,
+                                 mmpa
                                  (io/version.h holds the version macros);
                                  detail/ directories hold internal headers
 include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
 src/<module>/, src/detail/       Library sources; detail/ holds the build pipeline,
                                  Arrow export and helpers shared by the modules
+src/mmpa_store/                  The mmpa store library, libvallis_chem_mmpa_store
 swig/                            One .i file per module, and openeye_typemaps.i
 cmake/VallisArrow.cmake          The private static Arrow build
+cmake/VallisDuckDB.cmake         The private static DuckDB build, for the mmpa store
 cmake/sdk_withheld_headers.txt   The internal headers the SDK leaves out
 python/vallis/chem/              The Python package and its build outputs
 tests/cpp/, tests/python/        GoogleTest and pytest suites, one directory per module
@@ -2603,9 +2977,11 @@ needs a network.
 ## Adding a module
 
 A module (`io`, `health`, `select`, `annotation`, `fingerprint`, `descriptor`,
-`similarity`, `grid`, `desalt`, `geometry`, `hierarchy`) is a C++ namespace
-`vallis::chem::<module>` built into `libvallis_chem`, one SWIG extension and one
-Python subpackage. Its name appears
+`similarity`, `grid`, `desalt`, `geometry`, `hierarchy`, `mmpa`) is a C++
+namespace `vallis::chem::<module>` built into `libvallis_chem`, one SWIG
+extension and one Python subpackage. mmpa also has its store library,
+`vallis_chem_mmpa_store`, which `CMakeLists.txt`, the SDK's CMake package and
+the wheel checks name beside `vallis_chem`. A module's name appears
 in each of these places, all of which a new module must be added to:
 
 - `CMakeLists.txt`: the `VALLIS_CHEM_MODULES` list, a
