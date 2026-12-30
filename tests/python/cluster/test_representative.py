@@ -4,28 +4,28 @@ import math
 
 import pytest
 
+from vallis.chem import cluster
+
 
 def _dense_distance_matrix(values, n):
-    """Build a dense DistanceMatrix from explicit upper-triangle values."""
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    """Build a dense Matrix from explicit upper-triangle values."""
+    from vallis.chem.distance import DenseStorage, Matrix
 
     storage = DenseStorage(n)
     for (i, j), value in values.items():
-        storage.Set(i, j, value)
-    return SymmetricDistanceMatrix(storage, "test", [f"item_{i}" for i in range(n)], {})
+        storage.set(i, j, value)
+    return Matrix(storage, "test", [f"item_{i}" for i in range(n)], {})
 
 
 def test_centroid_api_is_not_exported():
     """Representative terminology replaces the old centroid helper."""
-    import oecluster
 
-    assert "centroid" not in oecluster.__all__
-    assert not hasattr(oecluster, "centroid")
+    assert "centroid" not in cluster.__all__
+    assert not hasattr(cluster, "centroid")
 
 
 def test_representative_methods_select_expected_members():
     """Choose medoid, minimax, and highest-neighborhood representatives."""
-    import oecluster
 
     dm = _dense_distance_matrix(
         {
@@ -38,13 +38,13 @@ def test_representative_methods_select_expected_members():
         },
         4,
     )
-    cluster = (0, 1, 2, 3)
+    members = (0, 1, 2, 3)
 
-    assert oecluster.representative(cluster, dm, method="medoid") == 0
-    assert oecluster.representative(cluster, dm, method="minimax") == 1
+    assert cluster.representative(members, dm, method="medoid") == 0
+    assert cluster.representative(members, dm, method="minimax") == 1
     assert (
-        oecluster.representative(
-            cluster,
+        cluster.representative(
+            members,
             dm,
             method="highest_neighborhood",
             threshold=0.2,
@@ -55,7 +55,6 @@ def test_representative_methods_select_expected_members():
 
 def test_rank_representatives_reports_quality_metrics():
     """Return a complete score-ranked list with per-representative metrics."""
-    import oecluster
 
     dm = _dense_distance_matrix(
         {
@@ -73,7 +72,7 @@ def test_rank_representatives_reports_quality_metrics():
         5,
     )
 
-    ranked = oecluster.rank_representatives(
+    ranked = cluster.rank_representatives(
         (0, 1, 2, 3),
         dm,
         method="medoid",
@@ -98,7 +97,6 @@ def test_rank_representatives_reports_quality_metrics():
 
 def test_weighted_medoid_uses_penalty_and_priority_vectors():
     """Bias medoid ranking toward practical metadata when requested."""
-    import oecluster
 
     dm = _dense_distance_matrix(
         {
@@ -112,7 +110,7 @@ def test_weighted_medoid_uses_penalty_and_priority_vectors():
         4,
     )
 
-    ranked = oecluster.rank_representatives(
+    ranked = cluster.rank_representatives(
         (0, 1, 2, 3),
         dm,
         method="weighted_medoid",
@@ -129,7 +127,6 @@ def test_weighted_medoid_uses_penalty_and_priority_vectors():
 
 def test_select_representatives_supports_score_and_diversity_modes():
     """Allow users to choose top-score or coverage-oriented k representatives."""
-    import oecluster
 
     dm = _dense_distance_matrix(
         {
@@ -142,17 +139,17 @@ def test_select_representatives_supports_score_and_diversity_modes():
         },
         4,
     )
-    cluster = (0, 1, 2, 3)
+    members = (0, 1, 2, 3)
 
-    score_selected = oecluster.select_representatives(
-        cluster,
+    score_selected = cluster.select_representatives(
+        members,
         dm,
         k=2,
         method="medoid",
         selection="score",
     )
-    diversity_selected = oecluster.select_representatives(
-        cluster,
+    diversity_selected = cluster.select_representatives(
+        members,
         dm,
         k=2,
         method="medoid",
@@ -166,35 +163,33 @@ def test_select_representatives_supports_score_and_diversity_modes():
 
 def test_representative_rejects_invalid_inputs():
     """Raise Python-level errors for invalid wrapper inputs."""
-    import oecluster
 
     dm = _dense_distance_matrix({(0, 1): 0.1}, 2)
 
     with pytest.raises(ValueError, match="empty"):
-        oecluster.representative((), dm)
+        cluster.representative((), dm)
     with pytest.raises(ValueError, match="method"):
-        oecluster.representative((0, 1), dm, method="bogus")
+        cluster.representative((0, 1), dm, method="bogus")
     with pytest.raises(ValueError, match="threshold"):
-        oecluster.representative((0, 1), dm, method="highest_neighborhood")
+        cluster.representative((0, 1), dm, method="highest_neighborhood")
     with pytest.raises(ValueError, match="selection"):
-        oecluster.select_representatives((0, 1), dm, k=1, selection="bogus")
+        cluster.select_representatives((0, 1), dm, k=1, selection="bogus")
     with pytest.raises(ValueError, match="same length"):
-        oecluster.rank_representatives(
+        cluster.rank_representatives(
             (0, 1),
             dm,
             method="weighted_medoid",
             liability_penalties=(0.0,),
         )
-    with pytest.raises(TypeError, match="DistanceMatrix"):
-        oecluster.representative((0, 1), object())
+    with pytest.raises(TypeError, match="expect a Matrix"):
+        cluster.representative((0, 1), object())
 
 
 def test_metrics_without_optional_inputs_use_nan_or_infinity():
     """Optional quality metrics have explicit missing-value behavior."""
-    import oecluster
 
     dm = _dense_distance_matrix({(0, 1): 0.1}, 2)
-    ranked = oecluster.rank_representatives((0, 1), dm, method="medoid")
+    ranked = cluster.rank_representatives((0, 1), dm, method="medoid")
 
     assert math.isnan(ranked[0].metrics.neighbor_fraction_at_threshold)
     assert math.isinf(ranked[0].metrics.nearest_external_distance)

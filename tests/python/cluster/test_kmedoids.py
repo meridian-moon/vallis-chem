@@ -658,6 +658,33 @@ def _restamped(matrix, **facts):
 # that pins the require_comparable decision: if someone later "fixes" the gate to
 # require_metric for consistency with the other clustering entry points, this is
 # what tells them they changed the contract.
+def test_every_medoid_is_its_own_cluster_s_representative():
+    from vallis.chem import cluster
+
+    dm = _two_triples()
+    result = cluster.k_medoids(dm, n_clusters=2)
+    assert result.converged is True
+
+    for label, members in enumerate(result.clusters):
+        chosen = cluster.representative(list(members), dm, method="medoid")
+        assert chosen == result.medoids[label]
+
+
+def test_single_cluster_agrees_with_the_global_representative():
+    from vallis.chem import cluster
+
+    dm = _two_triples()
+    result = cluster.k_medoids(dm, n_clusters=1)
+
+    assert result.medoids[0] == 2
+    assert cluster.representative(
+        list(range(dm.num_samples)), dm, method="medoid") == 2
+    # Reversing the input proves the rules really are distinct, so the comment
+    # above cannot quietly rot into describing a shared index rule.
+    assert cluster.representative(
+        list(reversed(range(dm.num_samples))), dm, method="medoid") == 3
+
+
 def test_a_non_metric_matrix_clusters_with_no_flag_at_all():
     from vallis.chem import cluster
 
@@ -732,6 +759,28 @@ def test_a_subset_scored_matrix_is_refused():
 
 
 # The comparison forms: clustering without a materialized matrix.
+
+
+def test_report_still_requires_the_stronger_gate():
+    from vallis.chem import cluster
+
+    dm = distance.pdist(_mols(), "fingerprint", metric="dice")
+    result = cluster.k_medoids(dm, n_clusters=2)
+
+    with pytest.raises(ValueError, match="triangle inequality"):
+        cluster.report(result, dm)
+    cluster.report(result, dm, allow_nonmetric=True)
+
+
+def test_report_accepts_a_metric_k_medoids_result():
+    from vallis.chem import cluster
+
+    dm = distance.pdist(_mols(), "fingerprint")
+    result = cluster.k_medoids(dm, n_clusters=2)
+
+    report = cluster.report(result, dm)
+
+    assert report.num_clusters == 2
 
 
 @pytest.mark.parametrize("init", ["build", "farthest_first", "explicit"])

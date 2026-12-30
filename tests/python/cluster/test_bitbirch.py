@@ -739,6 +739,25 @@ def test_bitbirch_refine_prune_matches_the_reference_but_drops_the_emptied_subcl
     assert observed.clusters == expected_clusters
 
 
+def test_report_accepts_a_refinement_that_emptied_a_subcluster():
+    bits = _emptied_subcluster_fixture_bits()
+    result = _refine_emptied_subcluster(bits)
+
+    assert all(len(members) > 0 for members in result.clusters)
+    report = cluster.report(
+        result, _tanimoto_distance_matrix(bits), allow_nonmetric=True)
+    assert report.num_clusters == len(result.clusters)
+
+
+def test_isim_report_accepts_a_refinement_that_emptied_a_subcluster():
+    bits = _emptied_subcluster_fixture_bits()
+    result = _refine_emptied_subcluster(bits)
+
+    assert all(len(members) > 0 for members in result.clusters)
+    report = cluster.isim_report(result, _batch_from_bits(bits))
+    assert report.num_clusters == len(result.clusters)
+
+
 def test_bitbirch_refine_prune_then_reassign_matches_reference():
     bits = _prune_reassign_fixture_bits()
     expected_labels, expected_clusters = _reference_refine_prune(
@@ -789,6 +808,36 @@ def test_bitbirch_fast_is_deterministic_across_threads(num_threads):
     assert observed.clusters == reference.clusters
 
 
+@pytest.mark.parametrize("merge_criterion", ["diameter", "tolerance"])
+@pytest.mark.parametrize("singly", [True, False])
+def test_bitbirch_fast_quality_equivalent_to_strict(merge_criterion, singly):
+    bits = _random_bits(QUALITY_N, 64, seed=7)
+    batch = _batch_from_bits(bits)
+    dm = _tanimoto_distance_matrix(bits)
+
+    common = {"threshold": 0.5, "branching_factor": 50,
+              "merge_criterion": merge_criterion, "singly": singly}
+    strict = cluster.bitbirch(batch, mode="strict_parity", **common)
+    fast = cluster.bitbirch(batch, mode="fast", **common)
+
+    strict_report = cluster.report(strict, dm)
+    fast_report = cluster.report(fast, dm)
+    _assert_non_degenerate(strict_report)
+    _assert_non_degenerate(fast_report)
+
+    assert abs(fast_report.num_clusters - strict_report.num_clusters) <= \
+        FAST_QUALITY_TOL["num_clusters_rel"] * strict_report.num_clusters
+    assert fast_report.mean_intra_distance <= \
+        strict_report.mean_intra_distance + FAST_QUALITY_TOL["intra_distance_abs"]
+    assert fast_report.median_intra_distance <= \
+        strict_report.median_intra_distance + FAST_QUALITY_TOL["intra_distance_abs"]
+    assert fast_report.silhouette >= \
+        strict_report.silhouette - FAST_QUALITY_TOL["silhouette_abs"]
+    for i in range(len(strict_report.coverage_at)):
+        assert fast_report.coverage_at[i] >= \
+            strict_report.coverage_at[i] - FAST_QUALITY_TOL["coverage_abs"]
+
+
 @pytest.mark.parametrize("num_threads", [1, 2, 4, 0])
 def test_bitbirch_recluster_fast_deterministic_across_threads(num_threads):
     bits = _random_bits(DETERMINISM_N, 64, seed=21)
@@ -801,6 +850,25 @@ def test_bitbirch_recluster_fast_deterministic_across_threads(num_threads):
                                        mode="fast", num_threads=num_threads)
     assert obs.labels.tolist() == ref.labels.tolist()
     assert obs.clusters == ref.clusters
+
+
+def test_bitbirch_recluster_fast_quality_equivalent_to_strict():
+    bits = _random_bits(QUALITY_N, 64, seed=21)
+    batch = _batch_from_bits(bits)
+    dm = _tanimoto_distance_matrix(bits)
+    common = {"initial_threshold": 0.5, "second_threshold": 0.5, "branching_factor": 50}
+    strict = cluster.bitbirch_recluster(batch, mode="strict_parity", **common)
+    fast = cluster.bitbirch_recluster(batch, mode="fast", **common)
+    strict_report = cluster.report(strict, dm)
+    fast_report = cluster.report(fast, dm)
+    _assert_non_degenerate(strict_report)
+    _assert_non_degenerate(fast_report)
+    assert abs(fast_report.num_clusters - strict_report.num_clusters) <= \
+        FAST_QUALITY_TOL["num_clusters_rel"] * strict_report.num_clusters
+    assert fast_report.mean_intra_distance <= \
+        strict_report.mean_intra_distance + FAST_QUALITY_TOL["intra_distance_abs"]
+    assert fast_report.silhouette >= \
+        strict_report.silhouette - FAST_QUALITY_TOL["silhouette_abs"]
 
 
 def test_bitbirch_refine_fast_equals_strict():

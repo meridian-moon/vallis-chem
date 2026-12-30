@@ -2,7 +2,7 @@
 
 The molecule-list conversion is shared with the distance extension, whose
 own lifetime tests cover the comparisons; the tests here name a cluster
-entry point, ``murcko``, ``murcko_scaffolds`` or ``bitbirch``.
+entry point, ``murcko``, ``murcko_scaffolds``, ``bitbirch`` or ``isim``.
 """
 
 import subprocess
@@ -126,6 +126,69 @@ def test_a_raising_pointer_read_propagates(route):
                               _cluster.BitBirchOptions())
     with pytest.raises(LookupError, match=r"^no pointer$"):
         call()
+
+
+def test_a_raising_batch_check_on_an_overloaded_function_propagates():
+    """``isim`` has two overloads, so its typecheck runs before the typemap.
+
+    As above, this holds for a check that raises on every read.
+    """
+    with pytest.raises(LookupError, match=r"^no class$"):
+        _cluster.isim(_RaisingClass())
+
+
+class _RaisesOnceClass:
+    """An object whose first type read raises and whose later reads answer.
+
+    The first read of ``__class__`` raises ``LookupError``; every later read
+    reports ``target``. The keyword arguments lend it a real object's wrapped
+    pointer attribute, ``this``, so a conversion that believes a later read
+    has something real to convert.
+    """
+
+    def __init__(self, target, **lent):
+        self.reads = 0
+        self._target = target
+        for name, value in lent.items():
+            setattr(self, name, value)
+
+    @property  # type: ignore[misc]
+    def __class__(self):
+        self.reads += 1
+        if self.reads == 1:
+            raise LookupError("first read")
+        return self._target
+
+
+@pytest.mark.parametrize("route", ["isim"])
+def test_a_check_that_raises_only_once_is_lost(route):
+    """The accepted limit of the propagation guarantee, chosen deliberately.
+
+    This outcome is not desired. It is pinned so that it stays visible and
+    any change to it shows up here.
+
+    A typecheck cannot report an error, so on a raising check it answers yes
+    and leaves the conversion to repeat the check and raise. That reports the
+    exception only when the repeat raises too. This object raises on its
+    first type read and answers on every later one, so the typecheck's read
+    raises, the conversion's read passes, and the call succeeds with the
+    ``LookupError`` lost. The binding layer accepts that rather than carry the
+    first exception across, because only a contrived object changes its type
+    answer between reads.
+
+    ``isim`` reads the argument in an overload typecheck before converting
+    it. The native module is called directly so that no Python-layer check
+    reads the object first. oecluster's ``superpose`` route belongs to
+    vallis-bio, which tests it there.
+    """
+    real = fingerprint.Batch.from_fingerprints(
+        [fingerprint.Fingerprint.from_on_bits(8, [1]),
+         fingerprint.Fingerprint.from_on_bits(8, [1, 2])])
+    flaky = _RaisesOnceClass(fingerprint.Batch, this=real.this)
+    assert _cluster.isim(flaky) == _cluster.isim(real)
+    # The first read raised, so its exception was swallowed by the typecheck;
+    # a later read answered, and the call went ahead on that answer.
+    assert flaky.reads >= 2
 
 
 _DEGRADED_FINGERPRINT = textwrap.dedent("""

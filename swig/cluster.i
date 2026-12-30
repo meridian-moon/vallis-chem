@@ -29,11 +29,15 @@
 #include "vallis/chem/cluster/butina.h"
 #include "vallis/chem/cluster/dbscan.h"
 #include "vallis/chem/cluster/hdbscan.h"
+#include "vallis/chem/cluster/isim_report.h"
 #include "vallis/chem/cluster/jarvis_patrick.h"
 #include "vallis/chem/cluster/k_medoids.h"
 #include "vallis/chem/cluster/knn_graph.h"
 #include "vallis/chem/cluster/leiden.h"
 #include "vallis/chem/cluster/murcko_scaffold.h"
+#include "vallis/chem/cluster/partition_agreement.h"
+#include "vallis/chem/cluster/report.h"
+#include "vallis/chem/cluster/representative.h"
 #include "vallis/chem/cluster/sphere_exclusion.h"
 #include "vallis/chem/cluster/types.h"
 
@@ -99,6 +103,14 @@ VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::murcko_scaffolds)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::bitbirch)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::bitbirch_recluster)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::bitbirch_refine)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::report)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::isim)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::isim_report)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::partition_agreement)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::scaffold_agreement)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::representative)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::rank_representatives)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::select_representatives)
 
 // ============================================================================
 // Conversions
@@ -1050,6 +1062,663 @@ def __len__(self):
 
 def __repr__(self):
     return f"KNNGraph(num_rows={len(self)}, k={self.k})"
+%}
+}
+
+// ============================================================================
+// Reports, agreement and representatives
+// ============================================================================
+// Report, ISimReport, PartitionAgreement, Representative and
+// RepresentativeMetrics are the public classes, and follow the results' rule:
+// what Python reads is held in Python. A Python function that gets one of
+// them from C++ copies every C++ field into the proxy once (_adopt), and a
+// report built by hand or unpickled copies the fields of the object it is
+// given, so the C++ object behind a proxy is read at most once and never
+// after that. Their C++ fields are wrapped under the field name with a
+// leading underscore, for that one copy. Each struct's members are the
+// public Python members, except that the vectors are tuples and the nested
+// records and request flags are NamedTuples, as callers unpack them; their
+// C++ structs are wrapped under private names.
+%{
+namespace {
+// Returns a list holding an owned copy of each struct, a new reference, or
+// null with a Python error set. Runs after the call's %exception has closed,
+// so an allocation failure is reported here rather than escaping.
+template <typename T>
+PyObject* vallis_cluster_struct_list(const std::vector<T>& items, swig_type_info* descriptor) {
+    return vallis_list_from(items, [descriptor](const T& item) -> PyObject* {
+        T* copy = nullptr;
+        try {
+            copy = new T(item);
+        } catch (const std::bad_alloc&) {
+            return PyErr_NoMemory();
+        }
+        return SWIG_NewPointerObj(copy, descriptor, SWIG_POINTER_OWN);
+    });
+}
+}  // namespace
+%}
+
+%define VALLIS_CLUSTER_STRUCT_LIST(TYPE)
+%typemap(out) std::vector< TYPE > {
+    $result = vallis_cluster_struct_list(static_cast< const std::vector< TYPE >& >($1),
+                                         $descriptor(TYPE*));
+    if (!$result) {
+        SWIG_fail;
+    }
+}
+%typemap(out) const std::vector< TYPE >& {
+    $result = vallis_cluster_struct_list(*$1, $descriptor(TYPE*));
+    if (!$result) {
+        SWIG_fail;
+    }
+}
+%enddef
+
+VALLIS_CLUSTER_STRUCT_LIST(vallis::chem::cluster::Record)
+VALLIS_CLUSTER_STRUCT_LIST(vallis::chem::cluster::ISimClusterRecord)
+VALLIS_CLUSTER_STRUCT_LIST(vallis::chem::cluster::Representative)
+
+// Struct members of class type (the vectors, the nested structs, the metric
+// name) are read and written by value.
+%feature("naturalvar", "1");
+
+%rename("%(regex:/^vallis::chem::cluster::[A-Za-z]+::(.*)$/_\\1/)s", %$isvariable, %$ismember,
+        regextarget=1, fullname=1)
+    "^vallis::chem::cluster::(Report|ISimReport|PartitionAgreement|Representative|RepresentativeMetrics)::";
+%rename(_Record) vallis::chem::cluster::Record;
+%rename(_ReportRequested) vallis::chem::cluster::ReportRequested;
+%rename(_ISimClusterRecord) vallis::chem::cluster::ISimClusterRecord;
+%rename(_ISimReportRequested) vallis::chem::cluster::ISimReportRequested;
+%rename(_PartitionAgreementRequested) vallis::chem::cluster::PartitionAgreementRequested;
+// Python compares any number of reports, in ReportComparison; the C++ pair of
+// two has no Python use.
+%ignore vallis::chem::cluster::ReportComparison;
+%ignore vallis::chem::cluster::compare_reports;
+
+%include "vallis/chem/cluster/representative.h"
+%include "vallis/chem/cluster/report.h"
+%include "vallis/chem/cluster/isim_report.h"
+%include "vallis/chem/cluster/partition_agreement.h"
+%feature("naturalvar", "0");
+
+%pythoncode %{
+import types as _types
+import typing as _typing
+
+
+class _NativeFields:
+    """Reads the C++ fields of a proxy, which this module wraps as ``_<name>``.
+
+    Lets one capture routine read either a C++ object or any object with the
+    public names: ``_NativeFields(proxy).x`` is ``proxy._x``.
+    """
+
+    __slots__ = ("_proxy",)
+
+    def __init__(self, proxy):
+        self._proxy = proxy
+
+    def __getattr__(self, name):
+        return getattr(self._proxy, "_" + name)
+
+
+def _namespace(owner, names, **extra):
+    """The named attributes of ``owner``, and ``extra``, in a picklable namespace."""
+    return _types.SimpleNamespace(**{name: getattr(owner, name) for name in names}, **extra)
+
+
+def _format_metric_table(rows, labels):
+    """Render metric rows as the fixed-width table the scorecard reprs print.
+
+    Shared by :class:`vallis.chem.cluster.ReportComparison` and
+    :class:`PartitionAgreement`, which print the same table at different
+    widths rather than being related types. A row is its metric name followed
+    by one value per column, and None reads as "--" so a metric nobody asked
+    for is distinguishable from one that came back undefined.
+
+    :param rows: Sequence of ``(name, *values)``, one value per label.
+    :param labels: Column headers, left to right.
+    :returns: The rendered table as a single newline-joined str.
+    """
+    def _fmt(value):
+        if value is None:
+            return "--"
+        if isinstance(value, float):
+            return f"{value:.4g}"
+        return str(value)
+
+    metric_width = max([len("metric")] + [len(row[0]) for row in rows])
+    col_width = max([12] + [len(label) for label in labels])
+    header = f"{'metric':<{metric_width}}"
+    for label in labels:
+        header += f"  {label:>{col_width}}"
+    lines = [header]
+    for row in rows:
+        line = f"{row[0]:<{metric_width}}"
+        for value in row[1:]:
+            line += f"  {_fmt(value):>{col_width}}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+class Record(_typing.NamedTuple):
+    """One row of a :class:`Report`'s per-cluster table.
+
+    ``label`` and ``nearest_cluster`` are ordinals into the clustering's member
+    lists, not values read out of its label vector. The two are the same integer
+    under ``report``'s partition precondition; naming which one is
+    authoritative removes the ambiguity rather than relying on the coincidence.
+
+    A ``NamedTuple`` rather than a plain class so the table is immutable without
+    a hand-written ``__setattr__`` and feeds ``pandas.DataFrame(report.records)``
+    directly, which is what a per-cluster table is for. pandas is not a
+    dependency.
+
+    Every field defaults, mirroring the C++ struct value for value, so that a
+    default-constructed record reads the same from either side. The four
+    undefined-valued fields default to NaN rather than 0.0: a zero
+    ``nearest_cluster_distance`` would say another cluster sits at zero
+    distance, and 0.0 is the real singleton value only for ``radius`` and
+    ``diameter``.
+    """
+
+    label: int = 0
+    size: int = 0
+    representative: int = 0
+    mean_intra_distance: float = float("nan")
+    median_intra_distance: float = float("nan")
+    radius: float = 0.0
+    diameter: float = 0.0
+    mean_representative_distance: float = 0.0
+    nearest_cluster: int = -1
+    nearest_cluster_distance: float = float("nan")
+    silhouette: float = float("nan")
+    boundary_violations: int = 0
+
+
+class ReportRequested(_typing.NamedTuple):
+    """Which optional computations a :class:`Report`'s caller asked for.
+
+    Records the request, not the outcome. A requested metric whose value is
+    undefined still reports ``True`` here, so a NaN can be read unambiguously:
+    ``False`` means nobody asked, ``True`` with NaN means asked and undefined.
+    """
+
+    pair_rank_indices: bool
+    per_cluster_records: bool
+
+
+class ISimClusterRecord(_typing.NamedTuple):
+    """One row of an :class:`ISimReport`'s per-cluster table.
+
+    ``label`` and ``nearest_cluster`` are ordinals into the clustering's member
+    lists. Defaults mirror the C++ struct, so undefined values are NaN and an
+    absent neighbour is ``-1``. ``nearest_cluster`` is the cluster with the
+    highest iSIM cluster-to-cluster similarity, not ``report``'s
+    single-linkage nearest.
+    """
+
+    label: int = 0
+    size: int = 0
+    medoid: int = 0
+    isim_intra_distance: float = float("nan")
+    isim_separation: float = float("nan")
+    radius: float = float("nan")
+    mean_medoid_distance: float = float("nan")
+    isim_silhouette: float = float("nan")
+    nearest_cluster: int = -1
+    nearest_cluster_similarity: float = float("nan")
+
+
+class ISimReportRequested(_typing.NamedTuple):
+    """Which optional stages an :class:`ISimReport`'s caller asked for.
+
+    ``False`` means nobody asked; ``True`` with NaN means asked and undefined.
+    """
+
+    centroid_indices: bool = False
+    per_cluster_records: bool = False
+
+
+class PartitionAgreementRequested(_typing.NamedTuple):
+    """Which optional computations a :class:`PartitionAgreement`'s caller asked for.
+
+    Records the request, not the outcome. A requested metric whose value is
+    undefined still reports ``True`` here, so a NaN can be read unambiguously:
+    ``False`` means nobody asked, ``True`` with NaN means asked and undefined.
+    """
+
+    adjusted_mutual_information: bool
+%}
+
+// Each of the five classes declares its default constructor in its %extend,
+// ahead of its Python __init__: SWIG writes an implicit constructor's
+// __init__ after the %extend's Python code, where it would replace that
+// __init__.
+%extend vallis::chem::cluster::Report {
+Report() {
+    return new vallis::chem::cluster::Report();
+}
+%pythoncode %{
+_SCALAR_FIELDS = (
+    "num_samples", "num_clusters", "num_noise", "num_singletons",
+    "noise_fraction", "singleton_fraction", "largest_cluster_fraction",
+    "cluster_size_median", "cluster_size_p90", "size_gini", "size_entropy",
+    "mean_intra_distance", "median_intra_distance", "median_radius",
+    "p95_diameter", "silhouette", "dunn_index", "boundary_violations",
+    "median_medoid_member_distance", "representative_redundancy",
+    "calinski_harabasz_medoid",
+    "davies_bouldin_medoid",
+    "dunn_mean_separation_mean_diameter",
+    "dunn_medoid_separation_medoid_spread",
+    "point_biserial",
+    "c_index",
+    "baker_hubert_gamma",
+)
+
+def __init__(self, native_report, method=""):
+    """Capture every field of a report into Python values.
+
+    Internal constructor; call :func:`vallis.chem.cluster.report` instead.
+    Any object with a report's attribute names will do, which is how a report
+    is unpickled. The C++ report behind this object is default-constructed and
+    never read.
+
+    :param native_report: A report, or an object with the same attributes.
+    :param method: Clustering method name.
+    """
+    _cluster_ext.Report_swiginit(self, _cluster_ext.new_Report())
+    self._capture(native_report, method)
+
+def _capture(self, source, method):
+    values = {name: getattr(source, name) for name in Report._SCALAR_FIELDS}
+    values["coverage_thresholds"] = tuple(float(v) for v in source.coverage_thresholds)
+    values["coverage_at"] = tuple(float(v) for v in source.coverage_at)
+    values["noise_coverage_at"] = tuple(float(v) for v in source.noise_coverage_at)
+    values["records"] = tuple(
+        Record(
+            label=record.label,
+            size=record.size,
+            representative=record.representative,
+            mean_intra_distance=record.mean_intra_distance,
+            median_intra_distance=record.median_intra_distance,
+            radius=record.radius,
+            diameter=record.diameter,
+            mean_representative_distance=record.mean_representative_distance,
+            nearest_cluster=record.nearest_cluster,
+            nearest_cluster_distance=record.nearest_cluster_distance,
+            silhouette=record.silhouette,
+            boundary_violations=record.boundary_violations,
+        )
+        for record in source.records)
+    values["requested"] = ReportRequested(
+        pair_rank_indices=bool(source.requested.pair_rank_indices),
+        per_cluster_records=bool(source.requested.per_cluster_records))
+    values["method"] = str(method)
+    self.__dict__["_values"] = values
+
+def _adopt(self, method):
+    """Copy this report's C++ fields into Python, once; returns ``self``."""
+    self._capture(_NativeFields(self), method)
+    return self
+
+def __setattr__(self, name, value):
+    """Report is read-only; reject external attribute assignment."""
+    # SWIG sets its own two through here.
+    if name in ("this", "thisown"):
+        object.__setattr__(self, name, value)
+        return
+    raise AttributeError(f"Report is read-only; cannot set {name!r}")
+
+def __getattr__(self, name):
+    values = self.__dict__.get("_values")
+    if values is not None and name in Report._SCALAR_FIELDS:
+        return values[name]
+    raise AttributeError(name)
+
+@property
+def method(self):
+    """Clustering method that produced the result this report describes."""
+    return self.__dict__["_values"]["method"]
+
+@property
+def coverage_thresholds(self):
+    """Distance thresholds for coverage (tuple of floats)."""
+    return self.__dict__["_values"]["coverage_thresholds"]
+
+@property
+def coverage_at(self):
+    """Coverage fraction at each threshold (tuple, aligned with coverage_thresholds)."""
+    return self.__dict__["_values"]["coverage_at"]
+
+@property
+def noise_coverage_at(self):
+    """Coverage over noise points only, parallel to ``coverage_thresholds``.
+
+    Same length as :attr:`coverage_at`: the threshold count when the
+    clustering has at least one cluster, and empty when it has none. Every
+    entry is NaN when the clustering has no noise -- not 0.0, which would
+    read as "no noise point is covered".
+
+    :returns: One fraction per coverage threshold.
+    """
+    return self.__dict__["_values"]["noise_coverage_at"]
+
+@property
+def records(self):
+    """The per-cluster table, in member-list order.
+
+    Empty unless ``compute_per_cluster_records`` was set. Read
+    :attr:`requested` to tell "nobody asked" apart from "no clusters".
+
+    :returns: One :class:`Record` per cluster.
+    """
+    return self.__dict__["_values"]["records"]
+
+@property
+def requested(self):
+    """What the caller asked for, independent of what was computable.
+
+    :returns: The two opt-in flags as passed, a :class:`ReportRequested`.
+    """
+    return self.__dict__["_values"]["requested"]
+
+def __repr__(self):
+    return (f"Report(method={self.method!r}, "
+            f"num_clusters={self.num_clusters}, "
+            f"num_samples={self.num_samples}, "
+            f"silhouette={self.silhouette:.4f})")
+
+def __reduce__(self):
+    """Rebuild from the captured values, through the constructor."""
+    values = dict(self.__dict__["_values"])
+    method = values.pop("method")
+    return (_rebuilt, (type(self), (_types.SimpleNamespace(**values), method), {}))
+%}
+}
+
+%extend vallis::chem::cluster::ISimReport {
+ISimReport() {
+    return new vallis::chem::cluster::ISimReport();
+}
+%pythoncode %{
+_SCALAR_FIELDS = (
+    "num_samples", "num_clusters", "num_noise", "num_singletons",
+    "noise_fraction", "singleton_fraction", "largest_cluster_fraction",
+    "cluster_size_median", "cluster_size_p90", "size_gini", "size_entropy",
+    "isim_intra_distance", "isim_inter_distance",
+    "median_radius", "median_medoid_member_distance",
+    "calinski_harabasz_medoid",
+    "isim_silhouette", "davies_bouldin_medoid",
+    "dunn_medoid_separation_medoid_spread",
+)
+
+def __init__(self, native_report, method=""):
+    """Capture every field of an iSIM report into Python values.
+
+    Internal constructor; call :func:`vallis.chem.cluster.isim_report`
+    instead. Any object with the report's attribute names will do, which is
+    how a report is unpickled. The C++ report behind this object is
+    default-constructed and never read.
+
+    :param native_report: An iSIM report, or an object with the same attributes.
+    :param method: Clustering method name.
+    """
+    _cluster_ext.ISimReport_swiginit(self, _cluster_ext.new_ISimReport())
+    self._capture(native_report, method)
+
+def _capture(self, source, method):
+    values = {name: getattr(source, name) for name in ISimReport._SCALAR_FIELDS}
+    values["coverage_thresholds"] = tuple(float(v) for v in source.coverage_thresholds)
+    values["coverage_at"] = tuple(float(v) for v in source.coverage_at)
+    values["noise_coverage_at"] = tuple(float(v) for v in source.noise_coverage_at)
+    values["records"] = tuple(
+        ISimClusterRecord(
+            label=record.label,
+            size=record.size,
+            medoid=record.medoid,
+            isim_intra_distance=record.isim_intra_distance,
+            isim_separation=record.isim_separation,
+            radius=record.radius,
+            mean_medoid_distance=record.mean_medoid_distance,
+            isim_silhouette=record.isim_silhouette,
+            nearest_cluster=record.nearest_cluster,
+            nearest_cluster_similarity=record.nearest_cluster_similarity,
+        )
+        for record in source.records)
+    values["requested"] = ISimReportRequested(
+        centroid_indices=bool(source.requested.centroid_indices),
+        per_cluster_records=bool(source.requested.per_cluster_records))
+    values["method"] = str(method)
+    self.__dict__["_values"] = values
+
+def _adopt(self, method):
+    """Copy this report's C++ fields into Python, once; returns ``self``."""
+    self._capture(_NativeFields(self), method)
+    return self
+
+def __setattr__(self, name, value):
+    """ISimReport is read-only; reject external attribute assignment."""
+    # SWIG sets its own two through here.
+    if name in ("this", "thisown"):
+        object.__setattr__(self, name, value)
+        return
+    raise AttributeError(f"ISimReport is read-only; cannot set {name!r}")
+
+def __getattr__(self, name):
+    values = self.__dict__.get("_values")
+    if values is not None and name in ISimReport._SCALAR_FIELDS:
+        return values[name]
+    raise AttributeError(name)
+
+@property
+def method(self):
+    """Clustering method that produced the result this report describes."""
+    return self.__dict__["_values"]["method"]
+
+@property
+def coverage_thresholds(self):
+    """Coverage thresholds, echoed whether or not the centroid stage ran."""
+    return self.__dict__["_values"]["coverage_thresholds"]
+
+@property
+def coverage_at(self):
+    """Fraction of all samples within each threshold of their nearest medoid.
+
+    Empty unless ``compute_centroid_indices`` was set and there is at least
+    one cluster.
+    """
+    return self.__dict__["_values"]["coverage_at"]
+
+@property
+def noise_coverage_at(self):
+    """The same over noise samples; NaN entries when there is no noise."""
+    return self.__dict__["_values"]["noise_coverage_at"]
+
+@property
+def records(self):
+    """The per-cluster table in member-list order; empty unless requested."""
+    return self.__dict__["_values"]["records"]
+
+@property
+def requested(self):
+    """What the caller asked for, independent of what was computable."""
+    return self.__dict__["_values"]["requested"]
+
+def __repr__(self):
+    return (f"ISimReport(method={self.method!r}, "
+            f"num_clusters={self.num_clusters}, "
+            f"num_samples={self.num_samples}, "
+            f"isim_intra_distance={self.isim_intra_distance:.4f})")
+
+def __reduce__(self):
+    """Rebuild from the captured values, through the constructor."""
+    values = dict(self.__dict__["_values"])
+    method = values.pop("method")
+    return (_rebuilt, (type(self), (_types.SimpleNamespace(**values), method), {}))
+%}
+}
+
+%extend vallis::chem::cluster::PartitionAgreement {
+PartitionAgreement() {
+    return new vallis::chem::cluster::PartitionAgreement();
+}
+%pythoncode %{
+# The rows to_table() emits, in the C++ struct's order. Excludes `requested`,
+# which gates the rows rather than being one.
+_TABLE_FIELDS = (
+    "num_samples",
+    "num_clusters_a",
+    "num_clusters_b",
+    "adjusted_rand_index",
+    "fowlkes_mallows",
+    "normalized_mutual_information",
+    "homogeneity",
+    "completeness",
+    "v_measure",
+    "adjusted_mutual_information",
+)
+
+# Scalar metric -> the PartitionAgreementRequested flag that gates it. A
+# metric named here reads as None when its flag is False, which is what keeps
+# "nobody asked" apart from the NaN of "asked and undefined".
+_OPT_IN_SCALARS = {
+    "adjusted_mutual_information": "adjusted_mutual_information",
+}
+
+def __init__(self, native_agreement):
+    """Construct an agreement scorecard from an agreement.
+
+    Internal constructor; call :func:`vallis.chem.cluster.partition_agreement`
+    or :func:`vallis.chem.cluster.scaffold_agreement` instead. Any object with
+    the agreement's attribute names will do, which is how one is unpickled.
+    The C++ agreement behind this object is default-constructed and never
+    read.
+
+    :param native_agreement: An agreement, or an object with the same
+        attributes.
+    """
+    _cluster_ext.PartitionAgreement_swiginit(self, _cluster_ext.new_PartitionAgreement())
+    self._capture(native_agreement)
+
+def _capture(self, source):
+    self.__dict__.update(
+        num_samples=int(source.num_samples),
+        num_clusters_a=int(source.num_clusters_a),
+        num_clusters_b=int(source.num_clusters_b),
+        adjusted_rand_index=float(source.adjusted_rand_index),
+        fowlkes_mallows=float(source.fowlkes_mallows),
+        normalized_mutual_information=float(source.normalized_mutual_information),
+        homogeneity=float(source.homogeneity),
+        completeness=float(source.completeness),
+        v_measure=float(source.v_measure),
+        adjusted_mutual_information=float(source.adjusted_mutual_information),
+        requested=PartitionAgreementRequested(
+            adjusted_mutual_information=bool(source.requested.adjusted_mutual_information)),
+    )
+
+def _adopt(self):
+    """Copy this agreement's C++ fields into Python, once; returns ``self``."""
+    self._capture(_NativeFields(self))
+    return self
+
+def to_table(self):
+    """Return ``(metric_name, value)`` rows, one per reported quantity.
+
+    A value is ``None`` when nobody asked the question -- an opt-in metric
+    whose :attr:`requested` flag is ``False`` -- so ``nan`` keeps its single
+    meaning of asked-and-undefined.
+
+    :returns: A list of ``(str, value)`` pairs.
+    """
+    rows = []
+    for name in self._TABLE_FIELDS:
+        flag = self._OPT_IN_SCALARS.get(name)
+        if flag is not None and not getattr(self.requested, flag):
+            rows.append((name, None))
+        else:
+            rows.append((name, getattr(self, name)))
+    return rows
+
+def __repr__(self):
+    return _format_metric_table(self.to_table(), ("value",))
+
+def __reduce__(self):
+    """Rebuild from the attributes as they are now, through the constructor."""
+    state = _namespace(self, self._TABLE_FIELDS, requested=self.requested)
+    return (_rebuilt, (type(self), (state,), {}))
+%}
+}
+
+%extend vallis::chem::cluster::RepresentativeMetrics {
+RepresentativeMetrics() {
+    return new vallis::chem::cluster::RepresentativeMetrics();
+}
+%pythoncode %{
+# The C++ struct's field order, which the attributes keep.
+_FIELDS = (
+    "mean_distance_to_cluster",
+    "max_distance_to_cluster",
+    "median_distance_to_cluster",
+    "neighbor_fraction_at_threshold",
+    "nearest_external_distance",
+    "cluster_radius",
+    "cluster_diameter",
+    "silhouette_like_score",
+    "scaffold_purity",
+    "representative_rank",
+)
+
+def __init__(self, native_metrics):
+    """Construct metrics from a representative's metrics.
+
+    Any object with the metrics' attribute names will do, which is how they
+    are unpickled. The C++ metrics behind this object are default-constructed
+    and never read.
+
+    :param native_metrics: Metrics, or an object with the same attributes.
+    """
+    _cluster_ext.RepresentativeMetrics_swiginit(self, _cluster_ext.new_RepresentativeMetrics())
+    self.__dict__.update(
+        {name: float(getattr(native_metrics, name)) for name in self._FIELDS[:-1]},
+        representative_rank=int(native_metrics.representative_rank))
+
+def __reduce__(self):
+    """Rebuild from the attributes as they are now, through the constructor."""
+    return (_rebuilt, (type(self), (_namespace(self, self._FIELDS),), {}))
+%}
+}
+
+%extend vallis::chem::cluster::Representative {
+Representative() {
+    return new vallis::chem::cluster::Representative();
+}
+%pythoncode %{
+def __init__(self, native_representative):
+    """Construct a representative from another.
+
+    Any object with ``member``, ``score`` and ``metrics`` will do, which is
+    how one is unpickled. The C++ representative behind this object is
+    default-constructed and never read.
+
+    :param native_representative: A representative, or an object with the
+        same attributes.
+    """
+    _cluster_ext.Representative_swiginit(self, _cluster_ext.new_Representative())
+    self.__dict__.update(member=int(native_representative.member),
+                         score=float(native_representative.score),
+                         metrics=RepresentativeMetrics(native_representative.metrics))
+
+def _adopt(self):
+    """Copy this representative's C++ fields into Python, once; returns ``self``."""
+    self.__dict__.update(member=int(self._member), score=float(self._score),
+                         metrics=RepresentativeMetrics(_NativeFields(self._metrics)))
+    return self
+
+def __reduce__(self):
+    """Rebuild from the attributes as they are now, through the constructor."""
+    return (_rebuilt, (type(self), (_namespace(self, ("member", "score", "metrics")),), {}))
 %}
 }
 

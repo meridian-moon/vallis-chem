@@ -26,7 +26,9 @@ with warnings.catch_warnings():
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 # The cluster tests copied from oecluster still import oecluster, so each file is
-# left out until the task that ports the functions it calls (Tasks 21 to 26).
+# left out until the task that ports the functions it calls (Tasks 22 to 26).
+# test_lazy_metrics waits for Task 22: its report rows are ported, its SAR rows
+# are not.
 collect_ignore = [
     f"cluster/{name}.py"
     for name in (
@@ -40,18 +42,14 @@ collect_ignore = [
         "test_cluster_mcs",
         "test_cluster_native_bindings",
         "test_cluster_pool_mode",
-        "test_cluster_report",
         "test_cluster_rmsd",
         "test_cluster_sparse_accessors",
         "test_cluster_stability",
         "test_consensus",
         "test_examples",
         "test_integer_arguments",
-        "test_isim_report",
         "test_lazy_metrics",
         "test_parameter_selection",
-        "test_partition_agreement",
-        "test_representative",
         "test_sar_coherence",
         "test_selection",
         "test_set_diversity",

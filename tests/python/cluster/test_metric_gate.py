@@ -132,6 +132,14 @@ def test_every_clustering_entry_point_refuses_and_overrides(call):
     call(dist, allow_nonmetric=True)
 
 
+def test_report_refuses_and_overrides():
+    dist = distance.pdist(_mols(), "fingerprint", metric="dice")
+    result = cluster.butina(dist, 0.5, allow_nonmetric=True)
+    with pytest.raises(ValueError, match="triangle inequality"):
+        cluster.report(result, dist)
+    cluster.report(result, dist, allow_nonmetric=True)
+
+
 def test_a_prebuilt_comparison_object_is_still_stamped():
     opts = distance.FingerprintOptions()
     opts.metric = "dice"
@@ -458,6 +466,14 @@ def test_measured_nonfinite_data_cannot_be_overridden(call):
         call(dist, allow_nonmetric=True)
 
 
+def test_measured_nonfinite_data_cannot_be_overridden_in_report():
+    dist = distance.pdist(_mols(), "fingerprint")
+    result = cluster.butina(dist, 0.4)
+    dist.condensed[0] = float('nan')
+    with pytest.raises(ValueError, match="cannot be overridden"):
+        cluster.report(result, dist, allow_nonmetric=True)
+
+
 def test_an_infinity_is_refused_too():
     """Non-finite, not NaN-only.
 
@@ -510,6 +526,22 @@ def _finalized_sparse(value):
     assert len(sparse.storage._entries()) == before + 1
     assert not math.isfinite(sparse.storage.get(3, 0))
     return sparse
+
+
+def test_a_clean_matrix_still_clusters_through_every_entry_point():
+    """Not an over-refusal: the scan must be silent on finite data.
+
+    A measurement stricter than the data warrants breaks working code without
+    a word, because no native error contradicts it.
+    """
+    dist = distance.pdist(_mols(), "fingerprint")
+    assert _gate._has_nonfinite(dist) is False
+    result = cluster.butina(dist, 0.4)
+    assert len(result.labels) == 6
+    assert len(cluster.dbscan(dist, 0.4, min_samples=2).labels) == 6
+    assert len(cluster.hdbscan(dist, min_cluster_size=2).labels) == 6
+    assert len(cluster.agglomerative(dist, n_clusters=2).labels) == 6
+    assert cluster.report(result, dist).num_samples == 6
 
 
 def test_the_scan_reads_sparse_entries_and_leaves_a_clean_one_clusterable():
@@ -1341,6 +1373,13 @@ def test_negative_num_threads_before_gate(call):
         call(dist, num_threads=-1)
 
 
+def test_negative_num_threads_before_gate_in_report():
+    dist = _nonmetric()
+    result = cluster.butina(dist, 0.5, allow_nonmetric=True)
+    with pytest.raises(ValueError, match="num_threads must be non-negative"):
+        cluster.report(result, dist, num_threads=-1)
+
+
 @pytest.mark.parametrize("call", [
     lambda dm, **kw: cluster.butina(dm, 0.5, **kw),
     lambda dm, **kw: cluster.dbscan(dm, 0.5, **kw),
@@ -1392,6 +1431,29 @@ def test_a_numpy_integer_or_index_only_count_is_accepted(call, name):
     call(dist, allow_nonmetric=True, **{name: _IndexOnly()})
 
 
+@pytest.mark.parametrize("value", [2.5, "8", None], ids=["float", "str", "none"])
+def test_report_refuses_a_non_integer_num_threads_before_gate(value):
+    # No allow_nonmetric here: the TypeError must come ahead of the gate's
+    # refusal of this non-metric matrix.
+    dist = _nonmetric()
+    result = cluster.butina(dist, 0.5, allow_nonmetric=True)
+    with pytest.raises(TypeError):
+        cluster.report(result, dist, num_threads=value)
+
+
+def test_report_accepts_a_numpy_integer_or_index_only_num_threads():
+    dist = _nonmetric()
+    result = cluster.butina(dist, 0.5, allow_nonmetric=True)
+
+    def report(num_threads):
+        return cluster.report(result, dist, num_threads=num_threads,
+                              allow_nonmetric=True)
+
+    # repr, not field equality: a report can hold NaN, which never equals itself.
+    assert repr(report(np.int64(2))) == repr(report(2))
+    report(_IndexOnly())
+
+
 def test_negative_n_clusters_before_gate_with_a_threshold():
     """The n_clusters size_t assignment is unguarded when a threshold is set.
 
@@ -1417,6 +1479,14 @@ def test_sparse_storage_rejected_before_gate(call):
     sparse = _nonmetric_sparse()
     with pytest.raises(ValueError, match="SparseStorage is not supported"):
         call(sparse)
+
+
+def test_sparse_storage_rejected_before_gate_in_report():
+    dist = _nonmetric()
+    sparse = _nonmetric_sparse()
+    result = cluster.butina(dist, 0.5, allow_nonmetric=True)
+    with pytest.raises(ValueError, match="SparseStorage is not supported"):
+        cluster.report(result, sparse)
 
 
 def test_storage_get_refuses_an_out_of_range_index():
@@ -1487,6 +1557,68 @@ def test_storage_set_refuses_an_out_of_range_index():
         sparse.storage.set(2, 2, -1.0)
 
 
+def test_report_refuses_a_result_from_a_smaller_matrix():
+    """The under-range direction, which every range check misses.
+
+    A three-sample result scored against a six-sample matrix keeps every
+    member index in range, so nothing native objects, and the scorecard comes
+    back over distances the result was never computed from.
+    """
+    big = distance.pdist(_mols(), "fingerprint")
+    small = distance.pdist(_mols()[:3], "fingerprint")
+    result = cluster.butina(small, 0.5)
+    with pytest.raises(ValueError, match="result covers 3 samples"):
+        cluster.report(result, big)
+
+
+def test_report_refuses_a_result_from_a_larger_matrix():
+    """The over-range direction, refused before the native reader is reached.
+
+    ``validate_cluster_members`` already caught this, but only after
+    ``cluster_report.cpp`` had read the out-of-range pairs.
+    """
+    big = distance.pdist(_mols(), "fingerprint")
+    small = distance.pdist(_mols()[:3], "fingerprint")
+    result = cluster.butina(big, 0.5)
+    with pytest.raises(ValueError, match="the matrix 3"):
+        cluster.report(result, small)
+
+
+def test_report_names_the_bad_member_not_the_storage_class():
+    """The bounds check on ``get`` pre-empted the diagnosis the caller can act on.
+
+    Sample counts agree here, so the wrapper's mismatch guard passes and member
+    99 reached ``storage.get`` before anything validated it -- answering with a
+    ``DenseStorage`` complaint about a backend the caller never chose. Matching
+    on "Cluster member index" is the point of the test: both messages carry
+    "outside the storage range", which is why the regression went unnoticed.
+    """
+    d3 = distance.pdist(_mols()[:3], "fingerprint")
+    bad = cluster.Result([0, 0, 0], [(0, 1, 99)])
+    with pytest.raises(RuntimeError, match="Cluster member index") as excinfo:
+        cluster.report(bad, d3)
+    assert "DenseStorage" not in str(excinfo.value)
+    # The representative entry points always validated first; they are asserted
+    # alongside to pin that both paths now give the same domain message.
+    with pytest.raises(RuntimeError, match="Cluster member index"):
+        cluster.representative((0, 1, 99), d3)
+
+
+def test_report_sample_mismatch_outranks_the_storage_refusal():
+    """A mismatched pairing is the error the caller has to fix first.
+
+    Whether the matrix is sparse, or non-metric, is not the caller's problem
+    when it is the wrong matrix -- so the mismatch must not be pre-empted by
+    either of the refusals that follow it.
+    """
+    small = distance.pdist(_mols()[:3], "fingerprint", metric="dice")
+    result = cluster.butina(small, 0.5, allow_nonmetric=True)
+    with pytest.raises(ValueError, match="same items"):
+        cluster.report(result, _nonmetric_sparse())
+    with pytest.raises(ValueError, match="same items"):
+        cluster.report(result, _nonmetric())
+
+
 def test_butina_and_dbscan_still_accept_sparse_storage():
     """Not an over-refusal: both build a threshold graph from sparse entries.
 
@@ -1496,6 +1628,20 @@ def test_butina_and_dbscan_still_accept_sparse_storage():
     sparse = _nonmetric_sparse()
     assert len(cluster.butina(sparse, 0.1, allow_nonmetric=True).labels) == 6
     assert len(cluster.dbscan(sparse, 0.1, allow_nonmetric=True).labels) == 6
+
+
+def test_zero_is_still_a_valid_size_t_argument():
+    """Not an over-refusal: zero means "choose for me", and stays legal."""
+    dist = _nonmetric()
+    result = cluster.butina(dist, 0.5, num_threads=0, chunk_size=0,
+                            allow_nonmetric=True)
+    assert len(result.labels) == 6
+    assert len(cluster.hdbscan(dist, min_cluster_size=2, num_threads=0,
+                               chunk_size=0,
+                               allow_nonmetric=True).labels) == 6
+    report = cluster.report(result, dist, num_threads=0,
+                            allow_nonmetric=True)
+    assert report.num_samples == 6
 
 
 @pytest.mark.parametrize("call", [
@@ -1513,6 +1659,13 @@ def test_a_non_bool_allow_nonmetric_is_refused(call):
     dist = _nonmetric()
     with pytest.raises(TypeError, match="allow_nonmetric must be True or False"):
         call(dist, allow_nonmetric="False")
+
+
+def test_a_non_bool_allow_nonmetric_is_refused_in_report():
+    dist = _nonmetric()
+    result = cluster.butina(dist, 0.5, allow_nonmetric=True)
+    with pytest.raises(TypeError, match="allow_nonmetric must be True or False"):
+        cluster.report(result, dist, allow_nonmetric="False")
 
 
 def test_numpy_bool_true_overrides_the_gate():

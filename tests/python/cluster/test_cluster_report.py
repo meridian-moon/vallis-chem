@@ -4,19 +4,21 @@ import math
 
 import pytest
 
+from vallis.chem import _cluster, cluster
+
 
 def _two_cluster_dm():
     """Two clusters {0,1},{2,3}; intra 0.2, cross 0.8."""
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     s = DenseStorage(4)
-    s.Set(0, 1, 0.2)
-    s.Set(2, 3, 0.2)
-    s.Set(0, 2, 0.8)
-    s.Set(0, 3, 0.8)
-    s.Set(1, 2, 0.8)
-    s.Set(1, 3, 0.8)
-    return SymmetricDistanceMatrix(s, "test", ["a", "b", "c", "d"], {})
+    s.set(0, 1, 0.2)
+    s.set(2, 3, 0.2)
+    s.set(0, 2, 0.8)
+    s.set(0, 3, 0.8)
+    s.set(1, 2, 0.8)
+    s.set(1, 3, 0.8)
+    return Matrix(s, "test", ["a", "b", "c", "d"], {})
 
 
 def _noise_bearing_dm():
@@ -30,7 +32,7 @@ def _noise_bearing_dm():
     sample's distance to the nearest representative is simply its distance to
     point 0: 0.0, 0.1, 0.1, 0.3, 0.4 and 0.5.
     """
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     storage = DenseStorage(6)
     for (left, right), distance in {
@@ -40,8 +42,8 @@ def _noise_bearing_dm():
         (0, 5): 0.5, (1, 5): 0.55, (2, 5): 0.55,
         (3, 4): 0.6, (3, 5): 0.6, (4, 5): 0.6,
     }.items():
-        storage.Set(left, right, distance)
-    return SymmetricDistanceMatrix(
+        storage.set(left, right, distance)
+    return Matrix(
         storage, "test", ["a", "b", "c", "d", "e", "f"], {})
 
 
@@ -62,13 +64,11 @@ def _repr_row(rendered, name):
 
 
 def test_report_basic_and_compactness():
-    import oecluster
-
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
-    report = oecluster.cluster_report(result, dm)
+    result = cluster.butina(dm, threshold=0.5)
+    report = cluster.report(result, dm)
 
-    assert isinstance(report, oecluster.ClusterReport)
+    assert isinstance(report, cluster.Report)
     assert report.num_samples == 4
     assert report.num_clusters == 2
     assert report.num_noise == 0
@@ -89,11 +89,10 @@ def test_singleton_silhouette_is_zero_not_one():
     2.5 / 3 without it -- the singleton pulling the scalar ABOVE two of the
     three terms it averages is the inflation this exists to remove.
     """
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.ClusteringResult([0, 0, 1, -1], [[0, 1], [2]])
-    report = oecluster.cluster_report(
+    result = cluster.Result([0, 0, 1, -1], [[0, 1], [2]])
+    report = cluster.report(
         result, dm, compute_per_cluster_records=True)
 
     assert report.num_singletons == 1
@@ -108,11 +107,9 @@ def test_singleton_silhouette_is_zero_not_one():
 
 
 def test_coverage_alignment_and_overrides():
-    import oecluster
-
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
-    report = oecluster.cluster_report(
+    result = cluster.butina(dm, threshold=0.5)
+    report = cluster.report(
         result, dm, coverage_thresholds=[0.1, 0.3])
 
     assert report.coverage_thresholds == (0.1, 0.3)
@@ -124,33 +121,27 @@ def test_coverage_alignment_and_overrides():
 
 
 def test_preset_changes_thresholds():
-    import oecluster
-
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
-    tight = oecluster.cluster_report(result, dm, preset="tight")
-    diversity = oecluster.cluster_report(result, dm, preset="diversity")
+    result = cluster.butina(dm, threshold=0.5)
+    tight = cluster.report(result, dm, preset="tight")
+    diversity = cluster.report(result, dm, preset="diversity")
 
     assert tight.coverage_thresholds == (0.20, 0.30, 0.40)
     assert diversity.coverage_thresholds == (0.40, 0.50, 0.60)
 
 
 def test_invalid_preset_and_types():
-    import oecluster
-
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
+    result = cluster.butina(dm, threshold=0.5)
     with pytest.raises(ValueError, match="preset"):
-        oecluster.cluster_report(result, dm, preset="nope")
+        cluster.report(result, dm, preset="nope")
     with pytest.raises(TypeError):
-        oecluster.cluster_report(result, "not a matrix")
+        cluster.report(result, "not a matrix")
 
 
 def test_report_is_read_only():
-    import oecluster
-
     dm = _two_cluster_dm()
-    report = oecluster.cluster_report(oecluster.butina(dm, threshold=0.5), dm)
+    report = cluster.report(cluster.butina(dm, threshold=0.5), dm)
     with pytest.raises(AttributeError):
         report.num_clusters = 99
     with pytest.raises(AttributeError):
@@ -158,33 +149,27 @@ def test_report_is_read_only():
 
 
 def test_result_method_names():
-    import oecluster
-
     dm = _two_cluster_dm()
-    assert oecluster.butina(dm, threshold=0.5).method == "butina"
-    assert oecluster.dbscan(dm, eps=0.5, min_samples=1).method == "dbscan"
-    assert oecluster.agglomerative(dm, n_clusters=2).method == "agglomerative"
+    assert cluster.butina(dm, threshold=0.5).method == "butina"
+    assert cluster.dbscan(dm, eps=0.5, min_samples=1).method == "dbscan"
+    assert cluster.agglomerative(dm, n_clusters=2).method == "agglomerative"
 
 
 def test_report_captures_method():
-    import oecluster
-
     dm = _two_cluster_dm()
-    rb = oecluster.cluster_report(oecluster.butina(dm, threshold=0.5), dm)
+    rb = cluster.report(cluster.butina(dm, threshold=0.5), dm)
     assert rb.method == "butina"
     assert "method='butina'" in repr(rb)
 
 
 def test_compare_reports_multi_and_labels():
-    import oecluster
-
     dm = _two_cluster_dm()
-    rb = oecluster.cluster_report(oecluster.butina(dm, threshold=0.5), dm)
-    rd = oecluster.cluster_report(oecluster.dbscan(dm, eps=0.5, min_samples=1), dm)
-    ra = oecluster.cluster_report(oecluster.agglomerative(dm, n_clusters=2), dm)
+    rb = cluster.report(cluster.butina(dm, threshold=0.5), dm)
+    rd = cluster.report(cluster.dbscan(dm, eps=0.5, min_samples=1), dm)
+    ra = cluster.report(cluster.agglomerative(dm, n_clusters=2), dm)
 
-    cmp = oecluster.compare_reports(rb, rd, ra)
-    assert isinstance(cmp, oecluster.ClusterReportComparison)
+    cmp = cluster.compare_reports(rb, rd, ra)
+    assert isinstance(cmp, cluster.ReportComparison)
     assert cmp.reports == (rb, rd, ra)
     assert not hasattr(cmp, "a")
 
@@ -211,14 +196,13 @@ def test_repr_column_labels_follow_the_report_order():
     ``num_clusters`` make the pairing observable: the header and that row are
     split into cells and compared position by position.
     """
-    import oecluster
 
     dm = _noise_bearing_dm()
     reports = (
-        oecluster.cluster_report(oecluster.butina(dm, threshold=0.25), dm),
-        oecluster.cluster_report(
-            oecluster.dbscan(dm, eps=0.2, min_samples=3), dm),
-        oecluster.cluster_report(oecluster.agglomerative(dm, n_clusters=3), dm),
+        cluster.report(cluster.butina(dm, threshold=0.25), dm),
+        cluster.report(
+            cluster.dbscan(dm, eps=0.2, min_samples=3), dm),
+        cluster.report(cluster.agglomerative(dm, n_clusters=3), dm),
     )
     assert [report.method for report in reports] == [
         "butina", "dbscan", "agglomerative"]
@@ -226,7 +210,7 @@ def test_repr_column_labels_follow_the_report_order():
     # here would leave the label order unpinned by the row below.
     assert [report.num_clusters for report in reports] == [4, 1, 3]
 
-    rendered = repr(oecluster.compare_reports(*reports))
+    rendered = repr(cluster.compare_reports(*reports))
     assert rendered.splitlines()[0].split() == [
         "metric", "butina", "dbscan", "agglomerative"]
     assert _repr_row(rendered, "num_clusters").split() == ["4", "1", "3"]
@@ -241,12 +225,11 @@ def test_repr_renders_a_float_cell_at_its_own_value():
     the quietest failure this class of code has -- the table is well formed,
     the columns line up, and every value is wrong.
     """
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
-    reports = [oecluster.cluster_report(result, dm) for _ in range(2)]
-    rendered = repr(oecluster.compare_reports(*reports))
+    result = cluster.butina(dm, threshold=0.5)
+    reports = [cluster.report(result, dm) for _ in range(2)]
+    rendered = repr(cluster.compare_reports(*reports))
 
     # Both clusters hold two members 0.2 apart and lie 0.8 from each other.
     assert _repr_row(rendered, "mean_intra_distance").split() == ["0.2", "0.2"]
@@ -258,14 +241,12 @@ def test_repr_renders_a_float_cell_at_its_own_value():
 
 
 def test_compare_reports_validation():
-    import oecluster
-
     dm = _two_cluster_dm()
-    rb = oecluster.cluster_report(oecluster.butina(dm, threshold=0.5), dm)
+    rb = cluster.report(cluster.butina(dm, threshold=0.5), dm)
     with pytest.raises(ValueError):
-        oecluster.compare_reports(rb)            # fewer than two
+        cluster.compare_reports(rb)            # fewer than two
     with pytest.raises(TypeError):
-        oecluster.compare_reports(rb, "not a report")
+        cluster.compare_reports(rb, "not a report")
 
 
 def test_comparison_table_carries_the_request_flag_and_noise_coverage():
@@ -275,14 +256,13 @@ def test_comparison_table_carries_the_request_flag_and_noise_coverage():
     are the only rows that can read None for "nobody asked" rather than NaN for
     "asked and undefined", and the comparison path is the one place
     ClusterReportRequested is otherwise unavailable."""
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
-    asked = oecluster.cluster_report(result, dm, compute_pair_rank_indices=True)
-    plain = oecluster.cluster_report(result, dm)
+    result = cluster.butina(dm, threshold=0.5)
+    asked = cluster.report(result, dm, compute_pair_rank_indices=True)
+    plain = cluster.report(result, dm)
 
-    rows = oecluster.compare_reports(asked, plain).to_table()
+    rows = cluster.compare_reports(asked, plain).to_table()
     names = [row[0] for row in rows]
     values = {row[0]: row[1:] for row in rows}
     assert len(values) == len(rows)
@@ -312,7 +292,7 @@ def test_comparison_table_carries_the_request_flag_and_noise_coverage():
     # wrong as failing to refuse one it does not. Only plain's column can show
     # this. Every cell of asked's is non-None whatever the gate covers, because
     # asked requested the one flag any of them could be gated on.
-    for name in oecluster.ClusterReport._SCALAR_FIELDS:
+    for name in cluster.Report._SCALAR_FIELDS:
         expected_none = name in ("c_index", "baker_hubert_gamma")
         assert (values[name][1] is None) is expected_none, name
 
@@ -331,19 +311,18 @@ def test_comparison_table_pads_a_report_with_no_clusters():
     """An all-noise report keeps its threshold list but leaves both coverage
     vectors empty, so the row still has to be produced with a value in it. The
     lookup's fallback covers that, and the noise rows now depend on it too."""
-    import oecluster
 
     dm = _two_cluster_dm()
-    clustered = oecluster.cluster_report(
-        oecluster.butina(dm, threshold=0.5), dm)
-    all_noise = oecluster.cluster_report(
-        oecluster.ClusteringResult([-1, -1, -1, -1], []), dm)
+    clustered = cluster.report(
+        cluster.butina(dm, threshold=0.5), dm)
+    all_noise = cluster.report(
+        cluster.Result([-1, -1, -1, -1], []), dm)
     assert all_noise.num_clusters == 0
     assert all_noise.coverage_at == ()
     assert all_noise.noise_coverage_at == ()
 
     values = {row[0]: row[1:]
-              for row in oecluster.compare_reports(clustered, all_noise).to_table()}
+              for row in cluster.compare_reports(clustered, all_noise).to_table()}
     # None, not NaN: the report carries the threshold but answered nothing at
     # it, which is the same "never asked" state as a threshold it does not
     # carry -- and distinct from the NaN of a curve that was computed and came
@@ -363,21 +342,20 @@ def test_comparison_table_carries_populated_coverage_curves():
     report whose coverage is flat and whose noise curve is all NaN keeps the two
     columns from being confused with one another.
     """
-    import oecluster
 
     noise_dm = _noise_bearing_dm()
-    noisy = oecluster.cluster_report(
-        oecluster.dbscan(noise_dm, eps=0.2, min_samples=3), noise_dm)
+    noisy = cluster.report(
+        cluster.dbscan(noise_dm, eps=0.2, min_samples=3), noise_dm)
     clean_dm = _two_cluster_dm()
-    clean = oecluster.cluster_report(
-        oecluster.butina(clean_dm, threshold=0.5), clean_dm)
+    clean = cluster.report(
+        cluster.butina(clean_dm, threshold=0.5), clean_dm)
     # Both reports use the default preset, so the union of thresholds is that
     # preset's own and the row names below are the ones the table emits.
     assert noisy.coverage_thresholds == (0.25, 0.35, 0.45)
     assert clean.coverage_thresholds == (0.25, 0.35, 0.45)
 
     values = {row[0]: row[1:]
-              for row in oecluster.compare_reports(noisy, clean).to_table()}
+              for row in cluster.compare_reports(noisy, clean).to_table()}
 
     # Asserted threshold by threshold rather than as whole tuples so a failure
     # names the threshold that moved.
@@ -422,23 +400,22 @@ def test_comparison_scalar_cells_come_from_their_own_report():
     distinguishable from every other on every field -- is pinned separately by
     ``test_comparison_scalar_cells_track_their_report_cell_by_cell``.
     """
-    import oecluster
 
     noise_dm = _noise_bearing_dm()
-    noisy = oecluster.cluster_report(
-        oecluster.dbscan(noise_dm, eps=0.2, min_samples=3), noise_dm,
+    noisy = cluster.report(
+        cluster.dbscan(noise_dm, eps=0.2, min_samples=3), noise_dm,
         compute_pair_rank_indices=True)
-    split = oecluster.cluster_report(
-        oecluster.butina(noise_dm, threshold=0.25), noise_dm,
+    split = cluster.report(
+        cluster.butina(noise_dm, threshold=0.25), noise_dm,
         compute_pair_rank_indices=True)
     clean_dm = _two_cluster_dm()
-    atomised = oecluster.cluster_report(
-        oecluster.butina(clean_dm, threshold=0.1), clean_dm,
+    atomised = cluster.report(
+        cluster.butina(clean_dm, threshold=0.1), clean_dm,
         compute_pair_rank_indices=True)
 
     reports = (noisy, split, atomised)
-    table = oecluster.compare_reports(*reports).to_table()
-    for name in oecluster.ClusterReport._SCALAR_FIELDS:
+    table = cluster.compare_reports(*reports).to_table()
+    for name in cluster.Report._SCALAR_FIELDS:
         # repr rather than == so a NaN cell compares equal to its own NaN.
         expected = [repr(getattr(report, name)) for report in reports]
         assert len(set(expected)) > 1, f"{name} is equal in every fixture"
@@ -461,13 +438,12 @@ def test_comparison_table_pads_each_report_against_its_own_thresholds():
     threshold, noise coverage counts only points 3, 4 and 5, and a threshold a
     report does not carry pads to None in that report's column alone.
     """
-    import oecluster
 
     dm = _noise_bearing_dm()
-    result = oecluster.dbscan(dm, eps=0.2, min_samples=3)
-    low = oecluster.cluster_report(
+    result = cluster.dbscan(dm, eps=0.2, min_samples=3)
+    low = cluster.report(
         result, dm, coverage_thresholds=[0.15, 0.35])
-    high = oecluster.cluster_report(
+    high = cluster.report(
         result, dm, coverage_thresholds=[0.35, 0.45])
     # Asserted before any row is read so an override that stopped taking effect
     # fails legibly here rather than as a KeyError on a hardcoded row name.
@@ -475,7 +451,7 @@ def test_comparison_table_pads_each_report_against_its_own_thresholds():
     assert high.coverage_thresholds == (0.35, 0.45)
 
     values = {row[0]: row[1:]
-              for row in oecluster.compare_reports(low, high).to_table()}
+              for row in cluster.compare_reports(low, high).to_table()}
 
     # Asserted threshold by threshold, both columns together, so a failure
     # names the cell that moved. The pads are None rather than NaN: neither
@@ -512,23 +488,22 @@ def test_pair_rank_cells_distinguish_unasked_from_undefined():
     the whole table finds a -- wherever it comes from, so it passes just as well
     when the formatter blanks some unrelated cell it should have printed. Naming
     the row ties each token to the cell that must carry it."""
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
-    cheap = oecluster.cluster_report(result, dm)
-    rich = oecluster.cluster_report(result, dm, compute_pair_rank_indices=True)
+    result = cluster.butina(dm, threshold=0.5)
+    cheap = cluster.report(result, dm)
+    rich = cluster.report(result, dm, compute_pair_rank_indices=True)
 
-    cells = _row(oecluster.compare_reports(cheap, rich).to_table(), "c_index")
+    cells = _row(cluster.compare_reports(cheap, rich).to_table(), "c_index")
     assert cells[0] is None
     assert isinstance(cells[1], float)
 
     # One cluster of four: every distance is a within-pair, so S_min == S_max
     # and no couple is concordant or discordant. Asked, and undefined.
-    single = oecluster.ClusteringResult([0, 0, 0, 0], [[0, 1, 2, 3]])
-    undefined = oecluster.cluster_report(
+    single = cluster.Result([0, 0, 0, 0], [[0, 1, 2, 3]])
+    undefined = cluster.report(
         single, dm, compute_pair_rank_indices=True)
-    comparison = oecluster.compare_reports(cheap, undefined)
+    comparison = cluster.compare_reports(cheap, undefined)
     undefined_cells = _row(comparison.to_table(), "c_index")
     assert undefined_cells[0] is None
     assert math.isnan(undefined_cells[1])
@@ -551,14 +526,13 @@ def test_coverage_rows_use_none_for_thresholds_a_report_never_used():
     one report's own and the other's blank. The third assertion is what keeps
     the first two honest: a lookup that returned None for everything would
     satisfy them both while reporting nothing at all."""
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
-    a = oecluster.cluster_report(result, dm, coverage_thresholds=[0.3])
-    b = oecluster.cluster_report(result, dm, coverage_thresholds=[0.7])
+    result = cluster.butina(dm, threshold=0.5)
+    a = cluster.report(result, dm, coverage_thresholds=[0.3])
+    b = cluster.report(result, dm, coverage_thresholds=[0.7])
 
-    table = oecluster.compare_reports(a, b).to_table()
+    table = cluster.compare_reports(a, b).to_table()
     assert _row(table, "coverage_at[0.3]")[1] is None
     assert _row(table, "coverage_at[0.7]")[0] is None
     assert _row(table, "coverage_at[0.3]")[0] is not None
@@ -579,20 +553,19 @@ def test_coverage_lookup_indexes_a_report_s_own_threshold_order():
     four within 0.35 and five within 0.45, and of the three noise points none,
     one and two do.
     """
-    import oecluster
 
     dm = _noise_bearing_dm()
-    result = oecluster.dbscan(dm, eps=0.2, min_samples=3)
-    descending = oecluster.cluster_report(
+    result = cluster.dbscan(dm, eps=0.2, min_samples=3)
+    descending = cluster.report(
         result, dm, coverage_thresholds=[0.45, 0.25, 0.35])
     # The premise: the native preserves the caller's order rather than sorting
     # it, so the lookup has a wrong answer available to give.
     assert descending.coverage_thresholds == (0.45, 0.25, 0.35)
 
-    ascending = oecluster.cluster_report(
+    ascending = cluster.report(
         result, dm, coverage_thresholds=[0.25, 0.35, 0.45])
     values = {row[0]: row[1:]
-              for row in oecluster.compare_reports(
+              for row in cluster.compare_reports(
                   descending, ascending).to_table()}
 
     # Both columns describe the same clustering at the same thresholds, so the
@@ -610,12 +583,11 @@ def test_noise_coverage_rows_are_nan_for_a_noise_free_report():
     NaN to None would be wrong. This report carries the threshold and its noise
     curve is full length, so the cell was asked and came back undefined; only a
     cell nobody asked about may read None."""
-    import oecluster
 
     dm = _two_cluster_dm()
-    report = oecluster.cluster_report(
-        oecluster.butina(dm, threshold=0.5), dm, coverage_thresholds=[0.3])
-    table = oecluster.compare_reports(report, report).to_table()
+    report = cluster.report(
+        cluster.butina(dm, threshold=0.5), dm, coverage_thresholds=[0.3])
+    table = cluster.compare_reports(report, report).to_table()
     assert math.isnan(_row(table, "noise_coverage_at[0.3]")[0])
 
 
@@ -624,16 +596,15 @@ def test_all_noise_report_contributes_threshold_rows_that_are_all_none():
     union reads that field rather than the curve, so an all-noise report's own
     threshold becomes a row whose every cell is None -- the honest reading of
     "no report answered here"."""
-    import oecluster
 
     dm = _two_cluster_dm()
-    clustered = oecluster.cluster_report(
-        oecluster.butina(dm, threshold=0.5), dm, coverage_thresholds=[0.3])
-    all_noise = oecluster.cluster_report(
-        oecluster.ClusteringResult([-1, -1, -1, -1], []), dm,
+    clustered = cluster.report(
+        cluster.butina(dm, threshold=0.5), dm, coverage_thresholds=[0.3])
+    all_noise = cluster.report(
+        cluster.Result([-1, -1, -1, -1], []), dm,
         coverage_thresholds=[0.55])
 
-    table = oecluster.compare_reports(clustered, all_noise).to_table()
+    table = cluster.compare_reports(clustered, all_noise).to_table()
     assert _row(table, "coverage_at[0.55]") == (None, None)
     assert _row(table, "coverage_at[0.3]")[1] is None
     assert _row(table, "coverage_at[0.3]")[0] is not None
@@ -642,31 +613,26 @@ def test_all_noise_report_contributes_threshold_rows_that_are_all_none():
 def test_scalar_fields_mirror_the_native_struct():
     """A field added in C++ and forgotten in _SCALAR_FIELDS is invisible with a
     green suite, which is the gap this closes."""
-    import oecluster
-    from oecluster import oecluster as _native
 
-    native = _native.ClusterReport()
-    # thisown is excluded by name rather than by dropping every bool: it is
-    # SWIG's ownership flag and the only bool on the struct today, and a filter
-    # on the type would silently swallow a genuinely bool-valued metric added
-    # in C++ later.
+    # Report wraps each C++ field under its name with a leading underscore,
+    # and its hand-written constructor takes a report to copy, so the fields
+    # are read off a default-constructed C++ struct through those wrappers.
+    native = _cluster._cluster_ext.new_Report()
     scalar_names = {
-        name
-        for name in dir(native)
-        if not name.startswith("_")
-        and name != "thisown"
-        and isinstance(getattr(native, name), (int, float))
+        name[1:]
+        for name, attribute in vars(_cluster.Report).items()
+        if isinstance(attribute, property)
+        and name.startswith("_") and not name.startswith("__")
+        and isinstance(attribute.fget(native), (int, float))
     }
-    assert set(oecluster.ClusterReport._SCALAR_FIELDS) == scalar_names
+    assert set(cluster.Report._SCALAR_FIELDS) == scalar_names
 
 
 def test_new_types_are_public():
-    import oecluster
-
-    assert "ClusterRecord" in oecluster.__all__
-    assert "ClusterReportRequested" in oecluster.__all__
-    assert oecluster.ClusterRecord is not None
-    assert oecluster.ClusterReportRequested is not None
+    assert "Record" in cluster.__all__
+    assert "ReportRequested" in cluster.__all__
+    assert cluster.Record is not None
+    assert cluster.ReportRequested is not None
 
 
 def test_default_constructed_record_reads_undefined_not_zero():
@@ -678,21 +644,17 @@ def test_default_constructed_record_reads_undefined_not_zero():
     """
     import math
 
-    import oecluster
-    import oecluster.oecluster as _native
-
-    # ClusterRecordVector comes off the extension module: the SWIG template is
-    # instantiated there but the vector type is not added to the package's
-    # __all__, so only ClusterRecord itself is re-exported at package level.
-    py_record = oecluster.ClusterRecord()
-    native_record = _native.ClusterRecordVector(1)[0]
+    # The C++ struct is wrapped privately as _cluster._Record, because the
+    # public Record is the NamedTuple a report's records are made of.
+    py_record = cluster.Record()
+    native_record = _cluster._Record()
 
     for record in (py_record, native_record):
         assert math.isnan(record.mean_intra_distance)
         assert math.isnan(record.median_intra_distance)
         assert math.isnan(record.nearest_cluster_distance)
         assert math.isnan(record.silhouette)
-        # -1 literal, not oecluster.NO_NEAREST_CLUSTER: the sentinel is a C++
+        # -1 literal, not cluster.NO_NEAREST_CLUSTER: the sentinel is a C++
         # constant that is not exported to the Python package namespace.
         assert record.nearest_cluster == -1
         # 0.0 is the real singleton value for these two, not a placeholder.
@@ -707,7 +669,7 @@ def test_default_constructed_record_reads_undefined_not_zero():
     # mean_representative_distance are all float -- is invisible to all of
     # them, and to the mirror below, whose two sides are both driven by this
     # same declaration and so move together.
-    assert oecluster.ClusterRecord._fields == (
+    assert cluster.Record._fields == (
         "label", "size", "representative", "mean_intra_distance",
         "median_intra_distance", "radius", "diameter",
         "mean_representative_distance", "nearest_cluster",
@@ -719,7 +681,7 @@ def test_default_constructed_record_reads_undefined_not_zero():
     # than ==, because a NaN does not compare equal to itself.
     assert [repr(value) for value in py_record] == [
         repr(getattr(native_record, name))
-        for name in oecluster.ClusterRecord._fields
+        for name in cluster.Record._fields
     ]
 
 
@@ -733,13 +695,12 @@ def test_non_bool_flags_are_rejected_by_name(flag):
     signature gains the keyword, Python's own "unexpected keyword argument"
     TypeError also names the flag, so matching on the flag alone would pass
     green against an unimplemented feature."""
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
+    result = cluster.butina(dm, threshold=0.5)
     with pytest.raises(
             TypeError, match=f"{flag} must be True or False") as excinfo:
-        oecluster.cluster_report(result, dm, **{flag: "yes"})
+        cluster.report(result, dm, **{flag: "yes"})
     # The offending value is carried as well as its type, which is what keeps
     # the message legible for a type whose own __name__ is "bool" -- numpy's
     # is, and a bare type name would read as "must be a bool, got bool".
@@ -760,16 +721,15 @@ def test_numpy_bools_are_accepted_and_take_effect(flag, attribute):
     keywords. Acceptance alone is not the whole contract: the value has to
     reach the native option too, which is what requested reports back."""
     import numpy as np
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
+    result = cluster.butina(dm, threshold=0.5)
 
-    on = oecluster.cluster_report(result, dm, **{flag: np.True_})
+    on = cluster.report(result, dm, **{flag: np.True_})
     assert getattr(on.requested, attribute) is True
     # The false half matters as much: a check that coerced with truthiness
     # instead of admitting the type would pass the True case and lose this one.
-    off = oecluster.cluster_report(result, dm, **{flag: np.False_})
+    off = cluster.report(result, dm, **{flag: np.False_})
     assert getattr(off.requested, attribute) is False
 
 
@@ -781,19 +741,18 @@ def test_treat_noise_as_singletons_admits_numpy_bools_and_keeps_both_effects():
     because a check that coerced with truthiness rather than admitting the type
     would still pass the True case."""
     import numpy as np
-    import oecluster
 
     dm = _noise_bearing_dm()
-    result = oecluster.dbscan(dm, eps=0.2, min_samples=3)
-    assert oecluster.cluster_report(
+    result = cluster.dbscan(dm, eps=0.2, min_samples=3)
+    assert cluster.report(
         result, dm, treat_noise_as_singletons=np.True_).singleton_fraction == 0.75
-    assert oecluster.cluster_report(
+    assert cluster.report(
         result, dm, treat_noise_as_singletons=np.False_).singleton_fraction == 0.0
     # The Python bools behave identically, which is what makes the numpy pair
     # above an admission rather than a second behaviour.
-    assert oecluster.cluster_report(
+    assert cluster.report(
         result, dm, treat_noise_as_singletons=True).singleton_fraction == 0.75
-    assert oecluster.cluster_report(
+    assert cluster.report(
         result, dm, treat_noise_as_singletons=False).singleton_fraction == 0.0
 
 
@@ -804,18 +763,17 @@ def test_treat_noise_as_singletons_is_refused_in_signature_order():
     and num_threads, and both neighbours are asserted: placing the new check
     beside its two bool siblings at the end of the block would have inverted
     the num_threads pair."""
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
+    result = cluster.butina(dm, threshold=0.5)
 
     with pytest.raises(ValueError, match="Unknown representative method"):
-        oecluster.cluster_report(
+        cluster.report(
             result, dm, representative_method="bogus",
             treat_noise_as_singletons="no")
     with pytest.raises(
             TypeError, match="treat_noise_as_singletons must be True or False"):
-        oecluster.cluster_report(
+        cluster.report(
             result, dm, treat_noise_as_singletons="no", num_threads=-1)
 
 
@@ -831,15 +789,14 @@ def test_flag_type_error_outranks_the_matrix_pairing_check(flag):
     message rather than the flag name, which an unexpected-keyword TypeError
     would also carry. Both flags are covered because the ordering is a
     property of each check's position, not of the pair."""
-    import oecluster
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
-    bigger = SymmetricDistanceMatrix(
+    result = cluster.butina(dm, threshold=0.5)
+    bigger = Matrix(
         DenseStorage(6), "test", ["a", "b", "c", "d", "e", "f"], {})
     with pytest.raises(TypeError, match=f"{flag} must be True or False"):
-        oecluster.cluster_report(result, bigger, **{flag: 1.5})
+        cluster.report(result, bigger, **{flag: 1.5})
 
 
 def test_sparse_storage_still_outranks_a_non_bool_allow_nonmetric():
@@ -847,34 +804,31 @@ def test_sparse_storage_still_outranks_a_non_bool_allow_nonmetric():
     The sparse refusal already sits ahead of the metric gate, and the gate is
     where a malformed allow_nonmetric is caught; inserting the two new flag
     checks above both of them must leave this pair in the order it had."""
-    import oecluster
-    from oecluster import SparseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import Matrix, SparseStorage
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
+    result = cluster.butina(dm, threshold=0.5)
 
     # Four samples, so the result/matrix pairing check -- which outranks the
     # storage refusal -- passes and leaves sparse as the first real problem.
     storage = SparseStorage(4, 0.5)
-    storage.Set(0, 1, 0.2)
-    storage.Set(2, 3, 0.2)
-    storage.Finalize()
-    sparse_dm = SymmetricDistanceMatrix(
+    storage.set(0, 1, 0.2)
+    storage.set(2, 3, 0.2)
+    storage.finalize()
+    sparse_dm = Matrix(
         storage, "test", ["a", "b", "c", "d"], {})
 
     # ValueError, not TypeError: if the gate ran first this would be a
     # TypeError about allow_nonmetric and the test would fail on the type.
     with pytest.raises(ValueError, match="SparseStorage"):
-        oecluster.cluster_report(result, sparse_dm, allow_nonmetric="yes")
+        cluster.report(result, sparse_dm, allow_nonmetric="yes")
 
 
 def test_records_and_requested_round_trip():
-    import oecluster
-
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
+    result = cluster.butina(dm, threshold=0.5)
 
-    plain = oecluster.cluster_report(result, dm)
+    plain = cluster.report(result, dm)
     assert plain.records == ()
     assert plain.requested.per_cluster_records is False
     assert plain.requested.pair_rank_indices is False
@@ -883,10 +837,10 @@ def test_records_and_requested_round_trip():
     # declarations leaves untouched while reversing positional unpacking and
     # anything that serialises the tuple. The order is not arbitrary: it
     # mirrors the native struct, which declares pair_rank_indices first.
-    assert oecluster.ClusterReportRequested._fields == (
+    assert cluster.ReportRequested._fields == (
         "pair_rank_indices", "per_cluster_records")
 
-    detailed = oecluster.cluster_report(
+    detailed = cluster.report(
         result, dm, compute_per_cluster_records=True)
     assert len(detailed.records) == detailed.num_clusters
     assert detailed.requested.per_cluster_records is True
@@ -937,8 +891,7 @@ def test_record_fields_separate_on_an_unevenly_spaced_cluster():
     mean within-pair distance itself, so the cluster silhouette is
     1 - 0.45 / 1.00 = 0.55.
     """
-    import oecluster
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     storage = DenseStorage(6)
     within = {
@@ -947,23 +900,23 @@ def test_record_fields_separate_on_an_unevenly_spaced_cluster():
         (4, 5): 0.10,
     }
     for (left, right), distance in within.items():
-        storage.Set(left, right, distance)
+        storage.set(left, right, distance)
     # One value for every cross pair keeps each member's nearest-other-cluster
     # mean at 1.00, which is what makes the silhouette derivable by hand, and
     # puts every between-cluster distance beyond the 0.30 boundary threshold so
     # no violation is counted.
     for left in range(4):
         for right in (4, 5):
-            storage.Set(left, right, 1.00)
-    dm = SymmetricDistanceMatrix(
+            storage.set(left, right, 1.00)
+    dm = Matrix(
         storage, "test", ["a", "b", "c", "d", "e", "f"], {})
 
     # Partitioned by hand rather than by an algorithm: the point is the record
     # arithmetic, and a threshold that happened to split these four differently
     # would change the values without changing the test.
-    result = oecluster.ClusteringResult(
+    result = cluster.Result(
         [0, 0, 0, 0, 1, 1], [[0, 1, 2, 3], [4, 5]])
-    report = oecluster.cluster_report(
+    report = cluster.report(
         result, dm, compute_per_cluster_records=True)
     uneven, pair = report.records
 
@@ -1009,20 +962,19 @@ def test_record_boundary_violations_are_the_cluster_s_own_not_the_total():
     the failure this catches cannot be mistaken for a misrouting between rows;
     what is being read is the field, not the row.
     """
-    import oecluster
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     storage = DenseStorage(6)
     for left in range(6):
         for right in range(left + 1, 6):
             # Paired by index: {0,1}, {2,3}, {4,5}.
-            storage.Set(left, right,
+            storage.set(left, right,
                         0.2 if left // 2 == right // 2 else 0.8)
-    dm = SymmetricDistanceMatrix(
+    dm = Matrix(
         storage, "test", ["a", "b", "c", "d", "e", "f"], {})
 
-    result = oecluster.butina(dm, threshold=0.5)
-    report = oecluster.cluster_report(
+    result = cluster.butina(dm, threshold=0.5)
+    report = cluster.report(
         result, dm, boundary_threshold=0.9, compute_per_cluster_records=True)
 
     assert report.num_clusters == 3
@@ -1039,16 +991,15 @@ def test_pair_rank_indices_are_computed_only_on_request():
     flag reaches the native options struct is the whole difference between a
     value and a NaN. The negative half is asserted as well, which is what
     makes this a wiring test rather than a value test."""
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
+    result = cluster.butina(dm, threshold=0.5)
 
-    unasked = oecluster.cluster_report(result, dm)
+    unasked = cluster.report(result, dm)
     assert math.isnan(unasked.c_index)
     assert math.isnan(unasked.baker_hubert_gamma)
 
-    asked = oecluster.cluster_report(
+    asked = cluster.report(
         result, dm, compute_pair_rank_indices=True)
     assert asked.requested.pair_rank_indices is True
     # Read positionally as well, on the suite's only asymmetric request: the
@@ -1076,19 +1027,18 @@ def test_requested_holds_for_a_pair_rank_index_that_came_back_undefined():
     Built inline because the shared two-cluster helper has two clusters by
     construction and so cannot leave a pair-rank index undefined.
     """
-    import oecluster
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     storage = DenseStorage(3)
-    storage.Set(0, 1, 0.2)
-    storage.Set(0, 2, 0.3)
-    storage.Set(1, 2, 0.25)
-    dm = SymmetricDistanceMatrix(storage, "test", ["a", "b", "c"], {})
+    storage.set(0, 1, 0.2)
+    storage.set(0, 2, 0.3)
+    storage.set(1, 2, 0.25)
+    dm = Matrix(storage, "test", ["a", "b", "c"], {})
 
     # Every pair lies inside the threshold, so all three points join one
     # cluster and the between-pair array both indices need is empty.
-    report = oecluster.cluster_report(
-        oecluster.butina(dm, threshold=0.5), dm,
+    report = cluster.report(
+        cluster.butina(dm, threshold=0.5), dm,
         compute_pair_rank_indices=True)
 
     assert report.num_clusters == 1
@@ -1102,8 +1052,7 @@ def test_requested_holds_when_a_records_request_yields_no_records():
     to describe, so records is empty whatever was asked for, and a flag sourced
     from the tuple's emptiness would report False for a request that was made.
     """
-    import oecluster
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     # Four mutually distant points: no neighbourhood at this eps holds anyone
     # but the point itself, so nothing reaches core status and all four are
@@ -1111,11 +1060,11 @@ def test_requested_holds_when_a_records_request_yields_no_records():
     storage = DenseStorage(4)
     for left in range(4):
         for right in range(left + 1, 4):
-            storage.Set(left, right, 0.9)
-    dm = SymmetricDistanceMatrix(storage, "test", ["a", "b", "c", "d"], {})
+            storage.set(left, right, 0.9)
+    dm = Matrix(storage, "test", ["a", "b", "c", "d"], {})
 
-    report = oecluster.cluster_report(
-        oecluster.dbscan(dm, eps=0.1, min_samples=3), dm,
+    report = cluster.report(
+        cluster.dbscan(dm, eps=0.1, min_samples=3), dm,
         compute_per_cluster_records=True)
 
     assert report.num_clusters == 0
@@ -1129,10 +1078,9 @@ def test_noise_coverage_parallels_coverage():
     true of the right vector and of any wrong one. The values are what tell
     the two apart: this clustering has no noise at all, so every noise entry
     must read NaN while ordinary coverage is complete."""
-    import oecluster
 
     dm = _two_cluster_dm()
-    report = oecluster.cluster_report(oecluster.butina(dm, threshold=0.5), dm)
+    report = cluster.report(cluster.butina(dm, threshold=0.5), dm)
     assert len(report.noise_coverage_at) == len(report.coverage_at)
     assert report.num_noise == 0
     # Compared as a materialised list of reprs rather than through all(), which
@@ -1160,12 +1108,11 @@ def test_noise_coverage_climbs_with_distance_from_the_representative():
     over all six -- three, then four, then five -- while noise coverage counts
     only points 3, 4 and 5, of which none, then one, then two are covered.
     """
-    import oecluster
 
     dm = _noise_bearing_dm()
 
-    report = oecluster.cluster_report(
-        oecluster.dbscan(dm, eps=0.2, min_samples=3), dm)
+    report = cluster.report(
+        cluster.dbscan(dm, eps=0.2, min_samples=3), dm)
 
     assert report.num_clusters == 1
     assert report.num_noise == 3
@@ -1181,44 +1128,43 @@ def test_noise_coverage_climbs_with_distance_from_the_representative():
 
 
 def test_partition_error_surfaces_as_runtime_error():
-    """Every std::exception maps to SWIG_RuntimeError; A1 adds no ValueError
-    mapping. The message must survive so the caller learns which index is
-    wrong. The result must still cover four samples, or the result/matrix
-    pairing check fires first and this tests nothing."""
-    import oecluster
+    """The native partition check raises std::invalid_argument, which maps to
+    ValueError here (oecluster mapped every std::exception to RuntimeError;
+    the name is kept for its ID). The message must survive so the caller
+    learns which index is wrong. The result must still cover four samples, or
+    the result/matrix pairing check fires first and this tests nothing."""
 
     dm = _two_cluster_dm()
-    broken = oecluster.ClusteringResult([0, 0, 0, 0], [[0, 1]])
-    with pytest.raises(RuntimeError, match="sample 2"):
-        oecluster.cluster_report(broken, dm)
+    broken = cluster.Result([0, 0, 0, 0], [[0, 1]])
+    with pytest.raises(ValueError, match="sample 2"):
+        cluster.report(broken, dm)
 
 
 def test_matrix_gate_outranks_the_native_partition_refusal():
     """The companion to the test above, and the one that keeps the docstring
-    honest. Native cluster_report ranks the partition error above the
+    honest. The native report ranks the partition error above the
     finiteness one, so C++ given this same pair of bad inputs names sample 2.
     Python never reaches that ordering: _gate.require_metric runs first, scans
     the whole matrix, and refuses with a ValueError that names no index. The
     docstring documents this stricter contract, and prose is all that says so
     unless something pins it."""
-    import oecluster
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     # Built inline rather than through _two_cluster_dm(), which cannot produce
     # a non-finite matrix. The NaN goes into the storage before construction;
-    # SymmetricDistanceMatrix does not validate finiteness on the way in.
+    # Matrix does not validate finiteness on the way in.
     storage = DenseStorage(4)
-    storage.Set(0, 1, 0.2)
-    storage.Set(2, 3, 0.2)
-    storage.Set(0, 2, 0.8)
-    storage.Set(0, 3, 0.8)
-    storage.Set(1, 2, 0.8)
-    storage.Set(1, 3, float("nan"))
-    dm = SymmetricDistanceMatrix(storage, "test", ["a", "b", "c", "d"], {})
+    storage.set(0, 1, 0.2)
+    storage.set(2, 3, 0.2)
+    storage.set(0, 2, 0.8)
+    storage.set(0, 3, 0.8)
+    storage.set(1, 2, 0.8)
+    storage.set(1, 3, float("nan"))
+    dm = Matrix(storage, "test", ["a", "b", "c", "d"], {})
 
-    broken = oecluster.ClusteringResult([0, 0, 0, 0], [[0, 1]])
+    broken = cluster.Result([0, 0, 0, 0], [[0, 1]])
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.cluster_report(broken, dm)
+        cluster.report(broken, dm)
 
 
 def test_nan_coverage_threshold_is_refused():
@@ -1238,13 +1184,12 @@ def test_nan_coverage_threshold_is_refused():
     either one -- so a caller who passed a NaN coverage threshold could be sent
     to inspect boundary_threshold with the suite still green.
     """
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
+    result = cluster.butina(dm, threshold=0.5)
     with pytest.raises(ValueError,
                        match="coverage thresholds must not be NaN"):
-        oecluster.cluster_report(result, dm, coverage_thresholds=[math.nan])
+        cluster.report(result, dm, coverage_thresholds=[math.nan])
 
 
 def test_nan_boundary_threshold_is_refused():
@@ -1260,13 +1205,12 @@ def test_nan_boundary_threshold_is_refused():
     coverage test above: the two messages are each other's nearest neighbour,
     and only the subject distinguishes them.
     """
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
+    result = cluster.butina(dm, threshold=0.5)
     with pytest.raises(ValueError,
                        match="boundary_threshold must not be NaN"):
-        oecluster.cluster_report(result, dm, boundary_threshold=math.nan)
+        cluster.report(result, dm, boundary_threshold=math.nan)
 
 
 def test_negative_infinity_still_refused_as_non_negative():
@@ -1278,13 +1222,12 @@ def test_negative_infinity_still_refused_as_non_negative():
     if the NaN check ever widened to cover the negatives, or took their message
     over, this is what notices.
     """
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
+    result = cluster.butina(dm, threshold=0.5)
     with pytest.raises(ValueError, match="must be non-negative"):
-        oecluster.cluster_report(result, dm,
-                                 coverage_thresholds=[float("-inf")])
+        cluster.report(result, dm,
+                       coverage_thresholds=[float("-inf")])
 
 
 def test_infinite_coverage_threshold_is_accepted_and_reaches_the_table():
@@ -1297,18 +1240,17 @@ def test_infinite_coverage_threshold_is_accepted_and_reaches_the_table():
     downstream would leave the cell as None -- rendered ``--``, meaning nobody
     asked. Asserting only that the call did not raise would miss the second.
     """
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
+    result = cluster.butina(dm, threshold=0.5)
     reports = [
-        oecluster.cluster_report(result, dm, coverage_thresholds=[float("inf")])
+        cluster.report(result, dm, coverage_thresholds=[float("inf")])
         for _ in range(2)
     ]
     for report in reports:
         assert report.coverage_thresholds == (float("inf"),)
 
-    table = oecluster.compare_reports(*reports).to_table()
+    table = cluster.compare_reports(*reports).to_table()
     cells = _row(table, "coverage_at[inf]")
     assert None not in cells
     assert cells == (1.0, 1.0)
@@ -1329,11 +1271,10 @@ def test_infinite_boundary_threshold_is_accepted_and_counts_every_pair():
     report total, and each counted in both of its clusters -- so the two
     records read 4 apiece and their sum is twice the total.
     """
-    import oecluster
 
     dm = _two_cluster_dm()
-    result = oecluster.butina(dm, threshold=0.5)
-    report = oecluster.cluster_report(
+    result = cluster.butina(dm, threshold=0.5)
+    report = cluster.report(
         result, dm, boundary_threshold=float("inf"),
         compute_per_cluster_records=True)
 
@@ -1344,7 +1285,7 @@ def test_infinite_boundary_threshold_is_accepted_and_counts_every_pair():
     # cross distances are 0.8, so nothing violates. Without it, a threshold
     # ignored entirely and a threshold of inf would be told apart only if the
     # ignored default happened to count something, which here it does not.
-    default_boundary = oecluster.cluster_report(
+    default_boundary = cluster.report(
         result, dm, compute_per_cluster_records=True)
     assert default_boundary.boundary_violations == 0
 
@@ -1361,16 +1302,14 @@ def _sentinel_report(index):
     """
     import types
 
-    import oecluster
-
     native = types.SimpleNamespace(
         coverage_thresholds=(0.3,), coverage_at=(0.5,),
         noise_coverage_at=(0.25,), records=(),
         requested=types.SimpleNamespace(pair_rank_indices=True,
                                         per_cluster_records=False))
-    for position, name in enumerate(oecluster.ClusterReport._SCALAR_FIELDS):
+    for position, name in enumerate(cluster.Report._SCALAR_FIELDS):
         setattr(native, name, 100.0 * index + position)
-    return oecluster.ClusterReport(native, method=f"stub{index}")
+    return cluster.Report(native, method=f"stub{index}")
 
 
 def test_comparison_scalar_cells_track_their_report_cell_by_cell():
@@ -1383,9 +1322,8 @@ def test_comparison_scalar_cells_track_their_report_cell_by_cell():
     a cell read from the wrong report is wrong whichever report it came from
     and whichever field it was.
     """
-    import oecluster
 
-    fields = oecluster.ClusterReport._SCALAR_FIELDS
+    fields = cluster.Report._SCALAR_FIELDS
     reports = tuple(_sentinel_report(index) for index in range(3))
     # The oracle is only as strong as the sentinels are distinct. Were any two
     # of the cells to hold the same value, a misroute between them would match
@@ -1394,7 +1332,7 @@ def test_comparison_scalar_cells_track_their_report_cell_by_cell():
     stored = [getattr(report, name) for report in reports for name in fields]
     assert len(set(stored)) == len(stored)
 
-    table = oecluster.compare_reports(*reports).to_table()
+    table = cluster.compare_reports(*reports).to_table()
     for position, name in enumerate(fields):
         expected = tuple(100.0 * index + position for index in range(3))
         assert _row(table, name) == expected, name

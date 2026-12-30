@@ -5,14 +5,12 @@ import math
 import numpy as np
 import pytest
 
-oefp = pytest.importorskip("oefp")
-
-import oecluster
+from vallis.chem import cluster, fingerprint
 
 
 def _batch(bits, rows):
-    return oefp.OEFPBatch.from_fingerprints(
-        [oefp.OEFP.from_on_bits(bits, list(on)) for on in rows])
+    return fingerprint.Batch.from_fingerprints(
+        [fingerprint.Fingerprint.from_on_bits(bits, list(on)) for on in rows])
 
 
 def _random_rows(n, bits, seed):
@@ -27,7 +25,7 @@ def _result(labels):
         if label >= 0:
             clusters.setdefault(label, []).append(i)
     members = [clusters[k] for k in range(len(clusters))]
-    return oecluster.ClusteringResult(labels, members)
+    return cluster.Result(labels, members)
 
 
 def _mixed_labels():
@@ -86,26 +84,26 @@ def test_isim_matches_the_oracle():
     oracle = _Oracle(rows, 200)
     members = list(range(30))
     inter, union = oracle.pair_sums(members, None, same=True)
-    assert _close(oecluster.isim(_batch(200, rows)), _ratio(inter, union))
+    assert _close(cluster.isim(_batch(200, rows)), _ratio(inter, union))
 
 
 def test_isim_edge_values():
-    assert math.isnan(oecluster.isim(_batch(8, [[1]])))
-    assert oecluster.isim(_batch(8, [[], [], []])) == 1.0
+    assert math.isnan(cluster.isim(_batch(8, [[1]])))
+    assert cluster.isim(_batch(8, [[], [], []])) == 1.0
 
 
 def test_isim_validation_order():
-    with pytest.raises(TypeError, match="OEFPBatch"):
-        oecluster.isim([[1]], metric="dice")
+    with pytest.raises(TypeError, match=r"fingerprint\.Batch"):
+        cluster.isim([[1]], metric="dice")
     with pytest.raises(ValueError, match="tanimoto"):
-        oecluster.isim(_batch(8, [[1], [2]]), metric="dice")
+        cluster.isim(_batch(8, [[1], [2]]), metric="dice")
 
 
 def test_report_matches_the_oracle_with_noise():
     labels = _mixed_labels()
     rows = _random_rows(40, 70, 2024)
     oracle = _Oracle(rows, 70)
-    report = oecluster.isim_report(
+    report = cluster.isim_report(
         _result(labels), _batch(70, rows), compute_centroid_indices=True,
         compute_per_cluster_records=True, coverage_thresholds=[0.6, 0.75, 0.9])
     k_count = max(labels) + 1
@@ -133,7 +131,8 @@ def test_report_matches_the_oracle_with_noise():
         dists = [oracle.dist(medoids[k], j) for j in clusters[k]]
         assert _close(record.radius, max(dists))
         expected_mean = (0.0 if len(clusters[k]) < 2
-                         else sum(d for j, d in zip(clusters[k], dists) if j != medoids[k])
+                         else sum(d for j, d in zip(clusters[k], dists, strict=True)
+                                  if j != medoids[k])
                          / (len(clusters[k]) - 1))
         assert _close(record.mean_medoid_distance, expected_mean)
 
@@ -155,7 +154,7 @@ def test_report_matches_the_oracle_with_noise():
         dists = [oracle.dist(medoids[k], j) for j in clusters[k]]
         radii.append(max(dists))
         means.append(0.0 if len(clusters[k]) < 2
-                     else sum(d for j, d in zip(clusters[k], dists) if j != medoids[k])
+                     else sum(d for j, d in zip(clusters[k], dists, strict=True) if j != medoids[k])
                      / (len(clusters[k]) - 1))
         scatter.append(sum(dists) / len(clusters[k]))
         square.append(sum(d * d for d in dists))
@@ -212,12 +211,12 @@ def test_report_matches_the_oracle_with_noise():
 
 
 def test_report_is_read_only_and_typed():
-    report = oecluster.isim_report(
+    report = cluster.isim_report(
         _result([0, 0, 1, 1]), _batch(16, [[1], [1, 2], [5], [5, 6]]),
         compute_per_cluster_records=True)
-    assert isinstance(report, oecluster.ISimReport)
-    assert isinstance(report.records[0], oecluster.ISimClusterRecord)
-    assert report.requested == oecluster.ISimReportRequested(
+    assert isinstance(report, cluster.ISimReport)
+    assert isinstance(report.records[0], cluster.ISimClusterRecord)
+    assert report.requested == cluster.ISimReportRequested(
         centroid_indices=False, per_cluster_records=True)
     assert report.method == ""
     assert report.coverage_thresholds == (0.25, 0.35, 0.45)
@@ -226,14 +225,14 @@ def test_report_is_read_only_and_typed():
     with pytest.raises(AttributeError):
         report.num_clusters = 3
     assert repr(report).startswith("ISimReport(method=''")
-    assert oecluster.ISimClusterRecord().nearest_cluster == -1
-    assert oecluster.ISimReportRequested() == oecluster.ISimReportRequested(
+    assert cluster.ISimClusterRecord().nearest_cluster == -1
+    assert cluster.ISimReportRequested() == cluster.ISimReportRequested(
         centroid_indices=False, per_cluster_records=False)
-    assert math.isnan(oecluster.ISimClusterRecord().isim_separation)
+    assert math.isnan(cluster.ISimClusterRecord().isim_separation)
 
 
 def test_no_clusters_records_the_request():
-    report = oecluster.isim_report(
+    report = cluster.isim_report(
         _result([-1, -1]), _batch(8, [[1], [2]]),
         compute_centroid_indices=True, compute_per_cluster_records=True)
     assert report.num_clusters == 0
@@ -243,13 +242,13 @@ def test_no_clusters_records_the_request():
 
 
 def test_preset_seeds_thresholds():
-    report = oecluster.isim_report(
+    report = cluster.isim_report(
         _result([0, 0]), _batch(8, [[1], [2]]), preset="tight")
     assert report.coverage_thresholds == (0.20, 0.30, 0.40)
 
 
 def test_numpy_bool_flags_are_accepted():
-    report = oecluster.isim_report(
+    report = cluster.isim_report(
         _result([0, 0, 1]), _batch(8, [[1], [2], [3]]),
         compute_centroid_indices=np.bool_(True))
     assert report.requested.centroid_indices is True
@@ -272,35 +271,37 @@ def test_numpy_bool_flags_are_accepted():
 ])
 def test_report_validation(kwargs, exc, message):
     with pytest.raises(exc, match=message):
-        oecluster.isim_report(_result([0, 0]), _batch(8, [[1], [2]]), **kwargs)
+        cluster.isim_report(_result([0, 0]), _batch(8, [[1], [2]]), **kwargs)
 
 
 def test_report_validation_order():
     batch = _batch(8, [[1], [2]])
-    with pytest.raises(TypeError, match="ClusteringResult"):
-        oecluster.isim_report([0, 0], [[1]], metric="dice")
-    with pytest.raises(TypeError, match="OEFPBatch"):
-        oecluster.isim_report(_result([0, 0]), [[1]], metric="dice")
+    with pytest.raises(TypeError, match="expects a Result"):
+        cluster.isim_report([0, 0], [[1]], metric="dice")
+    with pytest.raises(TypeError, match=r"fingerprint\.Batch"):
+        cluster.isim_report(_result([0, 0]), [[1]], metric="dice")
     with pytest.raises(ValueError, match="tanimoto"):
-        oecluster.isim_report(_result([0, 0]), batch, metric="dice", preset="loose")
+        cluster.isim_report(_result([0, 0]), batch, metric="dice", preset="loose")
     # A bad flag outranks a negative num_threads and a cardinality mismatch.
     with pytest.raises(TypeError, match="compute_centroid_indices"):
-        oecluster.isim_report(_result([0, 0, 0]), batch,
-                              compute_centroid_indices="yes", num_threads=-1)
+        cluster.isim_report(_result([0, 0, 0]), batch,
+                            compute_centroid_indices="yes", num_threads=-1)
     with pytest.raises(ValueError, match="num_threads"):
-        oecluster.isim_report(_result([0, 0, 0]), batch, num_threads=-1)
+        cluster.isim_report(_result([0, 0, 0]), batch, num_threads=-1)
     with pytest.raises(ValueError, match="3 samples and the batch 2"):
-        oecluster.isim_report(_result([0, 0, 0]), batch)
+        cluster.isim_report(_result([0, 0, 0]), batch)
 
 
-def test_an_empty_cluster_is_refused_with_cluster_reports_message():
+def test_an_empty_cluster_is_refused_with_reports_message():
     # The documented promise is that isim_report refuses an empty cluster the
-    # same way cluster_report does and with the same message; it reuses those
-    # native partition checks, so the message arrives unprefixed.
-    result = oecluster.ClusteringResult([0, 0], ((0, 1), ()))
-    with pytest.raises(RuntimeError,
-                       match="^Cluster must contain at least one member$"):
-        oecluster.isim_report(result, _batch(8, [[1], [2]]))
+    # same way report does and with the same message; it reuses those native
+    # partition checks, so the message arrives unprefixed. The check raises
+    # std::invalid_argument, which maps to ValueError (RuntimeError in
+    # oecluster, which mapped every std::exception to it).
+    result = cluster.Result([0, 0], ((0, 1), ()))
+    with pytest.raises(ValueError,
+                       match=r"^Cluster must contain at least one member$"):
+        cluster.isim_report(result, _batch(8, [[1], [2]]))
 
 
 def _same(left, right):
@@ -310,21 +311,21 @@ def _same(left, right):
 
 
 def _assert_reports_match(left, right, *, skip=()):
-    for name in oecluster.ISimReport._SCALAR_FIELDS:
+    for name in cluster.ISimReport._SCALAR_FIELDS:
         if name not in skip:
             assert _same(getattr(left, name), getattr(right, name)), name
     for name in ("coverage_thresholds", "coverage_at", "noise_coverage_at"):
         a, b = getattr(left, name), getattr(right, name)
         assert len(a) == len(b), name
-        assert all(_same(x, y) for x, y in zip(a, b)), name
+        assert all(_same(x, y) for x, y in zip(a, b, strict=True)), name
     assert len(left.records) == len(right.records)
-    for a, b in zip(left.records, right.records):
-        assert all(_same(x, y) for x, y in zip(a, b))
+    for a, b in zip(left.records, right.records, strict=True):
+        assert all(_same(x, y) for x, y in zip(a, b, strict=True))
     assert left.requested == right.requested
 
 
 def _full_report(labels, rows, bits, **kwargs):
-    return oecluster.isim_report(
+    return cluster.isim_report(
         _result(labels), _batch(bits, rows), compute_centroid_indices=True,
         compute_per_cluster_records=True, **kwargs)
 

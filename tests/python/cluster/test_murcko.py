@@ -298,3 +298,21 @@ class TestComposition:
         molecules = mols(BENZENE, TOLUENE, PYRIDINE, HEXANE)
         assert (list(cluster.murcko(molecules).scaffolds)
                 == cluster.murcko_scaffolds(molecules))
+
+    def test_scaffold_agreement_consumes_the_output(self):
+        molecules = mols(BENZENE, TOLUENE, PYRIDINE, HEXANE)
+        scaffolds = cluster.murcko_scaffolds(molecules)
+        result = cluster.murcko(molecules)
+        agreement = cluster.scaffold_agreement(result.labels, scaffolds)
+        assert agreement.completeness == pytest.approx(1.0)
+
+    def test_an_all_acyclic_annotation_routes_through_noise_handling(self):
+        molecules = mols(HEXANE, "CCO", "C")
+        scaffolds = cluster.murcko_scaffolds(molecules)
+        assert scaffolds == ["", "", ""]
+        result = cluster.murcko(molecules)
+        assert list(result.labels) == [-1, -1, -1]
+        assert result.num_clusters == 0
+        assert result.cluster_scaffolds == ()
+        # Producer and consumer agree that "" is missing data, not a category.
+        cluster.scaffold_agreement(result.labels, scaffolds, noise="singletons")

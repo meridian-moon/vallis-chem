@@ -28,6 +28,17 @@ array per result, ``clusters`` a tuple of member tuples. A result can be
 built by hand from labels and clusters, and pickles and copies, except a
 :func:`bitbirch` result, whose centroids and native owner do not pickle.
 
+:func:`report` scores a clustering against its distances, in the same three
+forms, and :func:`isim_report` against binary fingerprints in time linear in
+their number; :func:`compare_reports` sets reports side by side.
+:func:`partition_agreement` and :func:`scaffold_agreement` score two labelings
+of the same items. :func:`representative`, :func:`rank_representatives` and
+:func:`select_representatives` choose members of one cluster. These functions
+read a result's ``labels`` and ``clusters`` as Python holds them, so an edited
+label counts. :class:`Report` and :class:`ISimReport` are read-only; they,
+:class:`PartitionAgreement`, :class:`Representative` and
+:class:`RepresentativeMetrics` pickle and copy.
+
 Errors raised by the C++ code are those of :mod:`vallis.chem.distance`.
 
 Importing this module first imports the parent package, :mod:`vallis.chem`,
@@ -51,12 +62,24 @@ from vallis.chem._cluster import (
     DBSCANResult,
     HDBSCANOptions,
     HDBSCANResult,
+    ISimClusterRecord,
+    ISimReport,
+    ISimReportRequested,
     JarvisPatrickResult,
     KMedoidsOptions,
     KMedoidsResult,
     KNNGraph,
     LeidenResult,
     MurckoResult,
+    PartitionAgreement,
+    PartitionAgreementRequested,
+    Record,
+    Report,
+    ReportRequested,
+    Representative,
+    RepresentativeMetrics,
+    RepresentativeOptions,
+    RepresentativeWeights,
     Result,
     SphereExclusionResult,
 )
@@ -75,6 +98,18 @@ from vallis.chem.cluster._algorithms import (
     murcko,
     murcko_scaffolds,
     sphere_exclusion,
+)
+from vallis.chem.cluster._report import (
+    ReportComparison,
+    compare_reports,
+    isim,
+    isim_report,
+    partition_agreement,
+    rank_representatives,
+    report,
+    representative,
+    scaffold_agreement,
+    select_representatives,
 )
 
 # The order groups the names by role.
@@ -113,4 +148,26 @@ __all__ = [  # noqa: RUF022
     "BitBirchOptions",
     "BitBirchReclusteringOptions",
     "BitBirchRefinementOptions",
+    "report",
+    "compare_reports",
+    "isim",
+    "isim_report",
+    "partition_agreement",
+    "scaffold_agreement",
+    "Report",
+    "Record",
+    "ReportRequested",
+    "ReportComparison",
+    "ISimReport",
+    "ISimClusterRecord",
+    "ISimReportRequested",
+    "PartitionAgreement",
+    "PartitionAgreementRequested",
+    "representative",
+    "rank_representatives",
+    "select_representatives",
+    "Representative",
+    "RepresentativeMetrics",
+    "RepresentativeOptions",
+    "RepresentativeWeights",
 ]
