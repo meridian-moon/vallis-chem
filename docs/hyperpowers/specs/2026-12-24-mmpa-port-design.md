@@ -665,3 +665,15 @@ oemmpa repository; publishing waits for vallis-chem 0.7.0 to be installable.
   call and holds no C++ iterator, and is no slower than the SWIG iterator was.
   Rejected: the define alone, which breaks the performance rule; keeping
   mmpa's iterators, which keeps the dangling-iterator bug main fixed.
+- **mmpa lists iterate in growing blocks, so reading the start of a list
+  stays cheap.** The user chose this on 2026-12-30, after the Task 34 review.
+  Decision 14's `__iter__` copied the whole list in one C++ call before
+  yielding anything: full iteration of 30,476 pairs fell from 28.7 ms to
+  14.3 ms, but `next(iter(pairs))`, `islice(pairs, 20)` and every notebook
+  preview rose from microseconds to about 14.6 ms. `__iter__` is now a
+  generator that copies the list in blocks, one C++ call per block, and holds
+  no C++ iterator between blocks. Decision 14 otherwise stands. Appends made
+  during iteration are seen, as with a Python list. Rejected: making only the
+  notebook preview read by index, which leaves every early exit copying the
+  whole list; keeping the one-call copy, which breaks the performance rule
+  for partial reads.
