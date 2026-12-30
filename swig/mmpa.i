@@ -1159,34 +1159,59 @@ VALLIS_MMPA_RETURN_COPY(vallis::chem::mmpa::SeriesNetworkEdge)
 
 // SWIG_NO_EXPORT_ITERATOR_METHODS (above) also drops SWIG's __iter__, and the
 // __getitem__ fallback then doubles the cost of iterating a list (30,476 pairs:
-// 28.7 ms to 55.3 ms). _elements() converts every element as __getitem__ does,
-// into a tuple of owned copies, in one call that holds no C++ iterator: an
-// append or resize during iteration frees nothing the iteration still reads,
-// and iteration yields the list as it was when it began.
+// 28.7 ms to 55.3 ms). __iter__ instead copies the list out in blocks:
+// _elements(start, stop) converts the elements in [start, min(stop, size)) as
+// __getitem__ does, into a tuple of owned copies, in one call that holds no C++
+// iterator, so an append, resize or clear between blocks frees nothing the
+// iteration still reads. Copying the whole list in one call made every partial
+// read, such as next(iter(pairs)) or a notebook preview, as slow as a full one.
 %define VALLIS_MMPA_FAST_ITER(TYPE)
 %extend std::vector<TYPE> {
-    PyObject* _elements() const {
-        const Py_ssize_t count = static_cast<Py_ssize_t>($self->size());
-        PyObject* elements = PyTuple_New(count);
+    PyObject* _elements(size_t start, size_t stop) const {
+        const size_t end = std::min(stop, $self->size());
+        const size_t begin = std::min(start, end);
+        PyObject* elements = PyTuple_New(static_cast<Py_ssize_t>(end - begin));
         if (!elements) {
             return nullptr;
         }
-        for (Py_ssize_t index = 0; index < count; ++index) {
+        for (size_t index = begin; index < end; ++index) {
             PyObject* element = swig::from(static_cast<const TYPE&>((*$self)[index]));
             if (!element) {
                 Py_DECREF(elements);
                 return nullptr;
             }
-            PyTuple_SET_ITEM(elements, index, element);
+            PyTuple_SET_ITEM(elements, static_cast<Py_ssize_t>(index - begin), element);
         }
         return elements;
     }
     %pythoncode %{
 def __iter__(self):
-    return iter(self._elements())
+    return _iterate_in_blocks(self)
     %}
 }
 %enddef
+
+%pythoncode %{
+# A short first block keeps reading the start of a long list cheap; doubling up
+# to the cap keeps full iteration to a few dozen C++ calls, whatever the size.
+_ITERATION_FIRST_BLOCK = 16
+_ITERATION_MAX_BLOCK = 4096
+
+
+def _iterate_in_blocks(items):
+    """Yield the elements of an mmpa list, copied out a block at a time.
+
+    The length is read again before each block, so iteration ends cleanly when
+    the list shrinks and yields elements appended before it reaches them.
+    """
+    start = 0
+    block = _ITERATION_FIRST_BLOCK
+    while start < len(items):
+        elements = items._elements(start, start + block)
+        yield from elements
+        start += len(elements)
+        block = min(2 * block, _ITERATION_MAX_BLOCK)
+%}
 
 // ============================================================================
 // Template instantiations for container types

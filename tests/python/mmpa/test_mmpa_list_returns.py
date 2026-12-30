@@ -307,16 +307,46 @@ def test_iteration_matches_indexing(list_name, produce, field, tmp_path):
     ]
 
 
+# Lists whose sizes sit on the edges of the blocks __iter__ copies: empty, one
+# element, exactly the first block, one past it, and several doubled blocks.
+BLOCK_EDGE_SIZES = (0, 1, 16, 17, 5000)
+
+
+@pytest.mark.parametrize("size", BLOCK_EDGE_SIZES)
+def test_primitive_iteration_matches_indexing_across_blocks(size):
+    items = _mmpa.UnsignedIntVector(range(size))
+
+    assert list(items) == [items[index] for index in range(len(items))]
+    assert list(items) == list(range(size))
+
+
+@pytest.mark.parametrize("size", BLOCK_EDGE_SIZES)
+def test_iteration_matches_indexing_across_blocks(size):
+    pairs = _analyze(MOLECULES).get_pairs()
+    items = mmpa.MatchedPairList()
+    for index in range(size):
+        items.append(pairs[index % len(pairs)])
+
+    def field(pair):
+        return (pair.get_source_external_id(), pair.get_target_external_id())
+
+    iterated = list(items)
+    assert len(iterated) == size
+    assert [field(item) for item in iterated] == [
+        field(items[index]) for index in range(len(items))
+    ]
+
+
 @pytest.mark.parametrize(
     ("list_name", "produce", "field"), LIST_CASES, ids=[name for name, _, _ in LIST_CASES]
 )
 def test_appending_during_iteration_leaves_the_iteration_intact(
     list_name, produce, field, tmp_path
 ):
-    # Iteration reads the list as it was when iteration began. Enough appends
-    # to reallocate the vector free the buffer a SWIG iterator would still
-    # point into; the elements yielded before and after the appends must both
-    # be the original ones.
+    # Enough appends to reallocate the vector free the buffer a SWIG iterator
+    # would still point into. The elements yielded before and after the appends
+    # must be the original ones, and the appended ones follow, as with a
+    # Python list.
     benzene_dir = tmp_path / "benzenes"
     pyridine_dir = tmp_path / "pyridines"
     benzene_dir.mkdir()
@@ -330,7 +360,35 @@ def test_appending_during_iteration_leaves_the_iteration_intact(
     for _ in range(64):
         items.append(filler)
     gc.collect()
-    rest = list(iterator)
+    yielded = [first, *iterator]
 
-    assert [field(item) for item in (first, *rest)] == before
+    assert [field(item) for item in yielded[: len(before)]] == before
+    assert [field(item) for item in yielded[len(before) :]] == [field(filler)] * 64
     assert len(items) == len(before) + 64
+
+
+@pytest.mark.parametrize(
+    ("list_name", "produce", "field"), LIST_CASES, ids=[name for name, _, _ in LIST_CASES]
+)
+def test_clearing_during_iteration_ends_the_iteration(list_name, produce, field, tmp_path):
+    # Padded past the first block, so that iteration still has elements to
+    # copy when the list is cleared. It must stop there rather than read the
+    # freed elements, and what it yielded must be a prefix of the original.
+    benzene_dir = tmp_path / "benzenes"
+    pyridine_dir = tmp_path / "pyridines"
+    benzene_dir.mkdir()
+    pyridine_dir.mkdir()
+    items = produce(_analyze(MOLECULES), "CC", "Cc1ccncc1", benzene_dir)
+    filler = produce(_analyze(PYRIDINES), "Oc1ccccc1", "Fc1ccccc1", pyridine_dir)[0]
+    while len(items) < 40:
+        items.append(filler)
+    before = [field(items[index]) for index in range(len(items))]
+
+    iterator = iter(items)
+    first = next(iterator)
+    items.clear()
+    gc.collect()
+    yielded = [first, *iterator]
+
+    assert len(yielded) < len(before)
+    assert [field(item) for item in yielded] == before[: len(yielded)]
