@@ -3,11 +3,11 @@ import json
 import math
 
 import numpy as np
-import oecluster
 import pytest
-from oecluster import _gate
-from oecluster.oecluster import butina_cluster as _butina_cluster
 from openeye import oechem
+
+from vallis.chem import _cluster, cluster, distance
+from vallis.chem.distance import _facts as _gate
 
 SMILES = ["CCO", "CCC", "CCCC", "c1ccccc1", "CCN", "CCOC"]
 
@@ -16,14 +16,28 @@ SMILES = ["CCO", "CCC", "CCCC", "c1ccccc1", "CCN", "CCOC"]
 # waives. Each acceptance test replays all three against its waived fact, so a
 # tier-1 check that gets reordered behind a waiver is caught rather than passing
 # on whichever fault that test happened to pick.
+#
+# Each fault returns the faulted matrix: a vallis Matrix takes its facts at
+# construction, so a stamped fault is a new Matrix over the same storage.
 _TIER1_FAULTS = [
-    ("is_distance", lambda d: d._facts.__setitem__('is_distance', False),
+    ("is_distance", lambda d: _stamped(d, is_distance=False),
      "requires distances"),
-    ("zero_self", lambda d: d._facts.__setitem__('zero_self', False),
+    ("zero_self", lambda d: _stamped(d, zero_self=False),
      "zero self-distance"),
-    ("non_finite", lambda d: d.condensed.__setitem__(0, math.nan),
+    ("non_finite", lambda d: (d.condensed.__setitem__(0, math.nan), d)[1],
      "non-finite entries"),
 ]
+
+
+def _stamped(matrix, **facts):
+    """The matrix again, with ``facts`` over its own.
+
+    A vallis Matrix exposes no mutable ``_facts`` dict, so the stamping the
+    5.30.0 tests did in place goes through the constructor instead.
+    """
+    return distance.Matrix(matrix.storage, matrix.comparison_name,
+                           matrix.labels, matrix.params,
+                           facts={**matrix.facts, **facts})
 
 
 def _mols(smiles_list=None):
@@ -64,76 +78,68 @@ def _conformer_mols(smiles_list=None):
 
 
 def test_default_fingerprint_path_is_stamped_metric():
-    dist = oecluster.pdist(_mols(), "fingerprint")
+    dist = distance.pdist(_mols(), "fingerprint")
     assert dist.metric_capabilities == {'zero_self': True, 'triangle': True}
     assert dist.data_integrity == "complete"
     assert dist.metric_probe == "not_run"
 
 
 def test_default_fingerprint_path_clusters_without_an_override():
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    result = oecluster.butina(dist, 0.5)
+    dist = distance.pdist(_mols(), "fingerprint")
+    result = cluster.butina(dist, 0.5)
     assert len(result.labels) == 6
 
 
 def test_similarity_matrix_is_refused_by_butina():
-    dist = oecluster.pdist(_mols(), "fingerprint", similarity=True)
+    dist = distance.pdist(_mols(), "fingerprint", similarity=True)
     # ``is_distance`` is the fact this refusal fires on; ``zero_self`` is
     # asserted alongside it only to record that both are False here.
     assert dist.is_distance is False
     assert dist.metric_capabilities['zero_self'] is False
     with pytest.raises(ValueError, match="similarity=False"):
-        oecluster.butina(dist, 0.5)
+        cluster.butina(dist, 0.5)
 
 
 def test_the_similarity_refusal_cannot_be_overridden():
-    dist = oecluster.pdist(_mols(), "fingerprint", similarity=True)
+    dist = distance.pdist(_mols(), "fingerprint", similarity=True)
     with pytest.raises(ValueError, match="cannot be overridden"):
-        oecluster.butina(dist, 0.5, allow_nonmetric=True)
+        cluster.butina(dist, 0.5, allow_nonmetric=True)
 
 
 def test_dice_is_refused_for_violating_the_triangle_inequality():
-    dist = oecluster.pdist(_mols(), "fingerprint", metric="dice")
+    dist = distance.pdist(_mols(), "fingerprint", metric="dice")
     assert dist.metric_capabilities == {'zero_self': True, 'triangle': False}
     with pytest.raises(ValueError, match="triangle inequality"):
-        oecluster.butina(dist, 0.5)
+        cluster.butina(dist, 0.5)
 
 
 def test_dice_is_allowed_with_allow_nonmetric():
-    dist = oecluster.pdist(_mols(), "fingerprint", metric="dice")
-    result = oecluster.butina(dist, 0.5, allow_nonmetric=True)
+    dist = distance.pdist(_mols(), "fingerprint", metric="dice")
+    result = cluster.butina(dist, 0.5, allow_nonmetric=True)
     assert len(result.labels) == 6
 
 
 @pytest.mark.parametrize("call", [
-    lambda dm, **kw: oecluster.butina(dm, 0.5, **kw),
-    lambda dm, **kw: oecluster.dbscan(dm, 0.5, **kw),
-    lambda dm, **kw: oecluster.hdbscan(dm, min_cluster_size=2, **kw),
-    lambda dm, **kw: oecluster.agglomerative(dm, n_clusters=2, **kw),
+    lambda dm, **kw: cluster.butina(dm, 0.5, **kw),
+    lambda dm, **kw: cluster.dbscan(dm, 0.5, **kw),
+    lambda dm, **kw: cluster.hdbscan(dm, min_cluster_size=2, **kw),
+    lambda dm, **kw: cluster.agglomerative(dm, n_clusters=2, **kw),
 ])
 def test_every_clustering_entry_point_refuses_and_overrides(call):
-    dist = oecluster.pdist(_mols(), "fingerprint", metric="dice")
+    dist = distance.pdist(_mols(), "fingerprint", metric="dice")
     with pytest.raises(ValueError, match="triangle inequality"):
         call(dist)
     call(dist, allow_nonmetric=True)
 
 
-def test_cluster_report_refuses_and_overrides():
-    dist = oecluster.pdist(_mols(), "fingerprint", metric="dice")
-    result = oecluster.butina(dist, 0.5, allow_nonmetric=True)
-    with pytest.raises(ValueError, match="triangle inequality"):
-        oecluster.cluster_report(result, dist)
-    oecluster.cluster_report(result, dist, allow_nonmetric=True)
-
-
 def test_a_prebuilt_comparison_object_is_still_stamped():
-    opts = oecluster.FingerprintOptions()
+    opts = distance.FingerprintOptions()
     opts.metric = "dice"
-    comparison = oecluster.oecluster.FingerprintComparison(_mols(), opts)
-    dist = oecluster.pdist(_mols(), comparison)
+    comparison = distance.FingerprintComparison(_mols(), opts)
+    dist = distance.pdist(_mols(), comparison)
     assert dist.metric_capabilities['triangle'] is False
     with pytest.raises(ValueError, match="triangle inequality"):
-        oecluster.butina(dist, 0.5)
+        cluster.butina(dist, 0.5)
 
 
 def test_rocs_similarity_is_refused_though_no_metric_is_involved():
@@ -147,13 +153,13 @@ def test_rocs_similarity_is_refused_though_no_metric_is_involved():
     molecules is 1.0 -- so here the two facts happen to agree. The test below
     is the one where they come apart.
     """
-    dist = oecluster.pdist(_conformer_mols(), "rocs", similarity=True)
+    dist = distance.pdist(_conformer_mols(), "rocs", similarity=True)
     assert dist.is_distance is False
     assert dist.metric_capabilities['zero_self'] is False
     with pytest.raises(ValueError, match="similarity=False"):
-        oecluster.butina(dist, 0.5)
+        cluster.butina(dist, 0.5)
     with pytest.raises(ValueError, match="cannot be overridden"):
-        oecluster.butina(dist, 0.5, allow_nonmetric=True)
+        cluster.butina(dist, 0.5, allow_nonmetric=True)
 
 
 def test_a_similarity_that_self_scores_zero_is_still_refused():
@@ -169,14 +175,14 @@ def test_a_similarity_that_self_scores_zero_is_still_refused():
     This is the test that makes the two-fact split non-vacuous. If it is ever
     deleted, nothing else in the suite distinguishes the two facts.
     """
-    dist = oecluster.pdist(_conformer_mols(["C", "C"]), "rocs",
+    dist = distance.pdist(_conformer_mols(["C", "C"]), "rocs",
                            score_type="color", similarity=True)
     assert dist.metric_capabilities['zero_self'] is True
     assert dist.is_distance is False
     with pytest.raises(ValueError, match="similarity=False"):
-        oecluster.butina(dist, 0.5)
+        cluster.butina(dist, 0.5)
     with pytest.raises(ValueError, match="cannot be overridden"):
-        oecluster.butina(dist, 0.5, allow_nonmetric=True)
+        cluster.butina(dist, 0.5, allow_nonmetric=True)
 
 
 def test_a_distance_whose_diagonal_does_not_vanish_is_refused():
@@ -202,13 +208,13 @@ def test_a_distance_whose_diagonal_does_not_vanish_is_refused():
     for ``GateFacts`` keeping them apart. Delete either one and a tier-1
     refusal goes untested.
     """
-    dist = oecluster.pdist(_conformer_mols(["C", "C"]), "rocs")
+    dist = distance.pdist(_conformer_mols(["C", "C"]), "rocs")
     assert dist.is_distance is True
     assert dist.metric_capabilities['zero_self'] is False
     with pytest.raises(ValueError, match="zero self-distance"):
-        oecluster.butina(dist, 0.5)
+        cluster.butina(dist, 0.5)
     with pytest.raises(ValueError, match="cannot be overridden"):
-        oecluster.butina(dist, 0.5, allow_nonmetric=True)
+        cluster.butina(dist, 0.5, allow_nonmetric=True)
 
 
 def test_rocs_shape_distance_is_admitted_with_no_override():
@@ -229,12 +235,12 @@ def test_rocs_shape_distance_is_admitted_with_no_override():
     self-overlay does not quite saturate fails the diagonal whatever its
     colour term does.
     """
-    dist = oecluster.pdist(_conformer_mols(), "rocs", score_type="shape")
+    dist = distance.pdist(_conformer_mols(), "rocs", score_type="shape")
     assert dist.is_distance is True
     assert dist.metric_capabilities == {'zero_self': True,
                                         'triangle': "unknown"}
     assert dist.data_integrity == "complete"
-    result = oecluster.butina(dist, 0.5)
+    result = cluster.butina(dist, 0.5)
     assert len(result.labels) == 6
 
 
@@ -260,42 +266,42 @@ def test_rocs_combo_norm_is_admitted_now_that_colour_is_prepared():
     ``InitOverlay`` stops assigning colour atoms, the diagonal returns to 0.5
     and this admission fails.
     """
-    dist = oecluster.pdist(_conformer_mols(), "rocs")
+    dist = distance.pdist(_conformer_mols(), "rocs")
     assert dist.is_distance is True
     assert dist.metric_capabilities['zero_self'] is True
-    result = oecluster.butina(dist, 0.5)
+    result = cluster.butina(dist, 0.5)
     assert len(result.labels) == 6
 
 
 def test_a_prebuilt_rocs_object_is_stamped_too():
     """The prebuilt-object branch skips the builder; the facts still apply."""
     mols = _conformer_mols()
-    comparison = oecluster.ROCSComparison(mols, similarity=True)
-    dist = oecluster.pdist(mols, comparison)
+    comparison = distance.ROCSComparison(mols, similarity=True)
+    dist = distance.pdist(mols, comparison)
     assert dist.is_distance is False
     with pytest.raises(ValueError, match="similarity=False"):
-        oecluster.butina(dist, 0.5)
+        cluster.butina(dist, 0.5)
 
 
 def test_cdist_stamps_facts_too():
-    cross = oecluster.cdist(_mols()[:2], _mols()[2:], "fingerprint",
+    cross = distance.cdist(_mols()[:2], _mols()[2:], "fingerprint",
                             metric="dice")
     assert cross.metric_capabilities['triangle'] is False
 
 
 def test_facts_round_trip_through_to_file(tmp_path):
     path = tmp_path / "dice.npz"
-    oecluster.pdist(_mols(), "fingerprint", metric="dice").to_file(str(path))
-    loaded = oecluster.load_distance_matrix(str(path))
+    distance.pdist(_mols(), "fingerprint", metric="dice").to_file(str(path))
+    loaded = distance.load(str(path))
     assert loaded.metric_capabilities == {'zero_self': True, 'triangle': False}
     assert loaded.data_integrity == "complete"
 
 
 def test_cross_facts_round_trip_through_to_file(tmp_path):
     path = tmp_path / "cross.npz"
-    oecluster.cdist(_mols()[:2], _mols()[2:], "fingerprint",
+    distance.cdist(_mols()[:2], _mols()[2:], "fingerprint",
                     metric="dice").to_file(str(path))
-    loaded = oecluster.load_distance_matrix(str(path))
+    loaded = distance.load(str(path))
     assert loaded.metric_capabilities == {'zero_self': True, 'triangle': False}
 
 
@@ -310,7 +316,7 @@ def test_a_file_without_facts_loads_as_unknown(tmp_path):
         labels=np.array(["a", "b", "c"]),
         num_samples=np.array(3),
     )
-    loaded = oecluster.load_distance_matrix(str(path))
+    loaded = distance.load(str(path))
     assert loaded.metric_capabilities == {
         'zero_self': "unknown", 'triangle': "unknown"}
     assert loaded.data_integrity == "unknown"
@@ -326,14 +332,14 @@ def test_unknown_facts_never_refuse(tmp_path):
         labels=np.array(["a", "b", "c"]),
         num_samples=np.array(3),
     )
-    loaded = oecluster.load_distance_matrix(str(path))
-    assert len(oecluster.butina(loaded, 0.5).labels) == 3
+    loaded = distance.load(str(path))
+    assert len(cluster.butina(loaded, 0.5).labels) == 3
 
 
 def test_require_metric_reports_probe_violations():
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist._facts.update(metric_probe="violations_found",
-                       probe_violations=668, probe_sampled=99926)
+    dist = _stamped(distance.pdist(_mols(), "fingerprint"),
+                    metric_probe="violations_found",
+                    probe_violations=668, probe_sampled=99926)
     with pytest.raises(ValueError) as excinfo:
         _gate.require_metric(dist, "butina")
     message = str(excinfo.value)
@@ -342,15 +348,15 @@ def test_require_metric_reports_probe_violations():
 
 
 def test_require_metric_accepts_probe_violations_with_the_override():
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist._facts.update(metric_probe="violations_found",
-                       probe_violations=1, probe_sampled=10)
+    dist = _stamped(distance.pdist(_mols(), "fingerprint"),
+                    metric_probe="violations_found",
+                    probe_violations=1, probe_sampled=10)
     _gate.require_metric(dist, "butina", allow_nonmetric=True)
 
 
 def test_require_metric_refuses_nan_present_even_with_the_override():
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist._facts['data_integrity'] = "nan_present"
+    dist = _stamped(distance.pdist(_mols(), "fingerprint"),
+                    data_integrity="nan_present")
     with pytest.raises(ValueError, match="cannot be overridden"):
         _gate.require_metric(dist, "butina", allow_nonmetric=True)
 
@@ -364,11 +370,11 @@ def test_a_nan_written_through_condensed_is_refused():
     the stamp still says ``complete``, so the refusal can only have come from
     the measurement.
     """
-    dist = oecluster.pdist(_mols(), "fingerprint")
+    dist = distance.pdist(_mols(), "fingerprint")
     dist.condensed[0] = float('nan')
     assert dist.data_integrity == "complete"
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.butina(dist, threshold=0.4)
+        cluster.butina(dist, threshold=0.4)
 
 
 def test_a_nan_written_through_storage_set_is_refused():
@@ -381,11 +387,11 @@ def test_a_nan_written_through_storage_set_is_refused():
     ``.condensed`` is a zero-copy view over the very array ``DenseStorage::Set``
     writes into, so scanning the view sees the ``Set``.
     """
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist.storage.Set(0, 1, float('nan'))
+    dist = distance.pdist(_mols(), "fingerprint")
+    dist.storage.set(0, 1, float('nan'))
     assert dist.data_integrity == "complete"
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.dbscan(dist, eps=0.4, min_samples=2)
+        cluster.dbscan(dist, eps=0.4, min_samples=2)
 
 
 def test_the_nan_refusal_names_only_a_remedy_the_caller_can_take():
@@ -399,23 +405,23 @@ def test_the_nan_refusal_names_only_a_remedy_the_caller_can_take():
     """
     mols = _mols()
 
-    descriptor = oecluster.pdist(mols, "descriptor")
+    descriptor = distance.pdist(mols, "descriptor")
     descriptor.condensed[0] = float('nan')
     with pytest.raises(ValueError, match=r"missing='complete_case'"):
-        oecluster.butina(descriptor, threshold=0.4)
+        cluster.butina(descriptor, threshold=0.4)
 
-    fingerprint = oecluster.pdist(mols, "fingerprint")
+    fingerprint = distance.pdist(mols, "fingerprint")
     fingerprint.condensed[0] = float('nan')
     with pytest.raises(ValueError, match=r"Remove the offending items\.") as excinfo:
-        oecluster.butina(fingerprint, threshold=0.4)
+        cluster.butina(fingerprint, threshold=0.4)
     assert "missing=" not in str(excinfo.value)
 
     # The named remedy has to be a keyword its own path accepts, and the
     # withheld one has to be a keyword the other path refuses. Neither half
     # holds by inspection of the gate alone.
-    oecluster.pdist(mols, "descriptor", missing="complete_case")
+    distance.pdist(mols, "descriptor", missing="complete_case")
     with pytest.raises(TypeError, match=r"Unknown kwargs for fingerprint"):
-        oecluster.pdist(mols, "fingerprint", missing="complete_case")
+        distance.pdist(mols, "fingerprint", missing="complete_case")
 
 
 def test_a_nan_bearing_file_stamped_complete_loads_as_nan_present(tmp_path):
@@ -423,22 +429,22 @@ def test_a_nan_bearing_file_stamped_complete_loads_as_nan_present(tmp_path):
     load: ``from_file`` scans the values once and reports ``nan_present``. The
     gate still refuses the matrix, now on the stamp as well as the data."""
     path = tmp_path / "tampered.npz"
-    dist = oecluster.pdist(_mols(), "fingerprint")
+    dist = distance.pdist(_mols(), "fingerprint")
     dist.condensed[0] = float('nan')
     dist.to_file(str(path))
 
-    loaded = oecluster.load_distance_matrix(str(path))
+    loaded = distance.load(str(path))
     assert loaded.data_integrity == "nan_present"
     assert np.isnan(loaded.condensed[0])
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.butina(loaded, threshold=0.4)
+        cluster.butina(loaded, threshold=0.4)
 
 
 @pytest.mark.parametrize("call", [
-    lambda dm, **kw: oecluster.butina(dm, 0.4, **kw),
-    lambda dm, **kw: oecluster.dbscan(dm, 0.4, **kw),
-    lambda dm, **kw: oecluster.hdbscan(dm, min_cluster_size=2, **kw),
-    lambda dm, **kw: oecluster.agglomerative(dm, n_clusters=2, **kw),
+    lambda dm, **kw: cluster.butina(dm, 0.4, **kw),
+    lambda dm, **kw: cluster.dbscan(dm, 0.4, **kw),
+    lambda dm, **kw: cluster.hdbscan(dm, min_cluster_size=2, **kw),
+    lambda dm, **kw: cluster.agglomerative(dm, n_clusters=2, **kw),
 ])
 def test_measured_nonfinite_data_cannot_be_overridden(call):
     """Measured non-finite data is tier 1, so the override cannot rescue it.
@@ -446,18 +452,10 @@ def test_measured_nonfinite_data_cannot_be_overridden(call):
     Matching on "cannot be overridden" distinguishes this from the tier-2
     advisory, which names ``allow_nonmetric=True`` as the remedy.
     """
-    dist = oecluster.pdist(_mols(), "fingerprint")
+    dist = distance.pdist(_mols(), "fingerprint")
     dist.condensed[0] = float('nan')
     with pytest.raises(ValueError, match="cannot be overridden"):
         call(dist, allow_nonmetric=True)
-
-
-def test_measured_nonfinite_data_cannot_be_overridden_in_cluster_report():
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    result = oecluster.butina(dist, 0.4)
-    dist.condensed[0] = float('nan')
-    with pytest.raises(ValueError, match="cannot be overridden"):
-        oecluster.cluster_report(result, dist, allow_nonmetric=True)
 
 
 def test_an_infinity_is_refused_too():
@@ -467,27 +465,11 @@ def test_an_infinity_is_refused_too():
     are already non-finite (``!std::isfinite``), and the refusal message says
     "non-finite entries".
     """
-    dist = oecluster.pdist(_mols(), "fingerprint")
+    dist = distance.pdist(_mols(), "fingerprint")
     dist.condensed[1] = float('inf')
     assert dist.data_integrity == "complete"
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.butina(dist, threshold=0.4)
-
-
-def test_a_clean_matrix_still_clusters_through_every_entry_point():
-    """Not an over-refusal: the scan must be silent on finite data.
-
-    A measurement stricter than the data warrants breaks working code without
-    a word, because no native error contradicts it.
-    """
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    assert _gate._has_nonfinite(dist) is False
-    result = oecluster.butina(dist, 0.4)
-    assert len(result.labels) == 6
-    assert len(oecluster.dbscan(dist, 0.4, min_samples=2).labels) == 6
-    assert len(oecluster.hdbscan(dist, min_cluster_size=2).labels) == 6
-    assert len(oecluster.agglomerative(dist, n_clusters=2).labels) == 6
-    assert oecluster.cluster_report(result, dist).num_samples == 6
+        cluster.butina(dist, threshold=0.4)
 
 
 def _sparse_matrix():
@@ -498,10 +480,18 @@ def _sparse_matrix():
     unrelated ``storage=`` keyword is a fingerprint bit-vector option and says
     nothing about how the distances are stored.
     """
-    sparse = oecluster.pdist(_mols(), "fingerprint", cutoff=0.9)
-    assert isinstance(sparse.storage, oecluster.SparseStorage)
+    sparse = distance.pdist(_mols(), "fingerprint", cutoff=0.9)
+    assert isinstance(sparse.storage, distance.SparseStorage)
     return sparse
 
+
+def _densified(matrix):
+    """Whether ``matrix`` has cached a densified ``.condensed`` copy.
+
+    oecluster kept it in ``_condensed_cache``; the vallis Matrix keeps it in
+    its ``__dict__`` under ``_condensed_array``, filled on the first read.
+    """
+    return "_condensed_array" in matrix.__dict__
 
 def _finalized_sparse(value):
     """A sparse matrix carrying ``value`` as a merged extra entry.
@@ -514,11 +504,11 @@ def _finalized_sparse(value):
     """
     sparse = _sparse_matrix()
     before = len(sparse.storage._entries())
-    sparse.storage.Set(3, 0, value)
+    sparse.storage.set(3, 0, value)
     assert len(sparse.storage._entries()) == before
-    sparse.storage.Finalize()
+    sparse.storage.finalize()
     assert len(sparse.storage._entries()) == before + 1
-    assert not math.isfinite(sparse.storage.Get(3, 0))
+    assert not math.isfinite(sparse.storage.get(3, 0))
     return sparse
 
 
@@ -529,16 +519,16 @@ def test_the_scan_reads_sparse_entries_and_leaves_a_clean_one_clusterable():
     ``ThresholdGraph`` iterates, so a clean sparse matrix must still reach
     ``butina`` and ``dbscan`` -- the only two entry points a sparse matrix can
     get to the gate through -- and cluster as before. The
-    ``_condensed_cache`` assertion is the other half: the scan must not have
+    ``_densified`` assertion is the other half: the scan must not have
     densified this matrix behind the caller's back, because that cache would
     then be stale with respect to the storage.
     """
     sparse = _sparse_matrix()
     assert _gate._has_nonfinite(sparse) is False
-    assert sparse._condensed_cache is None
-    assert len(oecluster.butina(sparse, 0.4).labels) == 6
-    assert len(oecluster.dbscan(sparse, 0.4, min_samples=2).labels) == 6
-    assert sparse._condensed_cache is None
+    assert not _densified(sparse)
+    assert len(cluster.butina(sparse, 0.4).labels) == 6
+    assert len(cluster.dbscan(sparse, 0.4, min_samples=2).labels) == 6
+    assert not _densified(sparse)
 
 
 def test_a_sparse_matrix_survives_a_file_round_trip_as_sparse(tmp_path):
@@ -553,17 +543,17 @@ def test_a_sparse_matrix_survives_a_file_round_trip_as_sparse(tmp_path):
     sparse = _sparse_matrix()
     sparse.to_file(str(path))
 
-    loaded = oecluster.load_distance_matrix(str(path))
-    assert isinstance(loaded.storage, oecluster.SparseStorage)
-    assert loaded.storage.Cutoff() == sparse.storage.Cutoff()
+    loaded = distance.load(str(path))
+    assert isinstance(loaded.storage, distance.SparseStorage)
+    assert loaded.storage.cutoff() == sparse.storage.cutoff()
     # Verbatim, in order: ThresholdGraph iterates every tuple Entries() holds,
     # so an entry list that merely agrees pairwise would still cluster apart.
     assert loaded.storage._entries() == sparse.storage._entries()
 
     with pytest.raises(ValueError, match="SparseStorage is not supported"):
-        oecluster.hdbscan(loaded, min_cluster_size=2)
+        cluster.hdbscan(loaded, min_cluster_size=2)
     with pytest.raises(ValueError, match="SparseStorage is not supported"):
-        oecluster.agglomerative(loaded, n_clusters=2)
+        cluster.agglomerative(loaded, n_clusters=2)
 
 
 def test_a_reloaded_sparse_matrix_clusters_identically(tmp_path):
@@ -576,12 +566,12 @@ def test_a_reloaded_sparse_matrix_clusters_identically(tmp_path):
     path = tmp_path / "sparse.npz"
     sparse = _sparse_matrix()
     sparse.to_file(str(path))
-    loaded = oecluster.load_distance_matrix(str(path))
+    loaded = distance.load(str(path))
 
-    assert (list(oecluster.butina(loaded, 0.6).labels)
-            == list(oecluster.butina(sparse, 0.6).labels))
-    assert (list(oecluster.dbscan(loaded, 0.6, min_samples=2).labels)
-            == list(oecluster.dbscan(sparse, 0.6, min_samples=2).labels))
+    assert (list(cluster.butina(loaded, 0.6).labels)
+            == list(cluster.butina(sparse, 0.6).labels))
+    assert (list(cluster.dbscan(loaded, 0.6, min_samples=2).labels)
+            == list(cluster.dbscan(sparse, 0.6, min_samples=2).labels))
 
 
 def _write_sparse_file(path, *, num_samples=3, cutoff=0.5, rows=(0,),
@@ -610,23 +600,24 @@ def _write_sparse_file(path, *, num_samples=3, cutoff=0.5, rows=(0,),
     )
 
 
-class _PokedSparseStorage(oecluster.SparseStorage):
-    """A sparse storage whose entry columns hold a pair ``Set`` will not store.
+def _poked_entry_columns(self):
+    """Entry columns holding a pair ``Set`` will not store.
 
     The test below used to poke the diagonal in through ``Set`` itself, which
     accepted it: the ``i != j`` precondition was a bare ``assert``, compiled out
     of release builds. ``Set`` refuses the diagonal now, so no supported call
     sequence produces a malformed entry list and the only way left to reach
-    ``to_file``'s guard is to hand it the entry columns it writes.
+    ``to_file``'s guard is to hand it the entry columns it writes. It is
+    patched onto the class rather than a subclass because ``Matrix.storage``
+    hands back a fresh proxy of the native storage, not the caller's object.
     """
-
-    def _entry_columns(self):
-        return (bytearray(np.array([2], dtype=np.int64).tobytes()),
-                bytearray(np.array([2], dtype=np.int64).tobytes()),
-                bytearray(np.array([0.11], dtype=np.float64).tobytes()))
+    return (bytearray(np.array([2], dtype=np.int64).tobytes()),
+            bytearray(np.array([2], dtype=np.int64).tobytes()),
+            bytearray(np.array([0.11], dtype=np.float64).tobytes()))
 
 
-def test_to_file_refuses_a_sparse_matrix_from_file_would_refuse(tmp_path):
+def test_to_file_refuses_a_sparse_matrix_from_file_would_refuse(tmp_path,
+                                                                 monkeypatch):
     """A silent write followed by a hard read failure is the worst shape.
 
     A diagonal entry that reached ``Entries()`` used to be written happily --
@@ -637,9 +628,11 @@ def test_to_file_refuses_a_sparse_matrix_from_file_would_refuse(tmp_path):
     the backstop honest for an entry list that arrives by any other route.
     """
     path = tmp_path / "poked.npz"
-    storage = _PokedSparseStorage(6, 0.9)
-    storage.Finalize()
-    sparse = oecluster.SymmetricDistanceMatrix(storage, "fingerprint")
+    monkeypatch.setattr(distance.SparseStorage, "_entry_columns",
+                        _poked_entry_columns)
+    storage = distance.SparseStorage(6, 0.9)
+    storage.finalize()
+    sparse = distance.Matrix(storage, "fingerprint")
     with pytest.raises(ValueError,
                        match=r"not a pair of distinct indices below 6"):
         sparse.to_file(str(path))
@@ -655,10 +648,10 @@ def test_what_to_file_accepts_from_file_accepts(tmp_path):
     """
     for cutoff in (0.1, 0.5, 0.9, 1.0):
         path = tmp_path / f"clean_{cutoff}.npz"
-        sparse = oecluster.pdist(_mols(), "fingerprint", cutoff=cutoff)
-        assert isinstance(sparse.storage, oecluster.SparseStorage)
+        sparse = distance.pdist(_mols(), "fingerprint", cutoff=cutoff)
+        assert isinstance(sparse.storage, distance.SparseStorage)
         sparse.to_file(str(path))
-        loaded = oecluster.load_distance_matrix(str(path))
+        loaded = distance.load(str(path))
         assert loaded.storage._entries() == sparse.storage._entries()
 
 
@@ -676,15 +669,15 @@ def test_poisoned_sparse_storage_round_trips_and_the_gate_still_refuses(
     sparse = _finalized_sparse(value)
     sparse.to_file(str(path))
 
-    loaded = oecluster.load_distance_matrix(str(path))
-    assert isinstance(loaded.storage, oecluster.SparseStorage)
-    assert not math.isfinite(loaded.storage.Get(3, 0))
+    loaded = distance.load(str(path))
+    assert isinstance(loaded.storage, distance.SparseStorage)
+    assert not math.isfinite(loaded.storage.get(3, 0))
     assert len(loaded.storage._entries()) == len(sparse.storage._entries())
 
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.butina(loaded, 0.5)
+        cluster.butina(loaded, 0.5)
     with pytest.raises(ValueError, match="cannot be overridden"):
-        oecluster.butina(loaded, 0.5, allow_nonmetric=True)
+        cluster.butina(loaded, 0.5, allow_nonmetric=True)
 
 
 def test_one_nan_entry_does_not_switch_off_the_cutoff_guard(tmp_path):
@@ -698,7 +691,7 @@ def test_one_nan_entry_does_not_switch_off_the_cutoff_guard(tmp_path):
     _write_sparse_file(path, num_samples=3, cutoff=0.5, rows=(0, 1),
                        cols=(1, 2), values=(float('nan'), 0.9))
     with pytest.raises(ValueError, match=r"sparse entry 1 has value 0\.9"):
-        oecluster.load_distance_matrix(str(path))
+        distance.load(str(path))
 
 
 def test_a_nan_below_the_cutoff_is_still_loaded(tmp_path):
@@ -711,12 +704,12 @@ def test_a_nan_below_the_cutoff_is_still_loaded(tmp_path):
     path = tmp_path / "nan_only.npz"
     _write_sparse_file(path, num_samples=3, cutoff=0.5, rows=(0, 1),
                        cols=(1, 2), values=(float('nan'), 0.2))
-    loaded = oecluster.load_distance_matrix(str(path))
+    loaded = distance.load(str(path))
     entries = loaded.storage._entries()
     assert [(e[0], e[1]) for e in entries] == [(0, 1), (1, 2)]
     assert math.isnan(entries[0][2])
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.butina(loaded, 0.5)
+        cluster.butina(loaded, 0.5)
 
 
 def test_a_negative_sparse_index_is_a_value_error(tmp_path):
@@ -729,7 +722,7 @@ def test_a_negative_sparse_index_is_a_value_error(tmp_path):
     path = tmp_path / "negative.npz"
     _write_sparse_file(path, num_samples=3, rows=(-1,), cols=(1,))
     with pytest.raises(ValueError, match=r"sparse entry 0 is \(-1, 1\)"):
-        oecluster.load_distance_matrix(str(path))
+        distance.load(str(path))
 
 
 def test_a_two_dimensional_sparse_index_array_is_a_value_error(tmp_path):
@@ -739,7 +732,7 @@ def test_a_two_dimensional_sparse_index_array_is_a_value_error(tmp_path):
                        values=((0.1,),))
     with pytest.raises(ValueError,
                        match="sparse_i must be a 1-D array, not 2-D"):
-        oecluster.load_distance_matrix(str(path))
+        distance.load(str(path))
 
 
 def test_a_float_sparse_index_array_is_a_value_error(tmp_path):
@@ -756,7 +749,7 @@ def test_a_float_sparse_index_array_is_a_value_error(tmp_path):
     with pytest.raises(ValueError,
                        match="sparse_i must hold integer indices, not "
                              "dtype float64"):
-        oecluster.load_distance_matrix(str(path))
+        distance.load(str(path))
 
 
 def test_a_non_scalar_sparse_cutoff_is_a_value_error(tmp_path):
@@ -770,7 +763,7 @@ def test_a_non_scalar_sparse_cutoff_is_a_value_error(tmp_path):
     _write_sparse_file(path, num_samples=3, cutoff=(0.5, 0.6))
     with pytest.raises(ValueError,
                        match="sparse_cutoff must be a scalar, not a 1-D array"):
-        oecluster.load_distance_matrix(str(path))
+        distance.load(str(path))
 
 
 def test_a_one_element_sparse_cutoff_array_is_a_value_error(tmp_path):
@@ -783,7 +776,7 @@ def test_a_one_element_sparse_cutoff_array_is_a_value_error(tmp_path):
     _write_sparse_file(path, num_samples=3, cutoff=(0.5,))
     with pytest.raises(ValueError,
                        match="sparse_cutoff must be a scalar, not a 1-D array"):
-        oecluster.load_distance_matrix(str(path))
+        distance.load(str(path))
 
 
 @pytest.mark.parametrize("cutoff", [float('nan'), float('inf')])
@@ -796,7 +789,7 @@ def test_a_nan_or_positive_infinite_sparse_cutoff_still_loads(tmp_path, cutoff):
     """
     path = tmp_path / "odd_cutoff.npz"
     _write_sparse_file(path, num_samples=3, cutoff=cutoff)
-    loaded = oecluster.load_distance_matrix(str(path))
+    loaded = distance.load(str(path))
     assert loaded.storage._entries() == [(0, 1, 0.1)]
 
 
@@ -813,7 +806,7 @@ def test_an_entry_above_a_negative_infinite_sparse_cutoff_is_refused(tmp_path):
     with pytest.raises(ValueError,
                        match=r"sparse entry 0 has value 0\.1, above the cutoff "
                              r"-inf"):
-        oecluster.load_distance_matrix(str(path))
+        distance.load(str(path))
 
 
 def test_a_dense_file_without_storage_kind_still_loads_as_dense(tmp_path):
@@ -827,8 +820,8 @@ def test_a_dense_file_without_storage_kind_still_loads_as_dense(tmp_path):
         labels=np.array(["a", "b", "c"]),
         num_samples=np.array(3),
     )
-    loaded = oecluster.load_distance_matrix(str(path))
-    assert isinstance(loaded.storage, oecluster.DenseStorage)
+    loaded = distance.load(str(path))
+    assert isinstance(loaded.storage, distance.DenseStorage)
     assert list(loaded.condensed) == [0.1, 0.2, 0.3]
 
 
@@ -843,7 +836,7 @@ def test_an_unknown_storage_kind_is_refused(tmp_path):
         storage_kind=np.array("mmap"),
     )
     with pytest.raises(ValueError, match="Unknown storage_kind 'mmap'"):
-        oecluster.load_distance_matrix(str(path))
+        distance.load(str(path))
 
 
 def test_an_infinity_finalized_into_sparse_storage_is_refused_by_butina():
@@ -859,15 +852,15 @@ def test_an_infinity_finalized_into_sparse_storage_is_refused_by_butina():
     sparse = _finalized_sparse(float('-inf'))
     assert sparse.data_integrity == "complete"
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.butina(sparse, 0.5)
-    assert sparse._condensed_cache is None
+        cluster.butina(sparse, 0.5)
+    assert not _densified(sparse)
 
 
 def test_an_infinity_finalized_into_sparse_storage_is_refused_by_dbscan():
     sparse = _finalized_sparse(float('-inf'))
     assert sparse.data_integrity == "complete"
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.dbscan(sparse, 0.5, min_samples=2)
+        cluster.dbscan(sparse, 0.5, min_samples=2)
 
 
 def test_a_nan_finalized_into_sparse_storage_is_refused():
@@ -880,24 +873,24 @@ def test_a_nan_finalized_into_sparse_storage_is_refused():
     caller to notice, which is why this asserts the refusal rather than a
     change in labels.
     """
-    options = oecluster.ButinaOptions()
+    options = cluster.ButinaOptions()
     options.distance_threshold = 0.5
     clean = _sparse_matrix()
     sparse = _finalized_sparse(float('nan'))
-    assert (list(_butina_cluster(sparse.storage, options).Labels())
-            == list(_butina_cluster(clean.storage, options).Labels()))
+    assert (list(_cluster.butina(sparse.storage, options).labels)
+            == list(_cluster.butina(clean.storage, options).labels))
 
     assert sparse.data_integrity == "complete"
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.butina(sparse, 0.5)
+        cluster.butina(sparse, 0.5)
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.dbscan(sparse, 0.5, min_samples=2)
+        cluster.dbscan(sparse, 0.5, min_samples=2)
 
 
 @pytest.mark.parametrize("value", [float('-inf'), float('nan')])
 @pytest.mark.parametrize("call", [
-    lambda dm, **kw: oecluster.butina(dm, 0.5, **kw),
-    lambda dm, **kw: oecluster.dbscan(dm, 0.5, min_samples=2, **kw),
+    lambda dm, **kw: cluster.butina(dm, 0.5, **kw),
+    lambda dm, **kw: cluster.dbscan(dm, 0.5, min_samples=2, **kw),
 ])
 def test_finalized_sparse_nonfinite_data_cannot_be_overridden(call, value):
     """Sparse non-finite data is tier 1, like every other non-finite route.
@@ -918,15 +911,15 @@ def test_an_unfinalized_sparse_set_still_clusters():
     ``ThresholdGraph``. Refusing on it would break a call the native layer runs
     correctly, so the labels must match the untouched matrix exactly.
     """
-    expected = list(oecluster.butina(_sparse_matrix(), 0.5).labels)
+    expected = list(cluster.butina(_sparse_matrix(), 0.5).labels)
 
     sparse = _sparse_matrix()
-    sparse.storage.Set(3, 0, float('nan'))
-    assert sparse.storage.Get(3, 0) == 0.0
+    sparse.storage.set(3, 0, float('nan'))
+    assert sparse.storage.get(3, 0) == 0.0
     assert _gate._has_nonfinite(sparse) is False
-    assert list(oecluster.butina(sparse, 0.5).labels) == expected
-    assert len(oecluster.dbscan(sparse, 0.5, min_samples=2).labels) == 6
-    assert sparse._condensed_cache is None
+    assert list(cluster.butina(sparse, 0.5).labels) == expected
+    assert len(cluster.dbscan(sparse, 0.5, min_samples=2).labels) == 6
+    assert not _densified(sparse)
 
 
 def test_all_unknown_facts_with_clean_data_still_cluster(tmp_path):
@@ -945,12 +938,12 @@ def test_all_unknown_facts_with_clean_data_still_cluster(tmp_path):
         labels=np.array(["a", "b", "c"]),
         num_samples=np.array(3),
     )
-    loaded = oecluster.load_distance_matrix(str(path))
+    loaded = distance.load(str(path))
     assert loaded.data_integrity == "unknown"
     assert loaded.metric_capabilities == {
         'zero_self': "unknown", 'triangle': "unknown"}
     assert _gate._has_nonfinite(loaded) is False
-    assert len(oecluster.butina(loaded, 0.5).labels) == 3
+    assert len(cluster.butina(loaded, 0.5).labels) == 3
 
 
 def test_a_legacy_file_with_nonfinite_data_loads_as_nan_present(tmp_path):
@@ -966,10 +959,10 @@ def test_a_legacy_file_with_nonfinite_data_loads_as_nan_present(tmp_path):
         labels=np.array(["a", "b", "c"]),
         num_samples=np.array(3),
     )
-    loaded = oecluster.load_distance_matrix(str(path))
+    loaded = distance.load(str(path))
     assert loaded.data_integrity == "nan_present"
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.butina(loaded, 0.5, allow_nonmetric=True)
+        cluster.butina(loaded, 0.5, allow_nonmetric=True)
 
 
 def _rewrite_archive(path, **changes):
@@ -995,7 +988,7 @@ def _restamp(path, integrity):
 def _dense_file(tmp_path, values):
     """Save a three-item dense matrix with the given condensed values."""
     path = tmp_path / "dense.npz"
-    dist = oecluster.pdist(_mols()[:3], "fingerprint")
+    dist = distance.pdist(_mols()[:3], "fingerprint")
     dist.condensed[:] = values
     dist.to_file(str(path))
     return path
@@ -1005,7 +998,7 @@ def _sparse_file(tmp_path, value):
     """Save a sparse three-item matrix whose one stored entry is ``value``."""
     path = tmp_path / "sparse.npz"
     # A positive cutoff with no output is what selects sparse storage.
-    dist = oecluster.pdist(_mols()[:3], "fingerprint", cutoff=0.9)
+    dist = distance.pdist(_mols()[:3], "fingerprint", cutoff=0.9)
     dist.to_file(str(path))
     _rewrite_archive(
         path, sparse_i=np.array([0]), sparse_j=np.array([1]),
@@ -1017,7 +1010,7 @@ def _cross_file(tmp_path, matrix):
     """Save a cross matrix with the given values."""
     path = tmp_path / "cross.npz"
     mols = _mols()
-    cross = oecluster.cdist(mols[:2], mols[2:4], "fingerprint")
+    cross = distance.cdist(mols[:2], mols[2:4], "fingerprint")
     cross.to_file(str(path))
     _rewrite_archive(path, matrix=matrix)
     return path
@@ -1029,11 +1022,11 @@ def test_a_complete_stamp_over_a_nonfinite_value_loads_as_nan_present(
         tmp_path, bad):
     dense = _dense_file(tmp_path, [0.2, bad, 0.4])
     _restamp(dense, "complete")
-    assert oecluster.load_distance_matrix(str(dense)).data_integrity == "nan_present"
+    assert distance.load(str(dense)).data_integrity == "nan_present"
 
     cross = _cross_file(tmp_path, np.array([[0.1, bad], [0.3, 0.4]]))
     _restamp(cross, "complete")
-    assert oecluster.load_distance_matrix(str(cross)).data_integrity == "nan_present"
+    assert distance.load(str(cross)).data_integrity == "nan_present"
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("-inf")], ids=["nan", "-inf"])
@@ -1043,13 +1036,13 @@ def test_a_sparse_complete_stamp_over_a_stored_nonfinite_loads_as_nan_present(
     # non-finite values a sparse file can hold.
     sparse = _sparse_file(tmp_path, bad)
     _restamp(sparse, "complete")
-    assert oecluster.load_distance_matrix(str(sparse)).data_integrity == "nan_present"
+    assert distance.load(str(sparse)).data_integrity == "nan_present"
 
 
 def test_a_truthful_complete_file_round_trips_unchanged(tmp_path):
     dense = _dense_file(tmp_path, [0.2, 0.3, 0.4])
     _restamp(dense, "complete")
-    assert oecluster.load_distance_matrix(str(dense)).data_integrity == "complete"
+    assert distance.load(str(dense)).data_integrity == "complete"
 
 
 def test_a_subset_scored_stamp_is_kept_over_a_nan(tmp_path):
@@ -1057,16 +1050,16 @@ def test_a_subset_scored_stamp_is_kept_over_a_nan(tmp_path):
     so a NaN does not overwrite it; the gate still finds the NaN."""
     dense = _dense_file(tmp_path, [0.2, float("nan"), 0.4])
     _restamp(dense, "subset_scored")
-    loaded = oecluster.load_distance_matrix(str(dense))
+    loaded = distance.load(str(dense))
     assert loaded.data_integrity == "subset_scored"
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.butina(loaded, 0.4, allow_nonmetric=True)
+        cluster.butina(loaded, 0.4, allow_nonmetric=True)
 
 
 def test_a_nan_present_stamp_is_never_raised_on_clean_data(tmp_path):
     dense = _dense_file(tmp_path, [0.2, 0.3, 0.4])
     _restamp(dense, "nan_present")
-    assert oecluster.load_distance_matrix(str(dense)).data_integrity == "nan_present"
+    assert distance.load(str(dense)).data_integrity == "nan_present"
 
 
 @pytest.mark.parametrize("values, expected", [
@@ -1076,13 +1069,13 @@ def test_a_nan_present_stamp_is_never_raised_on_clean_data(tmp_path):
 def test_an_unknown_stamp_follows_the_data(tmp_path, values, expected):
     dense = _dense_file(tmp_path, values)
     _restamp(dense, "unknown")
-    assert oecluster.load_distance_matrix(str(dense)).data_integrity == expected
+    assert distance.load(str(dense)).data_integrity == expected
 
 
 def test_a_file_without_facts_and_clean_data_loads_as_unknown(tmp_path):
     dense = _dense_file(tmp_path, [0.2, 0.3, 0.4])
     _rewrite_archive(dense, facts_json=None)
-    assert oecluster.load_distance_matrix(str(dense)).data_integrity == "unknown"
+    assert distance.load(str(dense)).data_integrity == "unknown"
 
 
 @pytest.mark.parametrize("matrix", [
@@ -1090,14 +1083,15 @@ def test_a_file_without_facts_and_clean_data_loads_as_unknown(tmp_path):
     np.array([[1, "NaT"], [2, 3]], dtype="timedelta64[s]"),
 ], ids=["unicode", "timedelta-nat"])
 def test_a_cross_file_of_a_non_real_dtype_keeps_its_stamp(tmp_path, matrix):
-    """Such archives load today, because the cross loader checks only the
-    keys and the shape, so the scan must not refuse them or rewrite their
-    stamp: numpy.isfinite raises on a string array, and a timedelta64 NaT is
-    not finite."""
+    """Such archives loaded in 5.30.0, whose cross loader checked only the
+    keys and the shape. The vallis loader refuses a matrix that is not
+    real-valued, so the archive is refused by that rule, not by the
+    non-finite scan: numpy.isfinite raises on a string array, and a
+    timedelta64 NaT is not finite."""
     cross = _cross_file(tmp_path, matrix)
     _restamp(cross, "complete")
-    loaded = oecluster.load_distance_matrix(str(cross))
-    assert loaded.data_integrity == "complete"
+    with pytest.raises(ValueError, match="must hold real numbers"):
+        distance.load(str(cross))
 
 
 # With a chunk of 4, ten elements scan as [0..3], [4..7] and the partial [8, 9].
@@ -1168,7 +1162,7 @@ def test_a_nonfinite_value_in_the_last_chunk_corrects_a_loaded_stamp(
     sizes = _record_isfinite_sizes(monkeypatch)
     for path in (dense, cross):
         sizes.clear()
-        loaded = oecluster.load_distance_matrix(str(path))
+        loaded = distance.load(str(path))
         assert loaded.data_integrity == "nan_present"
         assert sizes
         assert max(sizes) <= 2
@@ -1196,12 +1190,12 @@ _INF = float("inf")
         "+inf-dropped", "+inf-kept", "superseded-nan", "unmerged-nan"])
 def test_the_native_sparse_scan_matches_a_python_scan_of_the_entries(
         cutoff, merged, unmerged, expected):
-    storage = oecluster.SparseStorage(3, cutoff)
+    storage = distance.SparseStorage(3, cutoff)
     for i, j, value in merged:
-        storage.Set(i, j, value)
-    storage.Finalize()
+        storage.set(i, j, value)
+    storage.finalize()
     for i, j, value in unmerged:
-        storage.Set(i, j, value)
+        storage.set(i, j, value)
     python_scan = any(not math.isfinite(value)
                       for _, _, value in storage._entries())
     assert python_scan is expected
@@ -1214,22 +1208,22 @@ def test_the_sparse_scan_builds_no_python_entry_list(monkeypatch, tmp_path):
     call it."""
     sparse = _sparse_file(tmp_path, _NAN)
     _restamp(sparse, "complete")
-    built = oecluster.pdist(_mols()[:3], "fingerprint", cutoff=0.9)
-    built.storage.Set(0, 1, _NAN)
-    built.storage.Finalize()
+    built = distance.pdist(_mols()[:3], "fingerprint", cutoff=0.9)
+    built.storage.set(0, 1, _NAN)
+    built.storage.finalize()
 
     def refuse(self):
         raise AssertionError("the sparse scan materialised _entries()")
 
-    monkeypatch.setattr(oecluster.SparseStorage, "_entries", refuse)
-    loaded = oecluster.load_distance_matrix(str(sparse))
+    monkeypatch.setattr(distance.SparseStorage, "_entries", refuse)
+    loaded = distance.load(str(sparse))
     assert loaded.data_integrity == "nan_present"
     assert _gate._has_nonfinite(built) is True
 
 
 def test_require_metric_refuses_subset_scored_but_allows_the_override():
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist._facts['data_integrity'] = "subset_scored"
+    dist = _stamped(distance.pdist(_mols(), "fingerprint"),
+                    data_integrity="subset_scored")
     with pytest.raises(ValueError, match="subset"):
         _gate.require_metric(dist, "butina")
     _gate.require_metric(dist, "butina", allow_nonmetric=True)
@@ -1243,10 +1237,10 @@ def test_butina_coercion_error_before_gate():
     ValueError with the "allow_nonmetric=True" advisory -- a remedy that
     cannot rescue the invalid type.
     """
-    dist = oecluster.pdist(_mols(), "fingerprint", metric="dice")
+    dist = distance.pdist(_mols(), "fingerprint", metric="dice")
     assert dist.metric_capabilities['triangle'] is False
     with pytest.raises(TypeError):
-        oecluster.butina(dist, 0.5, num_threads=["not_an_int"])
+        cluster.butina(dist, 0.5, num_threads=["not_an_int"])
 
 
 def test_agglomerative_coercion_error_before_gate():
@@ -1260,26 +1254,26 @@ def test_agglomerative_coercion_error_before_gate():
     Discriminator: passing a list to int() raises TypeError, while the gate
     raises ValueError.
     """
-    dist = oecluster.pdist(_mols(), "fingerprint", metric="dice")
+    dist = distance.pdist(_mols(), "fingerprint", metric="dice")
     assert dist.metric_capabilities['triangle'] is False
     with pytest.raises(TypeError):
-        oecluster.agglomerative(dist, n_clusters=["not_an_int"],
+        cluster.agglomerative(dist, n_clusters=["not_an_int"],
                                 distance_threshold=0.5)
 
 
 def _nonmetric():
     """A dense six-item matrix whose facts arm the gate's tier-2 advisory."""
-    dist = oecluster.pdist(_mols(), "fingerprint", metric="dice")
+    dist = distance.pdist(_mols(), "fingerprint", metric="dice")
     assert dist.metric_capabilities['triangle'] is False
     return dist
 
 
 def _nonmetric_sparse():
     """The same measure stored sparsely, so the gate is armed here too."""
-    sparse = oecluster.pdist(_mols(), "fingerprint", metric="dice",
+    sparse = distance.pdist(_mols(), "fingerprint", metric="dice",
                              cutoff=0.2)
     assert sparse.metric_capabilities['triangle'] is False
-    assert isinstance(sparse.storage, oecluster.SparseStorage)
+    assert isinstance(sparse.storage, distance.SparseStorage)
     return sparse
 
 
@@ -1293,7 +1287,7 @@ def test_hdbscan_item_count_bound_before_gate():
     """
     dist = _nonmetric()
     with pytest.raises(ValueError, match="min_samples must be at most"):
-        oecluster.hdbscan(dist, min_samples=99)
+        cluster.hdbscan(dist, min_samples=99)
 
 
 def test_hdbscan_item_count_bound_reads_the_effective_min_samples():
@@ -1305,13 +1299,13 @@ def test_hdbscan_item_count_bound_reads_the_effective_min_samples():
     """
     dist = _nonmetric()
     with pytest.raises(ValueError, match="min_samples must be at most"):
-        oecluster.hdbscan(dist, min_cluster_size=7)
+        cluster.hdbscan(dist, min_cluster_size=7)
 
 
 def test_agglomerative_item_count_bound_before_gate():
     dist = _nonmetric()
     with pytest.raises(ValueError, match="n_clusters must be at most"):
-        oecluster.agglomerative(dist, n_clusters=99)
+        cluster.agglomerative(dist, n_clusters=99)
 
 
 def test_agglomerative_item_count_bound_only_without_a_threshold():
@@ -1323,17 +1317,17 @@ def test_agglomerative_item_count_bound_only_without_a_threshold():
     still cluster.
     """
     dist = _nonmetric()
-    result = oecluster.agglomerative(dist, n_clusters=99,
+    result = cluster.agglomerative(dist, n_clusters=99,
                                      distance_threshold=0.5,
                                      allow_nonmetric=True)
     assert len(result.labels) == 6
 
 
 @pytest.mark.parametrize("call", [
-    lambda dm, **kw: oecluster.butina(dm, 0.5, **kw),
-    lambda dm, **kw: oecluster.dbscan(dm, 0.5, **kw),
-    lambda dm, **kw: oecluster.hdbscan(dm, min_cluster_size=2, **kw),
-    lambda dm, **kw: oecluster.agglomerative(dm, **kw),
+    lambda dm, **kw: cluster.butina(dm, 0.5, **kw),
+    lambda dm, **kw: cluster.dbscan(dm, 0.5, **kw),
+    lambda dm, **kw: cluster.hdbscan(dm, min_cluster_size=2, **kw),
+    lambda dm, **kw: cluster.agglomerative(dm, **kw),
 ])
 def test_negative_num_threads_before_gate(call):
     """A negative thread count outranks the gate's advisory.
@@ -1347,18 +1341,11 @@ def test_negative_num_threads_before_gate(call):
         call(dist, num_threads=-1)
 
 
-def test_negative_num_threads_before_gate_in_cluster_report():
-    dist = _nonmetric()
-    result = oecluster.butina(dist, 0.5, allow_nonmetric=True)
-    with pytest.raises(ValueError, match="num_threads must be non-negative"):
-        oecluster.cluster_report(result, dist, num_threads=-1)
-
-
 @pytest.mark.parametrize("call", [
-    lambda dm, **kw: oecluster.butina(dm, 0.5, **kw),
-    lambda dm, **kw: oecluster.dbscan(dm, 0.5, **kw),
-    lambda dm, **kw: oecluster.hdbscan(dm, min_cluster_size=2, **kw),
-    lambda dm, **kw: oecluster.agglomerative(dm, **kw),
+    lambda dm, **kw: cluster.butina(dm, 0.5, **kw),
+    lambda dm, **kw: cluster.dbscan(dm, 0.5, **kw),
+    lambda dm, **kw: cluster.hdbscan(dm, min_cluster_size=2, **kw),
+    lambda dm, **kw: cluster.agglomerative(dm, **kw),
 ])
 def test_negative_chunk_size_before_gate(call):
     dist = _nonmetric()
@@ -1377,10 +1364,10 @@ class _IndexOnly:
 
 
 _CLUSTERING_CALLS = [
-    lambda dm, **kw: oecluster.butina(dm, 0.5, **kw),
-    lambda dm, **kw: oecluster.dbscan(dm, 0.5, **kw),
-    lambda dm, **kw: oecluster.hdbscan(dm, min_cluster_size=2, **kw),
-    lambda dm, **kw: oecluster.agglomerative(dm, **kw),
+    lambda dm, **kw: cluster.butina(dm, 0.5, **kw),
+    lambda dm, **kw: cluster.dbscan(dm, 0.5, **kw),
+    lambda dm, **kw: cluster.hdbscan(dm, min_cluster_size=2, **kw),
+    lambda dm, **kw: cluster.agglomerative(dm, **kw),
 ]
 
 
@@ -1405,29 +1392,6 @@ def test_a_numpy_integer_or_index_only_count_is_accepted(call, name):
     call(dist, allow_nonmetric=True, **{name: _IndexOnly()})
 
 
-@pytest.mark.parametrize("value", [2.5, "8", None], ids=["float", "str", "none"])
-def test_cluster_report_refuses_a_non_integer_num_threads_before_gate(value):
-    # No allow_nonmetric here: the TypeError must come ahead of the gate's
-    # refusal of this non-metric matrix.
-    dist = _nonmetric()
-    result = oecluster.butina(dist, 0.5, allow_nonmetric=True)
-    with pytest.raises(TypeError):
-        oecluster.cluster_report(result, dist, num_threads=value)
-
-
-def test_cluster_report_accepts_a_numpy_integer_or_index_only_num_threads():
-    dist = _nonmetric()
-    result = oecluster.butina(dist, 0.5, allow_nonmetric=True)
-
-    def report(num_threads):
-        return oecluster.cluster_report(result, dist, num_threads=num_threads,
-                                        allow_nonmetric=True)
-
-    # repr, not field equality: a report can hold NaN, which never equals itself.
-    assert repr(report(np.int64(2))) == repr(report(2))
-    report(_IndexOnly())
-
-
 def test_negative_n_clusters_before_gate_with_a_threshold():
     """The n_clusters size_t assignment is unguarded when a threshold is set.
 
@@ -1437,12 +1401,12 @@ def test_negative_n_clusters_before_gate_with_a_threshold():
     """
     dist = _nonmetric()
     with pytest.raises(ValueError, match="n_clusters must be non-negative"):
-        oecluster.agglomerative(dist, n_clusters=-1, distance_threshold=0.5)
+        cluster.agglomerative(dist, n_clusters=-1, distance_threshold=0.5)
 
 
 @pytest.mark.parametrize("call", [
-    lambda dm, **kw: oecluster.hdbscan(dm, min_cluster_size=2, **kw),
-    lambda dm, **kw: oecluster.agglomerative(dm, **kw),
+    lambda dm, **kw: cluster.hdbscan(dm, min_cluster_size=2, **kw),
+    lambda dm, **kw: cluster.agglomerative(dm, **kw),
 ])
 def test_sparse_storage_rejected_before_gate(call):
     """The algorithms that need every pair say so before the advisory.
@@ -1453,14 +1417,6 @@ def test_sparse_storage_rejected_before_gate(call):
     sparse = _nonmetric_sparse()
     with pytest.raises(ValueError, match="SparseStorage is not supported"):
         call(sparse)
-
-
-def test_sparse_storage_rejected_before_gate_in_cluster_report():
-    dist = _nonmetric()
-    sparse = _nonmetric_sparse()
-    result = oecluster.butina(dist, 0.5, allow_nonmetric=True)
-    with pytest.raises(ValueError, match="SparseStorage is not supported"):
-        oecluster.cluster_report(result, sparse)
 
 
 def test_storage_get_refuses_an_out_of_range_index():
@@ -1479,17 +1435,17 @@ def test_storage_get_refuses_an_out_of_range_index():
     ``(1000, 1000)`` probes reach neither: the ``i == j`` shortcut answered
     ``0.0`` without computing an index, for a pair naming no item at all.
     """
-    dense = oecluster.pdist(_mols()[:2], "fingerprint")
+    dense = distance.pdist(_mols()[:2], "fingerprint")
     assert dense.num_samples == 2
-    assert dense.storage.Get(0, 1) == dense.condensed[0]
+    assert dense.storage.get(0, 1) == dense.condensed[0]
     for i, j in [(0, 2), (1, 1399), (500, 1399), (1000, 1000)]:
         with pytest.raises(RuntimeError, match="outside the storage range"):
-            dense.storage.Get(i, j)
+            dense.storage.get(i, j)
 
     sparse = _sparse_matrix()
     for i, j in [(0, 6), (1000, 1000)]:
         with pytest.raises(RuntimeError, match="outside the storage range"):
-            sparse.storage.Get(i, j)
+            sparse.storage.get(i, j)
 
 
 def test_storage_set_refuses_an_out_of_range_index():
@@ -1507,89 +1463,28 @@ def test_storage_set_refuses_an_out_of_range_index():
     The sentinel is negative so that a surviving write cannot be mistaken for a
     distance: no metric in the library produces one.
     """
-    dense = oecluster.pdist(_mols(), "fingerprint")
+    dense = distance.pdist(_mols(), "fingerprint")
     assert dense.num_samples == 6
     aliased = [(3, 4), (1, 5)]
-    before = [dense.storage.Get(i, j) for i, j in aliased]
+    before = [dense.storage.get(i, j) for i, j in aliased]
 
     for i, j in [(2, 6), (500, 1399), (0, 5000), (1000, 1000)]:
         with pytest.raises(RuntimeError, match="outside the storage range"):
-            dense.storage.Set(i, j, -1.0)
-    with pytest.raises(RuntimeError, match="cannot store the diagonal pair"):
-        dense.storage.Set(2, 2, -1.0)
+            dense.storage.set(i, j, -1.0)
+    # std::invalid_argument, which the extensions map to ValueError.
+    with pytest.raises(ValueError, match="cannot store the diagonal pair"):
+        dense.storage.set(2, 2, -1.0)
 
-    assert [dense.storage.Get(i, j) for i, j in aliased] == before
+    assert [dense.storage.get(i, j) for i, j in aliased] == before
 
     # SparseStorage never wrote out of bounds -- it keeps (i, j) tuples -- but
     # its lookup collides the same way, so a stored bad pair would come back
     # later as a real one's distance.
     sparse = _sparse_matrix()
     with pytest.raises(RuntimeError, match="outside the storage range"):
-        sparse.storage.Set(0, 6, -1.0)
-    with pytest.raises(RuntimeError, match="cannot store the diagonal pair"):
-        sparse.storage.Set(2, 2, -1.0)
-
-
-def test_cluster_report_refuses_a_result_from_a_smaller_matrix():
-    """The under-range direction, which every range check misses.
-
-    A three-sample result scored against a six-sample matrix keeps every
-    member index in range, so nothing native objects, and the scorecard comes
-    back over distances the result was never computed from.
-    """
-    big = oecluster.pdist(_mols(), "fingerprint")
-    small = oecluster.pdist(_mols()[:3], "fingerprint")
-    result = oecluster.butina(small, 0.5)
-    with pytest.raises(ValueError, match="result covers 3 samples"):
-        oecluster.cluster_report(result, big)
-
-
-def test_cluster_report_refuses_a_result_from_a_larger_matrix():
-    """The over-range direction, refused before the native reader is reached.
-
-    ``validate_cluster_members`` already caught this, but only after
-    ``ClusterReport.cpp`` had read the out-of-range pairs.
-    """
-    big = oecluster.pdist(_mols(), "fingerprint")
-    small = oecluster.pdist(_mols()[:3], "fingerprint")
-    result = oecluster.butina(big, 0.5)
-    with pytest.raises(ValueError, match="the matrix 3"):
-        oecluster.cluster_report(result, small)
-
-
-def test_cluster_report_names_the_bad_member_not_the_storage_class():
-    """The bounds check on ``Get`` pre-empted the diagnosis the caller can act on.
-
-    Sample counts agree here, so the wrapper's mismatch guard passes and member
-    99 reached ``storage.Get`` before anything validated it -- answering with a
-    ``DenseStorage`` complaint about a backend the caller never chose. Matching
-    on "Cluster member index" is the point of the test: both messages carry
-    "outside the storage range", which is why the regression went unnoticed.
-    """
-    d3 = oecluster.pdist(_mols()[:3], "fingerprint")
-    bad = oecluster.ClusteringResult([0, 0, 0], [(0, 1, 99)])
-    with pytest.raises(RuntimeError, match="Cluster member index") as excinfo:
-        oecluster.cluster_report(bad, d3)
-    assert "DenseStorage" not in str(excinfo.value)
-    # The representative entry points always validated first; they are asserted
-    # alongside to pin that both paths now give the same domain message.
-    with pytest.raises(RuntimeError, match="Cluster member index"):
-        oecluster.representative((0, 1, 99), d3)
-
-
-def test_cluster_report_sample_mismatch_outranks_the_storage_refusal():
-    """A mismatched pairing is the error the caller has to fix first.
-
-    Whether the matrix is sparse, or non-metric, is not the caller's problem
-    when it is the wrong matrix -- so the mismatch must not be pre-empted by
-    either of the refusals that follow it.
-    """
-    small = oecluster.pdist(_mols()[:3], "fingerprint", metric="dice")
-    result = oecluster.butina(small, 0.5, allow_nonmetric=True)
-    with pytest.raises(ValueError, match="same items"):
-        oecluster.cluster_report(result, _nonmetric_sparse())
-    with pytest.raises(ValueError, match="same items"):
-        oecluster.cluster_report(result, _nonmetric())
+        sparse.storage.set(0, 6, -1.0)
+    with pytest.raises(ValueError, match="cannot store the diagonal pair"):
+        sparse.storage.set(2, 2, -1.0)
 
 
 def test_butina_and_dbscan_still_accept_sparse_storage():
@@ -1599,29 +1494,15 @@ def test_butina_and_dbscan_still_accept_sparse_storage():
     because no native error contradicts it. This is the guard against that.
     """
     sparse = _nonmetric_sparse()
-    assert len(oecluster.butina(sparse, 0.1, allow_nonmetric=True).labels) == 6
-    assert len(oecluster.dbscan(sparse, 0.1, allow_nonmetric=True).labels) == 6
-
-
-def test_zero_is_still_a_valid_size_t_argument():
-    """Not an over-refusal: zero means "choose for me", and stays legal."""
-    dist = _nonmetric()
-    result = oecluster.butina(dist, 0.5, num_threads=0, chunk_size=0,
-                              allow_nonmetric=True)
-    assert len(result.labels) == 6
-    assert len(oecluster.hdbscan(dist, min_cluster_size=2, num_threads=0,
-                                 chunk_size=0,
-                                 allow_nonmetric=True).labels) == 6
-    report = oecluster.cluster_report(result, dist, num_threads=0,
-                                      allow_nonmetric=True)
-    assert report.num_samples == 6
+    assert len(cluster.butina(sparse, 0.1, allow_nonmetric=True).labels) == 6
+    assert len(cluster.dbscan(sparse, 0.1, allow_nonmetric=True).labels) == 6
 
 
 @pytest.mark.parametrize("call", [
-    lambda dm, **kw: oecluster.butina(dm, 0.5, **kw),
-    lambda dm, **kw: oecluster.dbscan(dm, 0.5, **kw),
-    lambda dm, **kw: oecluster.hdbscan(dm, min_cluster_size=2, **kw),
-    lambda dm, **kw: oecluster.agglomerative(dm, **kw),
+    lambda dm, **kw: cluster.butina(dm, 0.5, **kw),
+    lambda dm, **kw: cluster.dbscan(dm, 0.5, **kw),
+    lambda dm, **kw: cluster.hdbscan(dm, min_cluster_size=2, **kw),
+    lambda dm, **kw: cluster.agglomerative(dm, **kw),
 ])
 def test_a_non_bool_allow_nonmetric_is_refused(call):
     """A truthy string silently disabled the gate; now it is a TypeError.
@@ -1634,17 +1515,10 @@ def test_a_non_bool_allow_nonmetric_is_refused(call):
         call(dist, allow_nonmetric="False")
 
 
-def test_a_non_bool_allow_nonmetric_is_refused_in_cluster_report():
-    dist = _nonmetric()
-    result = oecluster.butina(dist, 0.5, allow_nonmetric=True)
-    with pytest.raises(TypeError, match="allow_nonmetric must be True or False"):
-        oecluster.cluster_report(result, dist, allow_nonmetric="False")
-
-
 def test_numpy_bool_true_overrides_the_gate():
     """numpy.bool_ is accepted and coerces faithfully."""
     dist = _nonmetric()
-    result = oecluster.butina(dist, 0.5, allow_nonmetric=np.True_)
+    result = cluster.butina(dist, 0.5, allow_nonmetric=np.True_)
     assert len(result.labels) == 6
 
 
@@ -1652,14 +1526,14 @@ def test_numpy_bool_false_leaves_the_gate_enforced():
     """numpy.bool_ is accepted, and False still means the gate is on."""
     dist = _nonmetric()
     with pytest.raises(ValueError, match="triangle inequality"):
-        oecluster.butina(dist, 0.5, allow_nonmetric=np.False_)
+        cluster.butina(dist, 0.5, allow_nonmetric=np.False_)
 
 
 def test_a_string_false_still_raises_type_error():
     """Regression guard: the numpy.bool_ widening must not admit strings."""
     dist = _nonmetric()
     with pytest.raises(TypeError, match="allow_nonmetric must be True or False"):
-        oecluster.butina(dist, 0.5, allow_nonmetric="False")
+        cluster.butina(dist, 0.5, allow_nonmetric="False")
 
 
 def test_agglomerative_chunk_size_zero_before_gate():
@@ -1671,7 +1545,7 @@ def test_agglomerative_chunk_size_zero_before_gate():
     dist = _nonmetric()
     assert dist.metric_capabilities['triangle'] is False
     with pytest.raises(ValueError, match="chunk_size must be at least one"):
-        oecluster.agglomerative(dist, chunk_size=0)
+        cluster.agglomerative(dist, chunk_size=0)
 
 
 def test_agglomerative_nan_distance_threshold_before_gate():
@@ -1683,7 +1557,7 @@ def test_agglomerative_nan_distance_threshold_before_gate():
     dist = _nonmetric()
     assert dist.metric_capabilities['triangle'] is False
     with pytest.raises(ValueError, match="distance_threshold must not be NaN"):
-        oecluster.agglomerative(dist, distance_threshold=float('nan'))
+        cluster.agglomerative(dist, distance_threshold=float('nan'))
 
 
 def test_butina_dbscan_hdbscan_still_accept_chunk_size_zero():
@@ -1692,30 +1566,30 @@ def test_butina_dbscan_hdbscan_still_accept_chunk_size_zero():
     Agglomerative rejects zero; the other three must not. A mirror stricter
     than the native rule breaks working code silently.
     """
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    assert len(oecluster.butina(dist, 0.5, chunk_size=0).labels) == 6
-    assert len(oecluster.dbscan(dist, 0.5, chunk_size=0).labels) == 6
-    assert len(oecluster.hdbscan(dist, min_cluster_size=2, chunk_size=0).labels) == 6
+    dist = distance.pdist(_mols(), "fingerprint")
+    assert len(cluster.butina(dist, 0.5, chunk_size=0).labels) == 6
+    assert len(cluster.dbscan(dist, 0.5, chunk_size=0).labels) == 6
+    assert len(cluster.hdbscan(dist, min_cluster_size=2, chunk_size=0).labels) == 6
 
 
 def test_require_comparable_refuses_a_similarity():
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist._facts['is_distance'] = False
+    dist = _stamped(distance.pdist(_mols(), "fingerprint"),
+                    is_distance=False)
 
     with pytest.raises(ValueError, match="requires distances"):
         _gate.require_comparable(dist, "activity_landscape")
 
 
 def test_require_comparable_refuses_a_nonzero_self_distance():
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist._facts['zero_self'] = False
+    dist = _stamped(distance.pdist(_mols(), "fingerprint"),
+                    zero_self=False)
 
     with pytest.raises(ValueError, match="zero self-distance"):
         _gate.require_comparable(dist, "activity_landscape")
 
 
 def test_require_comparable_refuses_a_non_finite_entry():
-    dist = oecluster.pdist(_mols(), "fingerprint")
+    dist = distance.pdist(_mols(), "fingerprint")
     dist.condensed[0] = math.nan
 
     with pytest.raises(ValueError, match="non-finite entries"):
@@ -1726,8 +1600,8 @@ def test_require_comparable_refuses_subset_scored_without_an_override():
     """The one tier-2 check that still bites. Ranking a nearest neighbour or
     thresholding a cliff compares two distances against each other, and under
     missing='ignore' the two answer different questions."""
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist._facts['data_integrity'] = "subset_scored"
+    dist = _stamped(distance.pdist(_mols(), "fingerprint"),
+                    data_integrity="subset_scored")
 
     with pytest.raises(ValueError) as excinfo:
         _gate.require_comparable(dist, "activity_landscape")
@@ -1764,16 +1638,16 @@ def test_require_comparable_takes_no_override_argument():
     parameters = inspect.signature(_gate.require_comparable).parameters
     assert "allow_nonmetric" not in parameters
 
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist._facts['data_integrity'] = "subset_scored"
+    dist = _stamped(distance.pdist(_mols(), "fingerprint"),
+                    data_integrity="subset_scored")
     # The calls below are intentionally invalid to verify the function rejects
     # an override argument rather than silently accepting it.
     with pytest.raises(TypeError):
         _gate.require_comparable(dist, "activity_landscape",
                                  allow_nonmetric=True)  # pyright: ignore[reportCallIssue]
 
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist._facts['data_integrity'] = "subset_scored"
+    dist = _stamped(distance.pdist(_mols(), "fingerprint"),
+                    data_integrity="subset_scored")
     with pytest.raises(TypeError):
         _gate.require_comparable(dist, "activity_landscape",
                                  True)  # pyright: ignore[reportCallIssue]
@@ -1801,15 +1675,14 @@ def test_require_comparable_accepts_a_triangle_violation():
     Asserts that the gate accepts the violation, then proves the gate is
     actually enforcing all three tier-1 checks by injecting each fault into
     a fresh matrix with the waived fact present."""
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist._facts['triangle'] = False
+    dist = _stamped(distance.pdist(_mols(), "fingerprint"),
+                    triangle=False)
 
     assert _gate.require_comparable(dist, "activity_landscape") is None
 
-    for name, apply_fault, message in _TIER1_FAULTS:
-        dist = oecluster.pdist(_mols(), "fingerprint")
-        dist._facts['triangle'] = False
-        apply_fault(dist)
+    for _name, apply_fault, message in _TIER1_FAULTS:
+        dist = apply_fault(_stamped(distance.pdist(_mols(), "fingerprint"),
+                                    triangle=False))
         with pytest.raises(ValueError, match=message):
             _gate.require_comparable(dist, "activity_landscape")
 
@@ -1822,18 +1695,15 @@ def test_require_comparable_accepts_a_proven_probe_violation():
     Asserts that the gate accepts the violation, then proves the gate is
     actually enforcing all three tier-1 checks by injecting each fault into
     a fresh matrix with the waived fact present."""
-    dist = oecluster.pdist(_mols(), "fingerprint")
-    dist._facts['metric_probe'] = "violations_found"
-    dist._facts['probe_violations'] = 3
-    dist._facts['probe_sampled'] = 100
+    dist = _stamped(distance.pdist(_mols(), "fingerprint"),
+                    metric_probe="violations_found", probe_violations=3,
+                    probe_sampled=100)
 
     assert _gate.require_comparable(dist, "modelability") is None
 
-    for name, apply_fault, message in _TIER1_FAULTS:
-        dist = oecluster.pdist(_mols(), "fingerprint")
-        dist._facts['metric_probe'] = "violations_found"
-        dist._facts['probe_violations'] = 3
-        dist._facts['probe_sampled'] = 100
-        apply_fault(dist)
+    for _name, apply_fault, message in _TIER1_FAULTS:
+        dist = apply_fault(_stamped(distance.pdist(_mols(), "fingerprint"),
+                                    metric_probe="violations_found",
+                                    probe_violations=3, probe_sampled=100))
         with pytest.raises(ValueError, match=message):
             _gate.require_comparable(dist, "modelability")

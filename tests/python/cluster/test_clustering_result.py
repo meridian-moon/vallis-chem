@@ -263,6 +263,22 @@ _SUBCLASS_SEQUENCE_FIELDS = [
      lambda value: cluster.DBSCANResult(
          [0], [[0]], core_sample_indices=[0, 0, value]),
      lambda result: result.core_sample_indices[2]),
+    ("children[2]", 1,
+     lambda value: cluster.AgglomerativeResult(
+         [0], [[0]], children=[(0, 1), (0, 1), (0, value)]),
+     lambda result: result.children[2][1]),
+    ("cluster_sizes", 2,
+     lambda value: cluster.AgglomerativeResult(
+         [0], [[0]], cluster_sizes=[1, 1, value]),
+     lambda result: result.cluster_sizes[2]),
+    ("cluster_sizes", 2,
+     lambda value: cluster.BitBirchResult(
+         [0], [[0]], cluster_sizes=[1, 1, value]),
+     lambda result: result.cluster_sizes[2]),
+    ("medoids", 2,
+     lambda value: cluster.KMedoidsResult(
+         [0], [[0]], medoids=[0, 0, value]),
+     lambda result: result.medoids[2]),
     ("centers", 2,
      lambda value: cluster.SphereExclusionResult(
          [0], [[0]], centers=[0, 0, value]),
@@ -270,6 +286,9 @@ _SUBCLASS_SEQUENCE_FIELDS = [
 ]
 
 _SCALAR_FIELDS = [
+    ("n_iterations",
+     lambda value: cluster.KMedoidsResult([0], [[0]], n_iterations=value),
+     lambda result: result.n_iterations),
     ("k",
      lambda value: cluster.JarvisPatrickResult([0], [[0]], k=value),
      lambda result: result.k),
@@ -331,14 +350,82 @@ def test_a_scalar_field_stores_a_python_int(field, build, read, value):
     assert stored == operator.index(value)
 
 
+@pytest.mark.parametrize("pair, count", [((0, 1, 2), 3), ((0, 1, "x"), 3),
+                                         ((0,), 1), ((), 0)],
+                         ids=["three ints", "three with a str", "one", "none"])
+def test_a_merge_pair_must_hold_two_entries(pair, count):
+    with pytest.raises(ValueError, match=rf"^children\[0\] must hold exactly "
+                                         rf"two entries, not {count}"):
+        cluster.AgglomerativeResult([0], [[0]], children=[pair])
+
+
+def test_a_merge_pair_entry_follows_the_index_rule():
+    with pytest.raises(TypeError, match=r"^children\[0\] must contain "
+                                        r"integers; element 1 is float"):
+        cluster.AgglomerativeResult([0], [[0]], children=[(0, 1.5)])
+
+
+def test_merge_pair_entries_are_coerced_with_operator_index():
+    result = cluster.AgglomerativeResult(
+        [0], [[0]], children=[[0, 1], (np.int64(2), _IndexOnly(3))])
+    assert result.children == ((0, 1), (2, 3))
+
+
+@pytest.mark.parametrize("make", [
+    list, tuple, lambda pairs: (pair for pair in pairs),
+    lambda pairs: np.asarray(pairs, dtype=np.int64),
+], ids=["list", "tuple", "generator", "int64 array"])
+def test_merge_pairs_are_stored_as_two_tuples(make):
+    result = cluster.AgglomerativeResult(
+        [0], [[0]], children=make([[0, 1], [2, 3]]))
+    assert result.children == ((0, 1), (2, 3))
+    assert all(type(pair) is tuple and len(pair) == 2
+               for pair in result.children)
+    assert all(type(entry) is int
+               for pair in result.children for entry in pair)
+
+
 @pytest.mark.parametrize("field, build", [
+    ("medoids",
+     lambda: cluster.KMedoidsResult([0], [[0]], medoids={0: "a"})),
+    ("children[0]",
+     lambda: cluster.AgglomerativeResult(
+         [0], [[0]], children=[{0: "l", 1: "r"}])),
+    ("children",
+     lambda: cluster.AgglomerativeResult(
+         [0], [[0]], children={(0, 1): "a"})),
     ("centers",
      lambda: cluster.SphereExclusionResult([0], [[0]], centers=b"\x00")),
-], ids=["centers bytes"])
+], ids=["medoids mapping", "pair mapping", "children mapping",
+        "centers bytes"])
 def test_a_subclass_container_that_would_misread_is_refused(field, build):
     with pytest.raises(TypeError,
                        match=rf"^{re.escape(field)} must be a sequence, not "):
         build()
+
+
+def test_medoids_accept_an_object_array():
+    values = np.array([1, np.int64(0), _IndexOnly(2)], dtype=object)
+    result = cluster.KMedoidsResult([0], [[0]], medoids=values)
+    assert result.medoids == (1, 0, 2)
+
+
+def test_a_medoid_has_no_width_limit():
+    result = cluster.KMedoidsResult([0], [[0]], medoids=[2**70])
+    assert result.medoids == (2**70,)
+
+
+@pytest.mark.parametrize("value", ["False", "yes"])
+def test_converged_refuses_a_string(value):
+    with pytest.raises(TypeError, match=r"^converged must be a bool"):
+        cluster.KMedoidsResult([0], [[0]], converged=value)
+
+
+@pytest.mark.parametrize("value", [True, False, 0, 1, None, np.True_],
+                         ids=repr)
+def test_converged_keeps_bool_for_everything_else(value):
+    result = cluster.KMedoidsResult([0], [[0]], converged=value)
+    assert result.converged is bool(value)
 
 
 def test_a_numpy_type_is_named_with_its_module():
@@ -350,7 +437,52 @@ def test_a_numpy_type_is_named_with_its_module():
         cluster.Result([np.float64(1.0)], [[0]])
 
 
+class _Shouty(str):
+    """A str whose ``__str__`` answers something else."""
+
+    def __str__(self):
+        return "something else"
+
+
 @pytest.mark.parametrize("value", [None, 1, b"cpm"], ids=_type_id)
 def test_objective_must_be_a_str(value):
     with pytest.raises(TypeError, match=r"^objective must be a str, not "):
         cluster.LeidenResult([0], [[0]], objective=value)
+
+
+@pytest.mark.parametrize("field", ["scaffolds", "cluster_scaffolds"])
+@pytest.mark.parametrize("value", [None, 1, b"c1ccccc1"], ids=_type_id)
+def test_a_scaffold_must_be_a_str(field, value):
+    with pytest.raises(TypeError, match=rf"^{field} must contain str; "
+                                        rf"element 1 is "):
+        cluster.MurckoResult([0], [[0]], **{field: ["c1ccccc1", value]})
+
+
+@pytest.mark.parametrize("field, value", [
+    ("scaffolds", "ab"),
+    ("cluster_scaffolds", "ab"),
+    ("scaffolds", {"c1ccccc1": 0}),
+], ids=["scaffolds str", "cluster_scaffolds str", "scaffolds mapping"])
+def test_a_scaffold_container_that_would_misread_is_refused(field, value):
+    with pytest.raises(TypeError, match=rf"^{field} must be a sequence, "
+                                        rf"not "):
+        cluster.MurckoResult([0], [[0]], **{field: value})
+
+
+def test_a_str_subclass_is_stored_as_an_exact_str():
+    murcko = cluster.MurckoResult(
+        [0], [[0]], scaffolds=[_Shouty("c1ccccc1")],
+        cluster_scaffolds=[_Shouty("c1ccccc1")])
+    leiden = cluster.LeidenResult([0], [[0]], objective=_Shouty("cpm"))
+    for stored, expected in [(murcko.scaffolds[0], "c1ccccc1"),
+                             (murcko.cluster_scaffolds[0], "c1ccccc1"),
+                             (leiden.objective, "cpm")]:
+        assert type(stored) is str
+        assert stored == expected
+
+
+def test_numpy_str_is_accepted():
+    result = cluster.MurckoResult([0], [[0]],
+                                  scaffolds=[np.str_("c1ccccc1")])
+    assert result.scaffolds == ("c1ccccc1",)
+    assert type(result.scaffolds[0]) is str

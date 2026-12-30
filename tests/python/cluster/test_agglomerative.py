@@ -6,14 +6,14 @@ import pytest
 
 def _dense_distance_matrix(square):
     """Build a dense DistanceMatrix from a square distance matrix."""
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     square = np.asarray(square, dtype=np.float64)
     storage = DenseStorage(square.shape[0])
     for i in range(square.shape[0]):
         for j in range(i + 1, square.shape[0]):
-            storage.Set(i, j, float(square[i, j]))
-    return SymmetricDistanceMatrix(storage, "test", [f"item_{i}" for i in range(square.shape[0])], {})
+            storage.set(i, j, float(square[i, j]))
+    return Matrix(storage, "test", [f"item_{i}" for i in range(square.shape[0])], {})
 
 
 def _cluster_members(labels):
@@ -28,7 +28,7 @@ def _cluster_members(labels):
 
 
 def _sklearn_agglomerative(square, *, linkage, n_clusters=2, distance_threshold=None):
-    from sklearn.cluster import AgglomerativeClustering
+    from sklearn.cluster import AgglomerativeClustering  # type: ignore[import-untyped]
 
     kwargs = {
         "linkage": linkage,
@@ -49,17 +49,17 @@ def _sklearn_agglomerative(square, *, linkage, n_clusters=2, distance_threshold=
 
 @pytest.mark.parametrize("linkage", ["single", "complete", "average"])
 def test_agglomerative_matches_sklearn_precomputed_linkages(linkage):
-    import oecluster
+    from vallis.chem import cluster
 
     x = np.array([0.0, 0.1, 0.2, 5.0, 5.2, 5.4], dtype=np.float64)
     square = np.abs(x[:, None] - x[None, :])
     dm = _dense_distance_matrix(square)
 
     expected = _sklearn_agglomerative(square, linkage=linkage, n_clusters=2)
-    observed = oecluster.agglomerative(dm, linkage=linkage, n_clusters=2)
+    observed = cluster.agglomerative(dm, linkage=linkage, n_clusters=2)
 
-    assert isinstance(observed, oecluster.AgglomerativeResult)
-    assert isinstance(observed, oecluster.ClusteringResult)
+    assert isinstance(observed, cluster.AgglomerativeResult)
+    assert isinstance(observed, cluster.Result)
     assert _cluster_members(observed.labels) == _cluster_members(expected.labels_)
     assert observed.clusters == ((0, 1, 2), (3, 4, 5))
     assert len(observed.children) == square.shape[0] - 1
@@ -69,7 +69,7 @@ def test_agglomerative_matches_sklearn_precomputed_linkages(linkage):
 
 
 def test_agglomerative_distance_threshold_matches_sklearn():
-    import oecluster
+    from vallis.chem import cluster
 
     square = np.array(
         [
@@ -87,7 +87,7 @@ def test_agglomerative_distance_threshold_matches_sklearn():
         linkage="average",
         distance_threshold=0.15,
     )
-    observed = oecluster.agglomerative(
+    observed = cluster.agglomerative(
         dm,
         linkage="average",
         distance_threshold=0.15,
@@ -98,7 +98,7 @@ def test_agglomerative_distance_threshold_matches_sklearn():
 
 
 def test_agglomerative_weighted_linkage_returns_tree_metadata():
-    import oecluster
+    from vallis.chem import cluster
 
     square = np.array(
         [
@@ -112,7 +112,7 @@ def test_agglomerative_weighted_linkage_returns_tree_metadata():
     )
     dm = _dense_distance_matrix(square)
 
-    observed = oecluster.agglomerative(dm, linkage="weighted", n_clusters=2)
+    observed = cluster.agglomerative(dm, linkage="weighted", n_clusters=2)
 
     assert observed.labels.tolist() == [0, 0, 0, 1, 1]
     assert observed.clusters == ((0, 1, 2), (3, 4))
@@ -123,7 +123,7 @@ def test_agglomerative_weighted_linkage_returns_tree_metadata():
 
 
 def test_agglomerative_can_stop_before_full_tree():
-    import oecluster
+    from vallis.chem import cluster
 
     square = np.array(
         [
@@ -136,7 +136,7 @@ def test_agglomerative_can_stop_before_full_tree():
     )
     dm = _dense_distance_matrix(square)
 
-    observed = oecluster.agglomerative(
+    observed = cluster.agglomerative(
         dm,
         linkage="average",
         n_clusters=2,
@@ -151,15 +151,15 @@ def test_agglomerative_can_stop_before_full_tree():
 
 
 def test_agglomerative_rejects_invalid_inputs():
-    import oecluster
+    from vallis.chem import cluster
 
     dm = _dense_distance_matrix([[0.0, 1.0], [1.0, 0.0]])
 
     with pytest.raises(ValueError, match="n_clusters"):
-        oecluster.agglomerative(dm, n_clusters=0)
+        cluster.agglomerative(dm, n_clusters=0)
     with pytest.raises(ValueError, match="distance_threshold"):
-        oecluster.agglomerative(dm, distance_threshold=-0.1)
+        cluster.agglomerative(dm, distance_threshold=-0.1)
     with pytest.raises(ValueError, match="linkage"):
-        oecluster.agglomerative(dm, linkage="ward")
-    with pytest.raises(TypeError, match="DistanceMatrix"):
-        oecluster.agglomerative(object())
+        cluster.agglomerative(dm, linkage="ward")
+    with pytest.raises(TypeError, match="expects a Matrix"):
+        cluster.agglomerative(object())

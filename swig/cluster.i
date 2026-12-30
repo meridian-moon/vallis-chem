@@ -24,11 +24,16 @@
 #include "vallis/chem/fingerprint.h"
 #include "vallis/chem/io.h"
 
+#include "vallis/chem/cluster/agglomerative.h"
+#include "vallis/chem/cluster/bitbirch.h"
 #include "vallis/chem/cluster/butina.h"
 #include "vallis/chem/cluster/dbscan.h"
+#include "vallis/chem/cluster/hdbscan.h"
 #include "vallis/chem/cluster/jarvis_patrick.h"
+#include "vallis/chem/cluster/k_medoids.h"
 #include "vallis/chem/cluster/knn_graph.h"
 #include "vallis/chem/cluster/leiden.h"
+#include "vallis/chem/cluster/murcko_scaffold.h"
 #include "vallis/chem/cluster/sphere_exclusion.h"
 #include "vallis/chem/cluster/types.h"
 
@@ -86,6 +91,14 @@ VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::sphere_exclusion)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::knn_graph)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::jarvis_patrick)
 VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::leiden)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::hdbscan)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::agglomerative)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::k_medoids)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::murcko)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::murcko_scaffolds)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::bitbirch)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::bitbirch_recluster)
+VALLIS_POOL_SCOPED_CALL(vallis::chem::cluster::bitbirch_refine)
 
 // ============================================================================
 // Conversions
@@ -232,12 +245,97 @@ bool vallis_cluster_result_in(PyObject* input, swig_type_info* descriptor, const
     out = vallis::chem::cluster::Result(std::move(label_values), std::move(members));
     return true;
 }
+
+// Answers whether `input` is an instance of the Python class the fingerprint
+// extension registered for `descriptor`: 1, 0, or -1 with the exception that
+// the check raised pending, since a check that raised has not answered.
+int vallis_cluster_is_batch(PyObject* input, swig_type_info* descriptor) {
+    auto* data = static_cast<SwigPyClientData*>(descriptor->clientdata);
+    if (!data || !data->klass) {
+        PyErr_SetString(PyExc_RuntimeError,
+                        "vallis.chem.fingerprint registered no Python class for Batch");
+        return -1;
+    }
+    return PyObject_IsInstance(input, data->klass);
+}
+
+// Reads a fingerprint batch argument, refusing anything else with oecluster's
+// message. The class check comes first, so an object whose check raises
+// reports that exception. An overridden __class__ can pass it, so the cast is
+// decided by the descriptor of the `this` the object carries, which is read
+// once: an AttributeError means the object wraps nothing, and any other
+// exception raised while reading it is reported as raised, not as a refusal.
+// On success *held is a reference to that `this`, which the caller keeps for
+// the call, since the call reads the batch through the pointer with the GIL
+// released.
+bool vallis_cluster_batch_in(PyObject* input, swig_type_info* descriptor, void** out,
+                             PyObject** held) {
+    *out = nullptr;
+    *held = nullptr;
+    const int is_batch = vallis_cluster_is_batch(input, descriptor);
+    if (is_batch < 0) {
+        return false;
+    }
+    if (!is_batch) {
+        PyErr_SetString(PyExc_TypeError, "Expected a fingerprint.Batch.");
+        return false;
+    }
+    PyObject* this_attr = PyObject_GetAttrString(input, "this");
+    if (!this_attr) {
+        if (PyErr_ExceptionMatches(PyExc_AttributeError)) {
+            PyErr_Clear();
+            PyErr_SetString(PyExc_TypeError, "Null Batch reference.");
+        }
+        return false;
+    }
+    void* pointer = nullptr;
+    if (!SwigPyObject_Check(this_attr) ||
+        !SWIG_IsOK(SWIG_ConvertPtr(this_attr, &pointer, descriptor, 0))) {
+        Py_DECREF(this_attr);
+        PyErr_SetString(PyExc_TypeError, "Expected a fingerprint.Batch.");
+        return false;
+    }
+    if (!pointer) {
+        Py_DECREF(this_attr);
+        PyErr_SetString(PyExc_TypeError, "Null Batch reference.");
+        return false;
+    }
+    *out = pointer;
+    *held = this_attr;
+    return true;
+}
 }  // namespace
 %}
 
 VALLIS_VALUE_VECTOR(int, "int", vallis_cluster_label_from(item, value), PyLong_FromLong(value))
 VALLIS_VALUE_VECTOR(std::size_t, "int", vallis_cluster_index_from(item, value), PyLong_FromSize_t(value))
 VALLIS_VALUE_VECTOR(double, "float", vallis_double_from(item, value), PyFloat_FromDouble(value))
+VALLIS_VALUE_VECTOR(std::string, "str", vallis_string_from(item, value), vallis_str(value))
+
+// bitbirch and its variants (and isim) take a fingerprint batch through
+// vallis_cluster_batch_in rather than SWIG's own conversion, which clears any
+// exception raised while it reads the object and reports a type error.
+%typemap(in) const vallis::chem::fingerprint::Batch& (void* argp = 0, PyObject* held = 0) {
+    if (!vallis_cluster_batch_in($input, $descriptor(vallis::chem::fingerprint::Batch*), &argp,
+                                 &held)) {
+        SWIG_fail;
+    }
+    $1 = reinterpret_cast< $1_ltype >(argp);
+}
+// Py_XDECREF needs the GIL, which every %exception handler takes back first.
+%typemap(freearg) const vallis::chem::fingerprint::Batch& {
+    Py_XDECREF(held$argnum);
+}
+// A typecheck cannot report an error, so a check that raises answers yes and
+// leaves the conversion to repeat it and raise.
+%typemap(typecheck, precedence=10) const vallis::chem::fingerprint::Batch& {
+    const int is_batch = vallis_cluster_is_batch($input,
+                                                 $descriptor(vallis::chem::fingerprint::Batch*));
+    if (is_batch < 0) {
+        PyErr_Clear();
+    }
+    $1 = is_batch != 0;
+}
 
 // Clusters come in from any iterable of iterables of non-negative ints.
 %typemap(in) std::vector< std::vector< std::size_t > > {
@@ -340,6 +438,35 @@ def _rebuilt(cls, args, keywords):
 %ignore vallis::chem::cluster::KNNGraph::KNNGraph;
 // Not a member of Result, and Python reads clusters from the result instead.
 %ignore vallis::chem::cluster::labels_to_clusters;
+%rename(_method) vallis::chem::cluster::HDBSCANResult::Method;
+%rename(_method) vallis::chem::cluster::AgglomerativeResult::Method;
+%rename(_method) vallis::chem::cluster::KMedoidsResult::Method;
+%rename(_method) vallis::chem::cluster::MurckoResult::Method;
+%rename(_method) vallis::chem::cluster::BitBirchResult::Method;
+%rename(_probabilities) vallis::chem::cluster::HDBSCANResult::Probabilities;
+%rename(_children_left) vallis::chem::cluster::AgglomerativeResult::ChildrenLeft;
+%rename(_children_right) vallis::chem::cluster::AgglomerativeResult::ChildrenRight;
+%rename(_distances) vallis::chem::cluster::AgglomerativeResult::Distances;
+%rename(_cluster_sizes) vallis::chem::cluster::AgglomerativeResult::ClusterSizes;
+%rename(_medoids) vallis::chem::cluster::KMedoidsResult::Medoids;
+%rename(_cost) vallis::chem::cluster::KMedoidsResult::Cost;
+%rename(_num_iterations) vallis::chem::cluster::KMedoidsResult::NumIterations;
+%rename(_converged) vallis::chem::cluster::KMedoidsResult::Converged;
+%rename(_scaffolds) vallis::chem::cluster::MurckoResult::Scaffolds;
+%rename(_cluster_scaffolds) vallis::chem::cluster::MurckoResult::ClusterScaffolds;
+%rename(_cluster_sizes) vallis::chem::cluster::BitBirchResult::ClusterSizes;
+// Centroids() returns a reference into the result, which a proxy would
+// outlive; the %extend below returns the batch by value instead.
+%ignore vallis::chem::cluster::BitBirchResult::Centroids;
+// HDBSCAN's internal pass, which oecluster did not bind either.
+%ignore vallis::chem::cluster::detail::compute_core_distances;
+// One wrapper each, with no overload dispatcher in front of the molecule list
+// or the batch: Python always passes the options.
+%feature("compactdefaultargs") vallis::chem::cluster::murcko;
+%feature("compactdefaultargs") vallis::chem::cluster::murcko_scaffolds;
+%feature("compactdefaultargs") vallis::chem::cluster::bitbirch;
+%feature("compactdefaultargs") vallis::chem::cluster::bitbirch_recluster;
+%feature("compactdefaultargs") vallis::chem::cluster::bitbirch_refine;
 
 %include "vallis/chem/cluster/types.h"
 %include "vallis/chem/cluster/butina.h"
@@ -348,6 +475,11 @@ def _rebuilt(cls, args, keywords):
 %include "vallis/chem/cluster/knn_graph.h"
 %include "vallis/chem/cluster/jarvis_patrick.h"
 %include "vallis/chem/cluster/leiden.h"
+%include "vallis/chem/cluster/hdbscan.h"
+%include "vallis/chem/cluster/agglomerative.h"
+%include "vallis/chem/cluster/k_medoids.h"
+%include "vallis/chem/cluster/murcko_scaffold.h"
+%include "vallis/chem/cluster/bitbirch.h"
 
 %extend vallis::chem::cluster::Result {
 %pythoncode %{
@@ -630,6 +762,222 @@ def _keywords(self):
     return {"quality": self.quality, "iterations": self.iterations,
             "objective": self.objective, "resolution": self.resolution, "k": self.k,
             "excluded": self.excluded}
+
+__repr__ = Result.__repr__
+%}
+}
+
+%extend vallis::chem::cluster::HDBSCANResult {
+%pythoncode %{
+def __init__(self, labels, clusters, *, probabilities=None, native_owner=None):
+    """Build an HDBSCAN result by hand; see :class:`Result` for the arguments.
+
+    :param probabilities: Per-item membership probabilities, or None.
+    """
+    from vallis.chem.cluster import _input
+
+    labels, clusters = _input.result_labels_and_clusters(labels, clusters)
+    probabilities = (None if probabilities is None
+                     else _numpy.asarray(list(probabilities), dtype=_numpy.float64))
+    _cluster_ext.HDBSCANResult_swiginit(self, _cluster_ext.new_HDBSCANResult())
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
+                         _probabilities_array=probabilities, _native_owner=native_owner)
+
+@property
+def probabilities(self):
+    """Per-item cluster membership probabilities (0=noise, 1=core)."""
+    return _cached(self, "_probabilities_array",
+                   lambda: _numpy.array(self._probabilities(), dtype=_numpy.float64))
+
+def _keywords(self):
+    return {"probabilities": self.probabilities}
+
+__repr__ = Result.__repr__
+%}
+}
+
+%extend vallis::chem::cluster::AgglomerativeResult {
+%pythoncode %{
+def __init__(self, labels, clusters, *, children=(), distances=None, cluster_sizes=(),
+             native_owner=None):
+    """Build an agglomerative result by hand.
+
+    :raises TypeError: If ``children`` is not a sequence of integer pairs or
+        ``cluster_sizes`` is not a sequence of integers, or ``labels`` or
+        ``clusters`` is refused as :class:`Result` describes.
+    :raises ValueError: If a ``children`` pair does not hold exactly two
+        entries, or a label does not fit a numpy ``intp``.
+    """
+    from vallis.chem.cluster import _input
+
+    labels, clusters = _input.result_labels_and_clusters(labels, clusters)
+    children = _input.result_pairs(children, "children")
+    distances = (None if distances is None
+                 else _numpy.asarray(list(distances), dtype=_numpy.float64))
+    cluster_sizes = tuple(_input.result_indices(cluster_sizes, "cluster_sizes"))
+    _cluster_ext.AgglomerativeResult_swiginit(self, _cluster_ext.new_AgglomerativeResult())
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
+                         _children_tuple=children, _distances_array=distances,
+                         _cluster_sizes_tuple=cluster_sizes, _native_owner=native_owner)
+
+@property
+def children(self):
+    """Merge tree: tuple of ``(left, right)`` child-node indices per merge."""
+    return _cached(self, "_children_tuple",
+                   lambda: tuple(zip(self._children_left(), self._children_right())))
+
+@property
+def distances(self):
+    """Linkage distance per merge, as a NumPy ``float64`` array."""
+    return _cached(self, "_distances_array",
+                   lambda: _numpy.array(self._distances(), dtype=_numpy.float64))
+
+@property
+def cluster_sizes(self):
+    """Cluster size after each merge, as a tuple of ints."""
+    return _cached(self, "_cluster_sizes_tuple", lambda: tuple(self._cluster_sizes()))
+
+def _keywords(self):
+    return {"children": self.children, "distances": self.distances,
+            "cluster_sizes": self.cluster_sizes}
+
+__repr__ = Result.__repr__
+%}
+}
+
+%extend vallis::chem::cluster::KMedoidsResult {
+%pythoncode %{
+def __init__(self, labels, clusters, *, medoids=(), cost=0.0, n_iterations=0, converged=False,
+             native_owner=None):
+    """Build a k-medoids result by hand.
+
+    :raises TypeError: If ``medoids`` is not a sequence of integers,
+        ``n_iterations`` is not an integer, ``converged`` is a str, or
+        ``labels`` or ``clusters`` is refused as :class:`Result` describes.
+    :raises ValueError: If a label does not fit a numpy ``intp``.
+    """
+    from vallis.chem.cluster import _input
+
+    labels, clusters = _input.result_labels_and_clusters(labels, clusters)
+    fields = {
+        "_medoids_tuple": tuple(_input.result_indices(medoids, "medoids")),
+        "_cost_value": float(cost),
+        "_n_iterations_value": _input.result_index(n_iterations, "n_iterations"),
+        "_converged_value": _input.flag(converged, "converged"),
+    }
+    _cluster_ext.KMedoidsResult_swiginit(self, _cluster_ext.new_KMedoidsResult())
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
+                         _native_owner=native_owner, **fields)
+
+@property
+def medoids(self):
+    """Medoid item index per cluster, ascending and aligned with labels."""
+    return _cached(self, "_medoids_tuple", lambda: tuple(self._medoids()))
+
+@property
+def cost(self):
+    """Sum of each item's distance to its assigned medoid."""
+    return _cached(self, "_cost_value", self._cost)
+
+@property
+def n_iterations(self):
+    """Swap iterations performed."""
+    return _cached(self, "_n_iterations_value", self._num_iterations)
+
+@property
+def converged(self):
+    """True when no single medoid swap lowers the reported cost.
+
+    False means ``max_iterations`` was reached, or a comparison form spent
+    its ``max_comparisons`` budget; the partition is valid but no
+    local-optimality claim is made about it. A budget stop leaves
+    ``n_iterations`` below ``max_iterations``, where the cap leaves the two
+    equal.
+    """
+    return _cached(self, "_converged_value", lambda: bool(self._converged()))
+
+def _keywords(self):
+    return {"medoids": self.medoids, "cost": self.cost, "n_iterations": self.n_iterations,
+            "converged": self.converged}
+
+__repr__ = Result.__repr__
+%}
+}
+
+%extend vallis::chem::cluster::MurckoResult {
+%pythoncode %{
+def __init__(self, labels, clusters, *, scaffolds=(), cluster_scaffolds=(), native_owner=None):
+    """Build a Murcko result by hand.
+
+    :raises TypeError: If ``scaffolds`` or ``cluster_scaffolds`` is not a
+        sequence of str (a bare str is refused rather than read as its
+        characters), or ``labels`` or ``clusters`` is refused as
+        :class:`Result` describes.
+    :raises ValueError: If a label does not fit a numpy ``intp``.
+    """
+    from vallis.chem.cluster import _input
+
+    labels, clusters = _input.result_labels_and_clusters(labels, clusters)
+    scaffolds = tuple(_input.result_strings(scaffolds, "scaffolds"))
+    cluster_scaffolds = tuple(_input.result_strings(cluster_scaffolds, "cluster_scaffolds"))
+    _cluster_ext.MurckoResult_swiginit(self, _cluster_ext.new_MurckoResult())
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
+                         _scaffolds_tuple=scaffolds, _cluster_scaffolds_tuple=cluster_scaffolds,
+                         _native_owner=native_owner)
+
+@property
+def scaffolds(self):
+    """Per-item scaffold SMILES in input order; '' for an acyclic molecule."""
+    return _cached(self, "_scaffolds_tuple", lambda: tuple(self._scaffolds()))
+
+@property
+def cluster_scaffolds(self):
+    """Scaffold naming each cluster, ascending; entry i belongs to label i."""
+    return _cached(self, "_cluster_scaffolds_tuple", lambda: tuple(self._cluster_scaffolds()))
+
+def _keywords(self):
+    return {"scaffolds": self.scaffolds, "cluster_scaffolds": self.cluster_scaffolds}
+
+__repr__ = Result.__repr__
+%}
+}
+
+%extend vallis::chem::cluster::BitBirchResult {
+/** Return a copy of the centroid batch, which the Python object owns. */
+vallis::chem::fingerprint::Batch _centroids() const { return $self->Centroids(); }
+
+%pythoncode %{
+def __init__(self, labels, clusters, *, centroids=None, cluster_sizes=(), native_owner=None):
+    """Build a BitBirch result by hand.
+
+    :param centroids: The centroid fingerprints, kept as given; a
+        :class:`vallis.chem.fingerprint.Batch` from the algorithms.
+    :raises TypeError: If ``cluster_sizes`` is not a sequence of integers,
+        or ``labels`` or ``clusters`` is refused as :class:`Result`
+        describes.
+    :raises ValueError: If a label does not fit a numpy ``intp``.
+    """
+    from vallis.chem.cluster import _input
+
+    labels, clusters = _input.result_labels_and_clusters(labels, clusters)
+    cluster_sizes = tuple(_input.result_indices(cluster_sizes, "cluster_sizes"))
+    _cluster_ext.BitBirchResult_swiginit(self, _cluster_ext.new_BitBirchResult())
+    self.__dict__.update(_labels_array=labels, _clusters_tuple=clusters,
+                         _centroids_batch=centroids, _cluster_sizes_tuple=cluster_sizes,
+                         _native_owner=native_owner)
+
+@property
+def centroids(self):
+    """Cluster centroid fingerprints as a :class:`vallis.chem.fingerprint.Batch`."""
+    return _cached(self, "_centroids_batch", self._centroids)
+
+@property
+def cluster_sizes(self):
+    """Tuple of cluster sizes (member counts), aligned with centroids."""
+    return _cached(self, "_cluster_sizes_tuple", lambda: tuple(self._cluster_sizes()))
+
+def _keywords(self):
+    return {"centroids": self.centroids, "cluster_sizes": self.cluster_sizes}
 
 __repr__ = Result.__repr__
 %}

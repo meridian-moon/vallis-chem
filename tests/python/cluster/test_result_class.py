@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from openeye import oechem
 
-from vallis.chem import _cluster, cluster, distance
+from vallis.chem import _cluster, cluster, distance, fingerprint
 
 FP_SMILES = ["CCO", "CCCO", "CCCCO", "c1ccccc1", "Cc1ccccc1", "CCc1ccccc1",
              "CC(=O)O", "CC(=O)OC", "CCN", "CCCN", "C1CCCCC1", "c1ccncc1"]
@@ -45,9 +45,17 @@ def _descriptor_mols():
     return _mols(["O", *DESCRIPTOR_SMILES])
 
 
-# Each builds one result of this task's classes, from a matrix where an
-# algorithm makes it, by hand for the base class, and once with an item that
-# normalization dropped, so `excluded` is not empty.
+def _batch():
+    return fingerprint.Batch.from_fingerprints(
+        [fingerprint.Fingerprint.from_on_bits(16, bits)
+         for bits in ([0, 1, 2], [0, 1, 3], [8, 9, 10], [8, 9, 11])])
+
+
+# Each builds one result of each class, from a matrix where an algorithm
+# makes it, by hand for the base class, and once with an item that
+# normalization dropped, so `excluded` is not empty. BitBirchResult is built by
+# hand without centroids: a fingerprint.Batch does not pickle, so a result
+# bitbirch() returns does not either, as in oecluster 5.30.0.
 _RESULTS = {
     "Result": lambda: cluster.Result([0, -1, 1, 0], [[0, 3], [2]]),
     "ButinaResult": lambda: cluster.butina(distance.pdist(_mols(FP_SMILES), "fingerprint"), 0.6),
@@ -59,6 +67,15 @@ _RESULTS = {
         _descriptor_mols(), k=3, kmin=1, comparison="descriptor"),
     "LeidenResult": lambda: cluster.leiden(_descriptor_mols(), k=3, objective="cpm",
                                            resolution=0.25, comparison="descriptor"),
+    "HDBSCANResult": lambda: cluster.hdbscan(distance.pdist(_mols(FP_SMILES), "fingerprint"),
+                                             min_cluster_size=2),
+    "AgglomerativeResult": lambda: cluster.agglomerative(
+        distance.pdist(_mols(FP_SMILES), "fingerprint"), n_clusters=3),
+    "KMedoidsResult": lambda: cluster.k_medoids(
+        distance.pdist(_mols(FP_SMILES), "fingerprint"), n_clusters=3),
+    "MurckoResult": lambda: cluster.murcko(_mols(FP_SMILES)),
+    "BitBirchResult": lambda: cluster.BitBirchResult([0, 1, 0], [[0, 2], [1]],
+                                                     cluster_sizes=[2, 1]),
 }
 
 
@@ -138,6 +155,23 @@ def test_the_dropped_item_survives_pickling():
     assert pickle.loads(pickle.dumps(result)).excluded == [[0, "missing-descriptor"]]
 
 
+def test_a_bitbirch_result_holds_its_centroids_as_a_batch():
+    result = cluster.bitbirch(_batch(), threshold=0.5)
+    assert isinstance(result.centroids, fingerprint.Batch)
+    assert len(result.centroids) == result.num_clusters
+    assert cluster.BitBirchResult([0], [[0]]).centroids is None
+
+
+def test_a_bitbirch_result_with_centroids_does_not_pickle():
+    # oecluster 5.30.0 could not pickle an OEFPBatch either, so its bitbirch
+    # results refused pickle and deepcopy in the same way.
+    result = cluster.bitbirch(_batch(), threshold=0.5)
+    with pytest.raises(TypeError):
+        pickle.dumps(result)
+    with pytest.raises(TypeError):
+        copy.deepcopy(result)
+
+
 def test_a_knn_graph_does_not_pickle(matrix):
     graph = cluster.knn_graph(matrix, 2)
     with pytest.raises(TypeError):
@@ -157,6 +191,11 @@ def test_a_hand_built_result_names_its_method():
     assert cluster.SphereExclusionResult([0], [[0]]).method == "sphere_exclusion"
     assert cluster.JarvisPatrickResult([0], [[0]]).method == "jarvis_patrick"
     assert cluster.LeidenResult([0], [[0]]).method == "leiden"
+    assert cluster.HDBSCANResult([0], [[0]]).method == "hdbscan"
+    assert cluster.AgglomerativeResult([0], [[0]]).method == "agglomerative"
+    assert cluster.KMedoidsResult([0], [[0]]).method == "k_medoids"
+    assert cluster.MurckoResult([0], [[0]]).method == "murcko"
+    assert cluster.BitBirchResult([0], [[0]]).method == "bitbirch"
 
 
 def test_one_item(mols):
@@ -229,6 +268,11 @@ def _python(result):
 @pytest.mark.parametrize("name", list(_RESULTS))
 def test_the_native_side_reads_the_python_partition(name):
     result = _RESULTS[name]()
+    assert _native(result) == _python(result)
+
+
+def test_the_native_side_reads_a_bitbirch_partition():
+    result = cluster.bitbirch(_batch(), threshold=0.5)
     assert _native(result) == _python(result)
 
 

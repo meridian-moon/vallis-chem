@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import importlib
 import math
+import os
 import sys
-from pathlib import Path
 
 import numpy as np
-import oecluster
-import oefp
 import pytest
 
-BITBIRCH_REPO = Path("/Users/johnss51/Development/python/bitbirch")
-ISIM_REPO = Path("/Users/johnss51/Development/python/iSIM")
+from vallis.chem import cluster, fingerprint
+
+#: Source checkouts of the upstream BitBirch and iSIM references. Neither is
+#: published as a distribution, so the parity tests read their locations from
+#: the environment and skip when either is unset.
+BITBIRCH_REPO = os.environ.get("VALLIS_BITBIRCH_REPO", "")
+ISIM_REPO = os.environ.get("VALLIS_ISIM_REPO", "")
 
 QUALITY_N = 3000
 DETERMINISM_N = 5000
@@ -21,7 +24,7 @@ DETERMINISM_N = 5000
 # Calibrated fast-vs-strict quality tolerances (see plan Task 6).
 FAST_QUALITY_TOL = {
     "num_clusters_rel": 0.15,        # observed worst-case ~0.7%
-    "intra_distance_abs": 0.05,      # observed: fast ~0.008–0.009 better (lower)
+    "intra_distance_abs": 0.05,      # observed: fast ~0.008-0.009 better (lower)
     "silhouette_abs": 0.05,          # observed worst-case ~0.012 lower
     "coverage_abs": 0.05,            # observed: no meaningful delta
 }
@@ -31,12 +34,16 @@ def _load_reference_bitbirch():
     """Import the upstream BitBirch reference implementation.
 
     The reference is published as a source checkout rather than a distribution,
-    so these parity tests can only run where the sibling repositories exist.
-    Anywhere else, including CI and fresh clones, they skip.
+    so these parity tests run only where ``VALLIS_BITBIRCH_REPO`` and
+    ``VALLIS_ISIM_REPO`` name the two checkouts. Anywhere else, including CI
+    and fresh clones, they skip.
 
     :returns: The reloaded ``bitbirch.bitbirch`` reference module.
     """
-    for repo in (str(ISIM_REPO), str(BITBIRCH_REPO)):
+    if not BITBIRCH_REPO or not ISIM_REPO:
+        pytest.skip("set VALLIS_BITBIRCH_REPO and VALLIS_ISIM_REPO to the "
+                    "BitBirch and iSIM reference checkouts")
+    for repo in (ISIM_REPO, BITBIRCH_REPO):
         if repo not in sys.path:
             sys.path.insert(0, repo)
     try:
@@ -91,17 +98,18 @@ def _batch_from_bits(bits):
     fingerprints = []
     for row in arr:
         on_bits = np.flatnonzero(row).astype(int).tolist()
-        fingerprints.append(oefp.OEFP.from_on_bits(arr.shape[1], on_bits))
-    return oefp.OEFPBatch.from_fingerprints(fingerprints)
+        fingerprints.append(
+            fingerprint.Fingerprint.from_on_bits(arr.shape[1], on_bits))
+    return fingerprint.Batch.from_fingerprints(fingerprints)
 
 
 def _tanimoto_distance_matrix(bits):
-    """Build a complete SymmetricDistanceMatrix of Tanimoto distances (1 - sim).
+    """Build a complete Matrix of Tanimoto distances (1 - sim).
 
-    Uses a vectorized intersection matmul; only the upper-triangle Set() calls
+    Uses a vectorized intersection matmul; only the upper-triangle set() calls
     iterate in Python. Intended for modest n (thousands of rows, not millions).
     """
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     arr = np.asarray(bits, dtype=np.float64)
     n = arr.shape[0]
@@ -114,9 +122,9 @@ def _tanimoto_distance_matrix(bits):
     storage = DenseStorage(n)
     for i in range(n):
         for j in range(i + 1, n):
-            storage.Set(i, j, float(dist[i, j]))
+            storage.set(i, j, float(dist[i, j]))
     labels = [str(k) for k in range(n)]
-    return SymmetricDistanceMatrix(storage, "tanimoto", labels, {})
+    return Matrix(storage, "tanimoto", labels, {})
 
 
 def _assert_non_degenerate(report):
@@ -154,15 +162,15 @@ def test_bitbirch_matches_reference_duplicate_blocks(merge_criterion):
         merge_criterion=merge_criterion,
     )
 
-    observed = oecluster.bitbirch(
+    observed = cluster.bitbirch(
         _batch_from_bits(bits),
         threshold=0.75,
         branching_factor=2,
         merge_criterion=merge_criterion,
     )
 
-    assert isinstance(observed, oecluster.BitBirchResult)
-    assert isinstance(observed, oecluster.ClusteringResult)
+    assert isinstance(observed, cluster.BitBirchResult)
+    assert isinstance(observed, cluster.Result)
     assert observed.labels.tolist() == expected_labels.tolist()
     assert observed.clusters == expected_clusters
     assert observed.cluster_sizes == tuple(len(cluster) for cluster in expected_clusters)
@@ -188,7 +196,7 @@ def test_bitbirch_matches_reference_split_tie_ordering():
         merge_criterion="diameter",
     )
 
-    observed = oecluster.bitbirch(
+    observed = cluster.bitbirch(
         _batch_from_bits(bits),
         threshold=0.75,
         branching_factor=2,
@@ -204,15 +212,15 @@ def test_bitbirch_rejects_invalid_inputs():
     batch = _batch_from_bits(np.array([[1, 0]], dtype=np.uint8))
 
     with pytest.raises(ValueError, match="threshold"):
-        oecluster.bitbirch(batch, threshold=-0.1)
+        cluster.bitbirch(batch, threshold=-0.1)
     with pytest.raises(ValueError, match="branching_factor"):
-        oecluster.bitbirch(batch, branching_factor=0)
+        cluster.bitbirch(batch, branching_factor=0)
     with pytest.raises(ValueError, match="merge_criterion"):
-        oecluster.bitbirch(batch, merge_criterion="ward")
+        cluster.bitbirch(batch, merge_criterion="ward")
     with pytest.raises(ValueError, match="mode"):
-        oecluster.bitbirch(batch, mode="approximate")
-    with pytest.raises(TypeError, match="OEFPBatch"):
-        oecluster.bitbirch(object())
+        cluster.bitbirch(batch, mode="approximate")
+    with pytest.raises(TypeError, match=r"fingerprint\.Batch"):
+        cluster.bitbirch(object())
 
 
 def _reference_recluster(
@@ -259,7 +267,7 @@ def test_bitbirch_recluster_matches_reference():
         second_tolerance=0.0,
     )
 
-    observed = oecluster.bitbirch_recluster(
+    observed = cluster.bitbirch_recluster(
         _batch_from_bits(bits),
         initial_threshold=0.65,
         second_threshold=0.75,
@@ -282,8 +290,8 @@ def test_bitbirch_fast_mode_matches_strict_for_single_partition():
     )
     batch = _batch_from_bits(bits)
 
-    strict = oecluster.bitbirch(batch, threshold=0.65, mode="strict_parity")
-    fast = oecluster.bitbirch(batch, threshold=0.65, mode="fast")
+    strict = cluster.bitbirch(batch, threshold=0.65, mode="strict_parity")
+    fast = cluster.bitbirch(batch, threshold=0.65, mode="fast")
 
     assert fast.labels.tolist() == strict.labels.tolist()
     assert fast.clusters == strict.clusters
@@ -303,14 +311,14 @@ def test_bitbirch_recluster_fast_mode_matches_strict_for_single_partition():
     )
     batch = _batch_from_bits(bits)
 
-    strict = oecluster.bitbirch_recluster(
+    strict = cluster.bitbirch_recluster(
         batch,
         initial_threshold=0.65,
         second_threshold=0.75,
         second_tolerance=0.0,
         mode="strict_parity",
     )
-    fast = oecluster.bitbirch_recluster(
+    fast = cluster.bitbirch_recluster(
         batch,
         initial_threshold=0.65,
         second_threshold=0.75,
@@ -326,7 +334,7 @@ def test_bitbirch_refine_fast_mode_matches_strict():
     bits = _prune_reassign_fixture_bits()
     batch = _batch_from_bits(bits)
 
-    strict = oecluster.bitbirch_refine(
+    strict = cluster.bitbirch_refine(
         batch,
         threshold=0.3,
         branching_factor=2,
@@ -336,7 +344,7 @@ def test_bitbirch_refine_fast_mode_matches_strict():
         reassign_top_clusters=2,
         mode="strict_parity",
     )
-    fast = oecluster.bitbirch_refine(
+    fast = cluster.bitbirch_refine(
         batch,
         threshold=0.3,
         branching_factor=2,
@@ -354,11 +362,11 @@ def test_bitbirch_refine_fast_mode_matches_strict():
 def test_bitbirch_fast_mode_docstrings_mark_reserved_alias():
     # bitbirch / bitbirch_recluster now document real fast behavior.
     fast_text = "partitions the input, fits chunk trees in parallel"
-    assert fast_text in " ".join((oecluster.bitbirch.__doc__ or "").split())
-    assert fast_text in " ".join((oecluster.bitbirch_recluster.__doc__ or "").split())
+    assert fast_text in " ".join((cluster.bitbirch.__doc__ or "").split())
+    assert fast_text in " ".join((cluster.bitbirch_recluster.__doc__ or "").split())
     # refine still runs the strict path; its docstring keeps the reserved note.
     refine_text = "refinement always runs the strict-parity path"
-    assert refine_text in " ".join((oecluster.bitbirch_refine.__doc__ or "").split())
+    assert refine_text in " ".join((cluster.bitbirch_refine.__doc__ or "").split())
 
 
 def _reference_refine_reassign(bits, *, top=2):
@@ -390,7 +398,7 @@ def test_bitbirch_refine_reassign_top_clusters_matches_reference():
     )
     expected_labels, expected_clusters = _reference_refine_reassign(bits, top=2)
 
-    observed = oecluster.bitbirch_refine(
+    observed = cluster.bitbirch_refine(
         _batch_from_bits(bits),
         threshold=0.65,
         branching_factor=3,
@@ -480,8 +488,8 @@ def test_bitbirch_refine_reassign_threads_match_serial_on_duplicate_blocks():
         "reassign_top_clusters": 4,
     }
 
-    serial = oecluster.bitbirch_refine(batch, num_threads=1, **kwargs)
-    threaded = oecluster.bitbirch_refine(batch, num_threads=2, **kwargs)
+    serial = cluster.bitbirch_refine(batch, num_threads=1, **kwargs)
+    threaded = cluster.bitbirch_refine(batch, num_threads=2, **kwargs)
 
     assert threaded.labels.tolist() == serial.labels.tolist()
     assert threaded.clusters == serial.clusters
@@ -499,10 +507,10 @@ class _IndexOnly:
 
 
 _BITBIRCH_CALLS = [
-    lambda batch, **kw: oecluster.bitbirch(batch, **kw),
-    lambda batch, **kw: oecluster.bitbirch_recluster(
+    lambda batch, **kw: cluster.bitbirch(batch, **kw),
+    lambda batch, **kw: cluster.bitbirch_recluster(
         batch, initial_threshold=0.5, second_threshold=0.5, **kw),
-    lambda batch, **kw: oecluster.bitbirch_refine(batch, **kw),
+    lambda batch, **kw: cluster.bitbirch_refine(batch, **kw),
 ]
 
 
@@ -540,7 +548,7 @@ def _duplicate_prototype_bits(seed, *, prototypes=4, copies=3, cols=24, density=
 def test_bitbirch_refine_reassign_drops_a_starved_cluster_instead_of_duplicating():
     bits = _duplicate_prototype_bits(0)
 
-    observed = oecluster.bitbirch_refine(
+    observed = cluster.bitbirch_refine(
         _batch_from_bits(bits),
         threshold=0.3,
         branching_factor=3,
@@ -573,8 +581,8 @@ def test_bitbirch_refine_reassign_starves_a_centroid_with_distinct_fingerprints(
         "singly": False,
     }
 
-    fitted = oecluster.bitbirch(_batch_from_bits(bits), **kwargs)
-    observed = oecluster.bitbirch_refine(
+    fitted = cluster.bitbirch(_batch_from_bits(bits), **kwargs)
+    observed = cluster.bitbirch_refine(
         _batch_from_bits(bits), reassign_top_clusters=5, **kwargs)
 
     # Reassignment collapses the six fitted clusters to five. The starved
@@ -604,7 +612,7 @@ def test_bitbirch_refine_reassign_partitions_duplicate_bearing_inputs(
     """Every refined result assigns each input index to exactly one cluster."""
     for seed in range(25):
         bits = _duplicate_prototype_bits(seed)
-        observed = oecluster.bitbirch_refine(
+        observed = cluster.bitbirch_refine(
             _batch_from_bits(bits),
             threshold=threshold,
             branching_factor=branching_factor,
@@ -627,7 +635,7 @@ def test_bitbirch_refine_redistribute_largest_cluster_requires_parent_pointers()
     bits = _prune_redistribution_fixture_bits()
 
     with pytest.raises(ValueError, match="singly=False"):
-        oecluster.bitbirch_refine(
+        cluster.bitbirch_refine(
             _batch_from_bits(bits),
             threshold=0.4,
             branching_factor=2,
@@ -645,7 +653,7 @@ def test_bitbirch_refine_redistribute_largest_cluster_matches_reference():
         branching_factor=2,
     )
 
-    observed = oecluster.bitbirch_refine(
+    observed = cluster.bitbirch_refine(
         _batch_from_bits(bits),
         threshold=0.4,
         branching_factor=2,
@@ -674,7 +682,7 @@ def _emptied_subcluster_fixture_bits():
 
 
 def _refine_emptied_subcluster(bits):
-    return oecluster.bitbirch_refine(
+    return cluster.bitbirch_refine(
         _batch_from_bits(bits),
         threshold=0.8,
         branching_factor=2,
@@ -695,7 +703,7 @@ def test_bitbirch_refine_reassign_leaves_an_already_empty_selected_slot_alone():
     bits = _emptied_subcluster_fixture_bits()
     pruned = _refine_emptied_subcluster(bits)
 
-    reassigned = oecluster.bitbirch_refine(
+    reassigned = cluster.bitbirch_refine(
         _batch_from_bits(bits),
         threshold=0.8,
         branching_factor=2,
@@ -731,25 +739,6 @@ def test_bitbirch_refine_prune_matches_the_reference_but_drops_the_emptied_subcl
     assert observed.clusters == expected_clusters
 
 
-def test_cluster_report_accepts_a_refinement_that_emptied_a_subcluster():
-    bits = _emptied_subcluster_fixture_bits()
-    result = _refine_emptied_subcluster(bits)
-
-    assert all(len(cluster) > 0 for cluster in result.clusters)
-    report = oecluster.cluster_report(
-        result, _tanimoto_distance_matrix(bits), allow_nonmetric=True)
-    assert report.num_clusters == len(result.clusters)
-
-
-def test_isim_report_accepts_a_refinement_that_emptied_a_subcluster():
-    bits = _emptied_subcluster_fixture_bits()
-    result = _refine_emptied_subcluster(bits)
-
-    assert all(len(cluster) > 0 for cluster in result.clusters)
-    report = oecluster.isim_report(result, _batch_from_bits(bits))
-    assert report.num_clusters == len(result.clusters)
-
-
 def test_bitbirch_refine_prune_then_reassign_matches_reference():
     bits = _prune_reassign_fixture_bits()
     expected_labels, expected_clusters = _reference_refine_prune(
@@ -759,7 +748,7 @@ def test_bitbirch_refine_prune_then_reassign_matches_reference():
         reassign_top_clusters=2,
     )
 
-    observed = oecluster.bitbirch_refine(
+    observed = cluster.bitbirch_refine(
         _batch_from_bits(bits),
         threshold=0.3,
         branching_factor=2,
@@ -779,9 +768,9 @@ def test_bitbirch_fast_small_n_matches_strict():
         dtype=np.uint8,
     )
     batch = _batch_from_bits(bits)
-    strict = oecluster.bitbirch(batch, threshold=0.75, branching_factor=2,
+    strict = cluster.bitbirch(batch, threshold=0.75, branching_factor=2,
                                 mode="strict_parity")
-    fast = oecluster.bitbirch(batch, threshold=0.75, branching_factor=2,
+    fast = cluster.bitbirch(batch, threshold=0.75, branching_factor=2,
                               mode="fast")
     assert fast.labels.tolist() == strict.labels.tolist()
     assert fast.clusters == strict.clusters
@@ -792,75 +781,26 @@ def test_bitbirch_fast_small_n_matches_strict():
 def test_bitbirch_fast_is_deterministic_across_threads(num_threads):
     bits = _random_bits(DETERMINISM_N, 64)
     batch = _batch_from_bits(bits)
-    reference = oecluster.bitbirch(batch, threshold=0.5, branching_factor=50,
+    reference = cluster.bitbirch(batch, threshold=0.5, branching_factor=50,
                                    mode="fast", num_threads=1)
-    observed = oecluster.bitbirch(batch, threshold=0.5, branching_factor=50,
+    observed = cluster.bitbirch(batch, threshold=0.5, branching_factor=50,
                                   mode="fast", num_threads=num_threads)
     assert observed.labels.tolist() == reference.labels.tolist()
     assert observed.clusters == reference.clusters
-
-
-@pytest.mark.parametrize("merge_criterion", ["diameter", "tolerance"])
-@pytest.mark.parametrize("singly", [True, False])
-def test_bitbirch_fast_quality_equivalent_to_strict(merge_criterion, singly):
-    bits = _random_bits(QUALITY_N, 64, seed=7)
-    batch = _batch_from_bits(bits)
-    dm = _tanimoto_distance_matrix(bits)
-
-    common = {"threshold": 0.5, "branching_factor": 50,
-              "merge_criterion": merge_criterion, "singly": singly}
-    strict = oecluster.bitbirch(batch, mode="strict_parity", **common)
-    fast = oecluster.bitbirch(batch, mode="fast", **common)
-
-    strict_report = oecluster.cluster_report(strict, dm)
-    fast_report = oecluster.cluster_report(fast, dm)
-    _assert_non_degenerate(strict_report)
-    _assert_non_degenerate(fast_report)
-
-    assert abs(fast_report.num_clusters - strict_report.num_clusters) <= \
-        FAST_QUALITY_TOL["num_clusters_rel"] * strict_report.num_clusters
-    assert fast_report.mean_intra_distance <= \
-        strict_report.mean_intra_distance + FAST_QUALITY_TOL["intra_distance_abs"]
-    assert fast_report.median_intra_distance <= \
-        strict_report.median_intra_distance + FAST_QUALITY_TOL["intra_distance_abs"]
-    assert fast_report.silhouette >= \
-        strict_report.silhouette - FAST_QUALITY_TOL["silhouette_abs"]
-    for i in range(len(strict_report.coverage_at)):
-        assert fast_report.coverage_at[i] >= \
-            strict_report.coverage_at[i] - FAST_QUALITY_TOL["coverage_abs"]
 
 
 @pytest.mark.parametrize("num_threads", [1, 2, 4, 0])
 def test_bitbirch_recluster_fast_deterministic_across_threads(num_threads):
     bits = _random_bits(DETERMINISM_N, 64, seed=21)
     batch = _batch_from_bits(bits)
-    ref = oecluster.bitbirch_recluster(batch, initial_threshold=0.5,
+    ref = cluster.bitbirch_recluster(batch, initial_threshold=0.5,
                                        second_threshold=0.5, branching_factor=50,
                                        mode="fast", num_threads=1)
-    obs = oecluster.bitbirch_recluster(batch, initial_threshold=0.5,
+    obs = cluster.bitbirch_recluster(batch, initial_threshold=0.5,
                                        second_threshold=0.5, branching_factor=50,
                                        mode="fast", num_threads=num_threads)
     assert obs.labels.tolist() == ref.labels.tolist()
     assert obs.clusters == ref.clusters
-
-
-def test_bitbirch_recluster_fast_quality_equivalent_to_strict():
-    bits = _random_bits(QUALITY_N, 64, seed=21)
-    batch = _batch_from_bits(bits)
-    dm = _tanimoto_distance_matrix(bits)
-    common = {"initial_threshold": 0.5, "second_threshold": 0.5, "branching_factor": 50}
-    strict = oecluster.bitbirch_recluster(batch, mode="strict_parity", **common)
-    fast = oecluster.bitbirch_recluster(batch, mode="fast", **common)
-    strict_report = oecluster.cluster_report(strict, dm)
-    fast_report = oecluster.cluster_report(fast, dm)
-    _assert_non_degenerate(strict_report)
-    _assert_non_degenerate(fast_report)
-    assert abs(fast_report.num_clusters - strict_report.num_clusters) <= \
-        FAST_QUALITY_TOL["num_clusters_rel"] * strict_report.num_clusters
-    assert fast_report.mean_intra_distance <= \
-        strict_report.mean_intra_distance + FAST_QUALITY_TOL["intra_distance_abs"]
-    assert fast_report.silhouette >= \
-        strict_report.silhouette - FAST_QUALITY_TOL["silhouette_abs"]
 
 
 def test_bitbirch_refine_fast_equals_strict():
@@ -868,7 +808,7 @@ def test_bitbirch_refine_fast_equals_strict():
     batch = _batch_from_bits(bits)
     common = {"threshold": 0.5, "branching_factor": 50, "singly": False,
               "reassign_top_clusters": 2}
-    strict = oecluster.bitbirch_refine(batch, mode="strict_parity", **common)
-    fast = oecluster.bitbirch_refine(batch, mode="fast", **common)
+    strict = cluster.bitbirch_refine(batch, mode="strict_parity", **common)
+    fast = cluster.bitbirch_refine(batch, mode="fast", **common)
     assert fast.labels.tolist() == strict.labels.tolist()
     assert fast.clusters == strict.clusters

@@ -26,16 +26,11 @@ with warnings.catch_warnings():
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 # The cluster tests copied from oecluster still import oecluster, so each file is
-# left out until the task that ports the functions it calls (Tasks 20 to 26).
-# test_streaming_clustering also calls k_medoids, so it moves to Task 20 whole.
+# left out until the task that ports the functions it calls (Tasks 21 to 26).
 collect_ignore = [
     f"cluster/{name}.py"
     for name in (
-        "test_agglomerative",
-        "test_bitbirch",
         "test_bitbirch_benchmark",
-        "test_bounded_scans",
-        "test_cluster_binding_lifetime",
         "test_cluster_caller_pool_mode",
         "test_cluster_cdist",
         "test_cluster_cli",
@@ -49,16 +44,11 @@ collect_ignore = [
         "test_cluster_rmsd",
         "test_cluster_sparse_accessors",
         "test_cluster_stability",
-        "test_cluster_swig_type_verification",
         "test_consensus",
         "test_examples",
-        "test_hdbscan",
         "test_integer_arguments",
         "test_isim_report",
-        "test_kmedoids",
         "test_lazy_metrics",
-        "test_metric_gate",
-        "test_murcko",
         "test_parameter_selection",
         "test_partition_agreement",
         "test_representative",
@@ -66,8 +56,6 @@ collect_ignore = [
         "test_selection",
         "test_set_diversity",
         "test_streaming_benchmark",
-        "test_streaming_clustering",
-        "test_streaming_mst",
         "test_streaming_mst_benchmark",
     )
 ]

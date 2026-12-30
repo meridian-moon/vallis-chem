@@ -6,19 +6,20 @@ import pytest
 
 def _dense_distance_matrix(square):
     """Build a dense DistanceMatrix from a square distance matrix."""
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     square = np.asarray(square, dtype=np.float64)
     storage = DenseStorage(square.shape[0])
     for i in range(square.shape[0]):
         for j in range(i + 1, square.shape[0]):
-            storage.Set(i, j, float(square[i, j]))
-    return SymmetricDistanceMatrix(storage, "test", [f"item_{i}" for i in range(square.shape[0])], {})
+            storage.set(i, j, float(square[i, j]))
+    return Matrix(storage, "test", [f"item_{i}" for i in range(square.shape[0])], {})
 
 
 def test_hdbscan_matches_sklearn_precomputed_toy():
-    import oecluster
-    from sklearn.cluster import HDBSCAN as SklearnHDBSCAN
+    from sklearn.cluster import HDBSCAN as SklearnHDBSCAN  # type: ignore[import-untyped]
+
+    from vallis.chem import cluster
 
     x = np.array([0.0, 0.1, 0.2, 5.0, 5.1, 5.2], dtype=np.float64)
     square = np.abs(x[:, None] - x[None, :])
@@ -32,15 +33,15 @@ def test_hdbscan_matches_sklearn_precomputed_toy():
         allow_single_cluster=False,
         copy=True,  # pyright: ignore[reportArgumentType]
     ).fit(square)
-    observed = oecluster.hdbscan(
+    observed = cluster.hdbscan(
         dm,
         min_cluster_size=2,
         min_samples=2,
         cluster_selection_method="leaf",
     )
 
-    assert isinstance(observed, oecluster.HDBSCANResult)
-    assert isinstance(observed, oecluster.ClusteringResult)
+    assert isinstance(observed, cluster.HDBSCANResult)
+    assert isinstance(observed, cluster.Result)
     assert observed.labels.tolist() == expected.labels_.tolist()
     assert observed.probabilities is not None
     np.testing.assert_allclose(observed.probabilities, expected.probabilities_)
@@ -48,8 +49,9 @@ def test_hdbscan_matches_sklearn_precomputed_toy():
 
 
 def test_hdbscan_matches_sklearn_with_noise_and_eom():
-    import oecluster
     from sklearn.cluster import HDBSCAN as SklearnHDBSCAN
+
+    from vallis.chem import cluster
 
     x = np.array([0.0, 0.1, 0.2, 5.0, 5.1, 5.2, 20.0], dtype=np.float64)
     square = np.abs(x[:, None] - x[None, :])
@@ -63,7 +65,7 @@ def test_hdbscan_matches_sklearn_with_noise_and_eom():
         allow_single_cluster=False,
         copy=True,  # pyright: ignore[reportArgumentType]
     ).fit(square)
-    observed = oecluster.hdbscan(
+    observed = cluster.hdbscan(
         dm,
         min_cluster_size=2,
         min_samples=2,
@@ -77,8 +79,9 @@ def test_hdbscan_matches_sklearn_with_noise_and_eom():
 
 
 def test_hdbscan_matches_sklearn_labels_for_tied_mst_edges():
-    import oecluster
     from sklearn.cluster import HDBSCAN as SklearnHDBSCAN
+
+    from vallis.chem import cluster
 
     rng = np.random.default_rng(7)
     n_samples = 120
@@ -97,7 +100,7 @@ def test_hdbscan_matches_sklearn_labels_for_tied_mst_edges():
         allow_single_cluster=False,
         copy=True,  # pyright: ignore[reportArgumentType]
     ).fit(square)
-    observed = oecluster.hdbscan(
+    observed = cluster.hdbscan(
         dm,
         min_cluster_size=5,
         min_samples=5,
@@ -112,15 +115,15 @@ def test_hdbscan_matches_sklearn_labels_for_tied_mst_edges():
 
 
 def test_hdbscan_rejects_invalid_inputs():
-    import oecluster
+    from vallis.chem import cluster
 
     dm = _dense_distance_matrix([[0.0, 1.0], [1.0, 0.0]])
 
     with pytest.raises(ValueError, match="min_cluster_size"):
-        oecluster.hdbscan(dm, min_cluster_size=1)
+        cluster.hdbscan(dm, min_cluster_size=1)
     with pytest.raises(ValueError, match="min_samples"):
-        oecluster.hdbscan(dm, min_cluster_size=2, min_samples=0)
+        cluster.hdbscan(dm, min_cluster_size=2, min_samples=0)
     with pytest.raises(ValueError, match="cluster_selection_method"):
-        oecluster.hdbscan(dm, min_cluster_size=2, cluster_selection_method="flat")
-    with pytest.raises(TypeError, match="DistanceMatrix"):
-        oecluster.hdbscan(object(), min_cluster_size=2)
+        cluster.hdbscan(dm, min_cluster_size=2, cluster_selection_method="flat")
+    with pytest.raises(TypeError, match="expects a Matrix"):
+        cluster.hdbscan(object(), min_cluster_size=2)

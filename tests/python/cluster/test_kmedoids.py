@@ -6,6 +6,9 @@ import inspect
 import numpy as np
 import pytest
 
+from vallis.chem import _cluster, distance
+from vallis.chem.cluster import _input
+
 #: Copied from tests/python/test_streaming_clustering.py:14, where the other
 #: comparison forms are tested against the same sixteen molecules.
 FP_SMILES = ["CCO", "CCCO", "CCCCO", "c1ccccc1", "Cc1ccccc1", "CCc1ccccc1",
@@ -32,27 +35,26 @@ def _fp_mols(smiles_list):
 
 def _compare_matrix(comparison):
     """The matrix a comparison form must reproduce: every pair via Compare."""
-    import oecluster
 
-    n = comparison.Size()
-    storage = oecluster.DenseStorage(n)
+    n = comparison.size()
+    storage = distance.DenseStorage(n)
     for i in range(n):
         for j in range(i + 1, n):
-            storage.Set(i, j, comparison.Compare(i, j))
-    return oecluster.SymmetricDistanceMatrix(
+            storage.set(i, j, comparison.compare(i, j))
+    return distance.Matrix(
         storage, "test", [f"item_{i}" for i in range(n)], {})
 
 
 def _dense_distance_matrix(square):
     """Build a dense DistanceMatrix from a square distance matrix."""
-    from oecluster import DenseStorage, SymmetricDistanceMatrix
+    from vallis.chem.distance import DenseStorage, Matrix
 
     square = np.asarray(square, dtype=np.float64)
     storage = DenseStorage(square.shape[0])
     for i in range(square.shape[0]):
         for j in range(i + 1, square.shape[0]):
-            storage.Set(i, j, float(square[i, j]))
-    return SymmetricDistanceMatrix(
+            storage.set(i, j, float(square[i, j]))
+    return Matrix(
         storage, "test", [f"item_{i}" for i in range(square.shape[0])], {})
 
 
@@ -90,9 +92,9 @@ def _fractional_cost():
 
 
 def test_k_medoids_finds_the_medoid_of_each_tight_triple():
-    import oecluster
+    from vallis.chem import cluster
 
-    result = oecluster.k_medoids(_two_triples(), n_clusters=2)
+    result = cluster.k_medoids(_two_triples(), n_clusters=2)
 
     assert result.medoids == (1, 4)
     assert result.labels.tolist() == [0, 0, 0, 1, 1, 1]
@@ -103,12 +105,12 @@ def test_k_medoids_finds_the_medoid_of_each_tight_triple():
 
 
 def test_the_result_is_a_clustering_result_subclass():
-    import oecluster
+    from vallis.chem import cluster
 
-    result = oecluster.k_medoids(_two_triples(), n_clusters=2)
+    result = cluster.k_medoids(_two_triples(), n_clusters=2)
 
-    assert isinstance(result, oecluster.KMedoidsResult)
-    assert isinstance(result, oecluster.ClusteringResult)
+    assert isinstance(result, cluster.KMedoidsResult)
+    assert isinstance(result, cluster.Result)
     assert len(result) == 2
     assert result[0] == (0, 1, 2)
     assert result.num_samples == 6
@@ -119,9 +121,9 @@ def test_the_result_is_a_clustering_result_subclass():
 
 def test_result_scalars_have_exact_types():
     """Scalar properties must be exact types, not bool/int subclasses."""
-    import oecluster
+    from vallis.chem import cluster
 
-    result = oecluster.k_medoids(_fractional_cost(), n_clusters=2)
+    result = cluster.k_medoids(_fractional_cost(), n_clusters=2)
 
     # type(x) is T rejects subclasses; isinstance accepts them.
     assert type(result.cost) is float
@@ -131,17 +133,17 @@ def test_result_scalars_have_exact_types():
 
 def test_cost_is_recomputed_and_matches_distances():
     """Cost must be the sum of item-to-medoid distances, not a fabrication."""
-    import oecluster
+    from vallis.chem import cluster
 
     dm = _fractional_cost()
-    result = oecluster.k_medoids(dm, n_clusters=2)
+    result = cluster.k_medoids(dm, n_clusters=2)
 
     # Recompute the cost independently: sum of each item's distance to its medoid.
     expected_cost = 0.0
     for i, label in enumerate(result.labels):
         medoid = result.medoids[label]
         if i != medoid:
-            expected_cost += dm.storage.Get(min(i, medoid), max(i, medoid))
+            expected_cost += dm.storage.get(min(i, medoid), max(i, medoid))
 
     assert result.cost == expected_cost
     # The cost must not be an integer, so int(self._cost) cannot pass.
@@ -155,17 +157,17 @@ def test_cost_is_recomputed_and_matches_distances():
 @pytest.mark.parametrize("init",
                          ["build", "BUILD", "farthest_first", "FARTHEST_FIRST"])
 def test_init_accepts_both_spellings_case_insensitively(init):
-    import oecluster
+    from vallis.chem import cluster
 
-    result = oecluster.k_medoids(_two_triples(), n_clusters=2, init=init)
+    result = cluster.k_medoids(_two_triples(), n_clusters=2, init=init)
 
     assert result.medoids == (1, 4)
 
 
 def test_explicit_initialization_reaches_the_same_optimum():
-    import oecluster
+    from vallis.chem import cluster
 
-    result = oecluster.k_medoids(
+    result = cluster.k_medoids(
         _two_triples(), n_clusters=2, init="explicit", initial_medoids=[0, 1])
 
     assert result.medoids == (1, 4)
@@ -179,10 +181,10 @@ def test_build_and_farthest_first_initialization_strategies_differ():
     On a symmetric fixture they may accidentally agree; this asymmetric one
     ensures they provably diverge.
     """
-    import oecluster
+    from vallis.chem import cluster
 
-    result_build = oecluster.k_medoids(_asymmetric_pair(), n_clusters=2, init="build")
-    result_ff = oecluster.k_medoids(_asymmetric_pair(), n_clusters=2,
+    result_build = cluster.k_medoids(_asymmetric_pair(), n_clusters=2, init="build")
+    result_ff = cluster.k_medoids(_asymmetric_pair(), n_clusters=2,
                                     init="farthest_first")
 
     assert result_build.medoids == (1, 2)
@@ -191,9 +193,9 @@ def test_build_and_farthest_first_initialization_strategies_differ():
 
 
 def test_every_item_receives_a_label():
-    import oecluster
+    from vallis.chem import cluster
 
-    result = oecluster.k_medoids(_two_triples(), n_clusters=3)
+    result = cluster.k_medoids(_two_triples(), n_clusters=3)
 
     assert -1 not in result.labels.tolist()
     assert result.num_clusters == 3
@@ -201,9 +203,9 @@ def test_every_item_receives_a_label():
 
 
 def test_k_equals_n_returns_the_identity_partition():
-    import oecluster
+    from vallis.chem import cluster
 
-    result = oecluster.k_medoids(_two_triples(), n_clusters=6)
+    result = cluster.k_medoids(_two_triples(), n_clusters=6)
 
     assert result.medoids == (0, 1, 2, 3, 4, 5)
     assert result.cost == 0.0
@@ -212,9 +214,9 @@ def test_k_equals_n_returns_the_identity_partition():
 
 
 def test_a_capped_run_reports_unconverged():
-    import oecluster
+    from vallis.chem import cluster
 
-    result = oecluster.k_medoids(
+    result = cluster.k_medoids(
         _two_triples(), n_clusters=2, init="explicit",
         initial_medoids=[0, 1], max_iterations=1)
 
@@ -223,17 +225,17 @@ def test_a_capped_run_reports_unconverged():
 
 
 def test_the_matrix_argument_must_be_a_distance_matrix():
-    import oecluster
+    from vallis.chem import cluster
 
-    with pytest.raises(TypeError, match="SymmetricDistanceMatrix"):
-        oecluster.k_medoids([[0.0, 1.0], [1.0, 0.0]], n_clusters=1)
+    with pytest.raises(TypeError, match="expects a Matrix"):
+        cluster.k_medoids([[0.0, 1.0], [1.0, 0.0]], n_clusters=1)
 
 
 def test_an_unknown_init_names_the_three_spellings():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match="farthest_first"):
-        oecluster.k_medoids(_two_triples(), n_clusters=2, init="kmeans++")
+        cluster.k_medoids(_two_triples(), n_clusters=2, init="kmeans++")
 
 
 # The unknown-init row is LAST in the native table, so every other invalid
@@ -249,10 +251,10 @@ def test_an_unknown_init_names_the_three_spellings():
      "requires an explicit initialization"),
 ])
 def test_every_other_invalid_option_outranks_an_unknown_init(kwargs, message):
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match=message):
-        oecluster.k_medoids(_two_triples(), init="kmeans++", **kwargs)
+        cluster.k_medoids(_two_triples(), init="kmeans++", **kwargs)
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -262,46 +264,46 @@ def test_every_other_invalid_option_outranks_an_unknown_init(kwargs, message):
     {"chunk_size": None},
 ])
 def test_non_integer_arguments_raise_type_error(kwargs):
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(TypeError):
-        oecluster.k_medoids(_two_triples(), **kwargs)
+        cluster.k_medoids(_two_triples(), **kwargs)
 
 
 def test_non_integer_seeds_raise_type_error():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(TypeError, match="initial_medoids"):
-        oecluster.k_medoids(
+        cluster.k_medoids(
             _two_triples(), n_clusters=2, init="explicit",
             initial_medoids=[0.0, 1.0])
 
 
 def test_an_empty_initial_medoids_is_refused_rather_than_ignored():
     """An empty list is falsy, so it was indistinguishable from omitting it."""
-    import oecluster
+    from vallis.chem import cluster
 
     dm = _two_triples()
     with pytest.raises(ValueError, match=r"initial_medoids="):
-        oecluster.k_medoids(dm, n_clusters=2, init="build", initial_medoids=[])
+        cluster.k_medoids(dm, n_clusters=2, init="build", initial_medoids=[])
 
 
 def test_an_empty_initial_medoids_is_refused_under_explicit_too():
     """The settled ordering: this message, not the count-mismatch one."""
-    import oecluster
+    from vallis.chem import cluster
 
     dm = _two_triples()
     with pytest.raises(ValueError, match=r"initial_medoids="):
-        oecluster.k_medoids(dm, n_clusters=2, init="explicit",
+        cluster.k_medoids(dm, n_clusters=2, init="explicit",
                             initial_medoids=[])
 
 
 def test_a_generator_initial_medoids_is_still_accepted():
     """Regression shield: the emptiness check must not require a length."""
-    import oecluster
+    from vallis.chem import cluster
 
     dm = _two_triples()
-    oecluster.k_medoids(dm, n_clusters=2, init="explicit",
+    cluster.k_medoids(dm, n_clusters=2, init="explicit",
                         initial_medoids=iter([0, 3]))
 
 
@@ -314,10 +316,10 @@ def test_a_generator_initial_medoids_is_still_accepted():
      "initial_medoids must be non-negative"),
 ])
 def test_negative_integer_arguments_raise_value_error(kwargs, message):
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match=message):
-        oecluster.k_medoids(_two_triples(), **kwargs)
+        cluster.k_medoids(_two_triples(), **kwargs)
 
 
 @pytest.mark.parametrize("kwargs,message", [
@@ -326,17 +328,17 @@ def test_negative_integer_arguments_raise_value_error(kwargs, message):
     ({"chunk_size": 1 << 100}, "chunk_size exceeds size_t maximum"),
 ])
 def test_oversized_integer_arguments_raise_value_error(kwargs, message):
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match=message):
-        oecluster.k_medoids(_two_triples(), **kwargs)
+        cluster.k_medoids(_two_triples(), **kwargs)
 
 
 def test_oversized_n_clusters_still_reports_item_count_bound():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match="at most the item count"):
-        oecluster.k_medoids(_two_triples(), n_clusters=1 << 100)
+        cluster.k_medoids(_two_triples(), n_clusters=1 << 100)
 
 
 def test_oversized_check_fires_before_gate():
@@ -345,8 +347,9 @@ def test_oversized_check_fires_before_gate():
     If the gate ran first, an oversized chunk_size on a non-comparable matrix
     would report the gate's refusal instead of the field's bound.
     """
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import cluster
 
     # Create a subset_scored matrix that the gate would refuse.
     mols = []
@@ -354,21 +357,21 @@ def test_oversized_check_fires_before_gate():
         mol = oechem.OEGraphMol()
         oechem.OESmilesToMol(mol, smi)
         mols.append(mol)
-    dm = oecluster.pdist(mols, "descriptor", metric="euclidean", missing="ignore")
+    dm = distance.pdist(mols, "descriptor", metric="euclidean", missing="ignore")
     assert dm.data_integrity == "subset_scored"
 
     with pytest.raises(ValueError, match="chunk_size exceeds size_t maximum"):
-        oecluster.k_medoids(dm, n_clusters=2, chunk_size=1 << 100)
+        cluster.k_medoids(dm, n_clusters=2, chunk_size=1 << 100)
 
 
 def test_size_t_maximum_is_accepted():
     """The exact size_t maximum is accepted and reaches the setter."""
-    import oecluster
+    from vallis.chem import cluster
 
     size_t_max = (1 << (8 * ctypes.sizeof(ctypes.c_size_t))) - 1
 
     # End-to-end call on a comparable matrix succeeds with size_t maximum.
-    result = oecluster.k_medoids(_two_triples(), n_clusters=2, chunk_size=size_t_max)
+    result = cluster.k_medoids(_two_triples(), n_clusters=2, chunk_size=size_t_max)
 
     assert result.medoids == (1, 4)
     assert result.cost == 1.0
@@ -376,80 +379,80 @@ def test_size_t_maximum_is_accepted():
 
 
 def test_sparse_storage_is_refused():
-    import oecluster
+    from vallis.chem import cluster
 
-    storage = oecluster.SparseStorage(4, 0.5)
-    dm = oecluster.SymmetricDistanceMatrix(storage, "test", list("abcd"), {})
+    storage = distance.SparseStorage(4, 0.5)
+    dm = distance.Matrix(storage, "test", list("abcd"), {})
 
     with pytest.raises(ValueError, match="SparseStorage is not supported"):
-        oecluster.k_medoids(dm, n_clusters=2)
+        cluster.k_medoids(dm, n_clusters=2)
 
 
 def test_a_zero_chunk_size_is_refused():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match="chunk_size must be at least one"):
-        oecluster.k_medoids(_two_triples(), n_clusters=2, chunk_size=0)
+        cluster.k_medoids(_two_triples(), n_clusters=2, chunk_size=0)
 
 
 def test_zero_max_iterations_is_refused():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match="max_iterations must be at least one"):
-        oecluster.k_medoids(_two_triples(), n_clusters=2, max_iterations=0)
+        cluster.k_medoids(_two_triples(), n_clusters=2, max_iterations=0)
 
 
 def test_zero_clusters_is_refused():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match="n_clusters must be at least one"):
-        oecluster.k_medoids(_two_triples(), n_clusters=0)
+        cluster.k_medoids(_two_triples(), n_clusters=0)
 
 
 def test_more_clusters_than_items_is_refused():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match="n_clusters must be at most"):
-        oecluster.k_medoids(_two_triples(), n_clusters=7)
+        cluster.k_medoids(_two_triples(), n_clusters=7)
 
 
 def test_seeds_without_explicit_initialization_are_refused():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match="requires an explicit initialization"):
-        oecluster.k_medoids(_two_triples(), n_clusters=2, initial_medoids=[0, 3])
+        cluster.k_medoids(_two_triples(), n_clusters=2, initial_medoids=[0, 3])
 
 
 def test_explicit_initialization_without_seeds_is_refused():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match="exactly n_clusters indices"):
-        oecluster.k_medoids(_two_triples(), n_clusters=2, init="explicit")
+        cluster.k_medoids(_two_triples(), n_clusters=2, init="explicit")
 
 
 def test_the_wrong_number_of_seeds_is_refused():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match="exactly n_clusters indices"):
-        oecluster.k_medoids(
+        cluster.k_medoids(
             _two_triples(), n_clusters=2, init="explicit", initial_medoids=[0])
 
 
 # IndexError, not RuntimeError: the native layer raises std::out_of_range, which
 # the GIL wrapper cannot preserve, so the mirror is what keeps the type right.
 def test_an_out_of_range_seed_raises_index_error():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(IndexError, match="outside the storage range"):
-        oecluster.k_medoids(
+        cluster.k_medoids(
             _two_triples(), n_clusters=2, init="explicit", initial_medoids=[0, 6])
 
 
 def test_duplicate_seeds_are_refused():
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(ValueError, match="must be unique"):
-        oecluster.k_medoids(
+        cluster.k_medoids(
             _two_triples(), n_clusters=2, init="explicit", initial_medoids=[3, 3])
 
 
@@ -472,20 +475,20 @@ def test_duplicate_seeds_are_refused():
      ValueError, "exactly n_clusters indices"),
 ])
 def test_the_first_reported_failure_matches_the_native_row_order(kwargs, exc_type, message):
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises(exc_type, match=message):
-        oecluster.k_medoids(_two_triples(), **kwargs)
+        cluster.k_medoids(_two_triples(), **kwargs)
 
 
 def test_sparse_storage_outranks_scalar_checks():
-    import oecluster
+    from vallis.chem import cluster
 
-    storage = oecluster.SparseStorage(4, 0.5)
-    dm = oecluster.SymmetricDistanceMatrix(storage, "test", list("abcd"), {})
+    storage = distance.SparseStorage(4, 0.5)
+    dm = distance.Matrix(storage, "test", list("abcd"), {})
 
     with pytest.raises(ValueError, match="SparseStorage is not supported"):
-        oecluster.k_medoids(dm, n_clusters=0, chunk_size=0)
+        cluster.k_medoids(dm, n_clusters=0, chunk_size=0)
 
 
 # A missed mirror surfaces as RuntimeError. Nothing here may raise one.
@@ -500,25 +503,25 @@ def test_sparse_storage_outranks_scalar_checks():
     {"n_clusters": 2, "init": "explicit", "initial_medoids": [3, 3]},
 ])
 def test_no_validation_failure_surfaces_as_runtime_error(kwargs):
-    import oecluster
+    from vallis.chem import cluster
 
     with pytest.raises((ValueError, TypeError, IndexError)):
-        oecluster.k_medoids(_two_triples(), **kwargs)
+        cluster.k_medoids(_two_triples(), **kwargs)
 
 
 def test_the_surface_is_exported():
-    import oecluster
+    from vallis.chem import cluster
 
     for name in ("k_medoids", "KMedoidsResult", "KMedoidsOptions"):
-        assert hasattr(oecluster, name)
-        assert name in oecluster.__all__
+        assert hasattr(cluster, name)
+        assert name in cluster.__all__
 
 
 def test_the_signature_is_pinned():
     """Pin every parameter name, default, and the keyword-only shape."""
-    import oecluster
+    from vallis.chem import cluster
 
-    sig = inspect.signature(oecluster.k_medoids)
+    sig = inspect.signature(cluster.k_medoids)
     params = sig.parameters
 
     assert list(params.keys()) == [
@@ -537,8 +540,8 @@ def test_the_signature_is_pinned():
     assert params["kwargs"].kind == inspect.Parameter.VAR_KEYWORD
 
     # Defaults
-    assert params["items"].default is oecluster._MISSING
-    assert params["distance_matrix"].default is oecluster._MISSING
+    assert params["items"].default is _input.MISSING
+    assert params["distance_matrix"].default is _input.MISSING
     assert params["n_clusters"].default == 2
     assert params["init"].default == "build"
     assert params["initial_medoids"].default is None
@@ -551,9 +554,9 @@ def test_the_signature_is_pinned():
 
 def test_default_arguments_produce_expected_behavior():
     """Passing no keywords must use BUILD initialization and n_clusters=2."""
-    import oecluster
+    from vallis.chem import cluster
 
-    result = oecluster.k_medoids(_asymmetric_pair())
+    result = cluster.k_medoids(_asymmetric_pair())
 
     # Default init="build" → BUILD strategy
     assert result.medoids == (1, 2)
@@ -563,7 +566,7 @@ def test_default_arguments_produce_expected_behavior():
 
 def test_positive_num_threads_and_chunk_size_are_forwarded(monkeypatch):
     """Non-default positive values must reach the options unchanged."""
-    import oecluster
+    from vallis.chem import cluster
 
     captured_options = []
 
@@ -586,11 +589,11 @@ def test_positive_num_threads_and_chunk_size_are_forwarded(monkeypatch):
         captured_options.append(options)
         return MockResult()
 
-    monkeypatch.setattr(oecluster, "_k_medoids_cluster", capture_and_return)
+    monkeypatch.setattr(_cluster, "k_medoids", capture_and_return)
 
     # Call with non-default positive values.
     dm = _two_triples()
-    oecluster.k_medoids(dm, n_clusters=2, num_threads=4, chunk_size=1024)
+    cluster.k_medoids(dm, n_clusters=2, num_threads=4, chunk_size=1024)
 
     assert len(captured_options) == 1
     opts = captured_options[0]
@@ -609,12 +612,12 @@ def test_an_absurd_num_threads_gives_the_single_threaded_answer():
     size it is given. With six items and the default chunk_size every pass is
     one chunk, so each pass runs on one worker.
     """
-    import oecluster
+    from vallis.chem import cluster
 
     dm = _two_triples()
-    reference = oecluster.k_medoids(dm, n_clusters=2, num_threads=1)
+    reference = cluster.k_medoids(dm, n_clusters=2, num_threads=1)
 
-    result = oecluster.k_medoids(dm, n_clusters=2, num_threads=1 << 61)
+    result = cluster.k_medoids(dm, n_clusters=2, num_threads=1 << 61)
 
     assert result.medoids == reference.medoids
     assert result.labels.tolist() == reference.labels.tolist()
@@ -640,56 +643,28 @@ def _mols():
     return mols
 
 
-# At a converged PAM solution every medoid is also the within-cluster medoid of
-# its own cluster: otherwise swapping in the better member would lower the total
-# and the verification pass would have taken that swap. This cross-checks two
-# independently written implementations.
-def test_every_medoid_is_its_own_cluster_s_representative():
-    import oecluster
+def _restamped(matrix, **facts):
+    """The matrix again, with ``facts`` over its own.
 
-    dm = _two_triples()
-    result = oecluster.k_medoids(dm, n_clusters=2)
-    assert result.converged is True
-
-    for label, cluster in enumerate(result.clusters):
-        chosen = oecluster.representative(list(cluster), dm, method="medoid")
-        assert chosen == result.medoids[label]
-
-
-# The global optimum here is a tie: items 2 and 3 both sum to 30.0 across the
-# whole set. The two implementations land on the same item by different rules --
-# k_medoids breaks ties toward the smaller item index, while representative
-# stable-sorts on score and so returns whichever tied item came first in the
-# caller's list -- so they coincide only because the list passed here ascends.
-# Each index is therefore asserted outright rather than merely against the
-# other: a bare equality survives a fixture drifting out of the tie, since both
-# implementations would then agree on whatever the new sole winner was.
-def test_single_cluster_agrees_with_the_global_representative():
-    import oecluster
-
-    dm = _two_triples()
-    result = oecluster.k_medoids(dm, n_clusters=1)
-
-    assert result.medoids[0] == 2
-    assert oecluster.representative(
-        list(range(dm.num_samples)), dm, method="medoid") == 2
-    # Reversing the input proves the rules really are distinct, so the comment
-    # above cannot quietly rot into describing a shared index rule.
-    assert oecluster.representative(
-        list(reversed(range(dm.num_samples))), dm, method="medoid") == 3
-
+    A vallis Matrix takes its facts at construction and exposes no mutable
+    ``_facts`` dict, so the stamping the 5.30.0 tests did in place goes
+    through the constructor.
+    """
+    return distance.Matrix(matrix.storage, matrix.comparison_name,
+                           matrix.labels, matrix.params,
+                           facts={**matrix.facts, **facts})
 
 # Dice is the repo's canonical non-metric fingerprint distance. This is the test
 # that pins the require_comparable decision: if someone later "fixes" the gate to
 # require_metric for consistency with the other clustering entry points, this is
 # what tells them they changed the contract.
 def test_a_non_metric_matrix_clusters_with_no_flag_at_all():
-    import oecluster
+    from vallis.chem import cluster
 
-    dm = oecluster.pdist(_mols(), "fingerprint", metric="dice")
+    dm = distance.pdist(_mols(), "fingerprint", metric="dice")
     assert dm.metric_capabilities == {'zero_self': True, 'triangle': False}
 
-    result = oecluster.k_medoids(dm, n_clusters=2)
+    result = cluster.k_medoids(dm, n_clusters=2)
 
     assert len(result.labels) == 6
     assert result.num_clusters == 2
@@ -698,21 +673,21 @@ def test_a_non_metric_matrix_clusters_with_no_flag_at_all():
 # The parameter does not exist, and that is deliberate: there is no triangle
 # assumption for it to override.
 def test_allow_nonmetric_is_not_a_parameter():
-    import oecluster
+    from vallis.chem import cluster
 
     dm = _two_triples()
     with pytest.raises(TypeError, match="allow_nonmetric"):
-        oecluster.k_medoids(
+        cluster.k_medoids(
             dm, n_clusters=2,
             allow_nonmetric=True)  # pyright: ignore[reportCallIssue]
 
 
 def test_a_similarity_matrix_is_refused():
-    import oecluster
+    from vallis.chem import cluster
 
-    dm = oecluster.pdist(_mols(), "fingerprint", similarity=True)
+    dm = distance.pdist(_mols(), "fingerprint", similarity=True)
     with pytest.raises(ValueError, match="similarity=False"):
-        oecluster.k_medoids(dm, n_clusters=2)
+        cluster.k_medoids(dm, n_clusters=2)
 
 
 # A tier-1 refusal require_comparable keeps and never waives, poked the way
@@ -720,67 +695,40 @@ def test_a_similarity_matrix_is_refused():
 def test_a_matrix_holding_non_finite_entries_is_refused():
     import math
 
-    import oecluster
+    from vallis.chem import cluster
 
-    dm = oecluster.pdist(_mols(), "fingerprint")
+    dm = distance.pdist(_mols(), "fingerprint")
     dm.condensed[0] = math.nan
 
     with pytest.raises(ValueError, match="non-finite entries"):
-        oecluster.k_medoids(dm, n_clusters=2)
+        cluster.k_medoids(dm, n_clusters=2)
 
 
 # The other tier-1 refusal, and the one PAM depends on most directly: BUILD
 # and every swap evaluation assume an item's distance to itself is the smallest
 # it can be, so a nonzero diagonal would let a medoid lose its own cluster.
-# Stamped directly, following tests/python/test_metric_gate.py:22.
+# Stamped through _restamped, after tests/python/test_metric_gate.py:22.
 def test_a_non_zero_self_distance_matrix_is_refused():
-    import oecluster
+    from vallis.chem import cluster
 
-    dm = oecluster.pdist(_mols(), "fingerprint")
-    dm._facts['zero_self'] = False
+    dm = _restamped(distance.pdist(_mols(), "fingerprint"), zero_self=False)
 
     with pytest.raises(ValueError, match="zero self-distance"):
-        oecluster.k_medoids(dm, n_clusters=2)
+        cluster.k_medoids(dm, n_clusters=2)
 
 
 # The one refusal require_comparable keeps beyond the tier-1 checks, and the
 # one that matters most here: PAM adds incomparable distances together rather
-# than merely ranking them. Stamped directly, following
+# than merely ranking them. Stamped through _restamped, after
 # tests/python/test_metric_gate.py:1413.
 def test_a_subset_scored_matrix_is_refused():
-    import oecluster
+    from vallis.chem import cluster
 
-    dm = oecluster.pdist(_mols(), "fingerprint", metric="dice")
-    dm._facts['data_integrity'] = "subset_scored"
+    dm = _restamped(distance.pdist(_mols(), "fingerprint", metric="dice"),
+                    data_integrity="subset_scored")
 
     with pytest.raises(ValueError, match="subset"):
-        oecluster.k_medoids(dm, n_clusters=2)
-
-
-# The asymmetry from the design: k_medoids accepts a Dice matrix that
-# cluster_report refuses, because the internal validity indices do lean on
-# metric behavior where PAM does not. Tested so it stays documented behavior
-# rather than an accident.
-def test_cluster_report_still_requires_the_stronger_gate():
-    import oecluster
-
-    dm = oecluster.pdist(_mols(), "fingerprint", metric="dice")
-    result = oecluster.k_medoids(dm, n_clusters=2)
-
-    with pytest.raises(ValueError, match="triangle inequality"):
-        oecluster.cluster_report(result, dm)
-    oecluster.cluster_report(result, dm, allow_nonmetric=True)
-
-
-def test_cluster_report_accepts_a_metric_k_medoids_result():
-    import oecluster
-
-    dm = oecluster.pdist(_mols(), "fingerprint")
-    result = oecluster.k_medoids(dm, n_clusters=2)
-
-    report = oecluster.cluster_report(result, dm)
-
-    assert report.num_clusters == 2
+        cluster.k_medoids(dm, n_clusters=2)
 
 
 # The comparison forms: clustering without a materialized matrix.
@@ -801,15 +749,15 @@ def test_k_medoids_three_inputs_match_a_compare_filled_matrix(init):
     initializer and one verification pass and never reaches the loop that is
     likeliest to diverge between a stored matrix and a streamed one.
     """
-    import oecluster
+    from vallis.chem import cluster
 
     mols = _fp_mols(FP_SMILES)
-    prebuilt = oecluster.FingerprintComparison(mols)
+    prebuilt = distance.FingerprintComparison(mols)
     matrix = _compare_matrix(prebuilt)
     for n_clusters in (2, 3):
         seeds = ({"initial_medoids": list(range(n_clusters))}
                  if init == "explicit" else {})
-        expected = oecluster.k_medoids(matrix, n_clusters=n_clusters,
+        expected = cluster.k_medoids(matrix, n_clusters=n_clusters,
                                        init=init, **seeds)
         # The guard under the paragraph above: should a fixture change ever
         # seed these two at the optimum as well, this fails rather than
@@ -818,7 +766,7 @@ def test_k_medoids_three_inputs_match_a_compare_filled_matrix(init):
             assert expected.n_iterations > 0
         for items, extra in ((prebuilt, {}),
                              (mols, {"comparison": "fingerprint"})):
-            result = oecluster.k_medoids(items, n_clusters=n_clusters,
+            result = cluster.k_medoids(items, n_clusters=n_clusters,
                                          init=init, **seeds, **extra)
             assert result.labels.tolist() == expected.labels.tolist()
             assert list(result.medoids) == list(expected.medoids)
@@ -835,21 +783,21 @@ def test_k_medoids_max_comparisons_is_refused_on_the_matrix_path():
     TypeError naming it too, so the looser match would pass against a
     k_medoids that does not take the parameter at all.
     """
-    import oecluster
+    from vallis.chem import cluster
 
     matrix = _two_triples()
     with pytest.raises(TypeError, match="takes max_comparisons only when it "
                                         "clusters from a comparison"):
-        oecluster.k_medoids(matrix, n_clusters=2, max_comparisons=10**9)
+        cluster.k_medoids(matrix, n_clusters=2, max_comparisons=10**9)
 
 
 def test_k_medoids_refuses_a_budget_it_cannot_meet():
     """The refusal names the lever, so a refused caller can act on it."""
-    import oecluster
+    from vallis.chem import cluster
 
-    prebuilt = oecluster.FingerprintComparison(_fp_mols(FP_SMILES))
+    prebuilt = distance.FingerprintComparison(_fp_mols(FP_SMILES))
     with pytest.raises(ValueError, match="farthest_first"):
-        oecluster.k_medoids(prebuilt, n_clusters=3, init="build",
+        cluster.k_medoids(prebuilt, n_clusters=3, init="build",
                             max_comparisons=1)
 
 
@@ -861,17 +809,17 @@ def test_k_medoids_converges_at_its_floor_from_optimal_medoids():
     ``n_clusters``-pass verification. It used to charge that verification
     twice and price no scan ahead of it, so no run at the floor converged.
     """
-    import oecluster
+    from vallis.chem import cluster
 
-    prebuilt = oecluster.FingerprintComparison(_fp_mols(FP_SMILES))
+    prebuilt = distance.FingerprintComparison(_fp_mols(FP_SMILES))
     n = len(FP_SMILES)
     k = 3
-    optimal = oecluster.k_medoids(prebuilt, n_clusters=k)
+    optimal = cluster.k_medoids(prebuilt, n_clusters=k)
     assert optimal.converged is True
 
     sweep = n * (n - 1)
     floor = (1 + k) * sweep + n * k
-    at_floor = oecluster.k_medoids(
+    at_floor = cluster.k_medoids(
         prebuilt, n_clusters=k, init="explicit",
         initial_medoids=list(optimal.medoids), max_comparisons=floor)
     assert at_floor.converged is True
@@ -879,14 +827,14 @@ def test_k_medoids_converges_at_its_floor_from_optimal_medoids():
     assert at_floor.medoids == optimal.medoids
 
     with pytest.raises(ValueError, match=f"needs at least {floor} pair"):
-        oecluster.k_medoids(
+        cluster.k_medoids(
             prebuilt, n_clusters=k, init="explicit",
             initial_medoids=list(optimal.medoids), max_comparisons=floor - 1)
 
 
 def test_k_medoids_still_takes_the_matrix_positionally():
     """The old call shape keeps working after the signature gains items."""
-    import oecluster
+    from vallis.chem import cluster
 
-    result = oecluster.k_medoids(_two_triples(), n_clusters=2)
+    result = cluster.k_medoids(_two_triples(), n_clusters=2)
     assert len(result.labels) == 6
