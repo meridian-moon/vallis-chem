@@ -35,7 +35,9 @@ BitBIRCH clusters a fingerprint batch, and ``murcko`` the molecules themselves:
    tree = cluster.bitbirch(batch, threshold=0.65)  # a similarity
    scaffolds = cluster.murcko(mols)
 
-Every function that takes distances refuses similarities. ``butina``, ``dbscan``,
+The functions that take distances refuse similarities, except ``representative``,
+``rank_representatives`` and ``select_representatives``: these do not check, and pick
+the wrong members from a matrix of similarities. ``butina``, ``dbscan``,
 ``hdbscan``, ``agglomerative`` and ``report`` also refuse distances known to break
 the triangle inequality, such as Dice, unless ``allow_nonmetric=True``.
 

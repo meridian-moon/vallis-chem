@@ -41,7 +41,8 @@ the 4 ROCS cases within 1e-6. The comparison found no difference.
 | oecluster | vallis-chem |
 |-----------|-------------|
 | `SymmetricDistanceMatrix`, `CrossDistanceMatrix` | `distance.Matrix`, `distance.CrossMatrix` |
-| `DistanceMatrix` | removed; test for `(distance.Matrix, distance.CrossMatrix)` |
+| Python `DistanceMatrix` | removed; test for `(distance.Matrix, distance.CrossMatrix)` |
+| C++ `DistanceMatrix` | `distance::Matrix` |
 | `load_distance_matrix` | `distance.load` |
 | `take(matrix, indices)`, `take(batch, indices)` | `distance.Matrix.take`, `fingerprint.Batch.take` |
 | `SuperposeComparison`, `"superpose"`, `"sitehopper"` | vallis-bio's `vallis.bio.compare.SuperposeComparison`; `pdist` refuses the names with `ValueError` |
@@ -62,8 +63,10 @@ the 4 ROCS cases within 1e-6. The comparison found no difference.
 | C++ `take_fingerprints` | `fingerprint::Batch::Take` |
 | C++ `resolve_openeye_fingerprint_options` | `fingerprint::OpenEyeGenerator` |
 | C++ options `oe_numbits`, `oe_min_distance`, `oe_max_distance` | `openeye_num_bits`, `openeye_min_distance`, `openeye_max_distance` |
+| C++ `SuperposeMethod`, `SuperposeOptions` | vallis-bio's `compare::SuperposeComparisonMethod`, `compare::SuperposeComparisonOptions` |
+| C++ `ThreadPool`, and the functions and class of `PoolMode.h` | internal |
 
-The other names moved unchanged. In addition:
+The other public names are unchanged. In addition:
 
 - C++ methods are PascalCase and enumerators CAPITAL_SNAKE_CASE
   (`AgglomerativeLinkageMethod::SINGLE`, `CirclesMethod::SEQUENTIAL`; in Python
@@ -166,6 +169,9 @@ The other names moved unchanged. In addition:
   `mol_distance --describe NAME` lists them with their types and defaults.
   `--sim` is `--similarity`, `-t` is `--threads`, `-c` is `--cutoff`, and
   `--no-progress` is `--quiet`, which also hides the closing summary.
+  `--color-ff` took a name; `--distance-option color_ff_type=` takes OEShape's
+  number: 1 for `implicit-mills-dean` (the default), 2 for `explicit-mills-dean`,
+  3 for `implicit-no-rings` and 4 for `explicit-no-rings`.
   `--chunk-size` and `--verbose` are gone. `oepdist superpose` is vallis-bio's
   `structure_distance`.
 - `--cutoff` sets the distances above it to 0 for one input as well; oepdist did so

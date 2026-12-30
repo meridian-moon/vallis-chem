@@ -1276,7 +1276,9 @@ print(cross.matrix.shape)     # (3, 500)
 `fp_type` is `"morgan"`, `"atom_pair"`, `"topological_torsion"`, or OpenEye's
 `"circular"`, `"tree"`, `"path"` or `"maccs"`. An option that does not apply to
 the chosen family is an error. `similarity=True` returns similarities; a metric
-that has only one of the two forms refuses the other.
+that has only one of the two forms refuses the other. `search_mode="exhaustive"`
+finds a larger common substructure for some pairs, but not for all, and is often ten
+to a thousand times slower.
 
 The names are short for `FingerprintComparison`, `DescriptorComparison`,
 `ROCSComparison`, `RMSDComparison` and `MCSComparison`. A comparison built
@@ -1314,7 +1316,8 @@ A matrix also holds what is known of its values (`dm.facts`): whether they are
 distances and satisfy the triangle inequality, and whether they are complete. The
 [cluster](#cluster) module reads these before it clusters.
 
-Large sets have two other storages. `cutoff=` keeps only the distances up to a
+A matrix in memory holds n(n-1)/2 doubles, about 10 GB for 50,000 molecules. Large
+sets have two other storages. `cutoff=` keeps only the distances up to a
 value, in memory, and `output=` writes all of them to a memory-mapped file:
 
 ```python
@@ -1502,7 +1505,9 @@ scaffolds = cluster.murcko(mols)
 
 ROCS needs a matrix in most algorithms: compute it with `pdist` first.
 
-Every function that takes distances refuses similarities. `butina`, `dbscan`,
+The functions that take distances refuse similarities, except `representative`,
+`rank_representatives` and `select_representatives`: these do not check, and pick the
+wrong members from a matrix of similarities. `butina`, `dbscan`,
 `hdbscan`, `agglomerative` and `report` also refuse distances known to break the
 triangle inequality, such as Dice; `allow_nonmetric=True` runs them anyway. A
 matrix with a `cutoff` works with `butina`, `dbscan` and the neighbour graphs up to
@@ -1595,7 +1600,9 @@ int main() {
 }
 ```
 
-Each function has a storage form and, as in Python, most have a comparison form.
+The functions that take distances have a form for a storage and most also one for a
+comparison. `murcko` takes molecules, and the BitBIRCH functions a
+`fingerprint::Batch`.
 
 ## Fingerprints and descriptors from files
 
