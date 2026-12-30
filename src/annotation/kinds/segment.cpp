@@ -2,6 +2,7 @@
 
 #include "kind_support.h"
 
+#include <cstdint>
 #include <stdexcept>
 
 namespace vallis::chem::annotation {
@@ -11,8 +12,8 @@ static_assert(sizeof(SegmentAnnotation) == sizeof(Annotation));
 namespace {
 using detail::describe;
 
-int get_int(const Annotation& a, const std::string& name) {
-    return static_cast<int>(a.GetProperty(name).AsInt());
+std::int64_t get_int(const Annotation& a, const std::string& name) {
+    return a.GetProperty(name).AsInt();
 }
 
 bool starts_with(const std::string& text, const std::string& prefix) {
@@ -28,9 +29,9 @@ void SegmentAnnotation::SetSourceReference(std::string reference_id) {
     SetProperty("reference_id", Value::FromString(std::move(reference_id)));
 }
 
-int SegmentAnnotation::GetSourceBegin() const { return get_int(*this, "source_begin"); }
+std::int64_t SegmentAnnotation::GetSourceBegin() const { return get_int(*this, "source_begin"); }
 
-int SegmentAnnotation::GetSourceEnd() const { return get_int(*this, "source_end"); }
+std::int64_t SegmentAnnotation::GetSourceEnd() const { return get_int(*this, "source_end"); }
 
 void SegmentAnnotation::SetSourceRange(int begin, int end) {
     SetProperty("source_begin", Value::FromInt(begin));
@@ -45,7 +46,7 @@ void SegmentAnnotation::SetOrganism(std::string organism) {
     SetProperty("organism", Value::FromString(std::move(organism)));
 }
 
-int SegmentAnnotation::GetTaxonId() const { return get_int(*this, "taxon_id"); }
+std::int64_t SegmentAnnotation::GetTaxonId() const { return get_int(*this, "taxon_id"); }
 
 void SegmentAnnotation::SetTaxonId(int taxon_id) {
     SetProperty("taxon_id", Value::FromInt(taxon_id));
@@ -58,6 +59,8 @@ SegmentAnnotation SegmentAnnotation::OfResidues(std::string segment_type, std::s
     segment.SetSegmentType(std::move(segment_type));
     segment.AddTarget(Target::ResidueRange(std::move(chain), begin_number, begin_icode, end_number,
                                            end_icode, ROLE_SUBJECT, std::move(component)));
+    // Not validated here, unlike the other named constructors: a ``reference`` or
+    // ``fusion_partner`` segment needs properties that only the caller can set afterwards.
     return segment;
 }
 

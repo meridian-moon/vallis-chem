@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 # vallis-bio, so there is no vallis/__init__.py.
 [project]
 name = "vallis-chem"
-version = "0.6.0"
+version = "0.10.0"
 license = "MIT AND BSD-3-Clause"
 requires-python = ">=3.11"
 dependencies = [
@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-view = ["cnotebook>=4.0"]
+view = ["cnotebook>=5.3"]
 
 [project.scripts]
 mol_doctor = "vallis.chem.health.cli:main"
@@ -40,6 +40,8 @@ packages = [
     "vallis.chem.similarity",
     "vallis.chem.grid",
     "vallis.chem.desalt",
+    "vallis.chem.geometry",
+    "vallis.chem.hierarchy",
     "vallis.chem.mmpa",
     "vallis.chem.mmpa.cli",
 ]

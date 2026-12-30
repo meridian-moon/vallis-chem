@@ -310,12 +310,6 @@ std::map<std::string, std::string> author_names(
     return names;
 }
 
-/// One chain's parsed SEQRES block.
-struct SeqresBlock {
-    std::string chain;
-    std::vector<std::string> names;
-};
-
 /// Groups SEQRES records into per-chain blocks, or nothing when a chain is
 /// split over two blocks (the writer gives each chain one).
 std::optional<std::vector<SeqresBlock>> parse_seqres(const std::vector<PdbRecord>& records) {
@@ -482,16 +476,19 @@ bool assign_sequences(const std::vector<SeqresBlock>& blocks, const std::vector<
             same->strand_ids.push_back(b.chain);
         }
     }
-    // Every chain of a sequenced entity gets a block, so each must have been read.
+    // Every chain of a sequenced entity gets a block when its id fits, so each must have been read.
     std::set<std::string> read_chains;
     for (const SeqresBlock& b : blocks) read_chains.insert(b.chain);
     for (const Entity& e : entities) {
         if (e.sequence.empty()) continue;
         for (const std::string& chain : e.strand_ids) {
-            if (read_chains.count(chain) == 0) return false;
+            if (fits_chain_column(chain) && read_chains.count(chain) == 0) return false;
         }
     }
-    const std::vector<ChainSequence> order = seqres_chain_order(entities, models);
+    std::vector<ChainSequence> order = seqres_chain_order(entities, models);
+    order.erase(std::remove_if(order.begin(), order.end(),
+                               [](const ChainSequence& c) { return !fits_chain_column(c.chain); }),
+                order.end());
     if (order.size() != blocks.size()) return false;
     for (std::size_t i = 0; i < blocks.size(); ++i) {
         if (order[i].chain != blocks[i].chain) return false;
@@ -513,9 +510,9 @@ void render_seqres(const std::vector<Entity>& entities, const std::vector<Model>
             const std::vector<std::string> part = mapped_names(e->sequence, names);
             sequence.insert(sequence.end(), part.begin(), part.end());
         }
-        const bool fits =
-            c.chain.size() <= 1 && std::all_of(sequence.begin(), sequence.end(),
-                                               [](const std::string& n) { return n.size() <= 3; });
+        const bool fits = fits_chain_column(c.chain) &&
+                          std::all_of(sequence.begin(), sequence.end(),
+                                      [](const std::string& n) { return n.size() <= 3; });
         if (fits) emit_seqres(chain_char(c.chain), sequence, out);
     }
 }
@@ -535,13 +532,21 @@ std::map<std::string, std::string> seqres_names(const Structure& s) {
     return out;
 }
 
-void write_seq(const Structure& s, std::vector<PdbRecord>& out) {
-    render_dbrefs(s.dbrefs, out);
-    std::vector<SeqAdv> seqadvs = s.seqadvs;
+std::vector<SeqresBlock> seqres_blocks(const std::vector<PdbRecord>& records) {
+    std::vector<PdbRecord> seqres;
+    for (const PdbRecord& r : records) {
+        if (col(r.first, 1, 6) == "SEQRES") seqres.push_back(r);
+    }
+    return parse_seqres(seqres).value_or(std::vector<SeqresBlock>{});
+}
+
+void write_seq(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids) {
+    render_dbrefs(recordable(s.dbrefs, ids), out);
+    std::vector<SeqAdv> seqadvs = recordable(s.seqadvs, ids);
     for (SeqAdv& a : seqadvs) a.conflict = pdb_free_text(s.meta, a.conflict);
     render_seqadvs(seqadvs, out);
     render_seqres(s.entities, s.models, s.meta.seqres_names, out);
-    std::vector<ModRes> modres = s.modres;
+    std::vector<ModRes> modres = recordable(s.modres, ids);
     for (ModRes& m : modres) m.comment = pdb_free_text(s.meta, m.comment);
     render_modres(modres, out);
 }

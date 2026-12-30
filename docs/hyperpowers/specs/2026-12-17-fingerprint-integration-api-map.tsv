@@ -9,7 +9,7 @@ C++	oefp/atom_pair.h	OEFP::AtomPairGenerator	fingerprint::AtomPairGenerator	rena
 C++	oefp/atom_pair.h	OEFP::AtomPairOptions	fingerprint::AtomPairOptions	renamed	
 C++	oefp/stereo.h	OEFP::AtomStereoLabel	descriptor::detail::AtomStereoLabel	internal	used by fingerprints and RDKit descriptors; not public API
 C++	oefp/molecular_properties.h	OEFP::AverageMolecularWeight	descriptor::average_molecular_weight	renamed	
-C++	oefp/kallisto_data.h	OEFP::BOHR_RADIUS_ANGSTROM	descriptor::detail::BOHR_RADIUS_ANGSTROM	internal	kallisto constant
+C++	oefp/kallisto_data.h	kallisto::BOHR_RADIUS_ANGSTROM	descriptor::detail::BOHR_RADIUS_ANGSTROM	internal	kallisto constant
 C++	oefp/batch_kernel_options.h	OEFP::BatchKernelOptions	similarity::KernelOptions	renamed	
 C++	oefp/atom_descriptor.h	OEFP::BondDescriptorBatch	descriptor::BondBatch	renamed	
 C++	oefp/atom_descriptor_arrow.h	OEFP::BondDescriptorBatchFromArrow	descriptor::BondBatch::FromArrow	replaced	
@@ -196,27 +196,27 @@ C++	oefp/fingerprint.h	OEFP::operator==(FingerprintSpec, FingerprintSpec)	operat
 C++	oefp/fingerprint.h	OEFP::operator!=(FingerprintSpec, FingerprintSpec)	operator!=(fingerprint::Spec, fingerprint::Spec)	renamed	follows its type
 C++	oefp/fingerprint.h	OEFP::operator==(OEFP, OEFP)	operator==(fingerprint::Fingerprint, fingerprint::Fingerprint)	renamed	follows its type
 C++	oefp/fingerprint.h	OEFP::operator!=(OEFP, OEFP)	operator!=(fingerprint::Fingerprint, fingerprint::Fingerprint)	renamed	follows its type
-C++	oefp/kallisto_data.h	OEFP::COVALENT_RADIUS	descriptor::detail::COVALENT_RADIUS	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::PAULING_EN	descriptor::detail::PAULING_EN	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::EEQ_EN	descriptor::detail::EEQ_EN	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::EEQ_GAMM	descriptor::detail::EEQ_GAMM	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::EEQ_CNFAK	descriptor::detail::EEQ_CNFAK	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::EEQ_ALP	descriptor::detail::EEQ_ALP	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::CHEMICAL_SYMBOLS	descriptor::detail::CHEMICAL_SYMBOLS	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_REFN	descriptor::detail::D4_REFN	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_GAM	descriptor::detail::D4_GAM	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_ZEFF	descriptor::detail::D4_ZEFF	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_REFX	descriptor::detail::D4_REFX	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_REFH	descriptor::detail::D4_REFH	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_HCOUNT	descriptor::detail::D4_HCOUNT	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_ASCALE	descriptor::detail::D4_ASCALE	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_REFCN	descriptor::detail::D4_REFCN	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_REFSYS	descriptor::detail::D4_REFSYS	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_ALPHAIW	descriptor::detail::D4_ALPHAIW	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_SSCALE	descriptor::detail::D4_SSCALE	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::D4_SECIW	descriptor::detail::D4_SECIW	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::VDW_RAHM	descriptor::detail::VDW_RAHM	internal	kallisto parameter table
-C++	oefp/kallisto_data.h	OEFP::VDW_TRUHLAR	descriptor::detail::VDW_TRUHLAR	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::COVALENT_RADIUS	descriptor::detail::COVALENT_RADIUS	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::PAULING_EN	descriptor::detail::PAULING_EN	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::EEQ_EN	descriptor::detail::EEQ_EN	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::EEQ_GAMM	descriptor::detail::EEQ_GAMM	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::EEQ_CNFAK	descriptor::detail::EEQ_CNFAK	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::EEQ_ALP	descriptor::detail::EEQ_ALP	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::CHEMICAL_SYMBOLS	descriptor::detail::CHEMICAL_SYMBOLS	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_REFN	descriptor::detail::D4_REFN	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_GAM	descriptor::detail::D4_GAM	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_ZEFF	descriptor::detail::D4_ZEFF	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_REFX	descriptor::detail::D4_REFX	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_REFH	descriptor::detail::D4_REFH	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_HCOUNT	descriptor::detail::D4_HCOUNT	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_ASCALE	descriptor::detail::D4_ASCALE	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_REFCN	descriptor::detail::D4_REFCN	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_REFSYS	descriptor::detail::D4_REFSYS	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_ALPHAIW	descriptor::detail::D4_ALPHAIW	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_SSCALE	descriptor::detail::D4_SSCALE	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::D4_SECIW	descriptor::detail::D4_SECIW	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::VDW_RAHM	descriptor::detail::VDW_RAHM	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	kallisto::VDW_TRUHLAR	descriptor::detail::VDW_TRUHLAR	internal	kallisto parameter table
 C++	oefp/kallisto_descriptors.h	OEFP::polarizabilities	descriptor::detail::polarizabilities	internal	building block, not exposed to Python by oefp
 C++	oefp/kallisto_descriptors.h	OEFP::proximity_shells	descriptor::detail::proximity_shells	internal	building block, not exposed to Python by oefp
 C++	oefp/kallisto_descriptors.h	OEFP::van_der_waals_radii	descriptor::detail::van_der_waals_radii	internal	building block, not exposed to Python by oefp

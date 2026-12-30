@@ -28,6 +28,8 @@
 #include "vallis/chem/select/error.h"
 #include "vallis/chem/select/tagger.h"
 
+#include "residue_text.h"
+
 #include <oechem.h>
 #include <algorithm>
 #include <cmath>
@@ -250,16 +252,30 @@ std::string ResiPredicate::ToCanonical() const {
 
 // ChainPredicate implementation
 
-ChainPredicate::ChainPredicate(std::string chain_id) : chain_id_(std::move(chain_id)) {}
+namespace {
+// The rule chain_name of the grammar in parser.cpp: an ID that it accepts can be written
+// without quotes. std::isalnum would also take letters of the current locale.
+bool is_plain_chain_id(const std::string& chain_id) {
+    const auto is_alnum = [](const char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    };
+    return !chain_id.empty() && is_alnum(chain_id.front()) &&
+           std::all_of(chain_id.begin(), chain_id.end(),
+                       [&](const char c) { return is_alnum(c) || c == '_' || c == '-'; });
+}
+} // namespace
+
+ChainPredicate::ChainPredicate(const std::string& chain_id) : chain_id_(trim(chain_id)) {}
 
 bool ChainPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
 
-    const char chain = res.GetChainID();
-    return chain_id_.size() == 1 && chain == chain_id_[0];
+    return chain_id_of(res) == chain_id_;
 }
 
-std::string ChainPredicate::ToCanonical() const { return "chain " + chain_id_; }
+std::string ChainPredicate::ToCanonical() const {
+    return "chain " + (is_plain_chain_id(chain_id_) ? chain_id_ : '"' + chain_id_ + '"');
+}
 
 // ElemPredicate implementation
 
@@ -771,7 +787,7 @@ namespace {
 // Helper struct to create a unique residue key
 // A residue is uniquely identified by chain ID, residue number, and insertion code
 struct ResidueKey {
-    char chain_id;
+    std::string chain_id;
     int residue_number;
     char insertion_code;
 
@@ -784,7 +800,7 @@ struct ResidueKey {
 struct ResidueKeyHash {
     size_t operator()(const ResidueKey& k) const {
         // Combine hash of all components
-        const size_t h1 = std::hash<char>{}(k.chain_id);
+        const size_t h1 = std::hash<std::string>{}(k.chain_id);
         const size_t h2 = std::hash<int>{}(k.residue_number);
         const size_t h3 = std::hash<char>{}(k.insertion_code);
         return h1 ^ h2 << 1U ^ h3 << 2U;
@@ -793,7 +809,7 @@ struct ResidueKeyHash {
 
 ResidueKey get_residue_key(const OEChem::OEAtomBase& atom) {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
-    return {res.GetChainID(), res.GetResidueNumber(), res.GetInsertCode()};
+    return {chain_id_of(res), res.GetResidueNumber(), res.GetInsertCode()};
 }
 } // namespace
 
@@ -855,20 +871,17 @@ const std::unordered_set<unsigned int>& ByChainPredicate::GetMatchingChainAtoms(
     const OEChem::OEMolBase& mol = ctx.Mol();
 
     // First pass: find all chain IDs that have at least one matching atom
-    std::unordered_set<char> matching_chains;
+    std::unordered_set<std::string> matching_chains;
     for (OESystem::OEIter atom = mol.GetAtoms(); atom; ++atom) {
         if (child_->Evaluate(ctx, *atom)) {
-            const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&*atom);
-            char chain_id = res.GetChainID();
-            matching_chains.insert(chain_id);
+            matching_chains.insert(chain_id_of(OEChem::OEAtomGetResidue(&*atom)));
         }
     }
 
     // Second pass: collect all atom indices that belong to matching chains
     std::unordered_set<unsigned int> matching_atom_indices;
     for (OESystem::OEIter atom = mol.GetAtoms(); atom; ++atom) {
-        const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&*atom);
-        if (const auto chain_id = res.GetChainID(); matching_chains.count(chain_id) > 0) {
+        if (matching_chains.count(chain_id_of(OEChem::OEAtomGetResidue(&*atom))) > 0) {
             matching_atom_indices.insert(atom->GetIdx());
         }
     }

@@ -6,8 +6,14 @@ endif()
 if(POLICY CMP0169)
     cmake_policy(SET CMP0169 OLD)
 endif()
+# FindBoost stays available for find_package(Boost): the Windows wheel job
+# points BOOST_ROOT at Boost's unbuilt source tree, which has no
+# BoostConfig.cmake. FindBoost still prefers BoostConfig.cmake where one exists.
+if(POLICY CMP0167)
+    cmake_policy(SET CMP0167 OLD)
+endif()
 
-project(vallis_chem VERSION 0.6.0 LANGUAGES CXX)
+project(vallis_chem VERSION 0.10.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,8 +33,6 @@ option(VALLIS_CHEM_BUILD_PYTHON "Build Python bindings" ON)
 option(VALLIS_CHEM_UNIVERSAL2 "Build universal2 binary for macOS" OFF)
 option(VALLIS_CHEM_USE_STABLE_ABI "Use Python stable ABI" ON)
 option(VALLIS_CHEM_BUILD_BENCHMARKS "Build benchmarks" OFF)
-set(VALLIS_CHEM_OECLUSTER_SOURCE_DIR "" CACHE PATH
-    "oecluster source tree for the fingerprint parity benchmark (benchmarks/fingerprint)")
 
 if(APPLE AND VALLIS_CHEM_UNIVERSAL2)
     set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Build architectures" FORCE)
@@ -52,9 +56,11 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(cmake_openeye)
 list(APPEND CMAKE_MODULE_PATH "${cmake_openeye_SOURCE_DIR}")
 
-# gemmi supplies the CIF tokenizer only (gemmi/cif.hpp + bundled PEGTL), which
-# is header-only; its compiled library is never built. Populate without
-# add_subdirectory so gemmi's own targets and options stay out of the build.
+# gemmi supplies the CIF tokenizer (gemmi/cif.hpp + bundled PEGTL), which is
+# header-only, and the space-group tables of its src/symmetry.cpp, which
+# vallis_chem_gemmi_symmetry below compiles; gemmi's own library is never built.
+# Populate without add_subdirectory so gemmi's own targets and options stay out
+# of the build.
 FetchContent_Declare(
     gemmi
     GIT_REPOSITORY https://github.com/project-gemmi/gemmi.git
@@ -95,9 +101,10 @@ if(NOT pegtl_POPULATED)
 endif()
 
 # nanoflann builds its examples and unit tests by default, which would add
-# its tests to this project's ctest run.
-set(NANOFLANN_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(NANOFLANN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# its tests to this project's ctest run. No FORCE: a parent project that has
+# already set either keeps its choice.
+set(NANOFLANN_BUILD_EXAMPLES OFF CACHE BOOL "Build nanoflann's examples")
+set(NANOFLANN_BUILD_TESTS OFF CACHE BOOL "Build nanoflann's unit tests")
 FetchContent_Declare(
     nanoflann
     GIT_REPOSITORY https://github.com/jlblancoc/nanoflann.git
@@ -109,6 +116,48 @@ if(NOT nanoflann_POPULATED)
     FetchContent_Populate(nanoflann)
     add_subdirectory("${nanoflann_SOURCE_DIR}" "${nanoflann_BINARY_DIR}" EXCLUDE_FROM_ALL)
 endif()
+
+# io's Maestro reader and writer parse with maeparser, built static and linked
+# PRIVATE into libvallis_chem; no installed header includes it. Hidden
+# visibility keeps maeparser's symbols out of libvallis_chem's exports.
+# maeparser installs its library, headers and CMake package unconditionally,
+# so it is added EXCLUDE_FROM_ALL like PEGTL and nanoflann above, which keeps
+# those files out of this project's install prefix and the wheel.
+# The first two options are forced because this build depends on them; a parent
+# project keeps its choice of building maeparser's tests, as for nanoflann.
+set(MAEPARSER_USE_BOOST_IOSTREAMS OFF CACHE BOOL "Build maeparser with boost::iostreams" FORCE)
+set(MAEPARSER_BUILD_SHARED_LIBS OFF CACHE BOOL "Build maeparser as a shared library" FORCE)
+set(MAEPARSER_BUILD_TESTS OFF CACHE BOOL "Build maeparser's unit tests")
+FetchContent_Declare(
+    maeparser
+    GIT_REPOSITORY https://github.com/schrodinger/maeparser.git
+    GIT_TAG v1.3.2
+    GIT_SHALLOW TRUE
+)
+FetchContent_GetProperties(maeparser)
+if(NOT maeparser_POPULATED)
+    FetchContent_Populate(maeparser)
+    add_subdirectory("${maeparser_SOURCE_DIR}" "${maeparser_BINARY_DIR}" EXCLUDE_FROM_ALL)
+endif()
+set_target_properties(maeparser PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+# maeparser v1.3.2 applies STATIC_MAEPARSER PRIVATE in a static build, so a
+# Windows consumer of its headers would take the dllimport branch of
+# MaeParserConfig.hpp and fail to link. PUBLIC passes it to every consumer.
+target_compile_definitions(maeparser PUBLIC STATIC_MAEPARSER)
+
+# maeparser includes Boost's algorithm, dynamic_bitset and spirit headers
+# unconditionally, even with Boost iostreams off, so its sources and any source
+# that includes its headers need Boost's include directory. Only headers are
+# used; no Boost library is linked. Boost::headers (defined by BoostConfig and
+# FindBoost alike) is imported, so its directory comes in as -isystem; a raw
+# -I would put a package manager's whole include tree, such as
+# /opt/homebrew/include, ahead of this project's and the fetched headers.
+find_package(Boost REQUIRED)
+target_link_libraries(maeparser PRIVATE Boost::headers)
 
 if(VALLIS_CHEM_BUILD_PYTHON)
     find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
@@ -261,8 +310,8 @@ endif()
 # VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # io format registry in particular).
-set(VALLIS_CHEM_MODULES
-    io health select annotation fingerprint descriptor similarity grid desalt mmpa)
+set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity grid desalt
+    geometry hierarchy mmpa)
 
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
@@ -274,6 +323,10 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/write.cpp
     src/io/serialize.cpp
     src/io/pipeline.cpp
+    src/io/chains.cpp
+    src/io/chain_copies.cpp
+    src/io/assembly.cpp
+    src/io/symmetry.cpp
     src/io/cube_grid.cpp
     src/io/cube_reader.cpp
     src/io/cube_writer.cpp
@@ -298,6 +351,22 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/structure/mmcif_write_meta.cpp
     src/io/structure/oemol_to.cpp
     src/io/structure/oemol_from.cpp
+    src/io/structure/renumber.cpp
+    src/io/structure/chains.cpp
+    src/io/maestro/mol.cpp
+    src/io/maestro/ct_reader.cpp
+    src/io/maestro/ct_writer.cpp
+    src/io/maestro/converter.cpp
+    src/io/maestro/streams.cpp
+    src/io/maestro/residue_classifier.cpp
+    src/io/maestro/tag_converter.cpp
+    src/io/maestro/maestro_reader.cpp
+    src/io/maestro/maestro_writer.cpp
+    src/io/maestro/maestro_design_unit_reader.cpp
+    src/io/maestro/maestro_handler.cpp
+    # Serves annotation's write_json as well as write_table, and is listed here, with
+    # its first user.
+    src/detail/file_replace.cpp
 )
 
 set(VALLIS_CHEM_health_SOURCES
@@ -311,9 +380,7 @@ set(VALLIS_CHEM_health_SOURCES
     src/health/context.cpp
     src/health/data/allen_1987.cpp
     src/health/geometry/measure.cpp
-    src/health/geometry/neighbor_grid.cpp
     src/health/geometry/plane_fit.cpp
-    src/health/geometry/sasa.cpp
     src/health/index.cpp
     src/health/json.cpp
     src/health/ligand/allen_matcher.cpp
@@ -332,6 +399,8 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     src/fingerprint/bit_mapping.cpp
     src/fingerprint/count.cpp
     src/fingerprint/count_batch.cpp
+    src/fingerprint/count_batch64.cpp
+    src/fingerprint/count_rows.cpp
     src/fingerprint/fingerprint.cpp
     src/fingerprint/morgan.cpp
     src/fingerprint/openeye.cpp
@@ -344,6 +413,7 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     # not in vallis_chem_arrow_objects.
     src/detail/arrow_export.cpp
     src/detail/build_pipeline.cpp
+    src/detail/chain_names.cpp
     src/detail/identity.cpp
     src/detail/record_producer.cpp
     # The thread pool's memory-pool switch stays out of mmpa's list, its only caller
@@ -410,11 +480,10 @@ set(VALLIS_CHEM_select_SOURCES
 
 set(VALLIS_CHEM_annotation_SOURCES
     src/annotation/align.cpp
-    src/annotation/aligner.cpp
+    src/annotation/align_runs.cpp
     src/annotation/annotation.cpp
     src/annotation/annotation_set.cpp
     src/annotation/attach.cpp
-    src/annotation/blosum62.cpp
     src/annotation/chain_breaks.cpp
     src/annotation/codec.cpp
     src/annotation/construct.cpp
@@ -433,7 +502,7 @@ set(VALLIS_CHEM_annotation_SOURCES
     src/annotation/kinds/variant.cpp
     src/annotation/motifs.cpp
     src/annotation/registry.cpp
-    src/annotation/residue_codes.cpp
+    src/annotation/renumber.cpp
     src/annotation/resolve.cpp
     src/annotation/sequence_map.cpp
     src/annotation/set_index.cpp
@@ -452,6 +521,21 @@ set(VALLIS_CHEM_grid_SOURCES
 set(VALLIS_CHEM_desalt_SOURCES
     src/desalt/bundled_patterns.cpp
     src/desalt/desalter.cpp
+)
+
+set(VALLIS_CHEM_geometry_SOURCES
+    src/geometry/neighbor_grid.cpp
+    src/geometry/sasa.cpp
+    src/geometry/superpose.cpp
+    src/geometry/svd3.cpp
+)
+
+set(VALLIS_CHEM_hierarchy_SOURCES
+    src/hierarchy/near.cpp
+    src/hierarchy/residue_key.cpp
+    src/hierarchy/residue_renumbering.cpp
+    src/hierarchy/residue_table.cpp
+    src/hierarchy/select_residues.cpp
 )
 
 set(VALLIS_CHEM_mmpa_SOURCES
@@ -494,12 +578,25 @@ set(VALLIS_CHEM_mmpa_SOURCES
     src/mmpa/wize_pair_z_method.cpp
 )
 
+# Internal libraries compiled into libvallis_chem that are not modules: they
+# have no SWIG extension and no Python package, and no public header exposes
+# them.
+set(VALLIS_CHEM_INTERNAL_SOURCES
+    src/detail/sequence/align.cpp
+    src/detail/sequence/differences.cpp
+    src/detail/sequence/fasta.cpp
+    src/detail/sequence/identity.cpp
+    src/detail/sequence/matrices.cpp
+    src/detail/sequence/residue_codes.cpp
+)
+
 set(VALLIS_CHEM_SOURCES)
 set(VALLIS_CHEM_ARROW_SOURCES)
 foreach(_module IN LISTS VALLIS_CHEM_MODULES)
     list(APPEND VALLIS_CHEM_SOURCES ${VALLIS_CHEM_${_module}_SOURCES})
     list(APPEND VALLIS_CHEM_ARROW_SOURCES ${VALLIS_CHEM_${_module}_ARROW_SOURCES})
 endforeach()
+list(APPEND VALLIS_CHEM_SOURCES ${VALLIS_CHEM_INTERNAL_SOURCES})
 
 # Sources that include Arrow headers compile apart, with hidden visibility.
 # libvallis_chem exports its API through default visibility, and Arrow code
@@ -527,6 +624,26 @@ target_link_libraries(vallis_chem_arrow_objects
         VallisArrow::parquet
         VallisArrow::arrow
 )
+
+# io's crystal symmetry reads gemmi's space-group tables, which src/symmetry.cpp
+# of gemmi defines. gemmi marks its API with explicit default visibility
+# (GEMMI_DLL), which the hidden presets do not override, so it is built into a
+# static library that is linked with its symbols hidden, as Arrow is (see
+# vallis_link_arrow_private): -load_hidden on macOS, --exclude-libs,ALL on
+# Linux (which vallis_link_arrow_private sets too). On Windows
+# WINDOWS_EXPORT_ALL_SYMBOLS exports the target's own objects only. Only
+# src/io/space_group.cpp includes gemmi's symmetry header, behind
+# src/io/space_group.h, which names no gemmi type.
+add_library(vallis_chem_gemmi_symmetry STATIC
+    ${gemmi_SOURCE_DIR}/src/symmetry.cpp
+    src/io/space_group.cpp
+)
+set_target_properties(vallis_chem_gemmi_symmetry PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+target_include_directories(vallis_chem_gemmi_symmetry PRIVATE ${gemmi_SOURCE_DIR}/include)
 
 add_library(vallis_chem SHARED ${VALLIS_CHEM_SOURCES}
     $<TARGET_OBJECTS:vallis_chem_arrow_objects>)
@@ -629,9 +746,24 @@ target_link_libraries(vallis_chem
         # header-only and never reach an installed header.
         taocpp::pegtl
         nanoflann::nanoflann
+        # io's Maestro reader and writer; see the maeparser block above.
+        maeparser
 )
 
 vallis_link_arrow_private(vallis_chem)
+
+# BUILD_INTERFACE keeps the static library out of install(EXPORT), as for zlib.
+target_link_libraries(vallis_chem PRIVATE $<BUILD_INTERFACE:vallis_chem_gemmi_symmetry>)
+if(APPLE)
+    target_link_options(vallis_chem PRIVATE
+        "LINKER:-load_hidden,$<TARGET_FILE:vallis_chem_gemmi_symmetry>")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(vallis_chem PRIVATE "LINKER:--exclude-libs,ALL")
+endif()
+
+# The Maestro sources include maeparser's headers, which include Boost's.
+# Linked last so Boost's -isystem directory follows every other dependency's.
+target_link_libraries(vallis_chem PRIVATE Boost::headers)
 
 # GCC 8's libstdc++ keeps std::filesystem in a separate archive; GCC 9 folded
 # it into libstdc++ proper. grid's map I/O uses std::filesystem, and a shared
@@ -732,7 +864,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # keeps its timestamp until its source changes and vallis-bio rebuilds
     # only when vallis-chem's headers or interfaces do. The prune steps drop
     # staged headers, header directories and interfaces deleted from include/
-    # and swig/.
+    # and swig/, and the detail/ headers that cmake/sdk_withheld_headers.txt
+    # keeps out of the SDK.
     #
     # scikit-build-core reuses build/{wheel_tag} between local wheel builds,
     # so a wheel build clears its staging directory first; nothing consumes
@@ -749,6 +882,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         COMMAND ${CMAKE_COMMAND}
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/include"
             "-DSTAGED_DIR=${VALLIS_CHEM_SDK_DIR}/include"
+            "-DWITHHELD_LIST=${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdk_withheld_headers.txt"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VallisChemPruneSdk.cmake"
         COMMAND ${CMAKE_COMMAND}
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/swig"
@@ -758,6 +892,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/openeye_typemaps.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/io.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/io_maestro.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/health.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/select.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/annotation.i"
@@ -766,11 +901,15 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/similarity.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/grid.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/desalt.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/geometry.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/hierarchy.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/mmpa.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/sequence_in.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/std_optional.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/storage_buffer.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/arrow_in.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/build_in.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/common_in.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -784,7 +923,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # is only usable once that copy exists.
     add_dependencies(vallis_chem_sdk _io_python _health_python _select_python
         _annotation_python _fingerprint_python _descriptor_python _similarity_python
-        _grid_python _desalt_python _mmpa_python)
+        _grid_python _desalt_python _geometry_python _hierarchy_python _mmpa_python)
 endif()
 
 # Tests
@@ -796,7 +935,6 @@ endif()
 # Benchmarks
 if(VALLIS_CHEM_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks/io)
-    add_subdirectory(benchmarks/fingerprint)
 endif()
 
 # Install
@@ -850,6 +988,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         PATTERN "_similarity.py" EXCLUDE
         PATTERN "_grid.py" EXCLUDE
         PATTERN "_desalt.py" EXCLUDE
+        PATTERN "_geometry.py" EXCLUDE
+        PATTERN "_hierarchy.py" EXCLUDE
         PATTERN "_mmpa.py" EXCLUDE
         PATTERN "_build_info.py" EXCLUDE
         PATTERN "*.py"

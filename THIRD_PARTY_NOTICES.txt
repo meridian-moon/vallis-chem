@@ -1,7 +1,9 @@
 vallis-chem includes compiled code from the following third-party projects.
 vallis-chem's own source code is licensed under the MIT License (see LICENSE).
 
-gemmi v0.7.5 (CIF tokenizer headers: gemmi/cif.hpp and the headers it includes)
+gemmi v0.7.5 (CIF tokenizer headers: gemmi/cif.hpp and the headers it includes;
+  space-group tables: src/symmetry.cpp and gemmi/symmetry.hpp, compiled into
+  io's crystal symmetry)
   License: Mozilla Public License 2.0 (LICENSES/gemmi-MPL-2.0.txt)
   Source:  https://github.com/project-gemmi/gemmi (tag v0.7.5)
   The MPL-2.0-covered source code is available unmodified at the URL above.
@@ -18,6 +20,15 @@ nanoflann v1.5.5 (header-only; compiled into select's spatial index)
   License: BSD-2-Clause (LICENSES/nanoflann-BSD-2-Clause.txt)
   Source:  https://github.com/jlblancoc/nanoflann (tag v1.5.5)
 
+maeparser v1.3.2 (compiled into libvallis_chem's Maestro reader and writer)
+  License: MIT (LICENSES/maeparser-MIT.txt)
+  Source:  https://github.com/schrodinger/maeparser (tag v1.3.2)
+
+Boost (header-only templates (algorithm, dynamic_bitset, spirit) compiled into
+maeparser; the version is the one installed where the library is built)
+  License: Boost Software License 1.0 (LICENSES/Boost-BSL-1.0.txt)
+  Source:  https://www.boost.org
+
 RDKit Release_2026_03_6 (ring perception from Code/GraphMol/FindRings.cpp,
   transcribed into the mmpa module's src/mmpa/ring_perception.cpp)
   License: BSD 3-Clause (LICENSES/RDKit-BSD-3-Clause.txt)
@@ -27,6 +38,18 @@ RDKit Release_2026_03_6 (ring perception from Code/GraphMol/FindRings.cpp,
 UniProtKB (sequence and entry data used as test fixtures under tests/data)
   License: Creative Commons Attribution 4.0 International (CC BY 4.0)
   Source:  https://www.uniprot.org
+
+ChEMBL release 37 (the structure of CHEMBL439119, used as a test fixture in
+  tests/data/descriptor/chembl439119.smi, rewritten there as SMILES)
+  License: Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0,
+           https://creativecommons.org/licenses/by-sa/3.0/)
+  Source:  https://www.ebi.ac.uk/chembl/
+
+NCBI scoring matrices BLOSUM62, BLOSUM80, PAM30 and PAM70 (tables generated from
+  them are compiled into libvallis_chem; the files are under
+  tests/data/sequence/ncbi)
+  License: public domain
+  Source:  https://ftp.ncbi.nih.gov/blast/matrices/
 
 nlohmann/json v3.11.3 (header-only; compiled into the health module's JSON writer)
   License: MIT (reproduced below from LICENSE.MIT in the v3.11.3 source)

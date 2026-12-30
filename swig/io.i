@@ -49,7 +49,7 @@ using namespace vallis::chem::io;
             Py_DECREF(keepalive); keepalive = NULL;
             SWIG_exception_fail(SWIG_TypeError, "Expected OEScalarGrid in sequence.");
         }
-        void* p = _vallis_extract_swig_ptr(item);
+        void* p = _vallis_extract_oescalargrid(item);
         if (!p) {
             Py_DECREF(keepalive); keepalive = NULL;
             if (PyErr_Occurred()) SWIG_fail;  // keep the extractor's TypeError
@@ -78,7 +78,7 @@ using namespace vallis::chem::io;
             Py_DECREF(keepalive); keepalive = NULL;
             SWIG_exception_fail(SWIG_TypeError, "Expected OEScalarGrid in sequence.");
         }
-        void* p = _vallis_extract_swig_ptr(item);
+        void* p = _vallis_extract_oescalargrid(item);
         if (!p) {
             Py_DECREF(keepalive); keepalive = NULL;
             if (PyErr_Occurred()) SWIG_fail;  // keep the extractor's TypeError
@@ -95,6 +95,12 @@ using namespace vallis::chem::io;
 // ============================================================================
 // Include STL typemaps
 // ============================================================================
+// SWIG_NO_EXPORT_ITERATOR_METHODS drops the begin/end/rbegin/rend, iterator
+// insert/erase and __iter__ wrappers of the vectors. Each holds a C++
+// iterator into the vector's buffer, which a later append or resize frees.
+// Python then iterates through __getitem__, which bounds-checks every step
+// and returns elements by value. It must precede the first container include.
+#define SWIG_NO_EXPORT_ITERATOR_METHODS
 %include "std_string.i"
 %include "stdint.i"
 %include "exception.i"
@@ -173,13 +179,14 @@ using namespace vallis::chem::io;
 
 // Force the linker to include the built-in handlers' objects from
 // libvallis_chem so that their VALLIS_IO_REGISTER_FORMAT static initializers run.
-namespace vallis::chem::io { void io_force_link_oechem_handler(); void io_force_link_cube_handler(); void io_force_link_fchk_handler(); void io_force_link_mmcif_handler(); }
+namespace vallis::chem::io { void io_force_link_oechem_handler(); void io_force_link_cube_handler(); void io_force_link_fchk_handler(); void io_force_link_mmcif_handler(); void force_link_maestro_handler(); }
 static struct _IoForceLink {
     _IoForceLink() {
         vallis::chem::io::io_force_link_oechem_handler();
         vallis::chem::io::io_force_link_cube_handler();
         vallis::chem::io::io_force_link_fchk_handler();
         vallis::chem::io::io_force_link_mmcif_handler();
+        vallis::chem::io::force_link_maestro_handler();
     }
 } _io_force_link;
 %}
@@ -189,13 +196,21 @@ static struct _IoForceLink {
 // ============================================================================
 namespace vallis::chem::io {
 
+/// \brief One molecule file format and what this build can do with it.
 struct FormatInfo {
+    /// Format name.
     std::string name;
+    /// File extensions, each with its leading dot.
     std::vector<std::string> extensions;
+    /// Short description of the format.
     std::string description;
+    /// Whether files of this format can be read.
     bool supports_read;
+    /// Whether files of this format can be written.
     bool supports_write;
+    /// Whether the format has a threaded reader.
     bool supports_threaded_read;
+    /// Whether the format has a threaded writer.
     bool supports_threaded_write;
 };
 
@@ -233,23 +248,182 @@ const unsigned int CONF_TEST_ABSOLUTE = 2;
 const unsigned int CONF_TEST_ISOMERIC = 3;
 const unsigned int CONF_TEST_ABS_CANONICAL = 4;
 
+/// \brief OEChem settings for reading: the format, its input flavor and the conformer test.
 struct ReaderConfig {
+    /// ``oechem.OEFormat_*`` constant; 0 takes the format from the file name.
     unsigned int format;
+    /// Format that ``iflavor`` applies to; 0 is the format being read.
     unsigned int iflavor_format;
+    /// ``oechem.OEIFlavor_*`` flags; 0 keeps the format's default flavor.
     unsigned int iflavor;
-    unsigned int num_threads;
+    /// How records are grouped into conformers, one of the ``CONF_TEST_*`` constants.
+    ///
+    /// With ``CONF_TEST_DEFAULT`` every record is a molecule of its own. The
+    /// setting has no effect when reading into an ``OEGraphMol``.
     unsigned int conf_test;
 };
 
+/// \brief OEChem settings for writing: the format and its output flavor.
 struct WriterConfig {
+    /// ``oechem.OEFormat_*`` constant; 0 takes the format from the file name.
     unsigned int format;
+    /// Format that ``oflavor`` applies to; 0 is the format being written.
     unsigned int oflavor_format;
+    /// ``oechem.OEOFlavor_*`` flags; 0 keeps the format's default flavor.
     unsigned int oflavor;
-    unsigned int num_threads;
 };
 
 }  // namespace oechem
 }  // namespace vallis::chem::io
+
+// ============================================================================
+// Chains
+// ============================================================================
+// A chain the molecule lacks and a name it cannot take are bad arguments, so
+// std::invalid_argument is a ValueError here; elsewhere in this module it stays a
+// RuntimeError.
+%define IO_CHAIN_FUNCTION(NAME)
+%feature("kwargs") NAME;
+%feature("compactdefaultargs") NAME;
+%exception NAME {
+    try {
+        $action
+    } catch (const std::invalid_argument& e) {
+        SWIG_exception(SWIG_ValueError, e.what());
+    } catch (const vallis::chem::io::FormatError& e) {
+        PyErr_SetString(_io_py_FormatError, e.what());
+        SWIG_fail;
+    } catch (const vallis::chem::io::Error& e) {
+        PyErr_SetString(_io_py_Error, e.what());
+        SWIG_fail;
+    } catch (const std::exception& e) {
+        SWIG_exception(SWIG_RuntimeError, e.what());
+    } catch (...) {
+        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
+    }
+}
+%enddef
+IO_CHAIN_FUNCTION(vallis::chem::io::rename_chains)
+IO_CHAIN_FUNCTION(vallis::chem::io::remove_chains)
+
+%include "sequence_in.i"
+VALLIS_CHAIN_ARGUMENTS
+
+// Python passes an enumerator as an int, so a value outside the enumeration is
+// refused here.
+%typemap(check) vallis::chem::io::AttachedAnnotations {
+    if (static_cast<int>($1) < 0 ||
+        static_cast<int>($1) > static_cast<int>(vallis::chem::io::AttachedAnnotations::REWRITE)) {
+        SWIG_exception_fail(
+            SWIG_ValueError,
+            "in method '$symname', argument $argnum is not a value of AttachedAnnotations");
+    }
+}
+
+%include "vallis/chem/io/chains.h"
+
+// ============================================================================
+// Assemblies and symmetry mates
+// ============================================================================
+// crystal_symmetry and symmetry_images are C++ only. The results come back as
+// plain tuples and lists, which the package turns into NamedTuples: ChainCopy
+// holds a geometry.RigidTransform, which the geometry extension alone wraps,
+// and nothing here refers into a C++ object.
+IO_CHAIN_FUNCTION(vallis::chem::io::_list_assemblies)
+IO_CHAIN_FUNCTION(vallis::chem::io::_expand_assembly)
+IO_CHAIN_FUNCTION(vallis::chem::io::_symmetry_mates)
+
+%{
+#include "vallis/chem/io/assembly.h"
+#include "vallis/chem/io/symmetry.h"
+
+namespace vallis::chem::io {
+namespace {
+
+/// New reference to a str, or nullptr with the Python error set.
+PyObject* assembly_text(const std::string& text) {
+    return PyUnicode_FromStringAndSize(text.data(), static_cast<Py_ssize_t>(text.size()));
+}
+
+/// New reference to a list of \p values converted by \p convert, which returns a new reference or
+/// nullptr; nullptr with the Python error set when one fails.
+template <typename T, typename Convert>
+PyObject* assembly_list(const std::vector<T>& values, Convert convert) {
+    PyObject* list = PyList_New(static_cast<Py_ssize_t>(values.size()));
+    if (list == nullptr) return nullptr;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        PyObject* item = convert(values[i]);
+        if (item == nullptr) {
+            Py_DECREF(list);
+            return nullptr;
+        }
+        PyList_SetItem(list, static_cast<Py_ssize_t>(i), item);
+    }
+    return list;
+}
+
+PyObject* assembly_texts(const std::vector<std::string>& values) {
+    return assembly_list(values, assembly_text);
+}
+
+PyObject* assembly_numbers(const std::array<double, 3>& values) {
+    return Py_BuildValue("[ddd]", values[0], values[1], values[2]);
+}
+
+/// (chain, source, operation, rotation, translation) for each copy.
+PyObject* chain_copies(const std::vector<ChainCopy>& copies) {
+    return assembly_list(copies, [](const ChainCopy& c) -> PyObject* {
+        const auto& r = c.transform.rotation;
+        PyObject* rotation =
+            Py_BuildValue("[[ddd][ddd][ddd]]", r[0][0], r[0][1], r[0][2], r[1][0], r[1][1],
+                          r[1][2], r[2][0], r[2][1], r[2][2]);
+        if (rotation == nullptr) return nullptr;
+        return Py_BuildValue("(NNNNN)", assembly_text(c.chain), assembly_text(c.source),
+                             assembly_text(c.operation), rotation,
+                             assembly_numbers(c.transform.translation));
+    });
+}
+
+}  // namespace
+}  // namespace vallis::chem::io
+%}
+
+%inline %{
+namespace vallis::chem::io {
+// (id, author_unit, software_unit, [(chains, operations), ...]) for each assembly.
+PyObject* _list_assemblies(const OEChem::OEMolBase& mol) {
+    const std::vector<AssemblyInfo> assemblies = list_assemblies(mol);
+    return assembly_list(assemblies, [](const AssemblyInfo& a) -> PyObject* {
+        PyObject* parts = assembly_list(a.parts, [](const AssemblyPart& p) -> PyObject* {
+            PyObject* chains = assembly_texts(p.chains);
+            PyObject* operations = chains == nullptr ? nullptr : assembly_texts(p.operations);
+            if (operations == nullptr) {
+                Py_XDECREF(chains);
+                return nullptr;
+            }
+            return Py_BuildValue("(NN)", chains, operations);
+        });
+        if (parts == nullptr) return nullptr;
+        return Py_BuildValue("(NNNN)", assembly_text(a.id), assembly_text(a.author_unit),
+                             assembly_text(a.software_unit), parts);
+    });
+}
+
+// (chain, source, operation, rotation, translation) for each chain of the result.
+PyObject* _expand_assembly(const OEChem::OEMolBase& mol, OEChem::OEMolBase& result,
+                           const std::string& id, bool short_names) {
+    return chain_copies(
+        expand_assembly(mol, result, id, short_names ? CopyNames::SHORT : CopyNames::NUMBERED));
+}
+
+// As _expand_assembly, for the symmetry mates within distance.
+PyObject* _symmetry_mates(const OEChem::OEMolBase& mol, OEChem::OEMolBase& result,
+                          double distance, bool short_names) {
+    return chain_copies(symmetry_mates(mol, result, distance,
+                                       short_names ? CopyNames::SHORT : CopyNames::NUMBERED));
+}
+}  // namespace vallis::chem::io
+%}
 
 // ============================================================================
 // In-memory serialization (Capability A)
@@ -552,6 +726,9 @@ _WriterHandle* _open_writer(const std::string& path, const oechem::WriterConfig&
 // Raise FormatError when `path` names a table format. Python's io.read and
 // io.write call it before consulting their plugin registry.
 void _reject_table_path(const std::string& path);
+// Raise FormatError when `path` does not name a table format, as write_table
+// does. Python's io.write_table calls it before consuming the producer.
+void _check_table_path(const std::string& path);
 
 }  // namespace vallis::chem::io
 
@@ -568,6 +745,9 @@ namespace detail {
 // io::write use it; the handles below open files themselves, so they call it
 // too and Python's io.read/io.write point table paths to the table functions.
 void reject_table_path(const std::string& path);
+// Likewise (src/io/table_internal.h): the format an extension names, or nullopt.
+enum class TableFormat { PARQUET, IPC };
+std::optional<TableFormat> table_format(const std::string& path);
 }  // namespace detail
 
 /// The capsule name the fingerprint and descriptor extensions look for.
@@ -707,7 +887,7 @@ public:
     ReadResult TryNextForBuild(OEChem::OEMolBase& mol) {
         if (!source_) return read_end();
         ReadResult result = source_->TryNext(mol);
-        if (result.status != ReadStatus::EndOfStream) ++reported_;
+        if (result.status != ReadStatus::END_OF_STREAM) ++reported_;
         return result;
     }
 
@@ -823,16 +1003,16 @@ public:
         std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMCMolBase());
         ReadResult result = handle_.TryNextForBuild(*mol);
         switch (result.status) {
-            case ReadStatus::EndOfStream:
+            case ReadStatus::END_OF_STREAM:
                 return false;
-            case ReadStatus::Ok:
+            case ReadStatus::OK:
                 out.record_index = handle_.RecordIndexForBuild();
                 out.title = mol->GetTitle();
                 out.mol = std::move(mol);
                 out.error.clear();
                 out.ends_input = false;
                 return true;
-            case ReadStatus::RecordError:
+            case ReadStatus::RECORD_ERROR:
                 out.record_index = handle_.RecordIndexForBuild();
                 out.title.clear();
                 out.mol.reset();
@@ -891,6 +1071,16 @@ _WriterHandle* _open_writer_with(const std::string& path, const std::any& config
 /// registered for one of them cannot take its paths.
 void _reject_table_path(const std::string& path) {
     detail::reject_table_path(path);
+}
+
+/// Raise FormatError when `path` does not name a table format. It asks the
+/// same C++ function as write_table, so the extension list lives only there.
+void _check_table_path(const std::string& path) {
+    if (!detail::table_format(path)) {
+        throw FormatError("io: '" + path +
+                          "' is not a table file; read_table and write_table accept "
+                          ".parquet, .arrow and .feather");
+    }
 }
 
 /// Create a reader handle for a file path with the handler's default config.
@@ -1000,6 +1190,12 @@ void _reader_producer_release(PyObject* capsule) {
         return self.append_grids(mol, list(grids))
 %}
 }
+
+// ============================================================================
+// Maestro readers and writer (io.MaestroReader, io.MaestroWriter,
+// io.MaestroDesignUnitReader)
+// ============================================================================
+%include "io_maestro.i"
 
 // ============================================================================
 // Arrow tables (io.read_table, io.write_table, io.ArrowStream)
@@ -1136,8 +1332,13 @@ enum class Compression { NONE, ZSTD, LZ4, SNAPPY };
 
 // Python never constructs one; read_table and the batches return them.
 %nodefaultctor ArrowStream;
+/// \brief A table as an Arrow stream, which can be read once.
+///
+/// ``read_table`` returns one. pyarrow, polars and the batches' ``from_arrow``
+/// take it directly, through ``__arrow_c_stream__``.
 class ArrowStream {
 public:
+    /// \brief Return whether the stream can still be read.
     bool Valid() const;
 };
 
@@ -1384,11 +1585,9 @@ class Reader:
     count those records. A build that stops early (``on_error="raise"`` or
     an interrupt) may have read a few records past the one it stopped on;
     they stay consumed.
-
-    :ivar _handle: Underlying ``_ReaderHandle`` or ``None`` after close.
-    :ivar _closed: ``True`` once :meth:`close` has been called.
     """
 
+    # _handle is the _ReaderHandle, or None once close() has set _closed.
     def __init__(self, handle):
         self._handle = handle
         self._closed = False
@@ -1729,7 +1928,8 @@ def write_table(path, obj, *, compression="zstd", row_group_size=65536):
         or a row group size that is not positive.
     :raises FormatError: If the extension is not a table extension.
     :raises FileError: If the file cannot be written, or the producer reports
-        an error while streaming.
+        an error while streaming. On POSIX it is also raised after ``path``
+        was replaced when its directory cannot be synced to disk.
 
     Example::
 
@@ -1747,6 +1947,9 @@ def write_table(path, obj, *, compression="zstd", row_group_size=65536):
     if row_group_size <= 0:
         raise ValueError(f"row_group_size must be positive, not {row_group_size}")
     target = _os.fsdecode(path)
+    # Check the path first: the producer's export may consume it, and a wrong
+    # extension must leave it usable.
+    _check_table_path(target)
     _write_table(target, obj.__arrow_c_stream__(), code, row_group_size)
 
 

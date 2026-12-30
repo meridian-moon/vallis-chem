@@ -1,4 +1,5 @@
 #include "annotation_test_helpers.h"
+#include "interval_index.h"
 #include "vallis/chem/annotation.h"
 
 #include <gtest/gtest.h>
@@ -7,6 +8,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <random>
 #include <set>
 #include <string>
@@ -694,4 +697,171 @@ TEST(Query, SeveralReferenceRangesOnOneReferenceAreAllIndexed) {
     s.Remove(id);
     EXPECT_EQ(count_at(305, 305), 0u);
     EXPECT_EQ(count_at(405, 405), 0u);
+}
+
+TEST(Query, AtomKeyWithAltLocAlsoFindsBlankAltLocAnnotations) {
+    AnnotationSet s;
+    s.Add(SiteAnnotation::Catalytic(rkey("A", 12), AtomKey{rkey("A", 12), "SG", ' '}));
+    const AtomKey with_alt_loc{rkey("A", 12), "SG", 'A'};
+    Query q;
+    q.use_atom = true;
+    q.atom = with_alt_loc;
+    EXPECT_EQ(ids_of(s.Find(q)), ids_of(s.ForAtom(with_alt_loc)));
+    EXPECT_EQ(s.Find(q).size(), 1u);
+    // The blank key does not reach an annotation on one explicit location.
+    AnnotationSet t;
+    t.Add(SiteAnnotation::Catalytic(rkey("A", 12), with_alt_loc));
+    q.atom = AtomKey{rkey("A", 12), "SG", ' '};
+    EXPECT_TRUE(t.Find(q).empty());
+}
+
+TEST(Query, NullAltLocAnnotationIsFoundByBlankAndExplicitAltLocKeys) {
+    AnnotationSet s;
+    const AtomKey null_alt_loc{rkey("A", 12), "SG", '\0'};
+    s.Add(SiteAnnotation::Catalytic(rkey("A", 12), null_alt_loc));
+    const AtomKey blank{rkey("A", 12), "SG", ' '};
+    const AtomKey with_alt_loc{rkey("A", 12), "SG", 'A'};
+    for (const AtomKey& key : {null_alt_loc, blank, with_alt_loc}) {
+        Query q;
+        q.use_atom = true;
+        q.atom = key;
+        EXPECT_EQ(s.Find(q).size(), 1u) << "Find alt_loc " << static_cast<int>(key.alt_loc);
+        EXPECT_EQ(s.ForAtom(key).size(), 1u) << "ForAtom alt_loc " << static_cast<int>(key.alt_loc);
+    }
+}
+
+namespace {
+
+/// A range length between 1 and 5,000, spread evenly over its powers of two so every
+/// length class of the interval index holds entries.
+template <class Rng>
+int mixed_length(Rng& rng) {
+    const auto length_class = static_cast<unsigned>(pick(rng, 13));
+    const auto low = static_cast<int>(1U << length_class);
+    return std::min(5000, low + pick(rng, low));
+}
+
+template <class Rng>
+Annotation mixed_length_annotation(Rng& rng) {
+    Annotation a(KINDS[index_of(pick(rng, 3))]);
+    a.SetLabel(std::string("label ") + std::to_string(pick(rng, 30)));
+    for (int t = 1 + pick(rng, 2); t > 0; --t) {
+        const int begin = 1 + pick(rng, 10000);
+        const int end = begin + mixed_length(rng) - 1;
+        if (pick(rng, 2) == 0) {
+            a.AddTarget(Target::ResidueRange(CHAINS[index_of(pick(rng, 2))], begin, ' ', end, ' '));
+        } else {
+            a.AddTarget(Target::ReferenceRange(REFS[index_of(pick(rng, 2))], begin, end));
+        }
+    }
+    return a;
+}
+
+template <class Rng>
+Query mixed_length_query(Rng& rng) {
+    Query q;
+    if (pick(rng, 2) == 0) {
+        q.use_residue = true;
+        q.residue = rkey(CHAINS[index_of(pick(rng, 2))], 1 + pick(rng, 15000));
+    } else {
+        q.reference_id = REFS[index_of(pick(rng, 2))];
+        q.reference_begin = 1 + pick(rng, 15000);
+        q.reference_end = q.reference_begin + pick(rng, 50);
+    }
+    if (pick(rng, 5) == 0) {
+        q.kind = KINDS[index_of(pick(rng, 3))];
+    }
+    return q;
+}
+
+} // namespace
+
+TEST(Query, MixedLengthRangesMatchABruteForceScan) {
+    for (const unsigned seed : {1U, 2U, 3U, 4U, 5U}) {
+        std::mt19937 rng(seed);
+        AnnotationSet s;
+        std::vector<Annotation> mirror;
+        for (int i = 0; i < 2000; ++i) {
+            mirror.push_back(mixed_length_annotation(rng));
+            mirror.back().SetId(s.Add(mirror.back()));
+        }
+        // Removing and replacing moves ranges between length classes and empties some.
+        std::vector<Annotation> kept;
+        for (std::size_t i = 0; i < mirror.size(); ++i) {
+            if (i % 7 == 6) {
+                s.Remove(mirror[i].GetId());
+            } else {
+                kept.push_back(mirror[i]);
+            }
+        }
+        for (std::size_t i = 0; i < kept.size(); ++i) {
+            if (i % 11 == 10) {
+                Annotation replacement = mixed_length_annotation(rng);
+                replacement.SetId(kept[i].GetId());
+                s.Replace(replacement);
+                kept[i] = replacement;
+            }
+        }
+        std::size_t non_empty = 0;
+        for (int n = 0; n < 300; ++n) {
+            const Query q = mixed_length_query(rng);
+            std::vector<std::string> expected;
+            for (const Annotation& a : kept) {
+                if (brute_force_matches(a, q)) {
+                    expected.push_back(a.GetId());
+                }
+            }
+            non_empty += expected.empty() ? 0 : 1;
+            ASSERT_EQ(ids_of(s.Find(q)), expected) << "seed " << seed << " query " << n;
+        }
+        EXPECT_GT(non_empty, 100U) << "seed " << seed;
+    }
+}
+
+TEST(Query, TagsAnyOnlyQueryUsesTheTagIndex) {
+    AnnotationSet s;
+    std::vector<Annotation> mirror;
+    for (int i = 0; i < 10000; ++i) {
+        Annotation a("note");
+        if (i == 17 || i == 4242) {
+            a.AddTag("rare");
+        } else if (i == 9001) {
+            a.AddTag("scarce");
+        }
+        a.AddTarget(Target::Residue(rkey("A", i)));
+        mirror.push_back(a);
+        mirror.back().SetId(s.Add(a));
+    }
+    Query q;
+    q.tags_any = {"rare", "scarce", "absent"};
+    std::vector<std::string> expected;
+    for (const Annotation& a : mirror) {
+        if (brute_force_matches(a, q)) {
+            expected.push_back(a.GetId());
+        }
+    }
+    ASSERT_EQ(expected.size(), 3U);
+    EXPECT_EQ(ids_of(s.Find(q)), expected);
+    EXPECT_LE(detail::AnnotationSetAccess::CandidatesVisited(s, q), 3U);
+    // A tag no annotation carries leaves nothing to visit.
+    q.tags_any = {"absent"};
+    EXPECT_TRUE(s.Find(q).empty());
+    EXPECT_EQ(detail::AnnotationSetAccess::CandidatesVisited(s, q), 0U);
+}
+
+TEST(IntervalIndex, OneLongRangeDoesNotWidenShortQueries) {
+    IntervalIndex index;
+    index.Reserve("A", {{1, 10000}});
+    index.Insert("A", 1, 10000, 0);
+    for (std::int64_t residue = 1; residue <= 10000; ++residue) {
+        index.Reserve("A", {{residue, residue}});
+        index.Insert("A", residue, residue, static_cast<std::size_t>(residue));
+    }
+    std::size_t visited = 0;
+    EXPECT_EQ(index.Overlapping("A", 5000, 5000, &visited), (std::vector<std::size_t>{0, 5000}));
+    EXPECT_LE(visited, 40U);
+    // Once the long range is gone, only its own length class empties.
+    index.Erase("A", 1, 10000, 0);
+    index.Prune("A");
+    EXPECT_EQ(index.Overlapping("A", 5000, 5001), (std::vector<std::size_t>{5000, 5001}));
 }

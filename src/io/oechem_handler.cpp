@@ -201,7 +201,7 @@ public:
     }
 
     vallis::chem::io::ReadResult TryNext(OEChem::OEMolBase& mol) override {
-        // Terminal state: once a non-EOF failure occurs, all subsequent calls return EndOfStream.
+        // Terminal state: once a non-EOF failure occurs, all subsequent calls return END_OF_STREAM.
         if (failed_) {
             mol.Clear();
             return vallis::chem::io::read_end();
@@ -222,11 +222,11 @@ public:
         // This is the distinction the boolean API cannot make: the stream is only at
         // its end if oemolistream says so. Otherwise the record failed.
         //
-        // IMPORTANT: Whether a malformed record surfaces as RecordError depends on the
+        // IMPORTANT: Whether a malformed record surfaces as RECORD_ERROR depends on the
         // underlying reader's strictness. OEChem's SDF reader is very lenient — it
         // returns true and creates a partial molecule even for invalid data (emitting
         // only a stderr warning). Binary formats like OEB are stricter. This eof()
-        // check is correct for readers that DO fail; for lenient readers, RecordError
+        // check is correct for readers that DO fail; for lenient readers, RECORD_ERROR
         // is simply unreachable for most corruption.
         if (ifs_.eof()) {
             mol.Clear();
@@ -235,7 +235,7 @@ public:
 
         // Non-EOF failure without resynchronization support: transition to terminal state.
         // A failed read without resynchronization support ends the stream; subsequent
-        // calls return EndOfStream to prevent retry loops.
+        // calls return END_OF_STREAM to prevent retry loops.
         failed_ = true;
 
         mol.Clear();

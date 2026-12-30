@@ -1,14 +1,14 @@
 #include <gtest/gtest.h>
 
+#include "arrow_test_support.h"
 #include "vallis/chem/fingerprint/batch.h"
 #include "vallis/chem/fingerprint/count_batch.h"
+#include "vallis/chem/fingerprint/count_batch64.h"
 #include "vallis/chem/fingerprint/sparse_batch.h"
 #include "vallis/chem/io/arrow_stream.h"
 
-#include <array>
 #include <cerrno>
 #include <cstdint>
-#include <cstring>
 #include <functional>
 #include <limits>
 #include <map>
@@ -21,6 +21,8 @@
 
 namespace vallis::chem::fingerprint::test {
 namespace {
+
+using namespace ::vallis::chem::test::arrow;
 
 fingerprint::Spec make_spec(std::uint64_t size_bits, ValueType value_type) {
     fingerprint::Spec spec;
@@ -68,75 +70,13 @@ CountBatch count_batch() {
     return batch;
 }
 
-/// Owns an ArrowSchema and releases it.
-struct SchemaHolder {
-    ArrowSchema schema{};
-    SchemaHolder() = default;
-    SchemaHolder(const SchemaHolder&) = delete;
-    SchemaHolder& operator=(const SchemaHolder&) = delete;
-    SchemaHolder(SchemaHolder&&) = delete;
-    SchemaHolder& operator=(SchemaHolder&&) = delete;
-    ~SchemaHolder() {
-        if (schema.release != nullptr) {
-            schema.release(&schema);
-        }
-    }
-};
-
-/// Owns an ArrowArray and releases it.
-struct ArrayHolder {
-    ArrowArray array{};
-    ArrayHolder() = default;
-    ArrayHolder(const ArrayHolder&) = delete;
-    ArrayHolder& operator=(const ArrayHolder&) = delete;
-    ArrayHolder(ArrayHolder&&) = delete;
-    ArrayHolder& operator=(ArrayHolder&&) = delete;
-    ~ArrayHolder() {
-        if (array.release != nullptr) {
-            array.release(&array);
-        }
-    }
-};
-
-std::map<std::string, std::string> decode_metadata(const char* metadata) {
-    std::map<std::string, std::string> entries;
-    if (metadata == nullptr) {
-        return entries;
-    }
-    auto read_int = [&metadata]() {
-        std::int32_t value = 0;
-        std::memcpy(&value, metadata, sizeof(value));
-        metadata += sizeof(value);
-        return value;
-    };
-    const std::int32_t count = read_int();
-    for (std::int32_t i = 0; i < count; ++i) {
-        const std::int32_t key_length = read_int();
-        std::string key(metadata, static_cast<std::size_t>(key_length));
-        metadata += key_length;
-        const std::int32_t value_length = read_int();
-        std::string value(metadata, static_cast<std::size_t>(value_length));
-        metadata += value_length;
-        entries.emplace(std::move(key), std::move(value));
-    }
-    return entries;
-}
-
-std::string encode_metadata(const std::map<std::string, std::string>& entries) {
-    std::string out;
-    auto write_int = [&out](std::int32_t value) {
-        std::array<char, sizeof(value)> bytes{};
-        std::memcpy(bytes.data(), &value, sizeof(value));
-        out.append(bytes.data(), bytes.size());
-    };
-    write_int(static_cast<std::int32_t>(entries.size()));
-    for (const auto& [key, value] : entries) {
-        write_int(static_cast<std::int32_t>(key.size()));
-        out += key;
-        write_int(static_cast<std::int32_t>(value.size()));
-        out += value;
-    }
-    return out;
+CountBatch64 count_batch64() {
+    const auto spec = make_spec(std::numeric_limits<std::uint64_t>::max(), ValueType::COUNTED);
+    CountBatch64 batch(spec);
+    batch.Append(CountFingerprint64(spec, {1u, (std::uint64_t{1} << 40) + 3}, {3u, 1u}), "x", 2);
+    batch.Append(CountFingerprint64(spec, {}, {}), "y", 3);
+    batch.Append(CountFingerprint64(spec, {2047u}, {65535u}), "z", 4);
+    return batch;
 }
 
 /// Forwards to another stream, replacing the schema's metadata (or removing it when
@@ -197,71 +137,6 @@ struct RewritingStream {
     }
 };
 
-/// Forwards to another stream, letting a test damage the schema or each record batch
-/// before the consumer sees it, as a hostile or broken producer could.
-///
-/// The exporter releases through its private data alone, so a mutation that nulls or
-/// repoints a pointer in the structs it handed out does not disturb its release.
-struct MutatingStream {
-    io::ArrowStream inner;
-    std::function<void(ArrowSchema&)> mutate_schema;
-    std::function<void(ArrowArray&)> mutate_array;
-    /// End the stream before its first record batch, as a producer of an empty table
-    /// may.
-    bool drop_batches = false;
-
-    static io::ArrowStream Wrap(io::ArrowStream inner,
-                                std::function<void(ArrowSchema&)> mutate_schema,
-                                std::function<void(ArrowArray&)> mutate_array,
-                                bool drop_batches = false) {
-        auto* self = new MutatingStream{std::move(inner), std::move(mutate_schema),
-                                        std::move(mutate_array), drop_batches};
-        io::ArrowStream stream;
-        ArrowArrayStream* raw = stream.Get();
-        raw->get_schema = &GetSchema;
-        raw->get_next = &GetNext;
-        raw->get_last_error = &GetLastError;
-        raw->private_data = self;
-        raw->release = &Release;
-        return stream;
-    }
-
-    static int GetSchema(ArrowArrayStream* stream, ArrowSchema* out) {
-        auto* self = static_cast<MutatingStream*>(stream->private_data);
-        ArrowArrayStream* raw = self->inner.Get();
-        const int status = raw->get_schema(raw, out);
-        if (status == 0 && self->mutate_schema) {
-            self->mutate_schema(*out);
-        }
-        return status;
-    }
-
-    static int GetNext(ArrowArrayStream* stream, ArrowArray* out) {
-        auto* self = static_cast<MutatingStream*>(stream->private_data);
-        if (self->drop_batches) {
-            *out = ArrowArray{};
-            return 0;
-        }
-        ArrowArrayStream* raw = self->inner.Get();
-        const int status = raw->get_next(raw, out);
-        if (status == 0 && out->release != nullptr && self->mutate_array) {
-            self->mutate_array(*out);
-        }
-        return status;
-    }
-
-    static const char* GetLastError(ArrowArrayStream* stream) {
-        auto* self = static_cast<MutatingStream*>(stream->private_data);
-        ArrowArrayStream* raw = self->inner.Get();
-        return raw->get_last_error(raw);
-    }
-
-    static void Release(ArrowArrayStream* stream) {
-        delete static_cast<MutatingStream*>(stream->private_data);
-        stream->release = nullptr;
-    }
-};
-
 /// Expect FromArrow of \p batch's export, damaged by \p mutate_array (and
 /// \p mutate_schema), to throw std::invalid_argument whose message contains \p expected.
 template <typename BatchType>
@@ -316,13 +191,6 @@ ArrowArray& column_array(ArrowArray& batch, std::int64_t index) { return *batch.
 
 ArrowArray& values_array(ArrowArray& batch, std::int64_t index) {
     return *batch.children[index]->children[0];
-}
-
-std::map<std::string, std::string> metadata_of(io::ArrowStream& stream) {
-    SchemaHolder holder;
-    ArrowArrayStream* raw = stream.Get();
-    EXPECT_EQ(raw->get_schema(raw, &holder.schema), 0);
-    return decode_metadata(holder.schema.metadata);
 }
 
 const ArrowArray& child(const ArrowArray& array, std::int64_t index) {
@@ -451,6 +319,17 @@ TEST(FingerprintArrow, ExportSharesTheBatchStorage) {
     EXPECT_EQ(child(child(count_array.array, 2), 0).buffers[1], count.IndexData());
     EXPECT_EQ(child(count_array.array, 3).buffers[1], count.RowOffsetData());
     EXPECT_EQ(child(child(count_array.array, 3), 0).buffers[1], count.CountData());
+
+    const CountBatch64 count64 = count_batch64();
+    io::ArrowStream count64_stream = count64.ToArrow();
+    ArrayHolder count64_array;
+    ASSERT_EQ(count64_stream.Get()->get_next(count64_stream.Get(), &count64_array.array), 0);
+    EXPECT_EQ(child(count64_array.array, 0).buffers[1], count64.RecordIndices().data());
+    EXPECT_EQ(child(count64_array.array, 1).buffers[2], count64.Identity().title_data.data());
+    EXPECT_EQ(child(count64_array.array, 2).buffers[1], count64.RowOffsetData());
+    EXPECT_EQ(child(child(count64_array.array, 2), 0).buffers[1], count64.IndexData());
+    EXPECT_EQ(child(count64_array.array, 3).buffers[1], count64.RowOffsetData());
+    EXPECT_EQ(child(child(count64_array.array, 3), 0).buffers[1], count64.CountData());
 }
 
 TEST(FingerprintArrow, SchemaCarriesTheLayoutAndMetadata) {
@@ -469,6 +348,7 @@ TEST(FingerprintArrow, SchemaCarriesTheLayoutAndMetadata) {
     ASSERT_EQ(count_stream.Get()->get_schema(count_stream.Get(), &count_schema.schema), 0);
     ASSERT_EQ(count_schema.schema.n_children, 4);
     EXPECT_STREQ(count_schema.schema.children[2]->name, "indices");
+    EXPECT_STREQ(count_schema.schema.children[2]->children[0]->format, "I");
     EXPECT_STREQ(count_schema.schema.children[3]->name, "counts");
     EXPECT_STREQ(count_schema.schema.children[3]->format, "+L");
     EXPECT_STREQ(count_schema.schema.children[3]->children[0]->format, "I");
@@ -477,6 +357,18 @@ TEST(FingerprintArrow, SchemaCarriesTheLayoutAndMetadata) {
     EXPECT_EQ(metadata.at("vallis.format_version"), "1");
     EXPECT_NE(metadata.at("vallis.fingerprint_spec_json").find("\"size_bits\":2048"),
               std::string::npos);
+
+    const CountBatch64 count64 = count_batch64();
+    io::ArrowStream count64_stream = count64.ToArrow();
+    SchemaHolder count64_schema;
+    ASSERT_EQ(count64_stream.Get()->get_schema(count64_stream.Get(), &count64_schema.schema), 0);
+    ASSERT_EQ(count64_schema.schema.n_children, 4);
+    EXPECT_STREQ(count64_schema.schema.children[2]->name, "indices");
+    EXPECT_STREQ(count64_schema.schema.children[2]->format, "+L");
+    EXPECT_STREQ(count64_schema.schema.children[2]->children[0]->format, "L");
+    EXPECT_STREQ(count64_schema.schema.children[3]->name, "counts");
+    EXPECT_STREQ(count64_schema.schema.children[3]->format, "+L");
+    EXPECT_STREQ(count64_schema.schema.children[3]->children[0]->format, "I");
 }
 
 TEST(FingerprintArrow, RoundTripsEveryBatchType) {
@@ -488,6 +380,9 @@ TEST(FingerprintArrow, RoundTripsEveryBatchType) {
 
     const CountBatch count = count_batch();
     EXPECT_EQ(CountBatch::FromArrow(count.ToArrow()), count);
+
+    const CountBatch64 count64 = count_batch64();
+    EXPECT_EQ(CountBatch64::FromArrow(count64.ToArrow()), count64);
 }
 
 TEST(FingerprintArrow, EmptyBatchesRoundTrip) {
@@ -501,6 +396,9 @@ TEST(FingerprintArrow, EmptyBatchesRoundTrip) {
 
     const CountBatch count(make_spec(64, ValueType::COUNTED));
     EXPECT_EQ(CountBatch::FromArrow(count.ToArrow()), count);
+
+    const CountBatch64 count64(make_spec(64, ValueType::COUNTED));
+    EXPECT_EQ(CountBatch64::FromArrow(count64.ToArrow()), count64);
 }
 
 TEST(FingerprintArrow, FromArrowWithoutMetadataThrows) {
@@ -548,6 +446,23 @@ TEST(FingerprintArrow, FromArrowRejectsAnotherBatchTypesTable) {
     EXPECT_THROW((void)SparseBatch::FromArrow(count_batch().ToArrow()), std::invalid_argument);
     EXPECT_THROW((void)CountBatch::FromArrow(sparse_batch().ToArrow()), std::invalid_argument);
     EXPECT_THROW((void)Batch::FromArrow(sparse_batch().ToArrow()), std::invalid_argument);
+}
+
+TEST(FingerprintArrow, FromArrowRejectsCountIndicesOfAnotherWidth) {
+    // The two count batch types differ only in the width of their indices, which the
+    // column type alone tells apart: the spec suits both.
+    const auto expect_indices_type_error = [](const auto& from_arrow) {
+        try {
+            from_arrow();
+            ADD_FAILURE() << "FromArrow accepted indices of another width";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string(error.what()).find("'indices' has Arrow format"),
+                      std::string::npos)
+                << error.what();
+        }
+    };
+    expect_indices_type_error([] { (void)CountBatch::FromArrow(count_batch64().ToArrow()); });
+    expect_indices_type_error([] { (void)CountBatch64::FromArrow(count_batch().ToArrow()); });
 }
 
 TEST(FingerprintArrow, FromArrowRejectsAnInvalidStream) {
@@ -801,6 +716,8 @@ TEST(FingerprintArrow, FromArrowRejectsDictionaryEncodedColumns) {
     expect_dictionary_rejected(count_batch(), {2, true}, "indices");
     expect_dictionary_rejected(count_batch(), {3, false}, "counts");
     expect_dictionary_rejected(count_batch(), {3, true}, "counts");
+    expect_dictionary_rejected(count_batch64(), {2, true}, "indices");
+    expect_dictionary_rejected(count_batch64(), {3, true}, "counts");
     expect_dictionary_rejected(dense_batch(), {}, "(record batch)");
 }
 
@@ -851,6 +768,8 @@ TEST(FingerprintArrow, FromArrowRejectsAnotherPhysicalType) {
     expect_rejected(sparse_batch(), {}, "indices", format({2, false}, "+l"));
     expect_rejected(sparse_batch(), {}, "indices", format({2, true}, "i"));
     expect_rejected(count_batch(), {}, "counts", format({3, true}, "L"));
+    expect_rejected(count_batch64(), {}, "indices", format({2, true}, "l"));
+    expect_rejected(count_batch64(), {}, "counts", format({3, true}, "L"));
     expect_rejected(dense_batch(), {}, "struct", format({}, "+us:0,1,2"));
     expect_rejected(dense_batch(), {}, "struct", format({}, nullptr));
 }
@@ -933,6 +852,11 @@ TEST(FingerprintArrow, AStreamWithoutRecordBatchesReadsAsAnEmptyBatch) {
     const CountBatch count_back =
         CountBatch::FromArrow(MutatingStream::Wrap(count.ToArrow(), {}, {}, true));
     EXPECT_EQ(count_back, CountBatch(count.Spec()));
+
+    const CountBatch64 count64 = count_batch64();
+    const CountBatch64 count64_back =
+        CountBatch64::FromArrow(MutatingStream::Wrap(count64.ToArrow(), {}, {}, true));
+    EXPECT_EQ(count64_back, CountBatch64(count64.Spec()));
 }
 
 TEST(FingerprintArrow, AStreamWithoutRecordBatchesHasItsColumnsChecked) {

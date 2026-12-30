@@ -76,6 +76,18 @@ std::vector<std::pair<int, int>> reference_ranges(const AnnotationSet& s,
     return ranges;
 }
 
+/// The message of the std::invalid_argument find_motifs throws for a PROSITE pattern, or
+/// "no error".
+std::string pattern_error(const std::string& pattern) {
+    AnnotationSet s = set_with("r", "AAAA");
+    try {
+        find_motifs(s, pattern);
+    } catch (const std::invalid_argument& error) {
+        return error.what();
+    }
+    return "no error";
+}
+
 } // namespace
 
 TEST(Prosite, TranslatesEveryElement) {
@@ -303,4 +315,93 @@ TEST(Motifs, EscapedBackslashAndBackspaceClassAreNotWordBoundaries) {
     EXPECT_TRUE(find_motifs(s, "\\\\b", regex).empty());
     EXPECT_TRUE(find_motifs(s, "[\\b]", regex).empty());
     EXPECT_EQ(find_motifs(s, "[A\\b]", regex).size(), 2U);
+}
+
+TEST(Motifs, RepeatWithMinAboveMaxIsRejected) {
+    EXPECT_EQ(pattern_error("x(4,2)"),
+              "invalid PROSITE pattern: x(4,2): the repeat (4,2) has a minimum above its maximum");
+    EXPECT_EQ(pattern_error("A-[ST](3,1)-x"),
+              "invalid PROSITE pattern: A-[ST](3,1)-x: the repeat (3,1) has a minimum above its "
+              "maximum");
+    EXPECT_EQ(prosite_to_regex("x(2,2)"), ".{2,2}");
+}
+
+TEST(Motifs, OverflowingRepeatIsRejected) {
+    for (const std::string counts :
+         {"(99999999999)", "(2147483648)", "(99999999999999999999999999)", "(1,99999999999)",
+          "(99999999999,99999999999)",
+          // These fit in an int, but the regular-expression engine cannot take them.
+          "(2147483640)", "(2147483647)", "(1,2147483645)", "(2147483640,2147483647)"}) {
+        std::string expected = "invalid PROSITE pattern: x";
+        expected += counts;
+        expected += ": the repeat ";
+        expected += counts;
+        expected += " has a count that is too large";
+        EXPECT_EQ(pattern_error("x" + counts), expected);
+    }
+    EXPECT_THROW(prosite_to_regex("x(2147483640)"), std::invalid_argument);
+    EXPECT_EQ(prosite_to_regex("x(10000)"), ".{10000}");
+    EXPECT_EQ(pattern_error("x(10000)"), "no error");
+}
+
+TEST(Motifs, TerminalAnchorInsideBrackets) {
+    const auto ranges = [](const std::string& sequence, const std::string& pattern) {
+        AnnotationSet s = set_with("r", sequence);
+        return reference_ranges(s, find_motifs(s, pattern));
+    };
+    using Ranges = std::vector<std::pair<int, int>>;
+    EXPECT_EQ(ranges("AAS", "A-[ST>]"), (Ranges{{2, 3}}));
+    EXPECT_EQ(ranges("AAT", "A-[ST>]"), (Ranges{{2, 3}}));
+    // The last A is followed by the C-terminus; the others are followed by an A.
+    EXPECT_EQ(ranges("AAA", "A-[ST>]"), (Ranges{{3, 3}}));
+    EXPECT_EQ(ranges("ASA", "A-[ST>]"), (Ranges{{1, 2}, {3, 3}}));
+    EXPECT_EQ(ranges("AAS", "[ST>]"), (Ranges{{3, 3}}));
+    // The anchor may stand anywhere in the brackets, and a trailing dot is still dropped.
+    EXPECT_EQ(ranges("AAA", "A-[>ST]."), (Ranges{{3, 3}}));
+    // PS00267, the tachykinin family signature.
+    EXPECT_EQ(prosite_to_regex("F-[IVFY]-G-[LM]-M-[G>]."), "F[IVFY]G[LM]M(?:[G]|$)");
+    EXPECT_EQ(prosite_to_regex("A-[ST>]>"), "A(?:[ST]|$)$");
+}
+
+TEST(Motifs, MisplacedAnchorsInsideBracketsAreRejected) {
+    // Nothing can follow the C-terminus.
+    EXPECT_EQ(pattern_error("[ST>]-A"),
+              "invalid PROSITE pattern: [ST>]-A: '>' inside brackets is only allowed in the last "
+              "element");
+    EXPECT_EQ(pattern_error("A-[ST>](2)"),
+              "invalid PROSITE pattern: A-[ST>](2): an element with '>' inside brackets cannot "
+              "repeat");
+    for (const std::string pattern : {"[<ST]", "[<ST]-A", "A-[ST<]", "{<P}"}) {
+        EXPECT_EQ(pattern_error(pattern),
+                  "invalid PROSITE pattern: " + pattern + ": '<' is not allowed inside brackets");
+    }
+    for (const std::string pattern : {"[>]", "[S>T>]", "{P>}"}) {
+        EXPECT_EQ(pattern_error(pattern), "invalid PROSITE pattern: " + pattern);
+    }
+}
+
+TEST(Motifs, ChainSearchPrefersTheEntityMap) {
+    const SequenceMap chain_map("UniProtKB:X", "A", "", {{RunType::MATCH, 3, 1, 5}},
+                                residues_of("MNGTK"));
+    const SequenceMap entity_map("entity:1", "A", "", {{RunType::MATCH, 1, 1, 5}},
+                                 residues_of("MNGTK"));
+    for (const bool entity_first : {false, true}) {
+        SCOPED_TRACE(entity_first);
+        AnnotationSet s = set_with("UniProtKB:X", "GGMNGTK");
+        ReferenceSequence entity;
+        entity.id = "entity:1";
+        entity.sequence = "MNGTK";
+        s.AddReference(entity);
+        s.AddSequenceMap(entity_first ? entity_map : chain_map);
+        s.AddSequenceMap(entity_first ? chain_map : entity_map);
+        MotifOptions options;
+        options.chain = "A";
+        const std::vector<std::string> ids = find_motifs(s, "N-x-T", options);
+        ASSERT_EQ(ids.size(), 1U);
+        const std::vector<Target> targets = s.Get(ids[0]).GetTargets();
+        ASSERT_EQ(targets.size(), 2U);
+        EXPECT_EQ(targets[1].form, TargetForm::REFERENCE_RANGE);
+        EXPECT_EQ(targets[1].reference_id, "entity:1");
+        EXPECT_EQ(reference_ranges(s, ids), (std::vector<std::pair<int, int>>{{2, 4}}));
+    }
 }

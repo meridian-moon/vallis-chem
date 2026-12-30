@@ -29,6 +29,11 @@ class SetIndex {
 public:
     /// \brief Index an annotation under a serial that is not yet indexed.
     void Add(const Annotation& annotation, std::size_t serial);
+    /// \brief Index ``annotations[i]`` under ``first_serial + i``, all or none.
+    ///
+    /// None of those serials may be indexed yet. On a throw the entries already linked are
+    /// unlinked again, which cannot throw because their descriptions were computed first.
+    void AddAll(const std::vector<Annotation>& annotations, std::size_t first_serial);
     /// \brief Remove every entry of an annotation previously added under ``serial``.
     void Remove(const Annotation& annotation, std::size_t serial);
     /// \brief Re-index ``serial`` from its old content to its new content.

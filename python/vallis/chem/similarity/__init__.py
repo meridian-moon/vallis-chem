@@ -17,12 +17,13 @@ which prepares the OpenEye runtime before the extension loads.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, NoReturn
 
 import numpy as np
 
 from vallis.chem import _similarity, descriptor, fingerprint
+from vallis.chem._presentation import row_is_schema_backed
 from vallis.chem._similarity import (
     KernelOptions,
     Metric,
@@ -207,10 +208,6 @@ def _raise_schema_descriptor_compare_error() -> NoReturn:
     )
 
 
-def _row_is_schema_backed(row: Any) -> bool:
-    return row._schema_ptr() is not None
-
-
 def _require_matching_numeric_schemas(a: Any, b: Any) -> None:
     # Mirrors the C++ cdist overload, which rejects mismatched schema ids before
     # it resolves either selection. The type check runs first, because .schema
@@ -242,6 +239,49 @@ def _snapshot(batch: Any) -> Any:
     return batch._snapshot()
 
 
+def _run_kernel(
+    kind: str,
+    query: Any,
+    library: Any,
+    out_shape: Callable[..., tuple[int, ...]],
+    call: Callable[[tuple[Any, ...], int, int], Any],
+) -> np.ndarray[Any, Any]:
+    """Run one native batch kernel into a new float64 array that Python owns.
+
+    The kernel reads snapshots (see :func:`_snapshot`) and the output is sized
+    from them, so an ``append`` on another thread during the call reaches
+    neither.
+
+    :param kind: ``"compare"`` passes ``query`` as it is, since the native
+        wrapper copies it before it releases the GIL; ``"cdist"`` reads a
+        snapshot of ``query`` as well as of ``library``; ``"pdist"`` reads
+        ``library`` alone.
+    :param query: The query object (``"compare"``), the first batch
+        (``"cdist"``), or ``None`` (``"pdist"``).
+    :param library: The batch the kernel compares against.
+    :param out_shape: Gives the output shape from the input batch sizes:
+        ``len(library)`` for ``"compare"`` and ``"pdist"``, ``len(query)``
+        and ``len(library)`` for ``"cdist"``.
+    :param call: Calls the native ``_*_into_address`` function with the
+        inputs, the output address and the output size.
+    :returns: The output array.
+    """
+    if kind == "cdist":
+        inputs: tuple[Any, ...] = (_snapshot(query), _snapshot(library))
+        sizes: tuple[int, ...] = (len(inputs[0]), len(inputs[1]))
+    elif kind == "compare":
+        inputs = (query, _snapshot(library))
+        sizes = (len(inputs[1]),)
+    elif kind == "pdist":
+        inputs = (_snapshot(library),)
+        sizes = (len(inputs[0]),)
+    else:
+        raise ValueError(f"unknown kernel kind {kind!r}")
+    output = np.empty(out_shape(*sizes), dtype=np.float64)
+    call(inputs, _address(output), output.size)
+    return output
+
+
 # ============================================================================
 # Comparison
 # ============================================================================
@@ -249,18 +289,25 @@ def _snapshot(batch: Any) -> Any:
 _SCALAR_PAIRS = (
     (fingerprint.Fingerprint, fingerprint.Fingerprint),
     (fingerprint.CountFingerprint, fingerprint.CountFingerprint),
+    (fingerprint.CountFingerprint64, fingerprint.CountFingerprint64),
     (fingerprint.SparseFingerprint, fingerprint.SparseFingerprint),
 )
 _QUERY_LIBRARY_PAIRS = (
     (fingerprint.Fingerprint, fingerprint.Batch),
     (fingerprint.CountFingerprint, fingerprint.CountBatch),
+    (fingerprint.CountFingerprint64, fingerprint.CountBatch64),
     (fingerprint.SparseFingerprint, fingerprint.SparseBatch),
 )
-_FINGERPRINT_BATCHES = (fingerprint.Batch, fingerprint.CountBatch, fingerprint.SparseBatch)
+_FINGERPRINT_BATCHES = (
+    fingerprint.Batch,
+    fingerprint.CountBatch,
+    fingerprint.CountBatch64,
+    fingerprint.SparseBatch,
+)
 
 
-def _condensed_output(size: int) -> np.ndarray[Any, Any]:
-    return np.empty((size * (size - 1) // 2,), dtype=np.float64)
+def _condensed_shape(size: int) -> tuple[int]:
+    return (size * (size - 1) // 2,)
 
 
 def compare(
@@ -274,9 +321,10 @@ def compare(
 ) -> float | np.ndarray[Any, Any]:
     """Compare one fingerprint or descriptor row with another, or with a batch.
 
-    :param a: A fingerprint (dense, count or sparse) or a legacy descriptor
-        :class:`~vallis.chem.descriptor.Row`.
-    :param b: An object of the same kind as ``a``, or a batch of that kind.
+    :param a: A fingerprint (dense, sparse, or count with 32-bit or 64-bit
+        indices) or a legacy descriptor :class:`~vallis.chem.descriptor.Row`.
+    :param b: An object of the same kind as ``a``, or a batch of that kind. The
+        batch of a ``CountFingerprint64`` is a ``CountBatch64``.
     :param metric: Distance or similarity metric.
     :param descriptor_mode: Descriptor comparison mode (``"count_overlap"``,
         ``"exact_count"`` or ``"presence"``).
@@ -293,45 +341,34 @@ def compare(
         if isinstance(a, left) and isinstance(b, right):
             return float(_similarity._compare(a, b, metric))
     if isinstance(a, descriptor.Row) and isinstance(b, descriptor.Row):
-        if _row_is_schema_backed(a) or _row_is_schema_backed(b):
+        if row_is_schema_backed(a) or row_is_schema_backed(b):
             _raise_schema_descriptor_compare_error()
         return float(_similarity._compare(a, b, metric, _descriptor_mode_value(descriptor_mode)))
-    for query, library in _QUERY_LIBRARY_PAIRS:
-        if isinstance(a, query) and isinstance(b, library):
-            # The native wrapper copies the query before it releases the GIL,
-            # and the kernel reads a snapshot of the library.
-            library_snapshot = _snapshot(b)
-            output = np.empty((len(library_snapshot),), dtype=np.float64)
-            _similarity._compare_into_address(
-                a,
-                library_snapshot,
-                metric,
-                _address(output),
-                output.size,
-                _kernel(num_threads, chunk_size),
-            )
-            return output
+    # A legacy descriptor kernel takes the comparison mode after the metric.
+    mode: tuple[int, ...] = ()
     if isinstance(a, descriptor.Row) and isinstance(b, descriptor.Batch):
-        if _row_is_schema_backed(a) or b._is_schema_backed():
+        if row_is_schema_backed(a) or b._is_schema_backed():
             _raise_schema_descriptor_compare_error()
-        mode = _descriptor_mode_value(descriptor_mode)
-        library_snapshot = _snapshot(b)
-        output = np.empty((len(library_snapshot),), dtype=np.float64)
-        _similarity._compare_into_address(
-            a,
-            library_snapshot,
-            metric,
-            mode,
-            _address(output),
-            output.size,
-            _kernel(num_threads, chunk_size),
+        mode = (_descriptor_mode_value(descriptor_mode),)
+    elif not any(
+        isinstance(a, query) and isinstance(b, library) for query, library in _QUERY_LIBRARY_PAIRS
+    ):
+        raise TypeError(
+            "compare expects Fingerprint/Fingerprint, Fingerprint/Batch, "
+            "CountFingerprint/CountFingerprint, CountFingerprint/CountBatch, "
+            "CountFingerprint64/CountFingerprint64, CountFingerprint64/CountBatch64, "
+            "SparseFingerprint/SparseFingerprint, SparseFingerprint/SparseBatch, "
+            "Row/Row, or Row/descriptor Batch inputs."
         )
-        return output
-    raise TypeError(
-        "compare expects Fingerprint/Fingerprint, Fingerprint/Batch, "
-        "CountFingerprint/CountFingerprint, CountFingerprint/CountBatch, "
-        "SparseFingerprint/SparseFingerprint, SparseFingerprint/SparseBatch, "
-        "Row/Row, or Row/descriptor Batch inputs."
+    options = _kernel(num_threads, chunk_size)
+    return _run_kernel(
+        "compare",
+        a,
+        b,
+        lambda size: (size,),
+        lambda inputs, address, size: _similarity._compare_into_address(
+            *inputs, metric, *mode, address, size, options
+        ),
     )
 
 
@@ -348,8 +385,9 @@ def cdist(
 ) -> np.ndarray[Any, Any]:
     """Return the cross-comparison matrix of two batches.
 
-    :param a: First fingerprint or descriptor batch.
-    :param b: Second batch, of the same kind as ``a``.
+    :param a: First batch: a fingerprint ``Batch``, ``CountBatch``,
+        ``CountBatch64`` or ``SparseBatch``, or a descriptor ``Batch``.
+    :param b: Second batch, of the same type as ``a``.
     :param metric: Distance or similarity metric.
     :param descriptor_mode: Descriptor comparison mode (``"count_overlap"``,
         ``"exact_count"`` or ``"presence"``). Only the default is accepted
@@ -380,8 +418,8 @@ def cdist(
         or any(isinstance(a, kind) and isinstance(b, kind) for kind in _FINGERPRINT_BATCHES)
     ):
         raise TypeError(
-            "cdist expects Batch/Batch, CountBatch/CountBatch, SparseBatch/SparseBatch, "
-            "or descriptor Batch/descriptor Batch inputs."
+            "cdist expects Batch/Batch, CountBatch/CountBatch, CountBatch64/CountBatch64, "
+            "SparseBatch/SparseBatch, or descriptor Batch/descriptor Batch inputs."
         )
 
     if columns is not None:
@@ -415,33 +453,21 @@ def cdist(
         return output
 
     _require_default_missing(missing)
+    mode: tuple[int, ...] = ()
     if descriptor_pair:
         if a._is_schema_backed() or b._is_schema_backed():
             _raise_schema_descriptor_compare_error()
-        mode = _descriptor_mode_value(descriptor_mode)
-        a_snapshot, b_snapshot = _snapshot(a), _snapshot(b)
-        output = np.empty((len(a_snapshot), len(b_snapshot)), dtype=np.float64)
-        _similarity._cdist_into_address(
-            a_snapshot,
-            b_snapshot,
-            metric,
-            mode,
-            _address(output),
-            output.size,
-            _kernel(num_threads, chunk_size),
-        )
-    else:
-        a_snapshot, b_snapshot = _snapshot(a), _snapshot(b)
-        output = np.empty((len(a_snapshot), len(b_snapshot)), dtype=np.float64)
-        _similarity._cdist_into_address(
-            a_snapshot,
-            b_snapshot,
-            metric,
-            _address(output),
-            output.size,
-            _kernel(num_threads, chunk_size),
-        )
-    return output
+        mode = (_descriptor_mode_value(descriptor_mode),)
+    options = _kernel(num_threads, chunk_size)
+    return _run_kernel(
+        "cdist",
+        a,
+        b,
+        lambda rows, columns: (rows, columns),
+        lambda inputs, address, size: _similarity._cdist_into_address(
+            *inputs, metric, *mode, address, size, options
+        ),
+    )
 
 
 def pdist(
@@ -456,7 +482,8 @@ def pdist(
 ) -> np.ndarray[Any, Any]:
     """Return SciPy-compatible condensed pairwise values of one batch.
 
-    :param batch: Fingerprint or descriptor batch.
+    :param batch: A fingerprint ``Batch``, ``CountBatch``, ``CountBatch64`` or
+        ``SparseBatch``, or a descriptor ``Batch``.
     :param metric: Distance or similarity metric.
     :param descriptor_mode: Descriptor comparison mode (``"count_overlap"``,
         ``"exact_count"`` or ``"presence"``). Only the default is accepted
@@ -478,7 +505,8 @@ def pdist(
     is_descriptor = isinstance(batch, descriptor.Batch)
     if not (is_descriptor or isinstance(batch, _FINGERPRINT_BATCHES)):
         raise TypeError(
-            "pdist expects a Batch, CountBatch, SparseBatch, or descriptor Batch input."
+            "pdist expects a Batch, CountBatch, CountBatch64, SparseBatch, or descriptor "
+            "Batch input."
         )
 
     if columns is not None:
@@ -489,7 +517,7 @@ def pdist(
         names = list(columns)
         # The kernel reads these copies of the columns, not the batch.
         values, mask = _numeric_matrix_for(batch, names)
-        output = _condensed_output(values.shape[0])
+        output = np.empty(_condensed_shape(values.shape[0]), dtype=np.float64)
         _similarity._pdist_numeric_into_address(
             _address(values),
             _address(mask),
@@ -505,24 +533,18 @@ def pdist(
         return output
 
     _require_default_missing(missing)
+    mode: tuple[int, ...] = ()
     if is_descriptor:
         if batch._is_schema_backed():
             _raise_schema_descriptor_compare_error()
-        mode = _descriptor_mode_value(descriptor_mode)
-        batch_snapshot = _snapshot(batch)
-        output = _condensed_output(len(batch_snapshot))
-        _similarity._pdist_into_address(
-            batch_snapshot,
-            metric,
-            mode,
-            _address(output),
-            output.size,
-            _kernel(num_threads, chunk_size),
-        )
-    else:
-        batch_snapshot = _snapshot(batch)
-        output = _condensed_output(len(batch_snapshot))
-        _similarity._pdist_into_address(
-            batch_snapshot, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
-        )
-    return output
+        mode = (_descriptor_mode_value(descriptor_mode),)
+    options = _kernel(num_threads, chunk_size)
+    return _run_kernel(
+        "pdist",
+        None,
+        batch,
+        _condensed_shape,
+        lambda inputs, address, size: _similarity._pdist_into_address(
+            *inputs, metric, *mode, address, size, options
+        ),
+    )

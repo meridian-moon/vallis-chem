@@ -4,6 +4,7 @@
 
 #include <cctype>
 #include <stdexcept>
+#include <utility>
 
 namespace vallis::chem::annotation {
 
@@ -21,10 +22,6 @@ char blank_to_space(char value) { return value == '\0' ? ' ' : value; }
 
 } // namespace
 
-bool SameName(const ResidueKey& a, const ResidueKey& b) {
-    return a.name.empty() || b.name.empty() || a.name == b.name;
-}
-
 ResidueKey residue_key_of(const OEChem::OEAtomBase& atom, const std::string& component) {
     ResidueKey key;
     key.component = component;
@@ -37,7 +34,7 @@ ResidueKey residue_key_of(const OEChem::OEAtomBase& atom, const std::string& com
     const OEChem::OEResidue& residue = OEChem::OEAtomGetResidue(&atom);
     key.chain = trim(residue.GetExtChainID());
     key.number = residue.GetResidueNumber();
-    key.insertion_code = blank_to_space(residue.GetInsertCode());
+    key.insertion_code = normalize_insertion_code(residue.GetInsertCode());
     key.name = trim(residue.GetName());
     return key;
 }
@@ -52,23 +49,20 @@ AtomKey atom_key_of(const OEChem::OEAtomBase& atom, const std::string& component
     return key;
 }
 
-std::pair<int, int> residue_order(int number, char insertion_code) {
-    if (insertion_code == ' ' || insertion_code == '\0') {
-        return {number, 0};
-    }
-    const int upper = std::toupper(static_cast<unsigned char>(insertion_code));
-    return {number, 1 + (upper - 'A')};
-}
+char normalize_alt_loc(char alt_loc) { return alt_loc == '\0' ? ' ' : alt_loc; }
 
 bool Target::operator==(const Target& o) const {
     return form == o.form && role == o.role && atom == o.atom && residue == o.residue &&
            chain == o.chain && component == o.component && begin_number == o.begin_number &&
-           begin_insertion_code == o.begin_insertion_code && end_number == o.end_number &&
-           end_insertion_code == o.end_insertion_code && reference_id == o.reference_id &&
-           begin == o.begin && end == o.end && atom_name == o.atom_name && atoms == o.atoms &&
-           residues == o.residues && interaction_type == o.interaction_type &&
-           begin_atoms == o.begin_atoms && end_atoms == o.end_atoms && point == o.point &&
-           conformer == o.conformer;
+           normalize_insertion_code(begin_insertion_code) ==
+               normalize_insertion_code(o.begin_insertion_code) &&
+           end_number == o.end_number &&
+           normalize_insertion_code(end_insertion_code) ==
+               normalize_insertion_code(o.end_insertion_code) &&
+           reference_id == o.reference_id && begin == o.begin && end == o.end &&
+           atom_name == o.atom_name && atoms == o.atoms && residues == o.residues &&
+           interaction_type == o.interaction_type && begin_atoms == o.begin_atoms &&
+           end_atoms == o.end_atoms && point == o.point && conformer == o.conformer;
 }
 
 Target Target::Atom(AtomKey key, std::string role) {
@@ -95,9 +89,9 @@ Target Target::ResidueRange(std::string chain, int begin_number, char begin_icod
     t.chain = std::move(chain);
     t.component = std::move(component);
     t.begin_number = begin_number;
-    t.begin_insertion_code = begin_icode;
+    t.begin_insertion_code = normalize_insertion_code(begin_icode);
     t.end_number = end_number;
-    t.end_insertion_code = end_icode;
+    t.end_insertion_code = normalize_insertion_code(end_icode);
     return t;
 }
 
@@ -213,17 +207,10 @@ std::size_t combine_hash(std::size_t seed, std::size_t value) {
 }
 } // namespace
 
-std::size_t std::hash<vallis::chem::annotation::ResidueKey>::operator()(
-    const vallis::chem::annotation::ResidueKey& key) const noexcept {
-    std::size_t h = std::hash<std::string>{}(key.chain);
-    h = combine_hash(h, std::hash<int>{}(key.number));
-    h = combine_hash(h, std::hash<char>{}(key.insertion_code));
-    return combine_hash(h, std::hash<std::string>{}(key.component));
-}
-
 std::size_t std::hash<vallis::chem::annotation::AtomKey>::operator()(
     const vallis::chem::annotation::AtomKey& key) const noexcept {
     std::size_t h = std::hash<vallis::chem::annotation::ResidueKey>{}(key.residue);
     h = combine_hash(h, std::hash<std::string>{}(key.atom_name));
-    return combine_hash(h, std::hash<char>{}(key.alt_loc));
+    return combine_hash(
+        h, std::hash<char>{}(vallis::chem::annotation::normalize_alt_loc(key.alt_loc)));
 }

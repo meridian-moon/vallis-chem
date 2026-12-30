@@ -7,8 +7,12 @@ released, KeyboardInterrupt stopping a build, and the reader handed to a build
 being refused to Python until the build is done.
 """
 
+import inspect
+import os
 import pickle
 import signal
+import subprocess
+import sys
 import threading
 import time
 
@@ -102,7 +106,7 @@ def bad_block_cif(tmp_path):
     return str(path)
 
 
-class _WarningCapture(oechem.OEErrorHandlerImplBase):
+class _WarningCapture(oechem.OEErrorHandlerImplBase):  # type: ignore[name-defined]
     """A Python OEThrow handler that keeps every warning."""
 
     def __init__(self):
@@ -181,11 +185,122 @@ def test_sparse_and_count_batches_build_from_readers_and_iterables(sdf_path, bat
     assert _same_sparse(a, b)
 
 
+class _RecordedUse:
+    """An iterable of molecules that counts every ``iter`` and ``next`` call on it."""
+
+    def __init__(self, mols):
+        self._mols = iter(mols)
+        self.calls = 0
+
+    def __iter__(self):
+        self.calls += 1
+        return self
+
+    def __next__(self):
+        self.calls += 1
+        return next(self._mols)
+
+
+@pytest.mark.parametrize("method", ["from_reader", "from_molecules"])
+def test_unfolded_count_batch_matches_morgan_sparse_count(sdf_path, method):
+    mols = list(io.read(sdf_path))
+    rows = [fingerprint.morgan_sparse_count(mol, radius=3) for mol in mols]
+    expected = fingerprint.CountBatch.from_fingerprints(rows)
+    build = getattr(fingerprint.CountBatch, method)
+    gen = fingerprint.MorganGenerator(radius=3)
+    batch = build(mols, gen, unfolded=True)
+    assert batch.spec == rows[0].spec
+    np.testing.assert_array_equal(batch.indices, expected.indices)
+    np.testing.assert_array_equal(batch.counts, expected.counts)
+    np.testing.assert_array_equal(batch.row_offsets, expected.row_offsets)
+    assert batch.titles() == [f"mol{i}" for i in range(len(SMALL_SMILES))]
+    # Folding stays the default.
+    assert _same_sparse(build(mols, gen), build(mols, gen, unfolded=False))
+    assert build(mols, gen).spec == fingerprint.morgan_count(mols[0], radius=3).spec
+
+
+def test_unfolded_count_batch_matches_atom_pair_sparse_count(sdf_path):
+    # Atom pair's unfolded counts ignore count simulation, which is on by default.
+    rows = [fingerprint.atom_pair_sparse_count(mol) for mol in io.read(sdf_path)]
+    expected = fingerprint.CountBatch.from_fingerprints(rows)
+    batch = fingerprint.CountBatch.from_reader(
+        io.read(sdf_path), fingerprint.AtomPairGenerator(), unfolded=True
+    )
+    assert batch.spec == rows[0].spec
+    np.testing.assert_array_equal(batch.indices, expected.indices)
+    np.testing.assert_array_equal(batch.counts, expected.counts)
+    np.testing.assert_array_equal(batch.row_offsets, expected.row_offsets)
+
+
+@pytest.mark.parametrize(
+    ("generator", "error", "message"),
+    [
+        (
+            fingerprint.TopologicalTorsionGenerator(),
+            TypeError,
+            "TopologicalTorsions has no 32-bit unfolded count form",
+        ),
+        (
+            fingerprint.MorganGenerator(count_simulation=True),
+            ValueError,
+            "Morgan count simulation is only supported for binary fingerprints",
+        ),
+    ],
+    ids=["torsions", "morgan-count-simulation"],
+)
+@pytest.mark.parametrize("method", ["from_reader", "from_molecules"])
+def test_unfolded_without_the_form_raises_type_error(sdf_path, method, generator, error, message):
+    # Only a generator with no unfolded form is a TypeError; options that rule the form
+    # out are a ValueError, as for the folded form.
+    build = getattr(fingerprint.CountBatch, method)
+    mols = _RecordedUse([_mol("CCO")])
+    with pytest.raises(error, match=message):
+        build(mols, generator, unfolded=True)
+    assert mols.calls == 0
+
+    reader = io.read(sdf_path)
+    with pytest.raises(error, match=message):
+        build(reader, generator, unfolded=True)
+    assert reader.records_reported == 0
+    assert len(list(reader)) == len(SMALL_SMILES)
+
+
+def test_other_logic_errors_of_an_unfolded_build_are_not_type_errors(benzene):
+    # No vector holds 2**62 threads, so the build itself throws a std::length_error, a
+    # std::logic_error like the one for a missing unfolded form.
+    with pytest.raises(RuntimeError):
+        fingerprint.CountBatch.from_molecules(
+            [benzene], fingerprint.MorganGenerator(), unfolded=True, threads=2**62
+        )
+
+
+@pytest.mark.parametrize(
+    "batch_class", [fingerprint.Batch, fingerprint.SparseBatch, fingerprint.CountBatch64]
+)
+@pytest.mark.parametrize("method", ["from_reader", "from_molecules"])
+def test_only_count_batches_take_unfolded(batch_class, method):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'unfolded'"):
+        getattr(batch_class, method)([], fingerprint.MorganGenerator(), unfolded=False)
+
+
 def test_thread_count_and_chunk_size_do_not_change_the_batch(sdf_path):
     gen = fingerprint.TopologicalTorsionGenerator()
     one = fingerprint.Batch.from_reader(io.read(sdf_path), gen, threads=1, chunk_size=1)
     many = fingerprint.Batch.from_reader(io.read(sdf_path), gen, threads=8, chunk_size=2)
     assert _same_dense(one, many)
+
+
+@pytest.mark.parametrize("chunk_size", [2**40, sys.maxsize, 2**64 - 1])
+def test_a_huge_chunk_size_reads_the_input_as_one_chunk(chunk_size):
+    mols = []
+    for smiles in SMALL_SMILES[:3]:
+        mol = oechem.OEGraphMol()
+        assert oechem.OESmilesToMol(mol, smiles)
+        mols.append(mol)
+    gen = fingerprint.MorganGenerator()
+    batch = fingerprint.Batch.from_reader(mols, gen, chunk_size=chunk_size)
+    assert batch.size == 3
+    assert _same_dense(batch, fingerprint.Batch.from_reader(mols, gen, chunk_size=1))
 
 
 def test_empty_input_gives_an_empty_batch_with_the_generator_spec():
@@ -289,10 +404,13 @@ def test_bad_on_error_value_is_value_error(on_error):
         ({"chunk_size": -5}, ValueError),
         ({"threads": "2"}, TypeError),
         ({"chunk_size": 2.5}, TypeError),
+        ({"threads": 2**70}, ValueError),
+        ({"chunk_size": 2**70}, ValueError),
     ],
 )
 def test_bad_threads_or_chunk_size(options, error):
-    with pytest.raises(error):
+    (name,) = options
+    with pytest.raises(error, match=name):
         fingerprint.Batch.from_reader([_mol("CCO")], fingerprint.MorganGenerator(), **options)
 
 
@@ -439,9 +557,12 @@ def test_keyboard_interrupt_stops_a_long_build(large_sdf):
         signal.signal(signal.SIGALRM, previous)
     assert elapsed < 5
     assert caught.tb is not None
+    # With chunk_size=LARGE_COUNT the build reads all 40,000 records before it computes
+    # anything, which takes well over the 0.2 s alarm, so the interrupt lands mid-file.
     # The build joined its threads and gave the reader back, though the traceback
     # still holds the build's frames.
-    assert reader.records_reported <= LARGE_COUNT
+    assert reader.records_reported < LARGE_COUNT
+    assert next(reader) is not None
 
 
 @needs_itimer
@@ -477,3 +598,93 @@ def test_build_error_is_one_class_for_every_extension():
     err = vallis.chem.BuildError("fingerprint: record 7 failed: x", 7)
     assert err.record_index == 7
     assert str(err) == "fingerprint: record 7 failed: x"
+
+
+def test_from_reader_accepts_keywords(tmp_path):
+    path = tmp_path / "three.smi"
+    path.write_text("CCO a\nc1ccccc1 b\nCCN c\n")
+    batch = fingerprint.Batch.from_reader(
+        source=io.read(str(path)), generator=fingerprint.MorganGenerator()
+    )
+    assert batch.size == 3
+
+
+@pytest.mark.parametrize(
+    "owner",
+    [fingerprint.Batch, fingerprint.SparseBatch, fingerprint.CountBatch, fingerprint.CountBatch64],
+)
+@pytest.mark.parametrize("method", ["from_reader", "from_molecules"])
+def test_wrong_call_names_the_public_method(owner, method):
+    with pytest.raises(TypeError) as info:
+        getattr(owner, method)()
+    message = str(info.value)
+    assert f"{owner.__name__}.{method}()" in message
+    assert "_batch_builder" not in message
+    assert "<locals>" not in message
+
+
+@pytest.mark.parametrize(
+    ("owner", "extra"),
+    [
+        (fingerprint.Batch, []),
+        (fingerprint.SparseBatch, []),
+        (fingerprint.CountBatch, ["unfolded"]),
+        (fingerprint.CountBatch64, []),
+    ],
+)
+def test_builder_signatures(owner, extra):
+    keywords = [*extra, "threads", "chunk_size", "on_error"]
+    reader = inspect.signature(owner.from_reader).parameters
+    molecules = inspect.signature(owner.from_molecules).parameters
+    assert list(reader) == ["source", "generator", *keywords]
+    assert list(molecules) == ["molecules", "generator", *keywords]
+    for name in keywords:
+        assert reader[name].kind is inspect.Parameter.KEYWORD_ONLY
+        assert reader[name].default == molecules[name].default
+
+
+def test_build_docs_mention_the_active_conformer():
+    assert "active conformer" in fingerprint.Batch.from_reader.__doc__
+
+
+_DEADLOCK_SCRIPT = """
+import sys, time
+from openeye import oechem
+from vallis.chem import fingerprint, io
+
+
+class Handler(oechem.OEErrorHandlerImplBase):
+    seen = 0
+
+    def Msg(self, level, message):
+        if level == oechem.OEErrorLevel_Warning:
+            Handler.seen += 1
+            time.sleep(0.01)
+            oechem.OEThrow.Info("saw a warning")
+
+    def CreateCopy(self):
+        return Handler().__disown__()
+
+
+handler = Handler()
+oechem.OEThrow.SetHandlerImpl(handler, False)
+batch = fingerprint.Batch.from_reader(
+    io.read(sys.argv[1]), fingerprint.MorganGenerator(), threads=4, chunk_size=2
+)
+assert batch.size == 40, batch.size
+assert Handler.seen >= 40, Handler.seen
+"""
+
+
+def test_python_handler_warning_during_a_threaded_build_does_not_deadlock(tmp_path):
+    # Every second record is an unparsable SMILES, so the reader warns once per bad record.
+    source = tmp_path / "warns.smi"
+    source.write_text("".join(f"CCO ok{i}\nC1CC bad{i}\n" for i in range(40)))
+    result = subprocess.run(
+        [sys.executable, "-c", _DEADLOCK_SCRIPT, str(source)],
+        env=os.environ.copy(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr

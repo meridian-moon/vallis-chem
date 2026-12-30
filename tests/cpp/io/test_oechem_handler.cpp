@@ -15,6 +15,14 @@
 
 namespace vallis::chem::io::test {
 
+template <class Config>
+concept ListInitializableFromFourValues = requires { Config{0u, 0u, 0u, 4u}; };
+
+// The fourth value was once num_threads and would now land in conf_test.
+static_assert(!ListInitializableFromFourValues<oechem::ReaderConfig>);
+static_assert(!ListInitializableFromFourValues<oechem::WriterConfig>);
+static_assert(requires { oechem::ReaderConfig{}; });
+
 class HandlerTest : public ::testing::Test {
 protected:
     void SetUp() override {

@@ -11,7 +11,7 @@ KIND_CLASSES: dict[str, type] = {}
 def register_kind_class(kind: str, cls: type) -> None:
     """Register the typed class for a kind.
 
-    The class must provide a static ``FromAnnotation`` method.
+    The class must provide a static ``from_annotation`` method.
 
     :param kind: The kind name, such as ``"region"``.
     :param cls: The class that :func:`typed` builds for annotations of that kind.
@@ -29,7 +29,7 @@ def typed(annotation: Any) -> Any:
     :returns: A copy as the registered class, or the annotation itself when its
         kind has no class.
     """
-    cls = KIND_CLASSES.get(annotation.GetKind())
+    cls = KIND_CLASSES.get(annotation.get_kind())
     if cls is None:
         return annotation
-    return cls.FromAnnotation(annotation)  # type: ignore[attr-defined]
+    return cls.from_annotation(annotation)  # type: ignore[attr-defined]

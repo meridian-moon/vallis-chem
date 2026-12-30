@@ -2,14 +2,17 @@
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "build_python.py"
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "build_python.py"
 
 
 def _load_script():
@@ -84,6 +87,22 @@ def test_delocate_excludes_configured_libraries(tmp_path, wheel, monkeypatch):
     # The bare @loader_path rpath is not "sanitary" to delocate and would be
     # deleted from the extensions without this flag.
     assert "--no-sanitize-rpaths" in cmd
+
+
+def test_expected_missing_libs_cover_every_expected_openeye_library():
+    swig_lists = (ROOT / "swig" / "CMakeLists.txt").read_text()
+    match = re.search(r"set\(VALLIS_CHEM_EXPECTED_LIB_VARS\s+([^)]*)\)", swig_lists)
+    assert match is not None
+    names = [name.removesuffix("_LIBRARY") for name in match.group(1).split()]
+    # The names are what delocate prints, the library files' own: OpenEye ships
+    # Zstandard under its upstream name.
+    libraries = {
+        "libzstd" if name == "OEZSTD" else f"lib{name.lower()}" for name in names
+    }
+    assert "liboechem" in libraries
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    expected_missing = config["tool"]["oe-build"]["expected-missing-libs"]
+    assert libraries - set(expected_missing) == set()
 
 
 def test_vallis_chem_requirement_resolves_to_its_namespace_package(

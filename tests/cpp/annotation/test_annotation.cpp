@@ -77,6 +77,57 @@ TEST(Annotation, CopiesAreIndependent) {
     EXPECT_TRUE(a == b);
 }
 
+TEST(Annotation, EqualityComparesEveryField) {
+    Annotation base("note");
+    base.SetId("a1");
+    base.SetType("t");
+    base.SetLabel("l");
+    base.AddTag("x");
+    Provenance provenance;
+    provenance.source = "s";
+    base.SetProvenance(provenance);
+    base.SetProperty("k", Value::FromInt(1));
+    ResidueKey key;
+    key.chain = "A";
+    key.number = 1;
+    base.AddTarget(Target::Residue(key));
+    ASSERT_TRUE(base == Annotation(base));
+
+    Annotation changed = base;
+    changed.SetId("a2");
+    EXPECT_NE(base, changed);
+    EXPECT_NE(base, [&] {
+        Annotation a("region");
+        a.SetId("a1");
+        a.SetType("t");
+        a.SetLabel("l");
+        a.AddTag("x");
+        a.SetProvenance(provenance);
+        a.SetProperty("k", Value::FromInt(1));
+        a.AddTarget(Target::Residue(key));
+        return a;
+    }());
+    changed = base;
+    changed.SetType("u");
+    EXPECT_NE(base, changed);
+    changed = base;
+    changed.SetLabel("m");
+    EXPECT_NE(base, changed);
+    changed = base;
+    changed.AddTag("y");
+    EXPECT_NE(base, changed);
+    changed = base;
+    provenance.source = "other";
+    changed.SetProvenance(provenance);
+    EXPECT_NE(base, changed);
+    changed = base;
+    changed.SetProperty("k", Value::FromInt(2));
+    EXPECT_NE(base, changed);
+    changed = base;
+    changed.ClearTargets();
+    EXPECT_NE(base, changed);
+}
+
 TEST(Annotation, ValidateChecksTargets) {
     Annotation a("note");
     a.AddTarget(Target::ReferenceRange("P1", 1, 2, ROLE_SUBJECT));

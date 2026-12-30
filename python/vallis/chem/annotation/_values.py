@@ -36,23 +36,23 @@ def to_value(obj: Any) -> Value:
     if isinstance(obj, Value):
         return obj
     if isinstance(obj, bool):
-        return Value.FromBool(obj)
+        return Value.from_bool(obj)
     if isinstance(obj, int):
-        return Value.FromInt(obj)
+        return Value.from_int(obj)
     if isinstance(obj, float):
-        return Value.FromReal(obj)
+        return Value.from_real(obj)
     if isinstance(obj, str):
-        return Value.FromString(obj)
+        return Value.from_string(obj)
     if isinstance(obj, bytes):
         raise TypeError("use Blob(data, mime_type) for binary data")
     if isinstance(obj, (list, tuple)):
-        return Value.FromList(ValueVector([to_value(item) for item in obj]))
+        return Value.from_list(ValueVector([to_value(item) for item in obj]))
     if isinstance(obj, oechem.OEMolBase):
-        return Value.FromMolecule(obj)
+        return Value.from_molecule(obj)
     if isinstance(obj, Point3):
-        return Value.FromPoint(obj)
+        return Value.from_point(obj)
     if isinstance(obj, Blob):
-        return Value.FromBlob(obj)
+        return Value.from_blob(obj)
     raise TypeError(f"cannot convert {type(obj).__name__} to an annotation value")
 
 
@@ -63,23 +63,23 @@ def from_value(value: Value) -> Any:
     :returns: A ``bool``, ``int``, ``float``, ``str``, ``list``, ``Point3``,
         new ``oechem.OEMol`` or ``Blob``.
     """
-    kind = value.Kind()
+    kind = value.kind()
     if kind == ValueKind_BOOL:
-        return value.AsBool()
+        return value.as_bool()
     if kind == ValueKind_INTEGER:
-        return value.AsInt()
+        return value.as_int()
     if kind == ValueKind_REAL:
-        return value.AsReal()
+        return value.as_real()
     if kind == ValueKind_STRING:
-        return value.AsString()
+        return value.as_string()
     if kind == ValueKind_LIST:
-        return [from_value(item) for item in value.AsList()]
+        return [from_value(item) for item in value.as_list()]
     if kind == ValueKind_POINT:
-        return value.AsPoint()
+        return value.as_point()
     if kind == ValueKind_MOLECULE:
         mol = oechem.OEMol()
-        value.GetMolecule(mol)
+        value.get_molecule(mol)
         return mol
     if kind == ValueKind_BLOB:
-        return value.AsBlob()
+        return value.as_blob()
     raise ValueError("unknown value kind")

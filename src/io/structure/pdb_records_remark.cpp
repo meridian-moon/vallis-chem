@@ -116,7 +116,10 @@ const Operator* find_operator(const Structure& s, int id) {
     return nullptr;
 }
 
-void emit_chains(const std::vector<std::string>& chains, std::vector<PdbRecord>& out) {
+void emit_chains(std::vector<std::string> chains, std::vector<PdbRecord>& out) {
+    for (std::string& chain : chains) {
+        if (chain.empty()) chain = BLANK_CHAIN_NAME;
+    }
     std::string line = remark(R350, std::string(APPLY_LABEL)).second;
     std::size_t offset = 0; // start of the chain in the ", "-joined list
     std::size_t step = 0;
@@ -490,10 +493,17 @@ std::vector<MissingAtoms> parse_missing_atoms(const std::vector<PdbRecord>& grou
 
 } // namespace
 
-void write_remarks(const Structure& s, std::vector<PdbRecord>& out) {
+bool heads_missing_rows(const PdbRecord& r) {
+    const int number = remark_number(r);
+    if (number != R465 && number != R470) return false;
+    const std::vector<std::string>& lines = number == R465 ? preamble_465() : preamble_470();
+    return std::find(lines.begin(), lines.end(), body_of(r)) != lines.end();
+}
+
+void write_remarks(const Structure& s, std::vector<PdbRecord>& out, LongChainIds ids) {
     emit_assemblies(s, out);
-    emit_missing_residues(s.missing_residues, out);
-    emit_missing_atoms(s.missing_atoms, out);
+    emit_missing_residues(recordable(s.missing_residues, ids), out);
+    emit_missing_atoms(recordable(s.missing_atoms, ids), out);
 }
 
 void read_remarks(const std::vector<PdbRecord>& records, Structure& s) {

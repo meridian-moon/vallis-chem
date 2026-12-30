@@ -1,4 +1,4 @@
-#include "aligner.h"
+#include "align_runs.h"
 #include "construct.h"
 #include "vallis/chem/annotation/annotation_set.h"
 #include "vallis/chem/annotation/sequence.h"
@@ -36,10 +36,9 @@ SequenceMap align_component(AnnotationSet& set, const std::string& reference_id,
     for (const ConstructResidue& residue : construct.residues) {
         codes.push_back(residue.code);
     }
-    AlignmentResult result =
-        align_semi_global(reference.sequence, codes, options.gap_open, options.gap_extend);
-
-    SequenceMap map(reference_id, chain, component, std::move(result.runs),
+    SequenceMap map(reference_id, chain, component,
+                    align_runs(reference.sequence, codes, AlignmentMode::SEMI_GLOBAL,
+                               options.gap_open, options.gap_extend),
                     std::move(construct.residues));
     map.Recompute(reference);
     if (map.GetIdentity() < options.min_identity || map.GetCoverage() < options.min_coverage) {
@@ -53,6 +52,11 @@ SequenceMap align_component(AnnotationSet& set, const std::string& reference_id,
 }
 
 } // namespace
+
+std::vector<Run> align_sequences(const std::string& reference, const std::string& construct,
+                                 AlignmentMode mode, int gap_open, int gap_extend) {
+    return align_runs(reference, construct, mode, gap_open, gap_extend);
+}
 
 SequenceMap align_to_reference(AnnotationSet& set, const std::string& reference_id,
                                const OEChem::OEMolBase& mol, const std::string& chain,

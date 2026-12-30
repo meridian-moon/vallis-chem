@@ -15,6 +15,7 @@
 #include <parquet/arrow/writer.h>
 #include <parquet/properties.h>
 
+#include <cerrno>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
@@ -23,6 +24,12 @@
 #include <utility>
 
 #include "table_internal.h"
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace vallis::chem::io::detail {
 
@@ -65,11 +72,64 @@ void discard_partial(arrow::io::OutputStream& output, const std::string& file) n
     }
 }
 
-/// Write every batch of `reader` with `write`, then `close` the writer, and
-/// remove the partial `file` when anything fails, so a failed write leaves no
-/// truncated table behind. Messages name the table's final `path`.
+/// Close a descriptor Arrow did not take over, ignoring errors: it runs while
+/// another failure is being reported.
+void close_descriptor(int descriptor) noexcept {
+#ifdef _WIN32
+    (void)_close(descriptor);
+#else
+    (void)::close(descriptor);
+#endif
+}
+
+/// Open the output file through `descriptor`, which the stream takes over,
+/// or by name when `descriptor` is -1. On failure the descriptor is closed.
+std::shared_ptr<arrow::io::FileOutputStream> open_output(const std::string& file, int descriptor,
+                                                         const std::string& path) {
+    if (descriptor < 0) {
+        return unwrap(arrow::io::FileOutputStream::Open(file), "write", path);
+    }
+    // FileOutputStream::Open(int) stores the descriptor as its last step, so
+    // when it fails or throws the descriptor is still ours to close.
+    arrow::Result<std::shared_ptr<arrow::io::FileOutputStream>> output;
+    try {
+        output = arrow::io::FileOutputStream::Open(descriptor);
+    } catch (...) {
+        close_descriptor(descriptor);
+        throw;
+    }
+    if (!output.ok()) {
+        close_descriptor(descriptor);
+    }
+    return unwrap(std::move(output), "write", path);
+}
+
+/// Flush what has been written to `output` to disk, while Arrow still holds
+/// its descriptor open. Without it a crash shortly after the rename could
+/// leave an empty or partial file under the final name.
+arrow::Status sync_to_disk(const arrow::io::FileOutputStream& output) {
+    const int descriptor = output.file_descriptor();
+    int result = -1;
+#ifdef _WIN32
+    result = _commit(descriptor);
+#else
+    do {
+        result = ::fsync(descriptor);
+    } while (result == -1 && errno == EINTR);
+#endif
+    if (result != 0) {
+        return arrow::Status::IOError("cannot flush the file to disk: ",
+                                      std::generic_category().message(errno));
+    }
+    return arrow::Status::OK();
+}
+
+/// Write every batch of `reader` with `write`, then `close` the writer, flush
+/// the file to disk and close it, and remove the partial `file` when anything
+/// fails, so a failed write leaves no truncated table behind. Messages name
+/// the table's final `path`.
 template <typename Write, typename Close>
-void write_batches(arrow::RecordBatchReader& reader, arrow::io::OutputStream& output,
+void write_batches(arrow::RecordBatchReader& reader, arrow::io::FileOutputStream& output,
                    const std::string& path, const std::string& file, Write write, Close close) {
     try {
         while (true) {
@@ -81,6 +141,7 @@ void write_batches(arrow::RecordBatchReader& reader, arrow::io::OutputStream& ou
             check(write(*batch), "write", path);
         }
         check(close(), "write", path);
+        check(sync_to_disk(output), "write", path);
         check(output.Close(), "write", path);
     } catch (...) {
         discard_partial(output, file);
@@ -151,21 +212,23 @@ private:
 
 } // namespace
 
-void write_parquet(const std::string& path, const std::string& output_file,
+void write_parquet(const std::string& path, const std::string& output_file, int output_descriptor,
                    ArrowArrayStream* stream, const TableOptions& options) {
-    auto reader = import_stream(stream, path);
-    auto output = unwrap(arrow::io::FileOutputStream::Open(output_file), "write", path);
-
-    parquet::WriterProperties::Builder properties;
-    properties.compression(parquet_codec(options.compression));
-    properties.max_row_group_length(options.parquet_row_group_size);
-    // Storing the Arrow schema keeps types Parquet has no exact match for
-    // (large_string, for one) and restores them on read.
-    parquet::ArrowWriterProperties::Builder arrow_properties;
-    arrow_properties.store_schema();
-
+    // Opened first, so the descriptor has an owner before anything can throw.
+    auto output = open_output(output_file, output_descriptor, path);
+    std::shared_ptr<arrow::RecordBatchReader> reader;
     std::unique_ptr<parquet::arrow::FileWriter> writer;
     try {
+        reader = import_stream(stream, path);
+
+        parquet::WriterProperties::Builder properties;
+        properties.compression(parquet_codec(options.compression));
+        properties.max_row_group_length(options.parquet_row_group_size);
+        // Storing the Arrow schema keeps types Parquet has no exact match for
+        // (large_string, for one) and restores them on read.
+        parquet::ArrowWriterProperties::Builder arrow_properties;
+        arrow_properties.store_schema();
+
         writer = unwrap(
             parquet::arrow::FileWriter::Open(*reader->schema(), arrow::default_memory_pool(),
                                              output, properties.build(), arrow_properties.build()),
@@ -180,29 +243,30 @@ void write_parquet(const std::string& path, const std::string& output_file,
         [&writer] { return writer->Close(); });
 }
 
-void write_ipc(const std::string& path, const std::string& output_file, ArrowArrayStream* stream,
-               const TableOptions& options) {
-    arrow::ipc::IpcWriteOptions write_options = arrow::ipc::IpcWriteOptions::Defaults();
-    switch (options.compression) {
-        case Compression::NONE:
-            break;
-        case Compression::ZSTD:
-            write_options.codec =
-                unwrap(arrow::util::Codec::Create(arrow::Compression::ZSTD), "write", path);
-            break;
-        case Compression::LZ4:
-            write_options.codec =
-                unwrap(arrow::util::Codec::Create(arrow::Compression::LZ4_FRAME), "write", path);
-            break;
-        case Compression::SNAPPY:
-            // table.cpp refuses SNAPPY for IPC before calling here.
-            throw std::invalid_argument("io: Arrow IPC files do not support SNAPPY");
-    }
-
-    auto reader = import_stream(stream, path);
-    auto output = unwrap(arrow::io::FileOutputStream::Open(output_file), "write", path);
+void write_ipc(const std::string& path, const std::string& output_file, int output_descriptor,
+               ArrowArrayStream* stream, const TableOptions& options) {
+    // Opened first, so the descriptor has an owner before anything can throw.
+    auto output = open_output(output_file, output_descriptor, path);
+    std::shared_ptr<arrow::RecordBatchReader> reader;
     std::shared_ptr<arrow::ipc::RecordBatchWriter> writer;
     try {
+        arrow::ipc::IpcWriteOptions write_options = arrow::ipc::IpcWriteOptions::Defaults();
+        switch (options.compression) {
+            case Compression::NONE:
+                break;
+            case Compression::ZSTD:
+                write_options.codec =
+                    unwrap(arrow::util::Codec::Create(arrow::Compression::ZSTD), "write", path);
+                break;
+            case Compression::LZ4:
+                write_options.codec = unwrap(
+                    arrow::util::Codec::Create(arrow::Compression::LZ4_FRAME), "write", path);
+                break;
+            case Compression::SNAPPY:
+                // table.cpp refuses SNAPPY for IPC before calling here.
+                throw std::invalid_argument("io: Arrow IPC files do not support SNAPPY");
+        }
+        reader = import_stream(stream, path);
         writer = unwrap(arrow::ipc::MakeFileWriter(output, reader->schema(), write_options),
                         "write", path);
     } catch (...) {

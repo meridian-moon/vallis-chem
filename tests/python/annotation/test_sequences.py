@@ -21,7 +21,7 @@ def _set_with_reference():
     r = ReferenceSequence()
     r.id = "r"
     r.sequence = "M" * 30
-    s.AddReference(r)
+    s.add_reference(r)
     return s
 
 
@@ -29,22 +29,22 @@ def test_map_from_pairs_is_added_and_looked_up():
     from vallis.chem.annotation import sequence_map_from_pairs
 
     s = _set_with_reference()
-    s.AddSequenceMap(sequence_map_from_pairs("r", "A", [(10, _key(1)), (11, _key(2))]))
-    m = s.GetSequenceMap("r", "A")
-    assert m.ReferenceToConstruct(11) == 2
-    assert m.ReferenceToConstruct(12) == -1
-    assert m.ResidueToReference(_key(1)) == 10
-    assert len(s.GetSequenceMaps("r")) == 1
-    assert s.HasSequenceMap("r", "A")
+    s.add_sequence_map(sequence_map_from_pairs("r", "A", [(10, _key(1)), (11, _key(2))]))
+    m = s.get_sequence_map("r", "A")
+    assert m.reference_to_construct(11) == 2
+    assert m.reference_to_construct(12) == -1
+    assert m.residue_to_reference(_key(1)) == 10
+    assert len(s.get_sequence_maps("r")) == 1
+    assert s.has_sequence_map("r", "A")
 
 
 def test_unknown_reference_and_missing_map_raise():
     from vallis.chem.annotation import AnnotationSet, sequence_map_from_pairs
 
     with pytest.raises(ValueError, match="unknown reference"):
-        AnnotationSet().AddSequenceMap(sequence_map_from_pairs("r", "A", [(1, _key(1))]))
+        AnnotationSet().add_sequence_map(sequence_map_from_pairs("r", "A", [(1, _key(1))]))
     with pytest.raises(IndexError):
-        _set_with_reference().GetSequenceMap("r", "A")
+        _set_with_reference().get_sequence_map("r", "A")
     with pytest.raises(ValueError):
         sequence_map_from_pairs("r", "A", [(2, _key(1)), (1, _key(2))])
 
@@ -57,21 +57,21 @@ def test_residue_query_goes_through_the_map_and_json_round_trips():
     )
 
     s = _set_with_reference()
-    s.AddSequenceMap(sequence_map_from_pairs("r", "A", [(10, _key(1)), (11, _key(2))]))
-    s.Add(RegionAnnotation.Domain("r", 11, 12, "d"))
-    assert len(s.ForResidue(_key(2))) == 1
-    assert s.ForResidue(_key(1)) == []
+    s.add_sequence_map(sequence_map_from_pairs("r", "A", [(10, _key(1)), (11, _key(2))]))
+    s.add(RegionAnnotation.domain("r", 11, 12, "d"))
+    assert len(s.for_residue(_key(2))) == 1
+    assert s.for_residue(_key(1)) == []
     back = AnnotationSet.from_json(s.to_json())
-    assert back.GetSequenceMap("r", "A").SameContent(s.GetSequenceMap("r", "A"))
-    assert len(back.ForResidue(_key(2))) == 1
+    assert back.get_sequence_map("r", "A").same_content(s.get_sequence_map("r", "A"))
+    assert len(back.for_residue(_key(2))) == 1
 
 
 def test_map_parts_survive_their_parent():
     from vallis.chem.annotation import sequence_map_from_pairs
 
     m = sequence_map_from_pairs("r", "A", [(10, _key(1)), (12, _key(2))])
-    runs = m.GetRuns()
-    residues = m.GetResidues()
+    runs = m.get_runs()
+    residues = m.get_residues()
     first = runs[0]
     residue = residues[0]
     del m, runs, residues
@@ -91,7 +91,7 @@ def _mpro_set():
     reference.id = "UniProtKB:P0DTD1"
     reference.sequence = "".join(line for line in fasta if not line.startswith(">"))
     s = AnnotationSet()
-    s.AddReference(reference)
+    s.add_reference(reference)
     return s
 
 
@@ -108,10 +108,10 @@ def test_align_to_reference_maps_mpro_inside_the_polyprotein():
 
     s = _mpro_set()
     m = align_to_reference(s, "UniProtKB:P0DTD1", _read_6lu7(), "A")
-    assert m.ConstructToReference(1) == 3264
-    assert m.ConstructToReference(306) == 3569
-    assert m.GetIdentity() == 1.0
-    assert s.HasSequenceMap("UniProtKB:P0DTD1", "A")
+    assert m.construct_to_reference(1) == 3264
+    assert m.construct_to_reference(306) == 3569
+    assert m.get_identity() == 1.0
+    assert s.has_sequence_map("UniProtKB:P0DTD1", "A")
 
 
 def test_align_to_reference_options_and_errors():
@@ -140,8 +140,8 @@ def test_align_to_reference_design_unit_component():
     du = oechem.OEDesignUnit(protein, ligand)
     s = _mpro_set()
     m = align_to_reference(s, "UniProtKB:P0DTD1", du, "protein", "A")
-    assert m.GetComponent() == "protein"
-    assert s.HasSequenceMap("UniProtKB:P0DTD1", "A", "protein")
+    assert m.get_component() == "protein"
+    assert s.has_sequence_map("UniProtKB:P0DTD1", "A", "protein")
     with pytest.raises(ValueError, match="no component"):
         align_to_reference(s, "UniProtKB:P0DTD1", du, "nothing", "A")
 
@@ -186,17 +186,17 @@ def test_annotate_sequence_differences_adds_typed_annotations():
     ids = list(annotate_sequence_differences(s, m, options))
 
     assert len(ids) == 2
-    segment = s.Get(ids[0])
+    segment = s.get(ids[0])
     assert isinstance(segment, SegmentAnnotation)
-    assert segment.GetSegmentType() == SEGMENT_REFERENCE
-    assert (segment.GetSourceBegin(), segment.GetSourceEnd()) == (5, 10)
-    variant = s.Get(ids[1])
+    assert segment.get_segment_type() == SEGMENT_REFERENCE
+    assert (segment.get_source_begin(), segment.get_source_end()) == (5, 10)
+    variant = s.get(ids[1])
     assert isinstance(variant, VariantAnnotation)
-    assert variant.GetReferenceResidues() == "M"
-    assert variant.GetObservedResidues() == "T"
-    assert variant.GetOrigin() == ORIGIN_ENGINEERED
-    assert variant.GetProvenance().source == "test"
-    assert [k.number for k in variant.ObservedResidueKeys()] == [4]
+    assert variant.get_reference_residues() == "M"
+    assert variant.get_observed_residues() == "T"
+    assert variant.get_origin() == ORIGIN_ENGINEERED
+    assert variant.get_provenance().source == "test"
+    assert [k.number for k in variant.observed_residue_keys()] == [4]
     kept = options.provenance
     del options
     gc.collect()
@@ -219,16 +219,16 @@ def test_find_motifs_in_references_and_errors():
     reference = ReferenceSequence()
     reference.id = "r"
     reference.sequence = "NNTT"
-    s.AddReference(reference)
+    s.add_reference(reference)
     options = MotifOptions()
     options.label = "sequon"
     ids = list(find_motifs(s, "N-x-T", options))
     assert len(ids) == 2
-    region = s.Get(ids[1])
+    region = s.get(ids[1])
     assert isinstance(region, RegionAnnotation)
-    assert region.GetPattern() == "N-x-T"
-    assert region.GetLabel() == "sequon"
-    target = region.GetTargets()[0]
+    assert region.get_pattern() == "N-x-T"
+    assert region.get_label() == "sequon"
+    target = region.get_targets()[0]
     assert (target.reference_id, target.begin, target.end) == ("r", 2, 4)
 
     with pytest.raises(ValueError, match="invalid PROSITE pattern: C-"):
@@ -241,4 +241,4 @@ def test_find_motifs_in_references_and_errors():
     chain.chain = "Z"
     with pytest.raises(ValueError, match="no sequence map for chain Z"):
         find_motifs(s, "N-x-T", chain)
-    assert s.Size() == 2
+    assert s.size() == 2

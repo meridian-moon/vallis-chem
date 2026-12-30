@@ -72,12 +72,6 @@ def _atom_schema() -> Any:
     return descriptor.kallisto_atom_schema()
 
 
-def _atom_batch() -> Any:
-    batch = descriptor.kallisto_atom_batch([])
-    batch.append(descriptor.AtomRow.empty(_atom_schema()))
-    return batch
-
-
 def _base_chain(array: Any) -> list[Any]:
     """Return ``array`` and every object beneath it, through ``memoryview.obj``."""
     chain = [array]
@@ -162,6 +156,42 @@ def test_flat_delete_of_a_batch_leaves_its_views_readable():
     assert not batch.thisown
     gc.collect()
     np.testing.assert_array_equal(counts, [2, 1])
+
+
+def test_flat_delete_of_a_row_leaves_its_views_readable():
+    row = _string_row("alpha", "beta", "alpha")
+    counts = row.counts
+    before = counts.copy()
+    _descriptor_ext.delete_Row(row)
+    assert not row.thisown
+    gc.collect()
+    np.testing.assert_array_equal(counts, before)
+
+
+def test_flat_delete_of_an_atom_batch_leaves_its_views_readable(kallisto_molecules):
+    batch = descriptor.kallisto_atom_batch(kallisto_molecules)
+    segment = batch[0]
+    before = {name: segment[name].copy() for name in batch.column_names}
+    indices = segment["atom_indices"].copy()
+    assert indices.size > 0
+    _descriptor_ext.delete_AtomBatch(batch)
+    assert not batch.thisown
+    gc.collect()
+    for name, expected in before.items():
+        np.testing.assert_array_equal(segment[name], expected)
+    np.testing.assert_array_equal(segment["atom_indices"], indices)
+
+
+def test_flat_delete_of_a_bond_batch_leaves_its_views_readable(kallisto_molecules):
+    batch = descriptor.kallisto_bond_batch(kallisto_molecules)
+    segment = batch[0]
+    before = {name: segment[name].copy() for name in ("begin", "end", *batch.column_names)}
+    assert before["begin"].size > 0
+    _descriptor_ext.delete_BondBatch(batch)
+    assert not batch.thisown
+    gc.collect()
+    for name, expected in before.items():
+        np.testing.assert_array_equal(segment[name], expected)
 
 
 def test_two_views_of_an_unchanged_batch_share_its_storage():
@@ -279,17 +309,19 @@ def test_empty_batch_column_views_are_empty():
 # ============================================================================
 
 
-def test_kallisto_segment_views_are_snapshots():
-    batch = _atom_batch()
+def test_kallisto_segment_views_are_snapshots(kallisto_molecules):
+    batch = descriptor.kallisto_atom_batch(kallisto_molecules)
     segment = batch[0]
-    assert segment["atom_indices"].size == 0
+    indices = segment["atom_indices"].copy()
+    assert segment["atom_indices"].size > 0
     _assert_no_writable_storage(segment["cn_erf"])
     _assert_no_writable_storage(segment["atom_indices"])
 
     batch.append(descriptor.AtomRow.empty(_atom_schema()))
     _descriptor_ext.AtomBatch_append(batch, descriptor.AtomRow.empty(_atom_schema()))
-    assert len(batch) == 3
-    assert segment["atom_indices"].size == 0
+    assert len(batch) == 5
+    np.testing.assert_array_equal(segment["atom_indices"], indices)
+    assert segment["atom_indices"].size > 0
 
 
 def test_kallisto_segment_views_outlive_the_batch(kallisto_molecules):

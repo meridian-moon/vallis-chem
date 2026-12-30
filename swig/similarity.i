@@ -30,6 +30,7 @@
 %include "stdint.i"
 %include "exception.i"
 %include "sequence_in.i"
+%include "common_in.i"
 
 // ============================================================================
 // fingerprint and descriptor types
@@ -46,44 +47,15 @@
 // std::invalid_argument (mismatched specs, invalid metric parameters) becomes
 // ValueError; every other C++ exception becomes RuntimeError. Defined after
 // the imports so this module does not pick up their exception handlers.
-%exception {
-    try {
-        $action
-    } catch (const std::invalid_argument& e) {
-        SWIG_exception(SWIG_ValueError, e.what());
-    } catch (const std::exception& e) {
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
+VALLIS_DEFAULT_EXCEPTION
 
 // The batch kernels read only C++ storage and the caller's output buffer, so
 // they run without the GIL and other Python threads keep running.
-%define VALLIS_SIMILARITY_RELEASE_GIL(FUNC)
-%exception FUNC {
-    PyThreadState* _vallis_thread_state = PyEval_SaveThread();
-    try {
-        $action
-        PyEval_RestoreThread(_vallis_thread_state);
-    } catch (const std::invalid_argument& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_ValueError, e.what());
-    } catch (const std::exception& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
-%enddef
-
-VALLIS_SIMILARITY_RELEASE_GIL(vallis::chem::similarity::detail::compare_into_address)
-VALLIS_SIMILARITY_RELEASE_GIL(vallis::chem::similarity::detail::cdist_into_address)
-VALLIS_SIMILARITY_RELEASE_GIL(vallis::chem::similarity::detail::pdist_into_address)
-VALLIS_SIMILARITY_RELEASE_GIL(vallis::chem::similarity::detail::pdist_numeric_into_address)
-VALLIS_SIMILARITY_RELEASE_GIL(vallis::chem::similarity::detail::cdist_numeric_into_address)
+VALLIS_RELEASE_GIL(vallis::chem::similarity::detail::compare_into_address)
+VALLIS_RELEASE_GIL(vallis::chem::similarity::detail::cdist_into_address)
+VALLIS_RELEASE_GIL(vallis::chem::similarity::detail::pdist_into_address)
+VALLIS_RELEASE_GIL(vallis::chem::similarity::detail::pdist_numeric_into_address)
+VALLIS_RELEASE_GIL(vallis::chem::similarity::detail::cdist_numeric_into_address)
 
 // ============================================================================
 // Conversions
@@ -174,28 +146,71 @@ enum class MetricSpace {
     BOOLEAN,
 };
 
+/// \brief A metric for ``compare``, ``cdist`` and ``pdist``.
+///
+/// A metric is made by one of the factory methods. Each returns a distance,
+/// except ``tanimoto`` and ``tversky``, which return similarities.
 class Metric {
 public:
+    /// \brief Euclidean distance.
     static vallis::chem::similarity::Metric Euclidean();
+    /// \brief Manhattan distance.
     static vallis::chem::similarity::Metric Manhattan();
+    /// \brief Chebyshev distance.
     static vallis::chem::similarity::Metric Chebyshev();
     static vallis::chem::similarity::Metric Minkowski(double p);
     static vallis::chem::similarity::Metric Minkowski(double p, std::vector<double> weights);
+    /// \brief Standardized Euclidean distance.
+    ///
+    /// \param variances The variance of each dimension.
     static vallis::chem::similarity::Metric StandardizedEuclidean(std::vector<double> variances);
+    /// \brief Mahalanobis distance.
+    ///
+    /// An asymmetric matrix is used as its symmetric part.
+    ///
+    /// \param inverse_covariance The inverse covariance matrix, flattened row by
+    ///     row.
     static vallis::chem::similarity::Metric Mahalanobis(std::vector<double> inverse_covariance);
+    /// \brief Haversine distance between points given as latitude and longitude.
+    ///
+    /// The coordinates are in radians, and so is the distance.
     static vallis::chem::similarity::Metric Haversine();
+    /// \brief Hamming distance.
     static vallis::chem::similarity::Metric Hamming();
+    /// \brief Canberra distance.
     static vallis::chem::similarity::Metric Canberra();
+    /// \brief Bray-Curtis distance.
+    ///
+    /// It is ``sum|a - b| / (sum|a| + sum|b|)``, which stays within [0, 1] for
+    /// negative values too, unlike the form that scipy uses. It is 0.0 when both
+    /// inputs are all zero. It does not satisfy the triangle inequality.
     static vallis::chem::similarity::Metric BrayCurtis();
+    /// \brief Jaccard distance.
     static vallis::chem::similarity::Metric Jaccard();
+    /// \brief Matching distance.
     static vallis::chem::similarity::Metric Matching();
+    /// \brief Dice distance.
+    ///
+    /// It is 0.0 when both inputs are empty. It does not satisfy the triangle
+    /// inequality.
     static vallis::chem::similarity::Metric Dice();
+    /// \brief Kulsinski distance.
     static vallis::chem::similarity::Metric Kulsinski();
+    /// \brief Rogers-Tanimoto distance.
     static vallis::chem::similarity::Metric RogersTanimoto();
+    /// \brief Russell-Rao distance.
     static vallis::chem::similarity::Metric RussellRao();
+    /// \brief Sokal-Michener distance.
     static vallis::chem::similarity::Metric SokalMichener();
+    /// \brief Sokal-Sneath distance. It is 0.0 when both inputs are empty.
     static vallis::chem::similarity::Metric SokalSneath();
+    /// \brief Tanimoto similarity.
     static vallis::chem::similarity::Metric Tanimoto();
+    /// \brief Tversky similarity.
+    ///
+    /// \param alpha Weight of what only the first input has, from 0.0 to 1.0.
+    /// \param beta Weight of what only the second input has, from 0.0 to 1.0.
+    /// \throws ValueError: When a weight is outside that range.
     static vallis::chem::similarity::Metric Tversky(double alpha, double beta);
 
     vallis::chem::similarity::MetricName Name() const;
@@ -211,6 +226,13 @@ public:
     bool HasZeroSelfDistance() const;
     bool SatisfiesTriangleInequality() const;
     void ValidateForPDist() const;
+    /// \brief Check that this metric is a true distance.
+    ///
+    /// It must return distances, be symmetric, give zero for an input compared
+    /// with itself and satisfy the triangle inequality, as ball trees, metric
+    /// indexes and some clustering methods require.
+    ///
+    /// \throws ValueError: When the metric lacks one of these properties.
     void ValidateAsDistanceMetric() const;
 };
 
@@ -229,6 +251,9 @@ double compare(const vallis::chem::fingerprint::Fingerprint& a,
                const vallis::chem::similarity::Metric& metric);
 double compare(const vallis::chem::fingerprint::CountFingerprint& a,
                const vallis::chem::fingerprint::CountFingerprint& b,
+               const vallis::chem::similarity::Metric& metric);
+double compare(const vallis::chem::fingerprint::CountFingerprint64& a,
+               const vallis::chem::fingerprint::CountFingerprint64& b,
                const vallis::chem::similarity::Metric& metric);
 double compare(const vallis::chem::fingerprint::SparseFingerprint& a,
                const vallis::chem::fingerprint::SparseFingerprint& b,
@@ -259,6 +284,11 @@ void compare_into_address(vallis::chem::fingerprint::CountFingerprint query,
                           const vallis::chem::similarity::Metric& metric,
                           std::uint64_t output_address, std::size_t output_length,
                           const vallis::chem::similarity::KernelOptions& options);
+void compare_into_address(vallis::chem::fingerprint::CountFingerprint64 query,
+                          vallis::chem::fingerprint::CountBatch64 library,
+                          const vallis::chem::similarity::Metric& metric,
+                          std::uint64_t output_address, std::size_t output_length,
+                          const vallis::chem::similarity::KernelOptions& options);
 void compare_into_address(vallis::chem::fingerprint::SparseFingerprint query,
                           vallis::chem::fingerprint::SparseBatch library,
                           const vallis::chem::similarity::Metric& metric,
@@ -281,6 +311,11 @@ void cdist_into_address(vallis::chem::fingerprint::CountBatch a,
                         const vallis::chem::similarity::Metric& metric,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);
+void cdist_into_address(vallis::chem::fingerprint::CountBatch64 a,
+                        vallis::chem::fingerprint::CountBatch64 b,
+                        const vallis::chem::similarity::Metric& metric,
+                        std::uint64_t output_address, std::size_t output_length,
+                        const vallis::chem::similarity::KernelOptions& options);
 void cdist_into_address(vallis::chem::fingerprint::SparseBatch a,
                         vallis::chem::fingerprint::SparseBatch b,
                         const vallis::chem::similarity::Metric& metric,
@@ -298,6 +333,10 @@ void pdist_into_address(vallis::chem::fingerprint::Batch batch,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);
 void pdist_into_address(vallis::chem::fingerprint::CountBatch batch,
+                        const vallis::chem::similarity::Metric& metric,
+                        std::uint64_t output_address, std::size_t output_length,
+                        const vallis::chem::similarity::KernelOptions& options);
+void pdist_into_address(vallis::chem::fingerprint::CountBatch64 batch,
                         const vallis::chem::similarity::Metric& metric,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);

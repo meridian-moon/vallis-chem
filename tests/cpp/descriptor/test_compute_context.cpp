@@ -1,10 +1,15 @@
 #include "vallis/chem/descriptor/compute_context.h"
 
+#include "vallis/chem/descriptor/column_request.h"
+#include "vallis/chem/descriptor/source.h"
+
 #include <gtest/gtest.h>
 
 #include <oechem.h>
 
 #include <cmath>
+#include <cstddef>
+#include <vector>
 
 namespace vallis::chem::descriptor::test {
 
@@ -27,13 +32,14 @@ TEST(ComputeContextTest, AccessorsCacheAndReturnStableReferences) {
     EXPECT_EQ(&ctx.EStateIndices(), &ctx.EStateIndices());
     EXPECT_EQ(&ctx.LabuteAtomContributions(), &ctx.LabuteAtomContributions());
     EXPECT_EQ(&ctx.BCUTEigenvalues(), &ctx.BCUTEigenvalues());
+    EXPECT_EQ(&ctx.SymmetrizedSssrRingIndices(), &ctx.SymmetrizedSssrRingIndices());
 }
 
 TEST(ComputeContextTest, EachIntermediateComputedAtMostOnce) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O"));
     ComputeContext ctx(mol);
-    // Touch every accessor twice; only the eight first-touches compute.
+    // Touch every accessor twice; only the nine first-touches compute.
     // BCUTEigenvalues() reuses the heavy-atom graph, Gasteiger charges, and Crippen
     // contributions internally, so it adds exactly one computation of its own.
     for (int pass = 0; pass < 2; ++pass) {
@@ -44,9 +50,10 @@ TEST(ComputeContextTest, EachIntermediateComputedAtMostOnce) {
         ctx.CrippenContributions();
         ctx.EStateIndices();
         ctx.LabuteAtomContributions();
-        ctx.BCUTEigenvalues(); // reuses graph/Gasteiger/Crippen internally
+        ctx.BCUTEigenvalues();            // reuses graph/Gasteiger/Crippen internally
+        ctx.SymmetrizedSssrRingIndices(); // reuses HeavyAtomGraph internally
     }
-    EXPECT_EQ(ctx.ComputeCount(), 8u); // one per intermediate, regardless of repeated access
+    EXPECT_EQ(ctx.ComputeCount(), 9u); // one per intermediate, regardless of repeated access
 }
 
 // Each new accessor (EState indices, Labute per-atom contributions, BCUT2D
@@ -87,6 +94,34 @@ TEST(ComputeContextTest, NewAccessorsCacheAndBumpCountByOne) {
     EXPECT_EQ(after_first_bcut, before_bcut + 1u);
     EXPECT_EQ(ctx.ComputeCount(), after_first_bcut);
     EXPECT_TRUE(bcut_a.defined); // aspirin has RDKit Gasteiger parameters
+}
+
+// The ring set counts heavy atoms only, so the positions are the same for a molecule with
+// explicit hydrogens between its heavy atoms and for its hydrogen-suppressed copy, and
+// both sources read it instead of searching again.
+TEST(ComputeContextTest, RingPositionsSkipHydrogensAndServeBothSources) {
+    const std::vector<std::vector<std::size_t>> expected{{1u, 2u, 3u}};
+    OEChem::OEGraphMol mol;
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "[H]C([H])([H])C1([H])C([H])([H])C1([H])[H]"));
+    ASSERT_EQ(mol.NumAtoms(), 12u);
+    ComputeContext ctx(mol);
+    EXPECT_EQ(ctx.SymmetrizedSssrRingIndices(), expected);
+
+    const auto before = ctx.ComputeCount();
+    const RDKitSource rdkit_source;
+    const auto rdkit_rings =
+        ColumnRequest::Subset({rdkit_source.Schema()->IndexOf("NumSaturatedCarbocycles")});
+    const auto rdkit_row = rdkit_source.Compute(ctx.NormalizedMol(), ctx, rdkit_rings);
+    EXPECT_EQ(rdkit_row.Int("NumSaturatedCarbocycles"), 1);
+    const MordredSource mordred_source;
+    const auto mordred_rings = ColumnRequest::Subset({mordred_source.Schema()->IndexOf("n3Ring")});
+    const auto mordred_row = mordred_source.Compute(ctx.NormalizedMol(), ctx, mordred_rings);
+    EXPECT_EQ(mordred_row.Int("n3Ring"), 1);
+    EXPECT_EQ(ctx.ComputeCount(), before + 1u); // only RDKit's ring-perceived molecule
+
+    OEChem::OEGraphMol suppressed(mol);
+    OEChem::OESuppressHydrogens(suppressed);
+    EXPECT_EQ(ComputeContext(suppressed).SymmetrizedSssrRingIndices(), expected);
 }
 
 // The RDKit-faithful Gasteiger accessor types cumulene centres "sp" (RDKit's

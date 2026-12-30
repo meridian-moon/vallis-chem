@@ -2,6 +2,7 @@
 
 #include "annotation_test_helpers.h"
 #include "construct.h"
+#include "vallis/chem/io/structure/oemol_bridge.h"
 
 #include <gtest/gtest.h>
 
@@ -9,6 +10,7 @@
 #include <oechem.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -16,7 +18,12 @@
 
 namespace vallis::chem::annotation {
 
+using test::chain_a_pdb;
+using test::DEFAULT_PDB_FLAVOR;
+using test::read_pdb_text;
 using test::read_test_molecule;
+using test::seqadv_line;
+using test::seqres_line;
 
 namespace {
 
@@ -73,6 +80,18 @@ std::string construct_codes(const Construct& construct) {
         codes.push_back(r.code);
     }
     return codes;
+}
+
+void read_with_default_flavor(OEChem::OEMolBase& mol, const std::string& file_name) {
+    const std::string path = std::string(VALLIS_ANNOTATION_TEST_DATA_DIR) + "/" + file_name;
+    OEChem::oemolistream stream;
+    ASSERT_TRUE(stream.open(path));
+    stream.SetFlavor(OEChem::OEFormat::PDB, DEFAULT_PDB_FLAVOR);
+    ASSERT_TRUE(OEChem::OEReadMolecule(stream, mol));
+}
+
+std::string expression_tag_line(const std::string& name, int number, char insertion_code = ' ') {
+    return seqadv_line(name, number, "EXPRESSION TAG", insertion_code);
 }
 
 } // namespace
@@ -282,11 +301,11 @@ TEST(Construct, LabelledVariantThatDisagreesYieldsToAMatchingVariant) {
 }
 
 // Chain F: SEQRES MET SER LEU, with ALA and SER both at author number 2 and ALA listed first.
-// The reader's default flavor keeps only the first alternate location, so the variants are two
-// residues sharing a number rather than altloc records.
+// The variants are two residues sharing a number rather than altloc records; the reader's
+// flavour is named so that how it groups them does not depend on a stream default.
 TEST(Construct, PdbVariantThatDisagreesYieldsToAMatchingVariant) {
     OEChem::OEGraphMol mol;
-    read_test_molecule(mol, "construct_placement.pdb");
+    read_with_default_flavor(mol, "construct_placement.pdb");
     const Construct c = build_construct(mol, "F");
     EXPECT_TRUE(c.from_entity);
     ASSERT_EQ(c.residues.size(), 3u);
@@ -300,7 +319,7 @@ TEST(Construct, PdbVariantThatDisagreesYieldsToAMatchingVariant) {
 // Chain G: SEQRES MET SER LEU, with ALA and TRP at author number 2; neither matches SER.
 TEST(Construct, PdbVariantsThatAllDisagreeThrow) {
     OEChem::OEGraphMol mol;
-    read_test_molecule(mol, "construct_placement.pdb");
+    read_with_default_flavor(mol, "construct_placement.pdb");
     try {
         build_construct(mol, "G");
         FAIL() << "expected std::invalid_argument";
@@ -312,7 +331,7 @@ TEST(Construct, PdbVariantsThatAllDisagreeThrow) {
 // Without a header the first variant at an author number stands for it.
 TEST(Construct, VariantsWithoutHeaderKeepTheFirst) {
     OEChem::OEGraphMol mol;
-    read_test_molecule(mol, "construct_placement.pdb");
+    read_with_default_flavor(mol, "construct_placement.pdb");
     OEChem::OEClearPDBData(mol);
     OEChem::OEClearMMCIFData(mol);
     const Construct c = build_construct(mol, "F");
@@ -341,6 +360,100 @@ TEST(Construct, KeysCarryTheComponent) {
     OEChem::OEClearMMCIFData(mol);
     const Construct c = build_construct(mol, "A", "protein");
     EXPECT_EQ(c.residues.front().key.component, "protein");
+}
+
+// SEQRES ALA GLY SER THR LEU with ALA and LEU observed, and one SEQADV expression tag. A run's
+// author numbers show only through the tag they match, so each number is asked for in turn:
+// flanks 10 and 14 number the run 11, 12, 13, flanks 10 and 20 say nothing about it.
+TEST(Construct, NonContiguousFlanksLeaveTheRunUnnumbered) {
+    const std::vector<std::string> seqres = {"ALA", "GLY", "SER", "THR", "LEU"};
+    for (const auto& [right_number, numbered] : {std::pair{14, true}, std::pair{20, false}}) {
+        for (std::size_t tagged = 1; tagged <= 3; ++tagged) {
+            SCOPED_TRACE(std::to_string(right_number) + ", position " + std::to_string(tagged + 1));
+            OEChem::OEGraphMol mol;
+            read_pdb_text(
+                mol,
+                chain_a_pdb({seqres_line(seqres),
+                             expression_tag_line(seqres[tagged], 10 + static_cast<int>(tagged))},
+                            {{"ALA", 10}, {"LEU", right_number}}));
+            const Construct c = build_construct(mol, "A");
+            ASSERT_TRUE(c.from_entity);
+            ASSERT_EQ(observed_flags(c), (std::vector<bool>{true, false, false, false, true}));
+            for (std::size_t i = 1; i <= 3; ++i) {
+                EXPECT_EQ(c.residues[i].expression_tag, numbered && i == tagged);
+            }
+        }
+    }
+}
+
+// SEQRES lists a code-less LIG (observed as a HETATM residue with backbone atoms) and an UNK,
+// both X. In either order LIG takes the position SEQRES names LIG, never the UNK one.
+TEST(Construct, CodelessResidueTakesAnXPositionOnlyByName) {
+    for (const std::vector<std::string>& seqres :
+         {std::vector<std::string>{"ALA", "UNK", "LIG", "GLY"},
+          std::vector<std::string>{"ALA", "LIG", "UNK", "GLY"}}) {
+        const auto lig = static_cast<std::size_t>(std::find(seqres.begin(), seqres.end(), "LIG") -
+                                                  seqres.begin());
+        const std::size_t unk = lig == 1 ? 2 : 1;
+        SCOPED_TRACE(lig);
+        OEChem::OEGraphMol mol;
+        read_pdb_text(mol,
+                      chain_a_pdb({seqres_line(seqres)},
+                                  {{"ALA", 1}, {"LIG", static_cast<int>(lig) + 1}, {"GLY", 4}}));
+        const Construct c = build_construct(mol, "A");
+        ASSERT_TRUE(c.from_entity);
+        EXPECT_EQ(construct_codes(c), "AXXG");
+        EXPECT_EQ(count_observed(c), 3u);
+        EXPECT_TRUE(c.residues[lig].observed);
+        EXPECT_EQ(c.residues[lig].key.name, "LIG");
+        EXPECT_FALSE(c.residues[unk].observed);
+    }
+}
+
+// The same rule for a residue its label_seq_id places: 2RH1 chain A's residue 29 (entity position
+// 36) renamed LIG, on an entity that names the position UNK and then LIG.
+TEST(Construct, LabelledCodelessResidueTakesAnXPositionOnlyByName) {
+    namespace structure = vallis::chem::io::structure;
+    OEChem::OEGraphMol source;
+    read_test_molecule(source, "mmcif/2rh1.cif.gz");
+    rename_residue(source, "A", 29, "LIG");
+    structure::Structure header = structure::from_oemol(source);
+    const auto entity = std::find_if(
+        header.entities.begin(), header.entities.end(),
+        [](const structure::Entity& e) { return e.type == "polymer" && !e.sequence.empty(); });
+    ASSERT_NE(entity, header.entities.end());
+
+    entity->sequence.at(35) = "UNK";
+    OEChem::OEGraphMol unknown;
+    structure::to_oemol(header, 0, unknown);
+    EXPECT_THROW(build_construct(unknown, "A"), std::invalid_argument);
+
+    entity->sequence.at(35) = "LIG";
+    OEChem::OEGraphMol named;
+    structure::to_oemol(header, 0, named);
+    const Construct c = build_construct(named, "A");
+    EXPECT_TRUE(c.from_entity);
+    EXPECT_EQ(c.residues.at(35).code, 'X');
+    EXPECT_TRUE(c.residues.at(35).observed);
+    EXPECT_EQ(c.residues.at(35).key.name, "LIG");
+}
+
+// SEQADV names the expression tag GLY 1a in lower case; the residue reads as GLY 1A.
+TEST(Construct, LowerCaseExpressionTagInsertionCodeTagsItsResidue) {
+    OEChem::OEGraphMol mol;
+    read_pdb_text(
+        mol, chain_a_pdb({seqres_line({"ALA", "GLY", "SER"}), expression_tag_line("GLY", 1, 'a')},
+                         {{"ALA", 1}, {"GLY", 1, 'A'}, {"SER", 2}}));
+    const std::vector<vallis::chem::io::structure::SeqAdv> seqadvs =
+        vallis::chem::io::structure::from_oemol(mol).seqadvs;
+    ASSERT_EQ(seqadvs.size(), 1U);
+    ASSERT_EQ(seqadvs[0].res.icode, 'a');
+    const Construct c = build_construct(mol, "A");
+    ASSERT_EQ(count_observed(c), 3u);
+    EXPECT_FALSE(c.residues[0].expression_tag);
+    EXPECT_EQ(c.residues[1].key.number, 1);
+    EXPECT_TRUE(c.residues[1].expression_tag);
+    EXPECT_FALSE(c.residues[2].expression_tag);
 }
 
 TEST(Construct, LigandOnlyMoleculeThrows) {

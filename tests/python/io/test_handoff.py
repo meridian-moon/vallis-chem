@@ -145,11 +145,12 @@ class TestWriteHandoff:
         assert [(c.GetTitle(), oechem.OEGetSDData(c, "index")) for c in back.GetConfs()] == [
             ("conf0", "0"), ("conf1", "1"), ("conf2", "2")]
 
-    def test_append_oeb_rejects_bytes_that_are_not_oeb(self, tmp_path):
+    def test_append_oeb_rejects_bytes_that_are_not_oeb(self, tmp_path, oe_warnings):
         with io.write(str(tmp_path / "out.sdf")) as writer, pytest.raises(
             io.FormatError, match=HANDOFF_FAILED
         ):
             writer.append_oeb(b"not oeb", "graph")
+        assert any("end of file" in w.lower() for w in oe_warnings)
 
     def test_append_oeb_unknown_kind_raises_value_error(self, tmp_path):
         with io.write(str(tmp_path / "out.sdf")) as writer, pytest.raises(
@@ -193,9 +194,10 @@ class TestSerializerHandoff:
         assert text.splitlines()[0] == "x"
         assert "<k>\nv\n" in text
 
-    def test_to_bytes_oeb_rejects_bytes_that_are_not_oeb(self):
+    def test_to_bytes_oeb_rejects_bytes_that_are_not_oeb(self, oe_warnings):
         with pytest.raises(io.FormatError, match=HANDOFF_FAILED):
             swig._mol_to_bytes_oeb(b"not oeb", "graph", oechem.OEFormat_SDF, 0, False)
+        assert any("end of file" in w.lower() for w in oe_warnings)
 
     def test_from_bytes_oeb_parses_and_returns_oeb(self):
         sdf = oechem.OEWriteMolToBytes(oechem.OEFormat_SDF, False, _tagged_graph())
@@ -249,9 +251,10 @@ class TestPythonDecode:
         swig._decode_oeb(back, _encode(mol))
         assert (back.GetTitle(), oechem.OEGetSDData(back, "k")) == ("x", "v")
 
-    def test_decode_rejects_bytes_that_are_not_oeb(self):
+    def test_decode_rejects_bytes_that_are_not_oeb(self, oe_warnings):
         with pytest.raises(io.FormatError, match=HANDOFF_FAILED):
             swig._decode_oeb(oechem.OEGraphMol(), b"not oeb")
+        assert any("end of file" in w.lower() for w in oe_warnings)
 
     @pytest.mark.parametrize("cls, kind", [(oechem.OEMol, "mc"), (oechem.OEGraphMol, "graph"),
                                            (oechem.OEQMol, "graph")])

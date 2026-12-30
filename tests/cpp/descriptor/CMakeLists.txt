@@ -28,13 +28,16 @@ add_executable(vallis_chem_descriptor_tests
     test_rdkit_pruning_equivalence.cpp
     test_rdkit_schema.cpp
     test_rdkit_stereogenicity.cpp
+    test_ring_search.cpp
 )
 
 # linear_algebra.h is internal to the library; the test reaches into
-# src/detail to cover the solver and pseudo-inverse directly, as oefp's did.
+# src/detail to cover the solver and pseudo-inverse directly, as oefp's did. The
+# shared helpers live in tests/cpp.
 target_include_directories(vallis_chem_descriptor_tests
     PRIVATE
         ${PROJECT_SOURCE_DIR}/src/detail
+        ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 
 # test_descriptor_source.cpp checks the property columns against OEMolProp
@@ -46,4 +49,22 @@ target_link_libraries(vallis_chem_descriptor_tests
         GTest::gtest_main
 )
 
-gtest_discover_tests(vallis_chem_descriptor_tests)
+gtest_discover_tests(vallis_chem_descriptor_tests DISCOVERY_TIMEOUT 60)
+
+# A separate executable: its molecule takes long enough that the whole run needs
+# its own time limit and a label to select or exclude it by.
+add_executable(vallis_chem_descriptor_slow_molecule_tests test_slow_molecule.cpp)
+
+target_compile_definitions(vallis_chem_descriptor_slow_molecule_tests
+    PRIVATE VALLIS_DESCRIPTOR_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data/descriptor")
+
+target_link_libraries(vallis_chem_descriptor_slow_molecule_tests
+    PRIVATE
+        vallis_chem
+        GTest::gtest_main
+)
+
+add_test(NAME vallis_chem_descriptor_slow_molecule_tests
+    COMMAND vallis_chem_descriptor_slow_molecule_tests)
+set_tests_properties(vallis_chem_descriptor_slow_molecule_tests
+    PROPERTIES TIMEOUT 120 LABELS slow)

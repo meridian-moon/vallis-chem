@@ -53,25 +53,25 @@ private:
 TEST(ReadStatus, DefaultResultIsFalsey) {
     const vallis::chem::io::ReadResult result;
     EXPECT_FALSE(static_cast<bool>(result));
-    EXPECT_EQ(vallis::chem::io::ReadStatus::EndOfStream, result.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::END_OF_STREAM, result.status);
 }
 
 TEST(ReadStatus, OkResultIsTruthy) {
     const vallis::chem::io::ReadResult result = vallis::chem::io::read_ok();
     EXPECT_TRUE(static_cast<bool>(result));
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, result.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, result.status);
 }
 
 TEST(ReadStatus, ErrorResultIsFalsey) {
     const vallis::chem::io::ReadResult result = vallis::chem::io::read_error("test error", true);
     EXPECT_FALSE(static_cast<bool>(result));
-    EXPECT_EQ(vallis::chem::io::ReadStatus::RecordError, result.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::RECORD_ERROR, result.status);
     EXPECT_EQ("test error", result.message);
     EXPECT_TRUE(result.resynchronized);
 }
 
 TEST(ReadStatus, ScriptedSourceReturnsSequence) {
-    // Script: Ok, RecordError (resynchronized), Ok, EndOfStream
+    // Script: OK, RECORD_ERROR (resynchronized), OK, END_OF_STREAM
     std::vector<vallis::chem::io::ReadResult> script = {
         vallis::chem::io::read_ok(),
         vallis::chem::io::read_error("test failure", true),
@@ -83,18 +83,18 @@ TEST(ReadStatus, ScriptedSourceReturnsSequence) {
 
     OEChem::OEGraphMol mol;
     vallis::chem::io::ReadResult r1 = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, r1.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, r1.status);
 
     vallis::chem::io::ReadResult r2 = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::RecordError, r2.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::RECORD_ERROR, r2.status);
     EXPECT_EQ("test failure", r2.message);
     EXPECT_TRUE(r2.resynchronized);
 
     vallis::chem::io::ReadResult r3 = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, r3.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, r3.status);
 
     vallis::chem::io::ReadResult r4 = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::EndOfStream, r4.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::END_OF_STREAM, r4.status);
 }
 
 TEST(ReadStatus, ScriptedSourceNonResynchronizableReportsCorrectly) {
@@ -108,14 +108,14 @@ TEST(ReadStatus, ScriptedSourceNonResynchronizableReportsCorrectly) {
 
     OEChem::OEGraphMol mol;
     vallis::chem::io::ReadResult r1 = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, r1.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, r1.status);
 
     vallis::chem::io::ReadResult r2 = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::RecordError, r2.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::RECORD_ERROR, r2.status);
     EXPECT_FALSE(r2.resynchronized);
 
     vallis::chem::io::ReadResult r3 = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::EndOfStream, r3.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::END_OF_STREAM, r3.status);
 }
 
 TEST(ReadStatus, DefaultAdapterCannotDistinguishEofFromError) {
@@ -129,17 +129,17 @@ TEST(ReadStatus, DefaultAdapterCannotDistinguishEofFromError) {
         bool will_succeed_;
     };
 
-    // Default TryNext() adapter reports EndOfStream when Next() returns false,
+    // Default TryNext() adapter reports END_OF_STREAM when Next() returns false,
     // because it cannot tell if the failure was EOF or error.
     vallis::chem::io::Reader range(std::make_unique<BooleanOnlySource>(false));
     OEChem::OEGraphMol mol;
     vallis::chem::io::ReadResult result = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::EndOfStream, result.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::END_OF_STREAM, result.status);
     // This ambiguity is documented in Source::TryNext()'s contract.
 }
 
 TEST(ReadStatus, RecordErrorLeavesMolCleared) {
-    // Contract: TryNext() on RecordError leaves mol in a cleared state.
+    // Contract: TryNext() on RECORD_ERROR leaves mol in a cleared state.
     std::vector<vallis::chem::io::ReadResult> script = {
         vallis::chem::io::read_error("error", true),
     };
@@ -151,7 +151,7 @@ TEST(ReadStatus, RecordErrorLeavesMolCleared) {
     ASSERT_GT(mol.NumAtoms(), 0u);
 
     vallis::chem::io::ReadResult result = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::RecordError, result.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::RECORD_ERROR, result.status);
     EXPECT_EQ(0u, mol.NumAtoms()); // Cleared
 }
 
@@ -174,10 +174,10 @@ TEST(OEChemBehavior, SdfReaderIsLenientAboutMalformedCountsLines) {
     // forgiving. Even with a completely invalid counts line, OEReadMolecule
     // returns true and creates a partial molecule (with a stderr warning).
     //
-    // This means TryNext() will rarely return RecordError for SDF files,
+    // This means TryNext() will rarely return RECORD_ERROR for SDF files,
     // because the underlying reader almost never fails. If a future OEChem
     // release becomes stricter, this test will fail and alert us that the
-    // RecordError path is now reachable for SDF.
+    // RECORD_ERROR path is now reachable for SDF.
     vallis::chem::io::Reader range = vallis::chem::io::read(lenient_sdf());
 
     std::vector<std::string> titles;
@@ -186,10 +186,10 @@ TEST(OEChemBehavior, SdfReaderIsLenientAboutMalformedCountsLines) {
         OEChem::OEGraphMol mol;
         const vallis::chem::io::ReadResult result = range.TryReadInto(mol);
         statuses.push_back(result.status);
-        if (result.status == vallis::chem::io::ReadStatus::EndOfStream) {
+        if (result.status == vallis::chem::io::ReadStatus::END_OF_STREAM) {
             break;
         }
-        if (result.status == vallis::chem::io::ReadStatus::Ok) {
+        if (result.status == vallis::chem::io::ReadStatus::OK) {
             titles.emplace_back(mol.GetTitle());
         }
     }
@@ -199,9 +199,9 @@ TEST(OEChemBehavior, SdfReaderIsLenientAboutMalformedCountsLines) {
     // only returns two: it reads ethanol, internally skips the malformed "broken"
     // record (which has no valid counts line), and reads methanol directly.
     ASSERT_EQ(3u, statuses.size());
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, statuses[0]); // ethanol
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, statuses[1]); // methanol (broken skipped)
-    EXPECT_EQ(vallis::chem::io::ReadStatus::EndOfStream, statuses[2]);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, statuses[0]); // ethanol
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, statuses[1]); // methanol (broken skipped)
+    EXPECT_EQ(vallis::chem::io::ReadStatus::END_OF_STREAM, statuses[2]);
 
     EXPECT_EQ(2u, titles.size());
     EXPECT_EQ("ethanol", titles[0]);
@@ -232,9 +232,9 @@ TEST(OEChemBehavior, BooleanReadStillTruncatesOnError) {
 TEST(OEChemBehavior, CleanFileReportsOkThenEndOfStream) {
     vallis::chem::io::Reader range = vallis::chem::io::read(clean_sdf());
     OEChem::OEGraphMol mol;
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, range.TryReadInto(mol).status);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, range.TryReadInto(mol).status);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::EndOfStream, range.TryReadInto(mol).status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, range.TryReadInto(mol).status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, range.TryReadInto(mol).status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::END_OF_STREAM, range.TryReadInto(mol).status);
 }
 
 TEST(ReadStatus, DynamicDispatchPreservedInTryNext) {
@@ -261,7 +261,7 @@ TEST(ReadStatus, DynamicDispatchPreservedInTryNext) {
 // ============================================================================
 
 TEST(PipelineAdapters, FilterPreservesRecordError) {
-    // Script: Ok, RecordError, Ok, EndOfStream
+    // Script: OK, RECORD_ERROR, OK, END_OF_STREAM
     std::vector<vallis::chem::io::ReadResult> script = {
         vallis::chem::io::read_ok(),
         vallis::chem::io::read_error("test error", true),
@@ -277,22 +277,22 @@ TEST(PipelineAdapters, FilterPreservesRecordError) {
 
     OEChem::OEGraphMol mol;
     vallis::chem::io::ReadResult r1 = filtered.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, r1.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, r1.status);
 
     vallis::chem::io::ReadResult r2 = filtered.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::RecordError, r2.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::RECORD_ERROR, r2.status);
     EXPECT_EQ("test error", r2.message);
     EXPECT_TRUE(r2.resynchronized);
 
     vallis::chem::io::ReadResult r3 = filtered.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, r3.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, r3.status);
 
     vallis::chem::io::ReadResult r4 = filtered.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::EndOfStream, r4.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::END_OF_STREAM, r4.status);
 }
 
 TEST(PipelineAdapters, FilterSkipsRejectedRecordsButPreservesErrors) {
-    // Script: Ok, Ok (will be rejected), RecordError, Ok, EndOfStream
+    // Script: OK, OK (will be rejected), RECORD_ERROR, OK, END_OF_STREAM
     class IndexedScriptedSource : public vallis::chem::io::Source {
     public:
         explicit IndexedScriptedSource(std::vector<vallis::chem::io::ReadResult> script)
@@ -331,22 +331,22 @@ TEST(PipelineAdapters, FilterSkipsRejectedRecordsButPreservesErrors) {
 
     // First: record_0 (accepted)
     vallis::chem::io::ReadResult r1 = filtered.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, r1.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, r1.status);
     EXPECT_EQ("record_0", std::string(mol.GetTitle()));
 
-    // Second: record_1 skipped, record_2 is RecordError (passed through)
+    // Second: record_1 skipped, record_2 is RECORD_ERROR (passed through)
     vallis::chem::io::ReadResult r2 = filtered.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::RecordError, r2.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::RECORD_ERROR, r2.status);
     EXPECT_EQ("error between records", r2.message);
 
     // Third: record_3 (accepted)
     vallis::chem::io::ReadResult r3 = filtered.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, r3.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, r3.status);
     EXPECT_EQ("record_3", std::string(mol.GetTitle()));
 
-    // Fourth: EndOfStream
+    // Fourth: END_OF_STREAM
     vallis::chem::io::ReadResult r4 = filtered.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::EndOfStream, r4.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::END_OF_STREAM, r4.status);
 }
 
 TEST(PipelineAdapters, TransformPreservesRecordError) {
@@ -366,21 +366,21 @@ TEST(PipelineAdapters, TransformPreservesRecordError) {
     OEChem::OEGraphMol mol;
 
     vallis::chem::io::ReadResult r1 = transformed.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, r1.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, r1.status);
     EXPECT_EQ("transformed", std::string(mol.GetTitle()));
 
     vallis::chem::io::ReadResult r2 = transformed.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::RecordError, r2.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::RECORD_ERROR, r2.status);
     EXPECT_EQ("transform error", r2.message);
     EXPECT_FALSE(r2.resynchronized);
     // Transform should NOT have been applied on error
 
     vallis::chem::io::ReadResult r3 = transformed.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::Ok, r3.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::OK, r3.status);
     EXPECT_EQ("transformed", std::string(mol.GetTitle()));
 
     vallis::chem::io::ReadResult r4 = transformed.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::EndOfStream, r4.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::END_OF_STREAM, r4.status);
 }
 
 TEST(OEChemBehavior, OEChemSourceCannotResynchronize) {
@@ -406,7 +406,7 @@ TEST(OEChemBehavior, NonEofFailureTransitionsToTerminalState) {
                 // (In practice, OEChem rarely does this, but this tests the contract)
                 return vallis::chem::io::read_error("simulated failure", false);
             }
-            // Subsequent calls: EndOfStream (terminal state)
+            // Subsequent calls: END_OF_STREAM (terminal state)
             return vallis::chem::io::read_end();
         }
 
@@ -418,17 +418,17 @@ TEST(OEChemBehavior, NonEofFailureTransitionsToTerminalState) {
 
     OEChem::OEGraphMol mol;
 
-    // First call: RecordError with resynchronized=false
+    // First call: RECORD_ERROR with resynchronized=false
     vallis::chem::io::ReadResult r1 = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::RecordError, r1.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::RECORD_ERROR, r1.status);
     EXPECT_FALSE(r1.resynchronized);
     EXPECT_EQ("simulated failure", r1.message);
 
-    // Second call: EndOfStream (not a second RecordError)
+    // Second call: END_OF_STREAM (not a second RECORD_ERROR)
     vallis::chem::io::ReadResult r2 = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::EndOfStream, r2.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::END_OF_STREAM, r2.status);
 
-    // Third call: still EndOfStream
+    // Third call: still END_OF_STREAM
     vallis::chem::io::ReadResult r3 = range.TryReadInto(mol);
-    EXPECT_EQ(vallis::chem::io::ReadStatus::EndOfStream, r3.status);
+    EXPECT_EQ(vallis::chem::io::ReadStatus::END_OF_STREAM, r3.status);
 }

@@ -196,6 +196,22 @@ TEST(MorganGeneratorTest, ConstructorRejectsInvalidOptions) {
     EXPECT_THROW(static_cast<void>(MorganGenerator{empty_count_bounds}), std::invalid_argument);
 }
 
+TEST(MorganGeneratorTest, CountSimulationRejectsSparseAndCountSpecs) {
+    MorganOptions options;
+    options.count_simulation = true;
+    const MorganGenerator gen{options};
+    EXPECT_THROW(static_cast<void>(gen.SparseSpec()), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(gen.CountSpec()), std::invalid_argument);
+    try {
+        static_cast<void>(gen.SparseSpec());
+        FAIL() << "SparseSpec did not throw";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(),
+                     "Morgan count simulation is only supported for binary "
+                     "fingerprints.");
+    }
+}
+
 TEST(MorganTest, MatchingOptionsBatchAndDifferentOptionsReject) {
     const auto mol_a = mol_from_smiles("CCO");
     const auto mol_b = mol_from_smiles("CCN");

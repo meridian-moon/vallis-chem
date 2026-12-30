@@ -32,8 +32,8 @@ struct ReferenceSequence {
     int taxon_id = 0; ///< NCBI taxon id, 0 when unknown.
     Provenance provenance;
 
-    /// \brief Throw std::invalid_argument for an empty id or a sequence that is not upper-case
-    /// letters.
+    /// \brief Throw std::invalid_argument for an empty id, an empty sequence or a sequence that is
+    /// not upper-case letters.
     void Check() const;
 
     bool operator==(const ReferenceSequence& other) const {
@@ -68,7 +68,12 @@ struct Run {
 ///
 /// A gap of length `k` costs `gap_open + (k - 1) * gap_extend`. In SEMI_GLOBAL mode the
 /// reference residues before and after the aligned construct cost nothing and appear as
-/// REFERENCE_ONLY runs; in GLOBAL mode they are charged as gaps.
+/// REFERENCE_ONLY runs; in GLOBAL mode they are charged as gaps. For general sequence
+/// alignment, use ``vallis.bio.sequence``; this function returns annotation's run type.
+/// Throws std::invalid_argument for a negative gap cost.
+///
+/// Memory grows with the product of the two lengths: the aligner keeps about 2 bytes per
+/// (reference + 1) x (construct + 1) cell.
 std::vector<Run> align_sequences(const std::string& reference, const std::string& construct,
                                  AlignmentMode mode = AlignmentMode::SEMI_GLOBAL, int gap_open = 10,
                                  int gap_extend = 1);
@@ -97,6 +102,10 @@ struct ConstructResidue {
 /// positions of the runs increase. The map stores per-position residues for the construct,
 /// and the component of every observed residue key is set to the map's component, so a
 /// residue is looked up with the component of its map.
+///
+/// Keys ignore the case of an insertion code, so a chain with residues ``10A`` and ``10a`` has
+/// two residues of one key and no map can hold it: ``from_json`` also refuses a saved set with
+/// such a map.
 class SequenceMap {
 public:
     /// \brief An empty map with no reference; it exists so containers of maps can be built.
@@ -155,8 +164,10 @@ private:
 /// \brief Build a map from (reference position, residue) pairs.
 ///
 /// The pairs are sorted by strictly increasing reference position. The construct is the
-/// given residues, all observed with code 'X'; gaps between consecutive reference positions
-/// become REFERENCE_ONLY runs. Throws std::invalid_argument for unsorted pairs.
+/// given residues, all observed; each code comes from the residue name (a modified residue
+/// such as MSE gives its parent's code) and is 'X' for an empty name or any name that is not an
+/// amino acid, nucleotides included. Gaps between consecutive reference positions become
+/// REFERENCE_ONLY runs. Throws std::invalid_argument for unsorted pairs.
 SequenceMap sequence_map_from_pairs(const std::string& reference_id, const std::string& chain,
                                     const std::vector<std::pair<int, ResidueKey>>& pairs,
                                     const std::string& component = "");
@@ -173,7 +184,9 @@ struct AlignmentOptions {
 ///
 /// The construct is the chain's full entity sequence when the molecule's header has one, else
 /// its observed protein residues. Throws std::invalid_argument for an unknown reference, a
-/// chain with no protein residues, or an alignment below ``min_identity`` or ``min_coverage``.
+/// chain with no protein residues, a chain with two residues whose keys are equal (such as
+/// ``10A`` and ``10a``, since keys ignore the case of an insertion code), a negative gap cost,
+/// or an alignment below ``min_identity`` or ``min_coverage``.
 /// \returns The map that was added.
 SequenceMap align_to_reference(AnnotationSet& set, const std::string& reference_id,
                                const OEChem::OEMolBase& mol, const std::string& chain,

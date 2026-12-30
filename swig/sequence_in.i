@@ -15,7 +15,9 @@
 
 %{
 #include <cstddef>
+#include <map>
 #include <new>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -83,6 +85,39 @@ inline bool vallis_string_from(PyObject* item, std::string& out) {
         return false;
     }
     out.assign(data, static_cast<std::size_t>(size));
+    return true;
+}
+
+// Copies a dict of strings into a map. Any other object, and a key or value that
+// is not a str, is a TypeError.
+inline bool vallis_string_map_from(PyObject* input, const char* symname, int argnum,
+                                   std::map<std::string, std::string>& out) {
+    if (!PyDict_Check(input)) {
+        PyErr_Format(PyExc_TypeError, "argument %d of %s must be a dict of str, not %R", argnum,
+                     symname, reinterpret_cast<PyObject*>(Py_TYPE(input)));
+        return false;
+    }
+    PyObject* key = nullptr; // borrowed, as is the value
+    PyObject* value = nullptr;
+    Py_ssize_t position = 0;
+    try {
+        while (PyDict_Next(input, &position, &key, &value)) {
+            std::string from;
+            std::string to;
+            if (!vallis_string_from(key, from) || !vallis_string_from(value, to)) {
+                if (!PyErr_Occurred()) {
+                    PyErr_Format(PyExc_TypeError,
+                                 "argument %d of %s must be a dict of str; it maps %R to %R",
+                                 argnum, symname, key, value);
+                }
+                return false;
+            }
+            out.emplace(std::move(from), std::move(to));
+        }
+    } catch (const std::bad_alloc&) {
+        PyErr_NoMemory();
+        return false;
+    }
     return true;
 }
 
@@ -172,6 +207,33 @@ inline PyObject* vallis_str(const std::string& value) {
         SWIG_fail;
     }
 }
+%enddef
+
+// Chain ids: a dict of new names by old ones, and any iterable of str, but not a
+// single str, whose characters would be taken for chains.
+%define VALLIS_CHAIN_ARGUMENTS
+%typemap(in) const std::map< std::string, std::string >& names
+        (std::map< std::string, std::string > items) {
+    if (!vallis_string_map_from($input, "$symname", $argnum, items)) {
+        SWIG_fail;
+    }
+    $1 = &items;
+}
+%typemap(freearg) const std::map< std::string, std::string >& names ""
+%typemap(in) const std::set< std::string >& chains (std::set< std::string > items) {
+    if (!vallis_sequence_in($input, "$symname", $argnum, "str", [&](PyObject* item) {
+            std::string value;
+            if (!vallis_string_from(item, value)) {
+                return false;
+            }
+            items.insert(std::move(value));
+            return true;
+        })) {
+        SWIG_fail;
+    }
+    $1 = &items;
+}
+%typemap(freearg) const std::set< std::string >& chains ""
 %enddef
 
 // A vector of wrapped objects, copied in item by item from any iterable.

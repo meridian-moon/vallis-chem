@@ -22,6 +22,7 @@ InteractionAnnotation InteractionAnnotation::For(const Target& interaction_targe
     InteractionAnnotation interaction;
     interaction.SetType(interaction_target.interaction_type);
     interaction.AddTarget(interaction_target);
+    interaction.Validate();
     return interaction;
 }
 

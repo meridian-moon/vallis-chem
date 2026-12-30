@@ -16,9 +16,9 @@ namespace vallis::chem::annotation {
 
 /// \brief A position in the molecule's coordinate frame.
 struct Point3 {
-    double x = 0.0;
-    double y = 0.0;
-    double z = 0.0;
+    double x = 0.0; ///< Angstroms.
+    double y = 0.0; ///< Angstroms.
+    double z = 0.0; ///< Angstroms.
 
     bool operator==(const Point3& other) const {
         return x == other.x && y == other.y && z == other.z;
@@ -53,29 +53,50 @@ public:
     /// \brief The default value is ``false``.
     Value() = default;
 
+    /// \brief Store a boolean.
     static Value FromBool(bool value);
+    /// \brief Store an integer.
     static Value FromInt(std::int64_t value);
+    /// \brief Store a real number.
     static Value FromReal(double value);
+    /// \brief Store a string.
     static Value FromString(std::string value);
+    /// \brief Store a list of values.
     static Value FromList(std::vector<Value> items);
+    /// \brief Store a position.
     static Value FromPoint(Point3 point);
     /// \brief Store a copy of ``mol``; later changes to ``mol`` do not affect the value.
     /// \throws std::invalid_argument for a query molecule or a molecule without atoms.
     static Value FromMolecule(const OEChem::OEMolBase& mol);
+    /// \brief Store binary data.
     static Value FromBlob(Blob blob);
 
+    /// \brief The kind of data the value holds.
     ValueKind Kind() const;
 
+    // A wrong kind throws with the message "value is <actual>, not <expected>".
     /// \name Accessors
-    /// Each throws ``std::invalid_argument`` ("value is <actual>, not
-    /// <expected>") when the value is of another kind.
     /// @{
+    /// \brief The boolean.
+    /// \throws std::invalid_argument when the value is of another kind.
     bool AsBool() const;
+    /// \brief The integer.
+    /// \throws std::invalid_argument when the value is of another kind.
     std::int64_t AsInt() const;
+    /// \brief The real number.
+    /// \throws std::invalid_argument when the value is of another kind.
     double AsReal() const;
+    /// \brief The string.
+    /// \throws std::invalid_argument when the value is of another kind.
     const std::string& AsString() const;
+    /// \brief The list.
+    /// \throws std::invalid_argument when the value is of another kind.
     const std::vector<Value>& AsList() const;
+    /// \brief The position.
+    /// \throws std::invalid_argument when the value is of another kind.
     Point3 AsPoint() const;
+    /// \brief The binary data.
+    /// \throws std::invalid_argument when the value is of another kind.
     const Blob& AsBlob() const;
     /// @}
 

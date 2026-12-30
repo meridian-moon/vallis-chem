@@ -206,9 +206,12 @@ private:
                 exhausted_ = true;
                 return;
             }
-            void* source = _vallis_is_oemolbase(item) ? _vallis_extract_swig_ptr(item) : nullptr;
+            void* source = _vallis_is_oemolbase(item) ? _vallis_extract_oemolbase(item) : nullptr;
             if (source == nullptr) {
-                vallis_set_not_a_molecule(item, next_index_);
+                // Keep the extractor's TypeError, which names the SWIG type it refused.
+                if (PyErr_Occurred() == nullptr) {
+                    vallis_set_not_a_molecule(item, next_index_);
+                }
                 Py_DECREF(item);
                 pending_.Fetch();
                 throw VallisPythonErrorPending{};

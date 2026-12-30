@@ -7,6 +7,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace vallis::chem::annotation {
 
@@ -62,6 +63,18 @@ TEST(Value, MoleculeIsACopyIndependentOfTheCaller) {
     OEChem::OEGraphMol out;
     ASSERT_TRUE(v.GetMolecule(out));
     EXPECT_EQ(out.NumAtoms(), 3u);
+}
+
+TEST(Value, TwoConformerMoleculeKeepsBothConformers) {
+    OEChem::OEMol mol;
+    OEChem::OESmilesToMol(mol, "CCO");
+    std::vector<float> coords(static_cast<std::size_t>(mol.GetMaxAtomIdx()) * 3, 0.0F);
+    ASSERT_NE(mol.NewConf(coords.data()), nullptr);
+    ASSERT_EQ(mol.NumConfs(), 2u);
+    const Value v = Value::FromMolecule(mol);
+    OEChem::OEMol out;
+    ASSERT_TRUE(v.GetMolecule(out));
+    EXPECT_EQ(out.NumConfs(), 2u);
 }
 
 TEST(Value, QueryMoleculeIsRejected) {

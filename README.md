@@ -1,16 +1,18 @@
 # vallis-chem
 
 Molecule I/O, molecule health checks, atom selection, structure annotations,
-fingerprints, descriptors, similarity, density grids and desalting on the
-[OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
+fingerprints, descriptors, similarity, density grids, desalting and residue
+tables on the [OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
 (`libvallis_chem`) with Python bindings built with SWIG. Molecules created
 with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides nine modules in the `vallis.chem` package:
+vallis-chem provides eleven modules in the `vallis.chem` package:
 
 - **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
-  handlers from your own libraries.
+  handlers from your own libraries. It renames and removes chains with the
+  header records that name them, and builds biological assemblies and
+  symmetry mates.
 - **health** assesses molecule health. Its assessments report atom
   clashes, invalid valence, coincident or duplicated atoms and non-finite
   coordinates, and, for small molecules, bond lengths against Allen et al.
@@ -23,8 +25,8 @@ vallis-chem provides nine modules in the `vallis.chem` package:
 - **annotation** records what is known about a structure (sites, regions,
   variants, connections, interactions, missing residues and more) as an
   `AnnotationSet` that can be queried, resolved to atoms of a molecule or
-  design unit, attached to the molecule, read from the file header and written
-  as JSON.
+  design unit, attached to the molecule, read from the file header, written as
+  JSON and rewritten when residues are renumbered.
 - **fingerprint** generates RDKit-compatible Morgan, atom pair and
   topological torsion fingerprints (dense binary, sparse binary and counted)
   and stores them in batches.
@@ -39,18 +41,26 @@ vallis-chem provides nine modules in the `vallis.chem` package:
   from maptitude 0.6.5.
 - **desalt** removes salt and solvent components from molecules, using
   patterns compiled into the library. It is imported from oedesalt 0.1.3.
+- **geometry** finds the points near a position with a uniform grid
+  (`NeighborGrid`), superposes one set of points on another
+  (`superpose_points`) and measures the solvent-accessible areas of spheres
+  (`solvent_accessible_areas`).
+- **hierarchy** groups a molecule's atoms into residues (`ResidueTable`) and
+  looks them up by residue key, chain, atom name, residue selector and distance;
+  `ResidueRenumbering` maps old residue keys to new ones.
 
 Fingerprint and descriptor batches are built from io readers on worker
 threads, keep each molecule's title and record index, and export to Arrow
 without copying their numeric storage (descriptor validity, bool and string
-columns are packed per export); io reads and writes them as Parquet and Arrow IPC files.
+columns are packed on the first export and kept); io reads and writes them as
+Parquet and Arrow IPC files.
 
 The `mol_doctor` command runs the assessments on structure files. The package
 also ships a build SDK, so that other libraries (vallis-bio, which adds the
 protein checks) compile against vallis-chem and share its single copy of the
 library.
 
-vallis-chem 0.6.0 is built from oeio 0.7.6, the chemistry half of oehealth
+vallis-chem is built from oeio 0.7.6, the chemistry half of oehealth
 0.4.0, oeselect 1.4.1, oefp 0.3.0, maptitude 0.6.5 and oedesalt 0.1.3. oefp's
 names map to vallis-chem's in
 [`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`](docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv).
@@ -82,6 +92,8 @@ neither is a dependency.
   that builds and runs vallis-chem. vallis-chem links the shared libraries
   that wheel ships, and configuring fails when it is not found.
 - CMake >= 3.26
+- Boost headers, for the Maestro reader and writer (`brew install boost`,
+  `dnf install boost-devel`); no Boost library is linked
 - SWIG >= 4.4.1 (4.5.1 is what the repositories are built with; 4.4.0 generates
   stable-ABI wrappers that do not compile against Python 3.13 or newer)
 - Python >= 3.11
@@ -90,7 +102,11 @@ neither is a dependency.
 - Network access for the first build in a new build directory, which
   downloads Apache Arrow C++ 26.0.1 and compiles it as a static library (this
   takes several minutes). Set `VALLIS_ARROW_PREFIX` to a directory that
-  already holds that build (for example `build/arrow-prefix`) to reuse it.
+  already holds that build (for example `build/arrow-prefix`) to reuse it. The
+  build is reused only when the `vallis-arrow-options.txt` it left there matches
+  what this configure would build (Arrow release, options, compiler versions,
+  macOS deployment target); otherwise Arrow is rebuilt into that directory, and
+  the configure output says why.
 
 ## Install and build
 
@@ -141,7 +157,7 @@ cmake --build --preset local
 
 The build writes the extensions (`_io_ext`, `_health_ext`, `_select_ext`,
 `_annotation_ext`, `_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`,
-`_grid_ext`, `_desalt_ext`),
+`_grid_ext`, `_desalt_ext`, `_geometry_ext`, `_hierarchy_ext`),
 their SWIG proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
@@ -166,6 +182,9 @@ ctest --test-dir build/debug --output-on-failure
 .venv/bin/python -m pytest tests/python -q
 ```
 
+Bare `mypy` needs `--python-executable .venv/bin/python` to see numpy, click,
+rich and pytest.
+
 ### 3. Rebuild
 
 Rebuilding vallis-chem refreshes `libvallis_chem` and `_sdk/` in place.
@@ -181,7 +200,21 @@ vallis-chem's headers or `.i` files change.
 | `VALLIS_CHEM_BUILD_BENCHMARKS` | OFF | Build the benchmarks |
 | `VALLIS_CHEM_UNIVERSAL2` | OFF | Build a macOS universal2 binary |
 | `VALLIS_CHEM_USE_STABLE_ABI` | ON | Use the Python stable ABI (abi3) |
-| `VALLIS_ARROW_PREFIX` | `<build>/_deps/arrow-install` | Install prefix of the private static Arrow; an existing build of the pinned version there is reused |
+| `VALLIS_ARROW_PREFIX` | `<build>/_deps/arrow-install` | Install prefix of the private static Arrow; a build there is reused when its `vallis-arrow-options.txt` matches, and otherwise replaced |
+
+The `tsan` preset builds the C++ tests with ThreadSanitizer into `build/tsan`
+(`-fsanitize=thread -g`, no Python bindings). Like `debug`, it needs a user
+preset that inherits it and sets `OPENEYE_ROOT` and `Python3_EXECUTABLE`, as the
+`local` example above does; with one named `local-tsan`:
+
+```bash
+cmake --preset local-tsan
+cmake --build --preset local-tsan --target vallis_chem_select_tests
+ctest --test-dir build/tsan -R 'Tagger' --output-on-failure
+```
+
+ThreadSanitizer checks vallis-chem's own code only. The OpenEye libraries are
+not instrumented, so a race inside them stays invisible to it.
 
 ## io
 
@@ -204,6 +237,7 @@ match case-insensitively, and each has a `.gz` variant. Common ones:
 | Formula, SLN, InChIKey, MOPAC | `.mf`, `.sln`, `.inchikey`, `.mopac` | write only |
 | Gaussian CUBE | `.cube`, `.cub` | read, write |
 | FCHK | `.fchk`, `.fch` | read only |
+| Maestro | `.mae`, `.mae.gz`, `.maegz` | read, write (see "Maestro files") |
 
 Opening a read-only format for writing, or a write-only format for reading,
 raises `FormatError`.
@@ -253,10 +287,8 @@ with io.write("prepared.sdf") as writer:
 ```
 
 Reading and writing take a `ReaderConfig` or `WriterConfig` for input and
-output flavors and the format. Their `num_threads` fields are not used: the
-OEChem handler reads and writes with a single thread whatever they hold. Single
-molecules convert to and from `bytes` and `str` without touching the
-filesystem:
+output flavors and the format. Single molecules convert to and from `bytes` and
+`str` without touching the filesystem:
 
 ```python
 mol = oechem.OEGraphMol()
@@ -289,6 +321,400 @@ io::transform(
     [](OEChem::OEMolBase& mol) { OEChem::OEAddExplicitHydrogens(mol); }
 ) | io::write("output.sdf");
 ```
+
+#### Renumbering residues
+
+`io::structure::renumber_residues` gives the residues of a `Structure`, and the
+header records that name them, the numbers of a
+`hierarchy::ResidueRenumbering`. It does not change a molecule: change the
+residue data of the atoms yourself, the same way, and then
+`io::structure::write_header` replaces the header data (PDB data pairs and
+mmCIF block) of the molecule and its conformers.
+
+```cpp
+#include <oechem.h>
+
+#include "vallis/chem/hierarchy.h"
+#include "vallis/chem/io/structure/oemol_bridge.h"
+#include "vallis/chem/io/structure/renumber.h"
+
+using namespace vallis::chem;
+
+OEChem::OEGraphMol mol;
+// ... read 1crn.pdb into mol
+
+// Add 100 to every residue number. The map takes every residue of the molecule,
+// changed or not; set polymer to false for waters and ligands.
+const hierarchy::ResidueTable table(mol);
+std::vector<hierarchy::RenumberedResidue> residues;
+for (const hierarchy::Residue& residue : table.Residues()) {
+    hierarchy::RenumberedResidue entry{residue.key, residue.key};
+    entry.to.number += 100;
+    residues.push_back(entry);
+}
+const hierarchy::ResidueRenumbering renumbering(residues);
+
+io::structure::Structure s = io::structure::from_oemol(mol);
+const std::vector<io::structure::DroppedRecord> dropped =
+    io::structure::renumber_residues(s, renumbering);
+
+for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+    OEChem::OEResidue residue = OEChem::OEAtomGetResidue(&*atom);
+    residue.SetResidueNumber(residue.GetResidueNumber() + 100);
+    OEChem::OEAtomSetResidue(&*atom, residue);
+}
+io::structure::write_header(s, mol);
+```
+
+A residue the molecule lacks, such as an unobserved one, moves with its
+neighbors in the chain. A record that names a residue without a new number is
+removed and returned in `dropped`; a `SITE` record loses only that residue, and a `SHEET` record only
+that strand. It throws `std::invalid_argument`, and leaves the structure as it
+was, when a residue with atoms has no new number, or when two residues of one
+name that were apart would get one number in a model, or where one of them has
+HET data. Old numbers stay in text, such as a `REMARK` other than 465 and 470,
+in the mmCIF categories the library does not model
+(`Structure::extra_categories`), and in the PDB records it keeps verbatim
+(`Structure::extra_pdb_records`, `HET` excepted), which include a record family
+the PDB reader could not decode.
+[`renumber.h`](include/vallis/chem/io/structure/renumber.h) gives every rule.
+
+### Chains, assemblies and symmetry mates
+
+`rename_chains` and `remove_chains` change the chains of a molecule in place,
+in its atoms and in every header record that names a chain: SEQRES, DBREF,
+SEQADV, MODRES, HET, HELIX, SHEET, SSBOND, LINK, CISPEP, SITE, REMARK 350, 465
+and 470, the entities, and the mmCIF items kept beside them. A chain is named by
+its whole id, `OEResidue::GetExtChainID()`, which is the author chain of an
+mmCIF file; `""` is the chain of atoms without an id. Free text, mmCIF label
+ids and the mmCIF categories that the library does not model keep the old
+names; [`structure/chains.h`](include/vallis/chem/io/structure/chains.h) gives
+every rule. A call that raises leaves the molecule as it was.
+
+- `rename_chains(mol, names)` applies all new names at once, so
+  `{"A": "B", "B": "A"}` swaps two chains. It raises `ValueError` for a chain
+  the molecule lacks, a new name that is empty or has a comma, a colon, a
+  semicolon, a quotation mark, white space or a control character, and a name
+  that two chains would share.
+- `remove_chains(mol, chains)` takes out the atoms and the records of the
+  chains. SITE and SHEET lose only the residues or strands of a removed chain,
+  every other record that names one goes, and so do an entity and an assembly
+  that have no chain left. It raises `ValueError` for a chain the
+  molecule lacks.
+- An annotation set attached to the molecule names residues by chain, so
+  `rename_chains` refuses to rename while one is attached, unless `attached` is
+  `io.AttachedAnnotations_CLEAR`, which removes the set, or
+  `io.AttachedAnnotations_REWRITE`, which replaces it by its
+  `annotation.rename_chains` copy. `remove_chains` leaves the set as it is, and
+  its residues of a removed chain are reported as unresolved.
+- PDB records have one column for a chain. A molecule read from a PDB file gets
+  an MMCIF block in its header when a chain gets a longer name, and its PDB data
+  pairs leave out the records of that chain, so the block has every record under
+  the right name and an mmCIF file keeps them all.
+
+`list_assemblies(mol)` reads the biological assemblies of REMARK 350 or of
+mmCIF's assembly categories, in the order of the file. Each has an id, what the
+authors and software call it, and its parts: author chains and the operations
+applied to them. An operation of mmCIF can be a product such as `(X0)(1-60)`,
+which gives `X0-1` to `X0-60`, the right factor applied first. Where mmCIF gives
+only part of an author chain to an assembly, such as the protein without its
+ligand, the whole chain counts. Sub-assemblies of point, helical and
+icosahedral entries are left out, as REMARK 350 leaves them out. The order is
+lost in one case: a file that mixes assemblies REMARK 350 can express with ones
+made by a product of operators gets its numeric assembly ids sorted when io's
+own mmCIF reader reads it, which keeps the two kinds apart. Read by OEChem's
+mmCIF reader, it keeps its order.
+
+A range of operators such as `(1-60)` may hold no more integers than the file
+defines operators, and an expression may give at most 100000 operations (2BUK
+gives 60); a file with an expression beyond either raises `ValueError`, before
+its operations are spelled out. This guards a file that `io.read` reads.
+OEChem's own `oemolistream` spells out the ranges itself while it reads an mmCIF
+file, so there a hostile range such as `(1-20000000)` takes some 1.3 GB before
+vallis-chem sees the molecule.
+
+`expand_assembly(mol, id="1")` builds an assembly as a new molecule, with a copy
+of each of its chains for each different operation applied to it; chains the
+molecule lacks are passed over. `symmetry_mates(mol, distance)` builds the
+molecule and its crystal around it: the chains of `mol` unchanged, then a copy
+of every whole chain of the crystal that has an atom within `distance`
+angstroms of an atom of `mol`. Both leave `mol` unchanged and return an
+`Expansion`: the new `molecule`, and in `copies` one `ChainCopy` for each of its
+chains, in its order, with the new id (`chain`), the chain it is a copy of
+(`source`), the operation (`operation`) and the `geometry.RigidTransform` that
+moved it (`transform`).
+
+- A copy has the atoms, bonds, charges, residue data, occupancies and B-factors
+  of its source, with its anisotropic B-factors rotated. A bond between two
+  chains is copied when one operation copies both. Atom serial numbers are
+  counted anew.
+- Atoms on a symmetry axis are copied like all others, so copies can lie on one
+  another: assembly 3 of 4INS has three zinc ions at each of two places, each
+  with an occupancy of 0.33, as wwPDB's assembly file has them. Count such atoms
+  once where it matters, as for areas (see [geometry](#geometry)) or clashes.
+  `symmetry_mates` leaves out only a copy that lies on its own chain, every atom
+  within 0.2 angstroms of its source, such as an ion on an axis that is a chain
+  of its own.
+- The header of the new molecule describes it. Each record that names chains is
+  there once for every operation that copied all of them, with the new names;
+  helices, sheets and sites get new ids where theirs are taken, and label ids of
+  copies follow the `-2` rule below. It lacks what is true of the input only:
+  links to a symmetry mate, the crystal cell, the space group, ORIGX, SCALE,
+  MTRIX, REMARK 290 and every assembly. So a second call would not copy the
+  copies, and `symmetry_mates` refuses the new molecule. An annotation set
+  attached to `mol` is not carried. Rows of mmCIF categories that the library
+  keeps whole, such as `_pdbx_refine_tls_group`, are repeated the same way;
+  anisotropic displacements in such rows hold for the frame of `mol`, so a copy
+  that moves has none, and the TLS groups of a copy that moves keep their
+  `refine_tls_id`, whose origin and tensors are those of the frame of `mol`.
+- `expand_assembly` raises `ValueError` when the molecule has no assemblies or
+  none with the id (the message lists the ids), an operation of the assembly is
+  not defined in the file, or the molecule has none of its chains.
+- `symmetry_mates` reads the cell and space group of CRYST1, or `_cell` and
+  `_symmetry`, by gemmi's space-group tables, in the frame SCALE gives where it
+  differs from the cell's. Its operations are all those of the space group, the
+  centering included, with cell translations, and `ChainCopy.operation` is the
+  triplet with the translation, such as `-y+1,x-y,z`. An improper operation, as
+  in `P -1`, makes a mirror image, whose transform has determinant -1. Copies by
+  non-crystallographic symmetry are not made: a file whose MTRIX records are not
+  marked as given lacks those chains, and `expand_assembly` may build them. It
+  raises `ValueError` for a molecule without a cell (or with the cell of 1
+  angstrom of a structure without a crystal), an unknown space group, a cell
+  that a lattice cannot have, a molecule without atoms, or a distance that is
+  not finite and positive. It also refuses a search of more than 100000
+  operations with cell translations, or more than 10000 copies of chains, which
+  only a cell far smaller than the distance or the molecule calls for: 4INS makes
+  54 copies at 5 angstroms, 1IGT 48 at 25 angstroms.
+
+The copies of a chain are named in one of two ways:
+
+- `names="numbered"` (`CopyNames::NUMBERED`, the default): the first copy of a
+  chain keeps its id and the next ones are `A-2`, `A-3` and so on, as in
+  wwPDB's assembly files. The copy by the identity is the first wherever its
+  operation stands. A name that is taken is passed over, so a molecule with the
+  chains `A` and `A-2` gets `A-3` for the second copy of `A`. An mmCIF file
+  keeps these names.
+- `names="short"` (`CopyNames::SHORT`): every chain has one character. A chain
+  keeps its own when that has one character and is free, and the others get the
+  free ones from A to Z, a to z and 0 to 9, in the order of the result. More
+  than 62 chains raise `ValueError`.
+
+PDB and Maestro files hold one character for a chain, so write the result to
+them with `"short"`. OEChem's PDB writer gives a chain with a longer id a free
+character of its own choosing, without a word (the `A-2` of assembly 5 of 4INS
+becomes `C`), and as soon as one atom has a longer id it takes none of the PDB
+data pairs, so the file has hardly any header. `OEWriteMolecule` gives the
+molecule it writes those names as well; io's writers write a copy. A Maestro
+file keeps the first character, so `A`, `A-2` and `A-3` become one chain `A`.
+The same holds for a molecule whose chains `rename_chains` gave longer names.
+
+#### Python
+
+The examples run one after another on 4INS, insulin, which has a crystal, seven
+assemblies, and zinc ions on its three-fold axis.
+
+```python
+from openeye import oechem
+from vallis.chem import io, select
+
+mol = oechem.OEGraphMol()
+oechem.OEReadMolecule(oechem.oemolistream("tests/data/4INS.pdb"), mol)
+
+for assembly in io.list_assemblies(mol)[2:4]:
+    print(assembly.id, assembly.software_unit, assembly.parts)
+
+# Assembly 3: chains A to D, each copied by operations 1, 2 and 3
+dodecamer = io.expand_assembly(mol, "3")
+for copy in dodecamer.copies[3:6]:
+    print(copy.chain, copy.source, copy.operation)
+
+# The zinc ions lie on the three-fold axis, so their copies coincide
+for index in select.select(dodecamer.molecule, "elem Zn"):
+    atom = dodecamer.molecule.GetAtom(oechem.OEHasAtomIdx(index))
+    residue = oechem.OEAtomGetResidue(atom)
+    x, y, z = dodecamer.molecule.GetCoords(atom)
+    print(residue.GetExtChainID(), f"z={z:.2f}", f"occupancy={residue.GetOccupancy():.2f}")
+
+# One character for each chain, for PDB and Maestro files
+short = io.expand_assembly(mol, "3", names="short")
+print("".join(copy.chain for copy in short.copies))
+
+# Every chain of the crystal with an atom within 5 angstroms of the molecule
+mates = io.symmetry_mates(mol, 5.0)
+print(len(mates.copies), mates.copies[4].chain, mates.copies[4].operation)
+
+# Rename and remove chains, in the atoms and in the header
+io.rename_chains(mol, {"A": "A1", "B": "B1"})
+io.remove_chains(mol, {"C", "D"})
+print(oechem.OEHasMMCIFData(mol), [assembly.id for assembly in io.list_assemblies(mol)])
+print(io.list_assemblies(mol)[0].parts)
+```
+
+```text
+3 DODECAMERIC [AssemblyPart(chains=['A', 'B', 'C', 'D'], operations=['1', '2', '3'])]
+4 HEXAMERIC [AssemblyPart(chains=['C', 'D'], operations=['1', '2', '3'])]
+D D 1
+A-2 A 2
+B-2 B 2
+B z=7.89 occupancy=0.33
+D z=-8.04 occupancy=0.33
+B-2 z=7.89 occupancy=0.33
+D-2 z=-8.04 occupancy=0.33
+B-3 z=7.89 occupancy=0.33
+D-3 z=-8.04 occupancy=0.33
+ABCDEFGHIJKL
+58 A-2 x,y,z-1
+True ['1', '3', '5', '6', '7']
+[AssemblyPart(chains=['A1', 'B1'], operations=['1'])]
+```
+
+Assemblies 2 and 4 had only the chains C and D, so they went with them. The
+names `A1` and `B1` gave the molecule an MMCIF block.
+
+#### C++
+
+The functions are in `vallis/chem/io.h`. `expand_assembly` and
+`symmetry_mates` fill a result molecule, which must be another molecule than
+`mol`, and return the copies; they throw `std::invalid_argument` where Python
+raises `ValueError`. Two functions are C++ only: `crystal_symmetry` gives the
+cell (`grid::UnitCell`), the space group, its operations (`grid::SymOp`, the
+identity first) and the fractional frame, or nothing for a molecule without a
+crystal; `symmetry_images` gives every image of an atom, under every operation
+and cell translation but the identity, that lies within a distance of given
+centers, images that fall on their own atom included. It refuses a search of
+more than 100000 operations with cell translations, as `symmetry_mates` does,
+and returns at most 1000000 images, refusing when there would be more.
+
+```cpp
+#include <oechem.h>
+#include <vallis/chem/io.h>
+
+#include <array>
+#include <iostream>
+#include <optional>
+#include <string>
+
+using namespace vallis::chem;
+
+OEChem::OEGraphMol mol;
+OEChem::oemolistream ifs("tests/data/4INS.pdb");
+OEChem::OEReadMolecule(ifs, mol);
+
+// Assembly 5 with one-character names, for a PDB file
+OEChem::OEGraphMol hexamer;
+for (const io::ChainCopy& copy : io::expand_assembly(mol, hexamer, "5", io::CopyNames::SHORT)) {
+    std::cout << copy.chain << " is " << copy.source << " by " << copy.operation << "\n";
+}
+
+// The crystal, and the images of atoms within 2.2 angstroms of chain B's zinc ion
+const std::optional<io::CrystalSymmetry> crystal = io::crystal_symmetry(mol);
+std::cout << crystal->space_group << ", " << crystal->operations.size() << " operations\n";
+const OEChem::OEAtomBase* zinc = mol.GetAtom(OEChem::OEHasAtomicNum(30));
+std::array<double, 3> center{};
+mol.GetCoords(zinc, center.data());
+const auto trim = [](std::string text) {
+    text.erase(0, text.find_first_not_of(' '));
+    return text.substr(0, text.find_last_not_of(' ') + 1);
+};
+for (const io::SymmetryImage& image : io::symmetry_images(mol, {center}, 2.2)) {
+    const OEChem::OEAtomBase* atom = mol.GetAtom(OEChem::OEHasAtomIdx(image.atom));
+    const OEChem::OEResidue residue = OEChem::OEAtomGetResidue(atom);
+    std::cout << trim(residue.GetName()) << " " << residue.GetResidueNumber() << " "
+              << trim(atom->GetName()) << " (" << image.operation.ToString() << ")\n";
+}
+
+io::rename_chains(mol, {{"A", "C"}, {"C", "A"}});  // swap two chains
+io::remove_chains(mol, {"D"});
+for (const io::AssemblyInfo& assembly : io::list_assemblies(mol)) {
+    std::cout << assembly.id << ":";
+    for (const std::string& chain : assembly.parts.front().chains) std::cout << " " << chain;
+    std::cout << "\n";
+}
+```
+
+```text
+A is A by 1
+B is B by 1
+C is A by 2
+D is B by 2
+E is A by 3
+F is B by 3
+H 3, 9 operations
+HIS 10 NE2 (-y,x-y,z)
+ZN 101 ZN (-y,x-y,z)
+HOH 213 O (-y,x-y,z)
+HIS 10 NE2 (-x+y,-x,z)
+ZN 101 ZN (-x+y,-x,z)
+HOH 213 O (-x+y,-x,z)
+1: C B
+2: A
+3: C B A
+4: A
+5: C B
+6: C B
+7: C B A
+```
+
+The zinc ion lies on the three-fold axis, so two of its images fall on it, and
+two images each of the NE2 of histidine 10 and of a water of chain B lie within
+2.2 angstroms of it: the same atoms of three copies of the chain hold the ion.
+Swapping `A` and `C` renamed them in REMARK 350, and removing `D` left every
+assembly a chain.
+
+### Maestro files
+
+`io.read` and `io.write` handle Schrodinger Maestro files like any other
+format. The classes below add the Maestro options: tag formatting, perception,
+reader threads, conformer grouping and design units. Their config types are in
+`vallis.chem.io.maestro`.
+
+```python
+from vallis.chem import io
+from vallis.chem.io import maestro
+
+cfg = maestro.ReaderConfig()
+cfg.set_num_threads(4)
+cfg.set_conf_test(io.CONF_TEST_ISOMERIC)
+for mol in io.MaestroReader("poses.maegz", cfg):
+    print(mol.GetTitle(), mol.NumConfs())
+
+with io.MaestroWriter("out.mae") as writer:
+    writer.write(mol)
+
+# Conversion through the format registry
+with io.write("out.sdf") as out:
+    for mol in io.read("in.mae"):
+        out.append(mol)
+```
+
+`MaestroReader` yields `OEGraphMol`, one per CT block, or `OEMol` when the
+config's conformer test groups consecutive blocks into conformers. The writer
+writes one CT block per conformer and runs no perception. A `.mae.gz` or
+`.maegz` name writes gzip, and `maestro.WRITE_APPEND` (not available for gzip
+names) appends to an existing file. `io.read_maestro`, `io.write_maestro` and
+`io.read_maestro_design_unit` are the one-call forms.
+
+`MaestroDesignUnitReader` reads each CT block as an `OEDesignUnit`, split into
+protein, ligand, solvent and cofactors. `set_ligand_predicate`,
+`set_solvent_predicate` and `set_cofactor_predicate` replace the default rules.
+It reads on the calling thread and ignores the config's thread count and
+conformer test.
+
+```python
+from openeye import oechem
+
+for du in io.MaestroDesignUnitReader("prepared.mae"):
+    ligand = oechem.OEGraphMol()
+    du.GetLigand(ligand)
+    print(ligand.NumAtoms())
+```
+
+In C++, the readers and the writer are `io::MaestroReader`, `io::MaestroWriter`
+and `io::MaestroDesignUnitReader`, and their types are in `io::maestro`, all
+through `vallis/chem/io.h`.
+
+oemaestro's `oemaestro` command has no replacement command; convert files with
+`io.read` and `io.write` as above.
 
 ### Registering format plugins
 
@@ -385,7 +811,7 @@ Every finding says what it refers to and why each atom is listed.
 `AtomRole_SUBJECT` for an atom at fault, `AtomRole_CONTEXT` for an atom that
 locates the problem without being at fault, and `AtomRole_PARTNER` for the
 nearest candidate partner of an atom. Atom references also carry `alt_loc`.
-The JSON report (schema version 2) has the same fields.
+The JSON report (schema version 3) has the same fields.
 
 `FindingIndex` collects the findings of a result tree and looks them up by
 location:
@@ -418,8 +844,8 @@ written file by severity. The generic data tags are visible to
 libraries, as it always is here.
 
 The optional `vallis.chem.health.view` module draws findings in cnotebook's
-3D viewer and in OEDepict depictions. It needs cnotebook, which the `view`
-extra installs:
+3D viewer and in OEDepict depictions. It needs cnotebook 5.3 or newer, which
+the `view` extra installs:
 
 ```bash
 uv pip install "vallis-chem[view]"
@@ -432,6 +858,10 @@ view.show_3d(mol, result)                  # C3D viewer, coloured by severity
 view.depict_2d(ligand, ligand_result)      # OE2DMolDisplay with highlights
 view.depict_2d(complex_mol, result, residue=("A", 201))
 ```
+
+`show_3d` shows every alternate location the molecule holds. Unless the input
+flavor includes `OEIFlavor_PDB_ALTLOC`, OEChem's PDB reader drops every atom
+whose alternate location is not blank, `A` or `1`.
 
 ## fingerprint
 
@@ -471,14 +901,25 @@ distances = similarity.pdist(batch, similarity.Metric.jaccard())
 ```
 
 `Batch`, `SparseBatch` and `CountBatch` hold dense binary, sparse binary and
-folded count fingerprints. Each has `from_fingerprints`, `from_molecules` and
-`from_reader` (see "Fingerprints and descriptors from files"), `titles()` and
-`record_indices()`, and read-only numpy views of its storage (`Batch.words`,
-`SparseBatch.indices`, `CountBatch.indices` and `counts`). A view is a
-snapshot: appending to the batch afterwards copies the storage once and leaves
-the view as it was. The generators are `MorganGenerator`, `AtomPairGenerator`
-and `TopologicalTorsionGenerator`; in C++ they derive from
-`fingerprint::Generator`, which batch builds take.
+count fingerprints, and `CountBatch64` counts with 64-bit indices. Each has
+`from_fingerprints`, `from_molecules` and `from_reader` (see "Fingerprints and
+descriptors from files"), `titles()` and `record_indices()`, and read-only
+numpy views of its storage (`Batch.words`, `SparseBatch.indices`,
+`CountBatch.indices` and `counts`). A view is a snapshot: appending to the batch
+afterwards copies the storage once and leaves the view as it was. The generators
+are `MorganGenerator`, `AtomPairGenerator` and `TopologicalTorsionGenerator`; in
+C++ they derive from `fingerprint::Generator`, which batch builds take.
+
+A `CountBatch` built from molecules or a reader holds folded counts, or with
+`unfolded=True` the counts of `morgan_sparse_count` or `atom_pair_sparse_count`.
+The unfolded identifiers of topological torsions need 64 bits, so their counts
+(`topological_torsion_sparse_count`) have a batch type of their own:
+
+```python
+torsions = fingerprint.CountBatch64.from_molecules(
+    mols, fingerprint.TopologicalTorsionGenerator()
+)
+```
 
 Sparse and counted fingerprints:
 
@@ -773,7 +1214,9 @@ print(similarity.pdist(rdkit, similarity.Metric.euclidean(), columns=["MolLogP",
 `Metric` has binary set metrics (Tanimoto, Jaccard, Dice, Tversky and others)
 and numeric distances (Euclidean, Manhattan, Minkowski, standardized
 Euclidean, Mahalanobis, Canberra and others). `pdist` and `cdist` take any
-fingerprint or descriptor batch, whichever extension built it.
+fingerprint or descriptor batch, whichever extension built it. Both batches of
+a `cdist` must be of the same type, so a `CountBatch64` does not compare with a
+`CountBatch`; `compare` takes a `CountFingerprint64` with a `CountBatch64`.
 
 ## Fingerprints and descriptors from files
 
@@ -834,9 +1277,9 @@ record's position in the file.
 ## Tables
 
 Every batch type (`fingerprint.Batch`, `SparseBatch`, `CountBatch`,
-`descriptor.Batch`, `AtomBatch`, `BondBatch`) is an Arrow stream: it
-implements `__arrow_c_stream__`, and `from_arrow` rebuilds it from any object
-that does. `io.write_table` and `io.read_table` write and read Parquet
+`CountBatch64`, `descriptor.Batch`, `AtomBatch`, `BondBatch`) is an Arrow
+stream: it implements `__arrow_c_stream__`, and `from_arrow` rebuilds it from
+any object that does. `io.write_table` and `io.read_table` write and read Parquet
 (`.parquet`) and Arrow IPC (`.arrow`, `.feather`) files in C++, with the GIL
 released, so tables need no pyarrow:
 
@@ -881,12 +1324,32 @@ rows cannot be exported.
 
 Export does not copy fingerprint storage, titles, record indices, float64 and
 int64 descriptor columns or kallisto lists: the Arrow buffers point at the
-batch's memory and keep it alive. Descriptor validity bitmaps and bool and
-string columns are packed into new buffers on every export. `from_arrow`
+batch's memory and keep it alive. A descriptor or kallisto batch packs its
+validity bitmaps, and its bool and string columns, on the first export and
+keeps them for later exports until a row is appended: one bit per row (per atom
+or bond in a kallisto batch) for each column with missing values and each bool
+column, and the text plus 8 bytes per row for each string column. `from_arrow`
 copies.
 
 Tables written by oefp 0.3 read as plain tables, but `from_arrow` raises on
 them, because they carry `oefp.*` metadata instead of `vallis.*`.
+
+`io.write_table` replaces the file atomically and durably: it writes a
+temporary file next to the target (the target's name plus 13 characters),
+flushes it to disk and renames it into place, so a failed write or a crash
+leaves the old file or the complete new one. On macOS that holds against a
+crash of the process or the system, but not a power loss: `fsync` there does
+not flush the drive's write cache. On POSIX, a directory that can be written
+but not read, or a file system that cannot sync a directory, leaves the rename
+itself not durable, and no error is raised. Any other failure to sync the
+directory raises `FileError` after the new file is in place, saying that the
+replacement may not survive a crash. The directory needs room for both copies
+while the write runs.
+
+The Arrow C stream carries no buffer sizes, so neither `from_arrow` nor
+`io.write_table` can check a producer's buffers against the lengths it claims.
+A producer whose buffers or metadata lengths are shorter than they claim is
+undefined behaviour, as in Arrow's C Data Interface.
 
 The same in C++:
 
@@ -908,7 +1371,8 @@ descriptor::Batch again = descriptor::Batch::FromArrow(io::read_table("descripto
 `ligand around 5` into predicate trees and evaluates them against OpenEye
 molecules. A selection can be used as an OpenEye atom predicate, anywhere OEChem
 accepts one, or turned into atom indices, residue selectors and atom-bond sets.
-It was ported from oeselect 1.4.1; the language is unchanged.
+It was ported from oeselect 1.4.1; the language is unchanged, except that a chain
+is named by its whole id (see [Chain ids](#chain-ids)).
 
 ### Python
 
@@ -939,7 +1403,8 @@ print(sele.is_empty())  # False
 ```
 
 Functions are snake_case and classes are PascalCase. A parse failure raises
-`ValueError`. `Select`, `ResidueSelector`, `HasResidueName` and `HasAtomName`
+`ValueError`, and a `None` selection raises `TypeError`. `Select`,
+`ResidueSelector`, `HasResidueName` and `HasAtomName`
 are Python classes that OpenEye accepts as atom predicates, so `mol.GetAtoms(pred)`
 makes one Python call per atom; use `select.select` or `select.count` when
 you need only the result.
@@ -971,7 +1436,11 @@ A `Selection` is immutable and safe to share across threads. Each thread should
 create its own `Select`, which keeps a per-molecule evaluation context with
 lazily built caches. Two threads must not run selections on the same molecule at
 the same time, because selecting tags the molecule's atoms (the component tagger
-writes OEChem generic data on them).
+writes OEChem generic data on them). The tagger registers its two OEChem tag IDs
+once, under `std::call_once`, so the first selections on separate threads do not
+depend on OpenEye's tag registry being thread-safe. The C++ tests that share
+selections across threads run under ThreadSanitizer through the `tsan` preset
+(see [CMake options](#cmake-options)).
 
 ### Residue selectors
 
@@ -979,7 +1448,32 @@ In addition to selection strings, `select` provides residue selectors for
 workflows that need stable residue-level identifiers. A `Selector` identifies
 one residue using the format `NAME:NUMBER:ICODE:CHAIN`, such as `ALA:123: :A`.
 The insertion-code field is a single space for residues without an insertion
-code.
+code, the chain field is a single space for a blank chain, and the name field is
+a single space for a residue without a name. The chain is OEChem's extended
+chain id, so chains `AA` and `AB` stay apart.
+
+An empty field is a wildcard:
+
+| Selector | Matches |
+|----------|---------|
+| `ALA:123: :A` | ALA 123 of chain A, without an insertion code |
+| `:300::` | residue 300 of every chain, whatever its name and insertion code |
+| `:::AB` | every residue of chain AB |
+| `ARG:::` | every ARG |
+| `ALA:1: : ` | ALA 1 of the blank chain |
+| ` :1: :A` | residue 1 of chain A, only if it has no name |
+
+`Selector.matches` and `ResidueSelector` apply the wildcards, and compare names
+without the spaces around them. Equality, order and hashing compare the fields
+as they are, so `:300::` equals only `:300::`. An empty number sets
+`any_residue_number`. The rule also holds for a `Selector` built in code: one
+with an empty name, chain or insertion code, such as the name and chain of a
+default-constructed `Selector`, matches any.
+
+In a list, spaces before a selector are dropped, but spaces after it belong to
+its chain field: `:300:: ,:301::` asks for residue 300 of the blank chain. A
+blank name therefore cannot be written in a list, where ` :300::` matches any
+name; pass a set of `Selector` objects instead.
 
 Use selector helpers to extract the residues matched by a normal selection,
 store those residue IDs, and later reapply them as an OpenEye atom predicate.
@@ -1020,6 +1514,9 @@ for s in selectors:
 # Alternative
 s = Selector.from_string("ALA:123: :A")
 print(s.name, s.residue_number, s.chain)
+
+# Wildcards
+Selector.from_string(":123::").matches(s)  # True
 
 #################################################################
 # Example 4: Use selectors as a predicate
@@ -1127,13 +1624,26 @@ OEChem::OEAtomBondSet abset3 = select::atom_bond_set(selector);
 | `name`              | Atom name (glob patterns)     | `name CA`, `name C*`, `name CA+CB+N`    |
 | `resn`              | Residue name (glob patterns)  | `resn ALA`, `resn AL*`                  |
 | `resi`              | Residue number                | `resi 42`, `resi 1-100`, `resi > 50`    |
-| `chain`             | Chain identifier              | `chain A`                               |
+| `chain`             | Whole chain identifier        | `chain A`, `chain A-2`, `chain "my id"` |
 | `elem`              | Element symbol                | `elem C`, `elem Fe`                     |
 | `index`             | Atom index (zero-based)       | `index 0`, `index 0-99`, `index >= 100` |
 | `id` / `serial`     | Atom serial number            | `id 42`, `id 1-100`, `id > 50`          |
-| `alt`               | Alternate location            | `alt A`                                 |
+| `alt`               | Alternate location (a letter) | `alt A`                                 |
 | `b` / `bfactor`     | B-factor (temperature factor) | `b > 30.0`, `b 20.0-50.0`               |
 | `frag` / `fragment` | Fragment number               | `frag 1`, `frag 1-3`                    |
+
+#### Chain ids
+
+`chain`, `bychain`, `byres` and the chain field of `//chain/resi/name` compare
+the whole chain id, `OEResidue::GetExtChainID()`, without the spaces around it.
+So `chain A` does not take the atoms of a chain `AA` or `A-2`. Upper and lower
+case differ.
+
+An id is written as it is when it is a letter or digit followed by letters,
+digits, `_` and `-`. Any other id goes in double quotes, such as `chain "my id"`
+or `//"my id"/42/CA`, and `chain ""` takes the atoms without a chain id. An id
+that contains a double quote cannot be written: there is no escape for it, and
+the canonical text of a predicate made in C++ with such an id does not parse.
 
 #### Component Types
 
@@ -1186,12 +1696,12 @@ OEChem::OEAtomBondSet abset3 = select::atom_bond_set(selector);
 
 Operator precedence from highest to lowest: `not`, `and`, `or`, `xor`. Parentheses override precedence.
 
-| Operator | Aliases | Description         |
-|----------|---------|---------------------|
-| `not`    | `!`     | Logical negation    |
-| `and`    | `&`     | Logical conjunction |
-| `or`     | `\|`    | Logical disjunction |
-| `xor`    | `^`     | Exclusive or        |
+| Operator | Description         |
+|----------|---------------------|
+| `not`    | Logical negation    |
+| `and`    | Logical conjunction |
+| `or`     | Logical disjunction |
+| `xor`    | Exclusive or        |
 
 #### Special Keywords
 
@@ -1209,6 +1719,8 @@ The `//chain/resi/name` syntax provides compact selections. Omitted fields act a
 //A/42/      chain A, residue 42, all atoms
 ///100/      any chain, residue 100, all atoms
 //A/42/CA    chain A, residue 42, atom name CA
+//A-2/42/CA  chain A-2, residue 42, atom name CA
+//""/42/CA   atoms without a chain id, residue 42, atom name CA
 ```
 
 #### Multi-value Syntax
@@ -1240,6 +1752,7 @@ from openeye import oechem
 
 from vallis.chem.annotation import (
     ANNOTATION_IDS_TAG,
+    ANNOTATION_MIRROR_TAGS_TAG,
     AnnotationSet,
     AtomKey,
     JsonWriteOptions,
@@ -1269,19 +1782,21 @@ sg = AtomKey()
 sg.residue = cys
 sg.atom_name = "SG"
 annotations = AnnotationSet()
-site_id = annotations.Add(SiteAnnotation.Catalytic(cys, sg))  # "a1"
+site_id = annotations.add(SiteAnnotation.catalytic(cys, sg))  # "a1"
 
 # Query by kind and type, residue or atom. Results are typed copies.
 sites = annotations.find(kind="site", type="catalytic")
-on_residue = annotations.ForResidue(cys)
-on_atom = annotations.ForAtom(sg)
+on_residue = annotations.for_residue(cys)
+on_atom = annotations.for_atom(sg)
 assert len(sites) == len(on_residue) == len(on_atom) == 1
+every = annotations.annotations()  # a list of all of them, as iteration gives
+assert [a.get_id() for a in every] == [site_id]
 
 # Resolve the targets to atoms; targets that match nothing are reported
 resolution = resolve(annotations, mol)
-atoms = resolution.AtomsFor(site_id)  # AtomPosition list; .index is the atom index
+atoms = resolution.atoms_for(site_id)  # AtomPosition list; .index is the atom index
 print([a.index for a in atoms])
-for unresolved in resolution.Unresolved():
+for unresolved in resolution.unresolved():
     print(unresolved.annotation_id, unresolved.reason)  # e.g. "no residue A:999"
 options = ResolveOptions()
 options.strict = True  # resolve(annotations, mol, options) raises ValueError instead
@@ -1297,6 +1812,9 @@ mirror.kinds = StringVector(["site.catalytic"])
 mirror_to_atoms(mol, annotations, mirror)
 marked = [a for a in mol.GetAtoms() if a.HasData(ANNOTATION_IDS_TAG)]
 assert len(marked) == 6  # CYS 3: N, CA, C, O, CB, SG
+# The molecule records the names of the atom tags the mirror wrote
+tags = mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG)
+assert tags.split() == ["vallis.annotation_ids", "vallis.site.catalytic"]
 
 # JSON, with options that filter what is written
 write_options = JsonWriteOptions()
@@ -1319,15 +1837,20 @@ fasta = Path("tests/data/sequences/P0DTD1.fasta").read_text().splitlines()
 reference = ReferenceSequence()
 reference.id = "UniProtKB:P0DTD1"
 reference.sequence = "".join(line for line in fasta if not line.startswith(">"))
-from_header.AddReference(reference)
+from_header.add_reference(reference)
 chain_map = align_to_reference(from_header, "UniProtKB:P0DTD1", header_mol, "A")
-assert chain_map.ConstructToReference(1) == 3264
+assert chain_map.construct_to_reference(1) == 3264
 ```
 
 The Python example is assembled from `tests/python/annotation`: building the
 site from `test_json.py`, queries from `test_set.py`, resolution, strict mode,
 attaching and the atom mirror from `test_attach_resolve.py`, the header from
 `test_header.py` and the alignment from `test_sequences.py`.
+
+`mirror_to_atoms` lists the names of the atom tags it writes, sorted and separated
+by spaces, in the molecule's string tag `ANNOTATION_MIRROR_TAGS_TAG`
+(`vallis.annotation_mirror_tags`). The tag's name and format are public API, and
+`clear_atom_mirror` uses it to remove the mirror.
 
 ### C++
 
@@ -1403,6 +1926,56 @@ The C++ calls come from `tests/cpp/annotation`: the site and the attach and
 mirror calls from `test_attach.cpp`, queries from `test_query.cpp`, resolution
 from `test_resolve.cpp`, the JSON options from `test_json.cpp`, the header from
 `test_header.cpp` and the alignment from `test_align.cpp`.
+
+### Renumbering
+
+`renumber_residues` returns a copy of a set for a molecule whose residues were
+renumbered; the set it is given does not change. It takes a
+`hierarchy.ResidueRenumbering`, built from every residue of the molecule,
+changed or not. A residue the molecule lacks, such as an unobserved one, moves
+with its neighbors in the chain.
+
+```python
+from openeye import oechem
+
+from vallis.chem import hierarchy
+from vallis.chem.annotation import (
+    AnnotationSet,
+    ResidueKey,
+    SiteAnnotation,
+    renumber_residues,
+)
+
+mol = oechem.OEGraphMol()
+oechem.OEReadMolecule(oechem.oemolistream("tests/data/1crn.pdb"), mol)
+
+cys = ResidueKey()
+cys.chain = "A"
+cys.number = 3
+cys.name = "CYS"
+annotations = AnnotationSet()
+annotations.add(SiteAnnotation.binding([cys], "STI"))
+
+# Add 100 to every residue number
+table = hierarchy.ResidueTable(mol)
+residues = []
+for residue in table.residues():
+    new_key = residue.key  # a copy
+    new_key.number += 100
+    residues.append(hierarchy.RenumberedResidue(residue.key, new_key))
+renumbering = hierarchy.ResidueRenumbering(residues)
+
+renumbered = renumber_residues(annotations, renumbering)
+assert [t.residue.number for a in renumbered for t in a.get_targets()] == [103]
+```
+
+The keys rewritten are those of the targets and of the observed residues of the
+sequence maps, in one component (`component=`, by default the empty one). Text
+that holds residue numbers, such as a label or a string property, is not
+rewritten. `renumber_residues` raises `ValueError`
+(`std::invalid_argument`), naming the annotation or the map, when one would no
+longer point at the same residues, for instance when a residue it names has no
+new number.
 
 ## grid
 
@@ -1597,6 +2170,298 @@ C(=O)O             Formic acid / formate
 A formal charge in a pattern restricts what it matches, so write `[Na]`, not
 `[Na+]`.
 
+## geometry
+
+`geometry` holds `NeighborGrid`, a uniform grid of cubic cells over a set of
+points, for neighbor search. It is built once from the points and a cell size
+(a finite positive number, usually close to the distance you will search), and
+`candidates(center, reach)` returns the indices of the points in the cells that
+overlap the cube of half-width `reach` around `center`. The indices are in
+increasing order and hold every point within `reach`; they may hold others, so
+test the exact distance. Points with a non-finite coordinate are left out. A
+center with a non-finite coordinate, or a reach that is negative or not finite,
+returns nothing.
+
+`superpose_points(reference, mobile, weights)` finds the rotation and
+translation that bring the `mobile` points closest to the `reference` points
+(Kabsch's method). The two lists hold the same number of points, in the same
+order, and neither is changed: the result holds the motion, to apply to any
+point, and the RMSD that is left. The motion never reflects: a set and its
+mirror image are brought as close as a rotation can bring them. The weights are
+optional, one for each pair of points. Only their ratios count, a pair of weight
+0 has no influence, and the RMSD is weighted too.
+
+One point, two points and points on a line are superposed as well, but they do
+not fix the whole rotation. For two points, or points on a line, the turn about
+the line is arbitrary: it is the same for the same input, but can change with
+its last digits, so do not apply such a motion to points off the line. One point
+gives a translation only.
+
+`solvent_accessible_areas` gives the solvent-accessible area of spheres by
+Shrake and Rupley's method, in square angstroms for lengths in angstroms. The
+probe radius, 1.4 by default, is added to every radius. Each sphere measured
+carries `point_count` points (960 by default) spread evenly over it, and its
+area is the share of them that no other sphere covers; a point exactly on
+another sphere is not covered. Every sphere covers the others, and `targets`
+chooses the ones measured, all by default. Two spheres with different
+alternate location codes never cover each other, and one without a code takes
+part with every code: it is measured once with each code of the spheres that
+overlap it, and gets the largest of these areas. A sphere whose center or
+radius is not finite covers nothing, and its area is NaN. The function knows
+spheres only, so the radii of atoms are yours to choose, and so is what counts:
+copies of an atom that lie on one another, as in an assembly or among
+symmetry mates, cover part of each other.
+
+### Python
+
+```python
+from vallis.chem import geometry
+
+points = [(0.0, 0.0, 0.0), (3.0, 0.0, 0.0), (20.0, 0.0, 0.0)]  # or an (n, 3) array
+grid = geometry.NeighborGrid(points, cell_size=4.0)
+near = grid.candidates((0.0, 0.0, 0.0), reach=4.0)  # [0, 1], a list of int
+```
+
+A bad cell size, points that are not an `(n, 3)` array of numbers or a center
+that is not three numbers raise `ValueError`.
+
+```python
+reference = [(10.0, 5.0, 0.0), (10.0, 6.0, 0.0), (8.0, 5.0, 0.0), (10.0, 5.0, 3.0)]
+mobile = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 2.0, 0.0), (0.0, 0.0, 3.5)]
+
+fit = geometry.superpose_points(reference, mobile)
+round(fit.rmsd, 3)  # 0.212
+[round(x, 3) for x in fit.transform.apply(mobile[1])]  # [9.978, 6.015, -0.124]
+
+# Leave the last pair, which does not match, out of the fit
+fit = geometry.superpose_points(reference, mobile, weights=[1, 1, 1, 0])
+round(fit.rmsd, 3)  # 0.0
+moved = fit.transform.apply(mobile[3])
+[round(x, 3) for x in moved]  # [10.0, 5.0, 3.5]
+fit.transform.inverse().apply(moved)  # mobile[3] again, within rounding
+```
+
+`fit.transform` is a `RigidTransform`, with `rotation` (three rows) and
+`translation` as lists; it moves a point to `rotation * point + translation`.
+Each access to `fit.transform` returns a copy, as do `rotation` and
+`translation`, so changing one leaves `fit` as it was. `superpose_points` raises
+`ValueError` when there are no points, the lists differ in length, a coordinate
+or weight is not a finite number, a weight is negative, all weights are 0 or the
+coordinates are too large to compute with.
+
+The area of the zinc ion of chain B of 4INS, alone, in its hexamer, and in its
+hexamer with the copies of the ion that lie on it left out:
+
+```python
+from openeye import oechem
+from vallis.chem import geometry, io, select
+
+mol = oechem.OEGraphMol()
+oechem.OEReadMolecule(oechem.oemolistream("tests/data/4INS.pdb"), mol)
+RADII = {"C": 1.7, "N": 1.55, "O": 1.52, "S": 1.8, "Zn": 1.39}
+
+
+def zinc_area(molecule, spheres):
+    """The area of chain B's zinc ion among the atoms that `spheres` selects."""
+    indices = select.select(molecule, spheres)
+    atoms = [molecule.GetAtom(oechem.OEHasAtomIdx(i)) for i in indices]
+    centers = [molecule.GetCoords(atom) for atom in atoms]
+    radii = [RADII[oechem.OEGetAtomicSymbol(atom.GetAtomicNum())] for atom in atoms]
+    codes = [oechem.OEAtomGetResidue(atom).GetAlternateLocation() for atom in atoms]
+    zinc = indices.index(select.select(molecule, "chain B and elem Zn")[0])
+    areas = geometry.solvent_accessible_areas(
+        centers, radii, alternate_locations=codes, targets=[zinc]
+    )
+    return round(float(areas[0]), 1)
+
+
+print(zinc_area(mol, "not water"))
+hexamer = io.expand_assembly(mol, "5").molecule
+print(zinc_area(hexamer, "not water"))
+print(zinc_area(hexamer, "not water and not (elem Zn and not chain B)"))
+```
+
+```text
+59.4
+5.2
+15.7
+```
+
+Three histidines of the hexamer hold the ion. Its two copies lie on it and
+cover part of it, so count such atoms
+once. Centers that are not an `(n, 3)` array of numbers, radii or codes that
+differ from them in number, a code longer than one character, a target that is
+not the index of a sphere, no points or more than 1,000,000, a probe radius
+that is negative or not finite, or a radius that is negative or too large raise
+`ValueError`.
+
+### C++
+
+```cpp
+#include <vallis/chem/geometry.h>
+
+#include <array>
+#include <cstddef>
+#include <vector>
+
+using vallis::chem::geometry::NeighborGrid;
+
+const std::vector<std::array<double, 3>> points{{0.0, 0.0, 0.0}, {3.0, 0.0, 0.0}};
+const NeighborGrid grid(points, 4.0);
+const std::vector<std::size_t> near = grid.Candidates({0.0, 0.0, 0.0}, 4.0);  // {0, 1}
+```
+
+The constructor throws `std::invalid_argument` for a bad cell size.
+
+```cpp
+using vallis::chem::geometry::PointSuperposition;
+using vallis::chem::geometry::superpose_points;
+
+const std::vector<std::array<double, 3>> reference{
+    {10.0, 5.0, 0.0}, {10.0, 6.0, 0.0}, {8.0, 5.0, 0.0}, {10.0, 5.0, 3.0}};
+const std::vector<std::array<double, 3>> mobile{
+    {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 2.0, 0.0}, {0.0, 0.0, 3.5}};
+
+const PointSuperposition all = superpose_points(reference, mobile);  // all.rmsd is 0.212
+const PointSuperposition fit = superpose_points(reference, mobile, {1.0, 1.0, 1.0, 0.0});
+const std::array<double, 3> moved = fit.transform.Apply(mobile[3]);  // {10.0, 5.0, 3.5}
+const std::array<double, 3> back = fit.transform.Inverse().Apply(moved);  // mobile[3]
+```
+
+`superpose_points` throws `std::invalid_argument` where Python raises
+`ValueError`.
+
+```cpp
+#include <vallis/chem/geometry/sasa.h>
+
+#include <cstdio>
+#include <vector>
+
+using vallis::chem::geometry::SasaSphere;
+using vallis::chem::geometry::solvent_accessible_areas;
+
+const std::vector<SasaSphere> spheres{{{0.0, 0.0, 0.0}, 1.7}, {{2.0, 0.0, 0.0}, 1.5, 'A'}};
+const std::vector<double> areas = solvent_accessible_areas(spheres, {0, 1}, 1.4);
+std::printf("%.1f %.1f\n", areas[0], areas[1]);
+```
+
+```text
+85.5 65.5
+```
+
+`SasaSphere` holds a center, a radius without the probe and an alternate
+location code (`' '` for none). The targets are indices into the spheres, and
+`point_count` is the last argument, `SASA_POINT_COUNT` (960) by default.
+`solvent_accessible_areas` throws `std::invalid_argument` where Python raises
+`ValueError`.
+
+## hierarchy
+
+`hierarchy` holds `ResidueKey`, which names a residue by chain, number and
+insertion code, and `ResidueTable`, the residues of a molecule. The table
+groups atoms by the chain, number, insertion code and name of their OEChem
+residue data, and orders the residues by their first atom index (file order for
+PDB and mmCIF input). The chain is OEChem's extended chain id, so chains `AA`
+and `AB` stay apart. Atoms without residue data form one residue with an empty
+key.
+
+Each `Residue` has its `key`, its `atom_indices` (alternate locations
+included), the `alt_locs` its atoms use (sorted, blank left out) and its
+`alternate_residues`: the residues at the same position with another name, such
+as SER and PRO at residue 22 of crambin (PDB entry 1CBN). OEChem's PDB reader
+keeps only one alternate location unless it is given the `ALTLOC` flavor.
+
+The table copies what it needs and keeps no reference to the molecule. After a
+change to the molecule's atoms or residue data, build a new table.
+
+### Python
+
+```python
+from openeye import oechem
+from vallis.chem import hierarchy
+
+mol = oechem.OEGraphMol()
+with oechem.oemolistream("tests/data/1CBN.pdb") as stream:
+    flavor = oechem.OEIFlavor_PDB_Default | oechem.OEIFlavor_PDB_ALTLOC
+    stream.SetFlavor(oechem.OEFormat_PDB, flavor)
+    oechem.OEReadMolecule(stream, mol)
+
+table = hierarchy.ResidueTable(mol)
+residues = table.residues()  # a list of Residue
+table.chains()  # ["A"]
+
+key = hierarchy.ResidueKey()
+key.chain = "A"
+key.number = 22
+[residues[i].key.name for i in table.find(key)]  # ["SER", "PRO"]
+
+key.name = "PRO"
+index = table.find_named(key)  # an int, or None
+table.find_atoms(index, "CA")  # the atom indices, one per alternate location
+
+# Residues by selector and by distance
+from vallis.chem.select import Selector, parse_selector_set
+
+hierarchy.select_residues(table, Selector.from_string("PRO:22: :A"))  # [index]
+hierarchy.select_residues(table, parse_selector_set(":1::,:2::"))  # [0, 1]
+hierarchy.selector_of(key).to_string()  # "PRO:22: :A"
+
+query = residues[index].atom_indices
+hierarchy.residues_near(table, mol, query, 4.0)  # without the query's own residue
+options = hierarchy.NearOptions()
+options.exclude_residues_of_query = False
+hierarchy.residues_near(table, mol, query, 4.0, options)
+```
+
+`ResidueKey` equality ignores the name, so `find` returns every residue at a
+position; `find_named` also needs the name to match. A key can be in a dict or a
+set, where the name does not count either; do not change it there. Every result
+is a copy: changing a returned list or key does not change the table, and a
+`Residue` stays valid after its table is gone. `find_atoms` raises `IndexError`
+for an index the table does not have.
+
+`select_residues` takes a [residue selector](#residue-selectors) or a set of
+them, wildcards included, and returns residue indices in table order. A
+selector's insertion code is upper-cased first, as the table's keys are, so
+`GLY:52:a:A` finds residue 52A; `select.ResidueSelector` compares the code as it
+is.
+
+`residues_near` returns the residues with an atom within a radius (inclusive, in
+angstroms) of any of the given atoms. By default it measures to the heavy atoms
+of the residues it searches and leaves out every residue that holds a query
+atom; `NearOptions` changes either. The query atoms are all used as given,
+hydrogens included. It raises `ValueError` for a negative or non-finite radius,
+for a query atom or a table atom that the molecule does not have, and for a
+molecule without coordinates, such as one read from SMILES. OEChem places the
+atoms of such a molecule at the origin, so a molecule of dimension 0 with every
+atom at the origin counts as one without coordinates.
+
+### C++
+
+```cpp
+#include <vallis/chem/hierarchy.h>
+
+#include <cstddef>
+#include <optional>
+
+using vallis::chem::hierarchy::ResidueKey;
+using vallis::chem::hierarchy::ResidueTable;
+
+const ResidueTable table(mol);
+const std::optional<std::size_t> index = table.FindNamed(ResidueKey{"A", 22, ' ', "PRO", ""});
+if (index) {
+    const auto atoms = table.FindAtoms(*index, "CA");
+    const auto near = vallis::chem::hierarchy::residues_near(
+        table, mol, table.Residues()[*index].atom_indices, 4.0);
+}
+const auto chain_a = vallis::chem::hierarchy::select_residues(
+    table, vallis::chem::select::Selector::FromString(":::A"));
+```
+
+`FindAtoms` throws `std::out_of_range` for an index the table does not have, and
+`residues_near` throws `std::invalid_argument` for the bad input listed above.
+`annotation::ResidueKey` is the same type.
+
 ## Command line
 
 Installing the package installs the `mol_doctor` command, which runs the
@@ -1663,7 +2528,7 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"`, `%import "grid.i"` or `%import "desalt.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"`, `%import "grid.i"`, `%import "desalt.i"`, `%import "geometry.i"` or `%import "hierarchy.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
 | `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` |
 
@@ -1674,29 +2539,73 @@ NO_DEFAULT_PATH)` and links the imported target `VallisChem::vallis_chem`. The
 match is exact: a library built against one vallis-chem version works only with
 that version.
 
+Headers under a `detail/` directory are internal: they are in a `detail`
+namespace and can change in any release. The SDK holds only those that a
+consumer needs in order to compile:
+
+| `detail/` headers in the SDK | Why |
+|------------------------------|-----|
+| `detail/{identity,lazy_cache,record_producer}.h`, `descriptor/detail/{batch_columns,build,mordred_intermediates}.h`, `fingerprint/detail/{build,count_rows}.h`, `io/detail/{arrow_abi,parse_util}.h`, `select/detail/{context,parser}.h` | a public header or an `.i` file in the SDK includes them, directly or through another header |
+| `health/detail/{common,measure,row_span}.h` | vallis-bio's health assessments and tests include them |
+| `detail/sequence/{align,differences,fasta,identity,matrices,residue_codes}.h` | vallis-bio's sequence module publishes them |
+
+The build leaves the other `detail/` headers out.
+`cmake/sdk_withheld_headers.txt` lists them, and `tests/python/test_sdk.py`
+fails when a new `detail/` header is neither in that list nor included by
+anything the SDK holds.
+
 ## Project layout
 
 ```
 include/vallis/chem/<module>.h   Umbrella header of each module
 include/vallis/chem/<module>/    Public headers of io, health, select, annotation, fingerprint,
-                                 descriptor, similarity, grid, desalt
-                                 (io/version.h holds the version macros)
+                                 descriptor, similarity, grid, desalt, geometry, hierarchy
+                                 (io/version.h holds the version macros);
+                                 detail/ directories hold internal headers
 include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
 src/<module>/, src/detail/       Library sources; detail/ holds the build pipeline,
                                  Arrow export and helpers shared by the modules
 swig/                            One .i file per module, and openeye_typemaps.i
 cmake/VallisArrow.cmake          The private static Arrow build
+cmake/sdk_withheld_headers.txt   The internal headers the SDK leaves out
 python/vallis/chem/              The Python package and its build outputs
 tests/cpp/, tests/python/        GoogleTest and pytest suites, one directory per module
 benchmarks/                      Benchmarks per module; results/ holds recorded runs
+docs/site/                       The Sphinx documentation site
 examples/                        Notebooks (examples/fingerprint/getting_started.ipynb)
 ```
+
+`src/detail/sequence/` and `include/vallis/chem/detail/sequence/` hold a
+sequence library that annotation uses. It is internal to vallis-chem, which has
+no public sequence module; vallis-bio publishes it.
+
+## Documentation
+
+`docs/site/` holds a Sphinx site with an installation page, a quickstart and
+the Python and C++ API references. The Python pages come from the built
+package, so build and install vallis-chem first (see
+[Install and build](#install-and-build)); without it the site build stops and
+says so. Install the site's requirements into the checkout's virtual
+environment, then build it:
+
+```bash
+uv pip install -r docs/site/requirements.txt
+make -C docs/site html
+```
+
+The pages are written to `docs/site/_build/html`. The C++ pages need
+[Doxygen](https://www.doxygen.nl/) on `PATH` and are skipped without it.
+`make -C docs/site check` builds the same pages and fails on any Sphinx
+warning, and `make -C docs/site clean` removes everything the build wrote. Set
+`VALLIS_DOCS_ONLINE=1` to link to the Python and NumPy documentation, which
+needs a network.
 
 ## Adding a module
 
 A module (`io`, `health`, `select`, `annotation`, `fingerprint`, `descriptor`,
-`similarity`, `grid`, `desalt`) is a C++ namespace `vallis::chem::<module>` built into
-`libvallis_chem`, one SWIG extension and one Python subpackage. Its name appears
+`similarity`, `grid`, `desalt`, `geometry`, `hierarchy`) is a C++ namespace
+`vallis::chem::<module>` built into `libvallis_chem`, one SWIG extension and one
+Python subpackage. Its name appears
 in each of these places, all of which a new module must be added to:
 
 - `CMakeLists.txt`: the `VALLIS_CHEM_MODULES` list, a
@@ -1722,7 +2631,13 @@ in each of these places, all of which a new module must be added to:
   skips generated modules.
 - `.gitignore`: the generated `python/vallis/chem/_<module>.py`.
 - Tests: `add_subdirectory(<module>)` in `tests/cpp/CMakeLists.txt` with a
-  `tests/cpp/<module>/CMakeLists.txt`, and `tests/python/<module>/`.
+  `tests/cpp/<module>/CMakeLists.txt`, `tests/python/<module>/`, and the module
+  list in `tests/python/health/test_extension_layout.py`.
+- The wheel checks: the module list in `scripts/check_wheel.py` and the import
+  line in `.github/workflows/build-wheels.yml`.
+- The documentation site: `PYTHON_MODULES` in `docs/site/conf.py`, a page
+  `docs/site/python/<module>.rst`, and its entries in `docs/site/index.rst` and
+  `docs/site/python/index.rst`.
 - Optionally, `scripts/lint_cpp.sh`'s `lint_dirs` and the `.clang-tidy` `HeaderFilterRegex`, to lint its C++.
 
 ## License

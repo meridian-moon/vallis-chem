@@ -247,7 +247,7 @@ TEST_F(ReaderTest, AsTypeConstraintTraits) {
 
 namespace {
 
-/// Replays a fixed list of read results, so a RecordError is reachable without
+/// Replays a fixed list of read results, so a RECORD_ERROR is reachable without
 /// depending on how strict OEChem happens to be.
 class ScriptedSource : public Source {
 public:
@@ -287,7 +287,7 @@ TEST(ReaderRecordIndex, CountsEveryReadEntryPoint) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(reader.ReadInto(mol));
     EXPECT_EQ(reader.RecordIndex(), 0u);
-    ASSERT_EQ(reader.TryReadInto(mol).status, ReadStatus::Ok);
+    ASSERT_EQ(reader.TryReadInto(mol).status, ReadStatus::OK);
     EXPECT_EQ(reader.RecordIndex(), 1u);
     // End of stream takes no index.
     EXPECT_FALSE(reader.ReadInto(mol));
@@ -319,7 +319,7 @@ TEST(ReaderRecordIndex, RecordErrorTakesAnIndex) {
         indices.push_back(reader.RecordIndex());
     }
     EXPECT_EQ(indices, (std::vector<std::uint64_t>{0, 1, 2}));
-    EXPECT_EQ(reader.TryReadInto(mol).status, ReadStatus::EndOfStream);
+    EXPECT_EQ(reader.TryReadInto(mol).status, ReadStatus::END_OF_STREAM);
     EXPECT_EQ(reader.RecordIndex(), 2u);
     EXPECT_EQ(reader.RecordsReported(), 3u);
 }
@@ -333,7 +333,7 @@ TEST(ReaderRecordIndex, ThrowsBeforeTheFirstRecord) {
 TEST(ReaderRecordIndex, EndOfStreamAloneLeavesNoIndex) {
     Reader reader(std::make_unique<ScriptedSource>(std::vector<ReadResult>{}));
     OEChem::OEGraphMol mol;
-    EXPECT_EQ(reader.TryReadInto(mol).status, ReadStatus::EndOfStream);
+    EXPECT_EQ(reader.TryReadInto(mol).status, ReadStatus::END_OF_STREAM);
     EXPECT_THROW((void)reader.RecordIndex(), std::logic_error);
     EXPECT_EQ(reader.RecordsReported(), 0u);
 }
@@ -369,7 +369,7 @@ TEST(ReaderRecordIndex, LaterStepFailureKeepsSourcePositions) {
     OEChem::OEGraphMol mol;
     std::vector<std::uint64_t> converted;
     for (int i = 0; i < 3; ++i) {
-        ASSERT_EQ(reader.TryReadInto(mol).status, ReadStatus::Ok);
+        ASSERT_EQ(reader.TryReadInto(mol).status, ReadStatus::OK);
         try {
             // Stands in for a conversion step that fails on the second record.
             if (i == 1) throw std::runtime_error("conversion failed");

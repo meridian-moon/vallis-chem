@@ -26,10 +26,10 @@
 namespace vallis::chem::descriptor {
 namespace {
 
-using test::expect_invalid;
-using test::MutatingStream;
-using test::with_metadata;
-using test::without_metadata;
+using ::vallis::chem::test::arrow::expect_invalid;
+using ::vallis::chem::test::arrow::MutatingStream;
+using ::vallis::chem::test::arrow::with_metadata;
+using ::vallis::chem::test::arrow::without_metadata;
 
 // Helper: build a 3D ethane molecule
 OEChem::OEGraphMol make_ethane() {

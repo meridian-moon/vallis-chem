@@ -1,12 +1,16 @@
 #include "vallis/chem/annotation/resolve.h"
 
+#include "resolve_components.h"
 #include "vallis/chem/annotation/annotation_set.h"
+#include "vallis/chem/annotation/kinds.h"
+#include "vallis/chem/detail/sequence/residue_codes.h"
 
 #include <oebio.h>
 #include <oechem.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -15,6 +19,8 @@
 #include <vector>
 
 namespace vallis::chem::annotation {
+
+using vallis::chem::detail::sequence::one_letter_code;
 
 namespace {
 
@@ -330,7 +336,7 @@ private:
         } else if (!mismatch.empty()) {
             reason = mismatch;
         } else if (OnUnobservedResidues(key.component, key.chain, key.number, key.insertion_code,
-                                        key.number, key.insertion_code)) {
+                                        key.number, key.insertion_code, CodesOf(key.name))) {
             return true;
         } else {
             reason = "no residue " + residue_path(key);
@@ -354,9 +360,10 @@ private:
             }
         });
         if (out.size() == before) {
-            if (searched && OnUnobservedResidues(target.component, target.chain,
-                                                 target.begin_number, target.begin_insertion_code,
-                                                 target.end_number, target.end_insertion_code)) {
+            if (searched &&
+                OnUnobservedResidues(target.component, target.chain, target.begin_number,
+                                     target.begin_insertion_code, target.end_number,
+                                     target.end_insertion_code, {UNKNOWN_CODE})) {
                 return true;
             }
             reason = searched ? "no residue " + range_path(target) : ConformerReason();
@@ -365,14 +372,87 @@ private:
         return true;
     }
 
+    /// The code of a residue without a known one; it agrees with every code.
+    static constexpr char UNKNOWN_CODE = 'X';
+
+    static bool CodesAgree(char a, char b) {
+        return a == b || a == UNKNOWN_CODE || b == UNKNOWN_CODE;
+    }
+
+    /// A run of unobserved construct positions with its estimated author numbers.
+    struct UnobservedRun {
+        std::string component;
+        std::int64_t low = 0;
+        std::int64_t high = 0;
+        std::string codes; ///< One-letter code of each position; the first is numbered ``low``.
+        /// True when observed residues on both sides leave exactly the run's length between their
+        /// numbers. Otherwise, as at a chain end, nothing confirms the count, and a number may
+        /// mean another position than the one it is counted to.
+        bool numbers_fit = false;
+
+        /// True when the residue at ``number`` can have one of the one-letter codes ``named``.
+        bool Agrees(std::int64_t number, const std::string& named) const {
+            const auto agrees = [&](char position) {
+                return std::any_of(named.begin(), named.end(),
+                                   [&](char code) { return CodesAgree(position, code); });
+            };
+            if (numbers_fit) {
+                return agrees(codes[static_cast<std::size_t>(number - low)]);
+            }
+            return std::any_of(codes.begin(), codes.end(), agrees);
+        }
+    };
+
+    /// The one-letter codes a residue name can have. The header's MODRES records decide the
+    /// parents of modified residues in its construct, and annotate_from_header keeps each record
+    /// as a ``modified_residue`` site, whether or not the residue is observed. So the parents the
+    /// set's sites give the name come first, by name alone as in the construct, and the built-in
+    /// table only serves a name without one. A set can hold several parents of one name (two
+    /// chains, or two headers), and any of them may be the construct's.
+    std::string CodesOf(const std::string& residue_name) {
+        if (!parent_codes_built_) {
+            BuildParentCodes();
+            parent_codes_built_ = true;
+        }
+        const auto codes = parent_codes_.find(residue_name);
+        return codes == parent_codes_.end() ? std::string(1, one_letter_code(residue_name, {}))
+                                            : codes->second;
+    }
+
+    void BuildParentCodes() {
+        for (const Annotation& site : set_.OfKind(KIND_SITE, SITE_MODIFIED_RESIDUE)) {
+            if (!site.HasProperty("standard_residue")) {
+                continue;
+            }
+            const Value& parent = site.GetProperty("standard_residue");
+            if (parent.Kind() != ValueKind::STRING || parent.AsString().empty()) {
+                continue;
+            }
+            for (const Target& target : site.GetTargets()) {
+                const std::string& name = target.residue.name;
+                if (target.form != TargetForm::RESIDUE || name.empty()) {
+                    continue;
+                }
+                const char code = one_letter_code(name, {{name, parent.AsString()}});
+                std::string& codes = parent_codes_[name];
+                if (codes.find(code) == std::string::npos) {
+                    codes += code;
+                }
+            }
+        }
+    }
+
     /// True when residues ``begin`` to ``end`` lie within one run of unobserved construct
     /// positions of a map of the chain (and component, when set), so they are residues the
-    /// structure lacks rather than residues it does not know. Unobserved positions have no
-    /// author numbers; they are counted from the nearest observed neighbour, as
-    /// build_construct counts expression tags, and stay below the observed residue that
-    /// follows the run.
+    /// structure lacks rather than residues it does not know, and one of ``codes`` agrees with
+    /// the construct at ``begin``. Unobserved positions have no author numbers; they are counted
+    /// from the nearest observed neighbour, across a numbering jump too, and stay below the
+    /// observed residue that follows the run. build_construct instead leaves an internal run
+    /// unnumbered unless the flanking numbers leave exactly its length: refusing to count here
+    /// would make residues that a header names in such a run unresolved.
     bool OnUnobservedResidues(const std::string& component, const std::string& chain, int begin,
-                              char begin_insertion_code, int end, char end_insertion_code) {
+                              char begin_insertion_code, int end, char end_insertion_code,
+                              const std::string& codes) {
         if (!is_blank(begin_insertion_code) || !is_blank(end_insertion_code)) {
             return false;
         }
@@ -399,7 +479,7 @@ private:
         }
         return std::any_of(runs->second.begin(), runs->second.end(), [&](const UnobservedRun& run) {
             return (component.empty() || run.component == component) && run.low <= begin &&
-                   end <= run.high;
+                   end <= run.high && run.Agrees(begin, codes);
         });
     }
 
@@ -426,7 +506,10 @@ private:
                 const ResidueKey* left = first > 0 ? &residues[first - 1].key : nullptr;
                 const ResidueKey* right = end < residues.size() ? &residues[end].key : nullptr;
                 const auto length = static_cast<std::int64_t>(end - first);
-                first = end;
+                std::string codes;
+                for (; first < end; ++first) {
+                    codes += residues[first].code;
+                }
                 if (left == nullptr && right == nullptr) {
                     continue; // Nothing observed to count from.
                 }
@@ -440,11 +523,14 @@ private:
                     low = std::int64_t{right->number} - length;
                     high = std::int64_t{right->number} - 1;
                 }
+                const bool numbers_fit = left != nullptr && right != nullptr &&
+                                         std::int64_t{right->number} - left->number == length + 1;
                 if (right != nullptr) {
                     high = std::min(high, std::int64_t{right->number} - 1);
                 }
                 if (low <= high) {
-                    unobserved_runs_[map.GetChain()].push_back({map.GetComponent(), low, high});
+                    unobserved_runs_[map.GetChain()].push_back(
+                        {map.GetComponent(), low, high, std::move(codes), numbers_fit});
                 }
             }
         }
@@ -647,12 +733,6 @@ private:
         chains_;
     std::unordered_map<std::string, std::vector<AtomPosition>> component_atoms_;
     std::unordered_map<std::string, std::vector<SequenceMap>> maps_;
-    /// A run of unobserved construct positions with its estimated author numbers.
-    struct UnobservedRun {
-        std::string component;
-        std::int64_t low = 0;
-        std::int64_t high = 0;
-    };
     /// Unobserved runs of every map by chain, built on the first residue range that needs them.
     std::unordered_map<std::string, std::vector<UnobservedRun>> unobserved_runs_;
     /// Components of the residues every map names as observed, by chain and residue_order;
@@ -660,7 +740,22 @@ private:
     std::unordered_map<std::string, std::multimap<std::pair<int, int>, std::string>>
         observed_residues_;
     bool unobserved_runs_built_ = false;
+    /// Distinct codes of the parents that the set's sites give each modified residue name, built
+    /// on the first residue key that needs them.
+    std::unordered_map<std::string, std::string> parent_codes_;
+    bool parent_codes_built_ = false;
 };
+
+Resolution resolve_components(
+    const AnnotationSet& set,
+    const std::function<void(const ComponentVisitor&)>& for_each_component,
+    const ResolveOptions& options) {
+    Resolver resolver(set, true);
+    for_each_component([&](const std::string& tag, const OEChem::OEMolBase& mol) {
+        resolver.AddComponent(tag, mol);
+    });
+    return resolver.Run(options);
+}
 
 } // namespace detail
 
@@ -699,15 +794,16 @@ Resolution resolve(const AnnotationSet& set, const OEChem::OEMolBase& mol,
 
 Resolution resolve(const AnnotationSet& set, const OEBio::OEDesignUnit& du,
                    const ResolveOptions& options) {
-    detail::Resolver resolver(set, true);
     // The component molecules are read while the iterator holds them; the tables keep only
     // copied keys and indices.
-    for (OESystem::OEIter<std::pair<std::string, const OEChem::OEMolBase&>> tagged =
-             du.GetTaggedComponents(OEBio::OEDesignUnitComponents::All);
-         tagged; ++tagged) {
-        resolver.AddComponent(tagged->first, tagged->second);
-    }
-    return resolver.Run(options);
+    const auto for_each_component = [&](const detail::ComponentVisitor& visit) {
+        for (OESystem::OEIter<std::pair<std::string, const OEChem::OEMolBase&>> tagged =
+                 du.GetTaggedComponents(OEBio::OEDesignUnitComponents::All);
+             tagged; ++tagged) {
+            visit(tagged->first, tagged->second);
+        }
+    };
+    return detail::resolve_components(set, for_each_component, options);
 }
 
 } // namespace vallis::chem::annotation

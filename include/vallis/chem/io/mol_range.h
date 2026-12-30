@@ -96,7 +96,7 @@ public:
     bool ReadInto(OEChem::OEMolBase& mol);
 
     /// Reads one molecule, reporting why the read stopped.
-    /// \returns Ok with mol populated, EndOfStream, or RecordError.
+    /// \returns OK with mol populated, END_OF_STREAM, or RECORD_ERROR.
     VALLIS_IO_HOT ReadResult TryReadInto(OEChem::OEMolBase& mol);
 
     /// \returns True if the underlying source can skip a malformed record.
@@ -106,12 +106,12 @@ public:
     /// reported.
     ///
     /// The index is taken when the Source reports a record, that is when a
-    /// read comes back as ReadStatus::Ok or ReadStatus::RecordError, through
+    /// read comes back as ReadStatus::OK or ReadStatus::RECORD_ERROR, through
     /// any entry point (iteration, ReadInto, TryReadInto). It is a position
     /// in the source, not a count of records the caller got to use: if a
     /// later step fails on a reported record (grid wrapping, OEB hand-off,
     /// batch conversion), the index is not given back, so the next record
-    /// still carries its own source position. EndOfStream takes none, and
+    /// still carries its own source position. END_OF_STREAM takes none, and
     /// neither does a read whose Source throws, because that consumes
     /// nothing. A record that OEChem skips internally is never seen by the
     /// reader, so it takes no index either.

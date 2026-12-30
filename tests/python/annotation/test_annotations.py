@@ -10,7 +10,7 @@ def test_properties_view_writes_through_to_the_annotation():
 
     ann = Annotation("note")
     ann.properties["pKa"] = 8.3
-    assert ann.GetProperty("pKa").AsReal() == 8.3
+    assert ann.get_property("pKa").as_real() == 8.3
     assert dict(ann.properties) == {"pKa": 8.3}
     assert len(ann.properties) == 1
     del ann.properties["pKa"]
@@ -24,25 +24,25 @@ def test_tags_view_is_a_mutable_set():
 
     ann = Annotation("note")
     ann.tags.add("fusion")
-    assert ann.HasTag("fusion")
+    assert ann.has_tag("fusion")
     assert set(ann.tags) == {"fusion"}
     ann.tags.discard("fusion")
-    assert not ann.HasTag("fusion")
+    assert not ann.has_tag("fusion")
 
 
 def test_missing_property_raises_index_error():
     from vallis.chem.annotation import Annotation
 
     with pytest.raises(IndexError, match="no property 'x'"):
-        Annotation("note").GetProperty("x")
+        Annotation("note").get_property("x")
 
 
 def test_target_from_get_targets_survives_deleting_the_annotation():
     from vallis.chem import annotation
 
     ann = annotation.Annotation("note")
-    ann.AddTarget(annotation.Target.ReferenceRange("P1", 1, 2, annotation.ROLE_SUBJECT))
-    targets = ann.GetTargets()
+    ann.add_target(annotation.Target.reference_range("P1", 1, 2, annotation.ROLE_SUBJECT))
+    targets = ann.get_targets()
     assert targets.thisown
     target = targets[0]
     assert target.thisown
@@ -58,8 +58,8 @@ def test_provenance_from_an_annotation_is_an_owned_copy():
     ann = annotation.Annotation("note")
     prov = annotation.Provenance()
     prov.source = "src"
-    ann.SetProvenance(prov)
-    child = ann.GetProvenance()
+    ann.set_provenance(prov)
+    child = ann.get_provenance()
     assert child.thisown
     del ann
     gc.collect()
@@ -75,4 +75,4 @@ def test_annotation_vector_holds_annotations():
     assert element.thisown
     del vec
     gc.collect()
-    assert element.GetKind() == "note"
+    assert element.get_kind() == "note"

@@ -1,14 +1,17 @@
 #pragma once
 /// \file oemol_internal.h
-/// \brief Helpers shared by oemol_from.cpp, oemol_to.cpp and their tests (not installed).
+/// \brief Helpers shared by oemol_from.cpp, oemol_to.cpp, chain_copies.cpp and their tests (not
+/// installed).
 
 #include <string>
+#include <unordered_map>
 
 #include "vallis/chem/io/structure/structure.h"
 
 namespace OEChem {
+class OEAtomBase;
 class OEMolBase;
-}
+} // namespace OEChem
 
 namespace vallis::chem::io::structure {
 
@@ -20,6 +23,16 @@ namespace vallis::chem::io::structure {
 /// from_oemol gets exactly them back whatever else of the Structure was
 /// edited.
 bool derives_label_ids(const OEChem::OEMolBase& mol, const std::string& fingerprint);
+
+/// \brief Where from_oemol puts each atom of \p mol: the chain, the residue and the atom of
+/// models[0] of the Structure it gives.
+std::unordered_map<const OEChem::OEAtomBase*, AtomRef> atom_refs(const OEChem::OEMolBase& mol);
+
+/// \brief The label asym id that from_oemol derives for each atom of \p mol, a molecule whose
+/// atoms carry no label ids: the subchains are named in the order of the residues, whatever the
+/// header says. Empty when an atom carries label ids, which are then not derived.
+std::unordered_map<const OEChem::OEAtomBase*, std::string> derived_subchains(
+    const OEChem::OEMolBase& mol);
 
 /// \brief True when to_oemol indexes the atoms it creates for \p model (an
 /// element of \p s.models) by label atom id to resolve connection partners.

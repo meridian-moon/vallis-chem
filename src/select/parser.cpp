@@ -20,6 +20,7 @@
 
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stack>
 #include <stdexcept>
 #include <tao/pegtl.hpp>
@@ -128,7 +129,11 @@ struct comp_op : pegtl::sor<comp_ge, comp_le, comp_gt, comp_lt> {};
 
 // Atomic patterns
 struct element_symbol : pegtl::seq<pegtl::alpha, pegtl::opt<pegtl::alpha>> {};
-struct chain_id : pegtl::alpha {};
+// ChainPredicate::ToCanonical() leaves out the quotes of an ID that chain_name accepts.
+struct chain_name
+    : pegtl::seq<pegtl::alnum, pegtl::star<pegtl::sor<pegtl::alnum, pegtl::one<'_', '-'>>>> {};
+struct chain_id : pegtl::sor<quoted_string, chain_name> {};
+struct alt_id : pegtl::alpha {};
 
 // Property specifiers with values
 struct name_spec : pegtl::seq<kw_name, ws_required, value_list> {};
@@ -150,8 +155,8 @@ struct id_range_spec : pegtl::seq<kw_id, ws_required, range> {};
 struct id_exact_spec : pegtl::seq<kw_id, ws_required, number> {};
 struct id_spec : pegtl::sor<id_comp_spec, id_range_spec, id_exact_spec> {};
 
-// alt: single character (reuses chain_id rule)
-struct alt_spec : pegtl::seq<kw_alt, ws_required, chain_id> {};
+// alt: single character
+struct alt_spec : pegtl::seq<kw_alt, ws_required, alt_id> {};
 
 // b/bfactor: float exact, range, comparison
 struct b_comp_spec : pegtl::seq<kw_b, ws_required, comp_op, ws, prop_float> {};
@@ -292,7 +297,8 @@ struct ParserState {
     float current_radius = 0.0f;
 
     // Hierarchical macro state
-    std::string macro_chain;
+    // An omitted chain is any chain; an empty one, written "", is a blank chain ID.
+    std::optional<std::string> macro_chain;
     int macro_resi = -1;
     std::string macro_name;
 
@@ -388,16 +394,19 @@ float parse_float_token(const std::string& token) {
 template <typename Rule>
 struct Action : pegtl::nothing<Rule> {};
 
+std::string without_quotes(const std::string& text) {
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+        return text.substr(1, text.size() - 2);
+    }
+    return text;
+}
+
 // Value capture
 template <>
 struct Action<Grammar::value> {
     template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
-        std::string val = in.string();
-        // Strip quotes if present
-        if (val.size() >= 2 && val.front() == '"' && val.back() == '"') {
-            val = val.substr(1, val.size() - 2);
-        }
+        const std::string val = without_quotes(in.string());
         state.current_value = val;
         state.value_list.push_back(val);
     }
@@ -533,7 +542,7 @@ template <>
 struct Action<Grammar::chain_id> {
     template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
-        state.current_value = in.string();
+        state.current_value = without_quotes(in.string());
     }
 };
 
@@ -654,6 +663,14 @@ struct Action<Grammar::id_exact_spec> {
 };
 
 // Alt specifier
+template <>
+struct Action<Grammar::alt_id> {
+    template <typename ActionInput>
+    static void apply(const ActionInput& in, ParserState& state) {
+        state.current_value = in.string();
+    }
+};
+
 template <>
 struct Action<Grammar::alt_spec> {
     template <typename ActionInput>
@@ -917,7 +934,7 @@ template <>
 struct Action<Grammar::macro_prefix> {
     template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
-        state.macro_chain.clear();
+        state.macro_chain.reset();
         state.macro_resi = -1;
         state.macro_name.clear();
     }
@@ -927,7 +944,9 @@ template <>
 struct Action<Grammar::macro_chain> {
     template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
-        state.macro_chain = in.string();
+        if (!in.empty()) {
+            state.macro_chain = without_quotes(in.string());
+        }
     }
 };
 
@@ -955,8 +974,8 @@ struct Action<Grammar::macro_spec> {
     static void apply(const ActionInput&, ParserState& state) {
         std::vector<Predicate::Ptr> conditions;
 
-        if (!state.macro_chain.empty()) {
-            conditions.push_back(std::make_shared<ChainPredicate>(state.macro_chain));
+        if (state.macro_chain) {
+            conditions.push_back(std::make_shared<ChainPredicate>(*state.macro_chain));
         }
         if (state.macro_resi >= 0) {
             conditions.push_back(

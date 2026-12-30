@@ -54,6 +54,13 @@ std::vector<std::string> annotate_sequence_differences(AnnotationSet& set, const
 /// ``CA`` and ``C``. Of two consecutive amino-acid residues of one chain, the pair is a break
 /// when no ``C`` atom of the first is bonded to an ``N`` atom of the second. Each break gets
 /// an ``internal`` MissingAnnotation of unknown length (-1) anchored on that ``C`` and ``N``.
+///
+/// Residues are paired across the TER records within a chain, so two unbonded fragments of one
+/// chain are reported as a break between them: the chain has a gap there. A position modelled as
+/// several residues (microheterogeneity, one residue name per alternate location) counts as one
+/// residue, whose key in the anchors holds the name of the variant that comes first in atom
+/// order.
+///
 /// A pair already covered by a missing-residues annotation in the set whose anchors name
 /// exactly those two residues is skipped. Needs no header and no coordinates; the set is
 /// unchanged when it throws.

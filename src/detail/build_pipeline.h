@@ -130,9 +130,10 @@ using RecordSource = std::function<bool(PipelineRecord&)>;
 /// exception path.
 ///
 /// \throws BuildError: Under \c OnError::RAISE, for the failing record with the lowest
-///     index.
+///     index, also when \p next or a worker throws for a later record.
 /// \throws std::invalid_argument: When \c options.chunk_size is 0.
-/// \throws Anything \p next or \p checkpoint throws, unchanged.
+/// \throws Anything \p next or \p checkpoint throws, unchanged; under \c OnError::RAISE
+///     only when no record before the failure failed.
 void run_chunks(const RecordSource& next, ChunkProcessor& processor, const BuildOptions& options,
                 const Checkpoint& checkpoint, const char* module_name);
 
@@ -223,6 +224,23 @@ void run_pipeline(const std::vector<const OEChem::OEMolBase*>& mols,
                   const char* module_name) {
     TypedChunkProcessor<Row> processor(compute, append);
     run_chunks(molecule_list_source(mols), processor, options, checkpoint, module_name);
+}
+
+/// \brief Make the append step that adds each chunk's rows to \p batch.
+///
+/// Rows go in one at a time, each with its title and record index from the chunk's
+/// identity columns. \c batch.Append keeps its own strong guarantee, and an exception
+/// from it ends the build and discards the batch, so no caller sees a chunk half appended.
+///
+/// \param batch Receives the rows; it must outlive the returned function.
+/// \returns A function for the \c append parameter of \c run_pipeline.
+template <class Row, class BatchT>
+std::function<void(std::vector<Row>&&, const IdentityColumns&)> append_rows(BatchT& batch) {
+    return [&batch](std::vector<Row>&& rows, const IdentityColumns& identity) {
+        for (std::size_t row = 0; row < rows.size(); ++row) {
+            batch.Append(rows[row], identity.Title(row), identity.record_indices[row]);
+        }
+    };
 }
 
 } // namespace vallis::chem::detail

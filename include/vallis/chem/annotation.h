@@ -19,6 +19,7 @@
 #include "vallis/chem/annotation/provenance.h"
 #include "vallis/chem/annotation/query.h"
 #include "vallis/chem/annotation/registry.h"
+#include "vallis/chem/annotation/renumber.h"
 #include "vallis/chem/annotation/resolve.h"
 #include "vallis/chem/annotation/sequence.h"
 #include "vallis/chem/annotation/target.h"

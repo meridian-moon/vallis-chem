@@ -15,7 +15,8 @@ set of headers declares, so a symbol the expressions missed still shows up.
 
 ``python``
     The names in the literal ``__all__`` of an ``__init__.py``, read with
-    :func:`ast.literal_eval`; nothing is imported.
+    :func:`ast.literal_eval`; nothing is imported. Their fourth column is the
+    ``--package`` label (``oefp`` by default).
 
 Rows are printed as TSV with the columns ``language kind name header``.
 ``cpp --signatures`` adds a fifth column, ``signature``, and one row per
@@ -83,7 +84,7 @@ def clang_command(extra: list[str], header: Path, include_dirs: list[Path]) -> l
     :param include_dirs: Directories for ``-I``.
     :returns: The argument vector.
     """
-    cmd = ["clang++", "-std=c++17", *extra, "-x", "c++-header"]
+    cmd = ["clang++", "-std=c++20", *extra, "-x", "c++-header"]
     for directory in include_dirs:
         cmd.append(f"-I{directory}")
     cmd.append(str(header))
@@ -486,11 +487,16 @@ def cpp_rows(
 
 DEFINE = re.compile(r"#define\s+([A-Za-z_]\w*)")
 LINE_MARKER = re.compile(r'# \d+ "(.*)"')
-IFNDEF = re.compile(r"\s*#\s*ifndef\s+([A-Za-z_]\w*)")
+# Only a bare guard directive counts; a compound condition such as
+# ``#if !defined(X) || X < 2`` tests more than inclusion and X stays public.
+IFNDEF = re.compile(
+    r"\s*#\s*(?:ifndef\s+|if\s+!\s*defined\s*(?:\(\s*|\s+))([A-Za-z_]\w*)"
+    r"(?:\s*\))?\s*(?://.*|/\*.*?\*/\s*)?$"
+)
 
 
 def include_guard(path: Path) -> str | None:
-    """Return the macro a header tests in its leading ``#ifndef``.
+    """Return the macro a header tests in its leading ``#ifndef`` or ``#if !defined(...)``.
 
     :param path: The header.
     :returns: The guard macro, or ``None`` when the header has no ``#ifndef``
@@ -533,10 +539,11 @@ def macro_rows(header: Path, root: Path, base: Path, include_dirs: list[Path]) -
     return rows
 
 
-def python_rows(source: Path) -> list[Row]:
+def python_rows(source: Path, package: str = "oefp") -> list[Row]:
     """Read the names in the literal ``__all__`` of a module.
 
     :param source: Path of an ``__init__.py``.
+    :param package: Package name written in the ``header`` column.
     :returns: One ``Python`` row per name, in file order.
     :raises InventoryError: When there is no literal ``__all__`` list.
     """
@@ -552,7 +559,7 @@ def python_rows(source: Path) -> list[Row]:
             isinstance(t, ast.Name) and t.id == "__all__" for t in targets
         ):
             names = ast.literal_eval(value)
-            return [("Python", "name", str(name), "oefp") for name in names]
+            return [("Python", "name", str(name), package) for name in names]
     raise InventoryError(f"{source} has no literal __all__")
 
 
@@ -593,6 +600,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     py = sub.add_parser("python", help="inventory a Python package's __all__")
     py.add_argument("--source", type=Path, required=True)
+    py.add_argument("--package", default="oefp", help="package named in the header column")
     return parser
 
 
@@ -617,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.signatures:
                 columns = (*COLUMNS, SIGNATURE_COLUMN)
         else:
-            rows = python_rows(args.source)
+            rows = python_rows(args.source, args.package)
     except InventoryError as err:
         print(err, file=sys.stderr)
         return 1

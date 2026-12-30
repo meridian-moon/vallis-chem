@@ -1,0 +1,5 @@
+_build/
+_doxygen/
+# exhale writes the C++ pages beside the tracked index.
+cpp-api/*
+!cpp-api/index.rst

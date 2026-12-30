@@ -18,9 +18,10 @@ from collections.abc import Set as AbstractSet
 from functools import cache
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 import pytest
+from _openeye_headers import openeye_include_dir
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SPECS = REPO_ROOT / "docs" / "hyperpowers" / "specs"
@@ -154,20 +155,21 @@ def python_destination_exists(dotted: str) -> bool:
     return True
 
 
-def _openeye_include_dir() -> Path | None:
-    """Find OpenEye's C++ headers from ``OPENEYE_ROOT`` or the debug build cache."""
-    candidates = []
-    if os.environ.get("OPENEYE_ROOT"):
-        candidates.append(Path(os.environ["OPENEYE_ROOT"]))
-    cache_file = REPO_ROOT / "build" / "debug" / "CMakeCache.txt"
-    if cache_file.is_file():
-        match = re.search(r"^OPENEYE_ROOT:PATH=(.+)$", cache_file.read_text(), re.MULTILINE)
-        if match:
-            candidates.append(Path(match.group(1)))
-    for root in candidates:
-        if (root / "include").is_dir():
-            return root / "include"
-    return None
+# A module global, looked up at call time, so tests can replace the lookup.
+_openeye_include_dir = openeye_include_dir
+
+
+def _skip_or_fail(reason: str) -> NoReturn:
+    """Skip the test, or fail it when ``VALLIS_CHEM_REQUIRE_API_INVENTORY=1``.
+
+    A run that must check the C++ destinations (CI, a release gate) sets the
+    variable so a missing tool cannot make the checks pass by not running.
+
+    :param reason: Why the inventory cannot run.
+    """
+    if os.environ.get("VALLIS_CHEM_REQUIRE_API_INVENTORY") == "1":
+        pytest.fail(reason)
+    pytest.skip(reason)
 
 
 class Declaration(NamedTuple):
@@ -196,16 +198,17 @@ def inventory(include_root: Path, namespace: str, methods: bool = False) -> Decl
     :param methods: Also list public methods and data members as ``Class::name``.
     :returns: Each declared name with its declarations, one per overload.
     """
-    openeye = _openeye_include_dir()
-    if openeye is None:
-        pytest.skip("no OpenEye include directory (set OPENEYE_ROOT or configure build/debug)")
-    if shutil.which("clang++") is None:
-        pytest.skip("clang++ is not installed")
     if sys.platform == "win32":
         # clang++ on Windows parses against the MSVC STL, which rejects any
         # clang older than the one it was released with (STL1000). The
         # headers are the same on every platform and POSIX runs cover them.
+        # This precedes the require checks so Windows always skips.
         pytest.skip("the clang++ header inventory does not run against the MSVC STL")
+    openeye = _openeye_include_dir()
+    if openeye is None:
+        _skip_or_fail("no OpenEye include directory (set OPENEYE_ROOT or configure build/debug)")
+    if shutil.which("clang++") is None:
+        _skip_or_fail("clang++ is not installed")
     result = subprocess.run(
         [
             sys.executable,
@@ -459,7 +462,8 @@ def _operator_key(name: str, types: AbstractSet[str]) -> tuple[str, str, tuple[s
     The inventory writes ``fingerprint::operator==(CountBatch, CountBatch)``
     with each type as spelled in its namespace, while the map writes
     ``operator==(fingerprint::CountBatch, fingerprint::CountBatch)``. Both
-    reduce to the same key once :func:`normalize_type` qualifies the types.
+    reduce to the same key once :func:`normalize_type` qualifies the types,
+    which keeps ``a::Batch`` and ``b::Batch`` distinct.
 
     :param name: An inventory name or a map ``new`` value.
     :param types: :func:`type_names` of the inventory.
@@ -842,6 +846,7 @@ def test_removed_and_internal_names_are_not_public(map_name: str):
     assert [row["new"] for row in internal if short_name(row["new"]) in public] == []
 
 
+@pytest.mark.slow
 @by_map
 def test_cpp_destinations_exist(map_name: str):
     rows = cpp_rows(map_name)
@@ -1001,5 +1006,34 @@ def test_private_headers_resolve_members_operators_and_free_names():
 
 def test_arrow_headers_are_gone():
     assert not list(INCLUDE_ROOT.rglob("*arrow.h"))
-    assert not (INCLUDE_ROOT / "descriptor" / "arrow.h").exists()
-    assert not (INCLUDE_ROOT / "descriptor" / "atom_arrow.h").exists()
+
+
+def test_operator_key_keeps_argument_namespaces():
+    # Same operator namespace, argument types from different namespaces.
+    assert _operator_key("operator==(a::Batch, a::Batch)", scope="ns") != _operator_key(
+        "operator==(b::Batch, b::Batch)", scope="ns"
+    )
+    assert _operator_key("fingerprint::operator==(CountBatch, CountBatch)") == _operator_key(
+        "operator==(fingerprint::CountBatch, fingerprint::CountBatch)", scope="fingerprint"
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the inventory skips on Windows")
+def test_required_inventory_turns_a_skip_into_a_failure(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(sys.modules[__name__], "_openeye_include_dir", lambda: None)
+    monkeypatch.delenv("VALLIS_CHEM_REQUIRE_API_INVENTORY", raising=False)
+    # A fresh argument keeps a cached result from an earlier test out of the way.
+    with pytest.raises(pytest.skip.Exception):
+        inventory(tmp_path / "plain", "ns")
+    monkeypatch.setenv("VALLIS_CHEM_REQUIRE_API_INVENTORY", "1")
+    with pytest.raises(pytest.fail.Exception):
+        inventory(tmp_path / "required", "ns")
+
+
+def test_windows_skips_even_when_the_inventory_is_required(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys.modules[__name__], "_openeye_include_dir", lambda: None)
+    monkeypatch.setenv("VALLIS_CHEM_REQUIRE_API_INVENTORY", "1")
+    # A fresh argument keeps a cached result from an earlier test out of the way.
+    with pytest.raises(pytest.skip.Exception):
+        inventory(tmp_path / "windows", "ns")

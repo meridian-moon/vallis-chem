@@ -55,8 +55,11 @@ public:
     /// parse is still a record: return true with \c mol null and \c error set.
     ///
     /// \returns False at the end of the input.
-    /// \throws Anything: The build stops and rethrows it unchanged, whatever its
-    ///     \c OnError; an exception here is a calling error, not a record failure.
+    /// \throws Anything: The build stops; an exception here is a calling error, not a
+    ///     record failure. Under \c OnError::RAISE a failing record before this point,
+    ///     including one this producer returned earlier in the same chunk, is still the
+    ///     one reported; only when none failed does the build rethrow the exception
+    ///     unchanged, as it always does under \c OnError::SKIP.
     virtual bool Next(ProducedRecord& out) = 0;
 };
 

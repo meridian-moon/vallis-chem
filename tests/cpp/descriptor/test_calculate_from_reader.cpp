@@ -262,4 +262,71 @@ TEST(CalculateFromReader, VectorOverloadSkipsAFailingMolecule) {
                                         "nitrogen rejected at record 1)"}));
 }
 
+TEST(Calculator, VectorOverloadHonoursRaise) {
+    const Calculator calculator({SourceEntry(std::make_shared<NitrogenRejectingSource>())});
+    std::vector<OEChem::OEGraphMol> mols{flat("CCO", "ethanol"), flat("CCN", "ethylamine"),
+                                         flat("CCC", "propane")};
+    const std::vector<const OEChem::OEMolBase*> list = pointers(mols);
+
+    BuildOptions raise = options(2, 1);
+    raise.on_error = OnError::RAISE;
+    try {
+        (void)calculator.CalculateBatch(list, raise);
+        FAIL() << "expected BuildError";
+    } catch (const BuildError& error) {
+        EXPECT_EQ(error.RecordIndex(), 1u);
+        EXPECT_NE(std::string(error.what()).find("nitrogen rejected"), std::string::npos)
+            << error.what();
+    }
+
+    const ScopedWarningCapture capture;
+    const Batch batch = calculator.CalculateBatch(list, BuildOptions{});
+    EXPECT_EQ(batch.Size(), list.size() - 1);
+    EXPECT_EQ(batch.RecordIndices(), (std::vector<std::uint64_t>{0, 2}));
+}
+
+// Kallisto leaves an ineligible molecule with an empty segment instead of throwing, so no
+// molecule fails under RAISE. A zero chunk size, which only the pipeline rejects, shows
+// that the options reach it; the one-argument form picks its own and builds.
+TEST(KallistoAtomSource, VectorOverloadPassesItsOptions) {
+    const KallistoAtomSource source;
+    std::vector<OEChem::OEGraphMol> mols{chain_3d("a"), chain_3d("b")};
+    const std::vector<const OEChem::OEMolBase*> list = pointers(mols);
+
+    EXPECT_EQ(source.CalculateBatch(list).Size(), list.size());
+    try {
+        (void)source.CalculateBatch(list, options(2, 0));
+        FAIL() << "expected the pipeline to reject a zero chunk size";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "BuildOptions.chunk_size must be positive.");
+    }
+}
+
+TEST(KallistoBondSource, VectorOverloadPassesItsOptions) {
+    const KallistoBondSource source;
+    std::vector<OEChem::OEGraphMol> mols{chain_3d("a"), chain_3d("b")};
+    const std::vector<const OEChem::OEMolBase*> list = pointers(mols);
+
+    EXPECT_EQ(source.CalculateBatch(list).Size(), list.size());
+    try {
+        (void)source.CalculateBatch(list, options(2, 0));
+        FAIL() << "expected the pipeline to reject a zero chunk size";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "BuildOptions.chunk_size must be positive.");
+    }
+}
+
+TEST(KallistoBondBatch, VectorOverloadPassesItsOptions) {
+    std::vector<OEChem::OEGraphMol> mols{chain_3d("a"), chain_3d("b")};
+    const std::vector<const OEChem::OEMolBase*> list = pointers(mols);
+
+    EXPECT_EQ(kallisto_bond_batch(list).Size(), list.size());
+    try {
+        (void)kallisto_bond_batch(list, options(2, 0));
+        FAIL() << "expected the pipeline to reject a zero chunk size";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "BuildOptions.chunk_size must be positive.");
+    }
+}
+
 } // namespace vallis::chem::descriptor::test

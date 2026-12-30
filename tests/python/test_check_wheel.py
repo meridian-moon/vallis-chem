@@ -22,11 +22,12 @@ SPEC.loader.exec_module(check)
 
 MODULES = [
     "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
-    "desalt", "mmpa",
+    "desalt", "geometry", "hierarchy", "mmpa",
 ]  # fmt: skip
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
     "vallis/chem/_build.py", "vallis/chem/_build_info.py",
+    "vallis/chem/_fingerprint_options.py", "vallis/chem/_presentation.py",
     *(f"vallis/chem/{module}/__init__.py" for module in MODULES),
     "vallis/chem/health/cli/__init__.py", "vallis/chem/health/cli/__main__.py",
     "vallis/chem/mmpa/cli/__init__.py", "vallis/chem/mmpa/cli/__main__.py",
@@ -39,6 +40,8 @@ COMPLETE = [
     *(f"vallis/chem/_sdk/swig/{module}.i" for module in MODULES),
     "vallis/chem/_sdk/swig/sequence_in.i", "vallis/chem/_sdk/swig/storage_buffer.i",
     "vallis/chem/_sdk/swig/arrow_in.i", "vallis/chem/_sdk/swig/build_in.i",
+    "vallis/chem/_sdk/swig/common_in.i", "vallis/chem/_sdk/swig/std_optional.i",
+    "vallis/chem/io/maestro.py", "vallis/chem/_sdk/swig/io_maestro.i",
     *(f"vallis/chem/{header}" for header in check.sdk_headers()),
 ]  # fmt: skip
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"
@@ -64,7 +67,8 @@ def test_complete_wheel_passes(tmp_path):
     "missing",
     [
         "_sdk/include/vallis/chem/io/read.h", "_sdk/swig/openeye_typemaps.i",
-        "health/cli/__main__.py",
+        "health/cli/__main__.py", "_select.py", "_sdk/swig/select.i",
+        "_fingerprint_options.py", "_presentation.py",
     ],
 )  # fmt: skip
 def test_missing_sdk_file_is_reported(tmp_path, missing):
@@ -73,7 +77,7 @@ def test_missing_sdk_file_is_reported(tmp_path, missing):
     assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{missing}"]
 
 
-def test_manifest_requires_select_extension(tmp_path):
+def test_manifest_requires_the_select_extension_binary(tmp_path):
     files = [f for f in COMPLETE if f != "vallis/chem/_select_ext.abi3.so"]
     assert len(files) == len(COMPLETE) - 1
     assert check.check_manifest(make(tmp_path, MAC, files)) == [
@@ -87,10 +91,6 @@ def test_manifest_requires_select_extension(tmp_path):
         ("grid/__init__.py", "grid/__init__.py"), ("_grid.py", "_grid.py"),
         ("_grid_ext.abi3.so", "_grid_ext.*"), ("_sdk/swig/grid.i", "_sdk/swig/grid.i"),
         ("_sdk/include/vallis/chem/grid/map_io.h", "_sdk/include/vallis/chem/grid/map_io.h"),
-        (
-            "_sdk/include/vallis/chem/grid/detail/map_io_helpers.h",
-            "_sdk/include/vallis/chem/grid/detail/map_io_helpers.h",
-        ),
     ],
 )  # fmt: skip
 def test_manifest_requires_grid_files(tmp_path, missing, pattern):
@@ -141,8 +141,33 @@ def test_manifest_requires_mmpa_files(tmp_path, missing, pattern):
 
 def test_sdk_headers_cover_the_include_tree():
     headers = check.sdk_headers()
-    assert len(headers) == sum(1 for p in (ROOT / "include").rglob("*") if p.is_file())
+    withheld = check.withheld_headers()
+    tree = {
+        path.relative_to(ROOT / "include").as_posix()
+        for path in (ROOT / "include").rglob("*")
+        if path.is_file()
+    }
+    assert withheld and set(withheld) < tree
+    assert headers == sorted(f"_sdk/include/{header}" for header in tree - set(withheld))
     assert "_sdk/include/vallis/chem/io/read.h" in headers
+
+
+@pytest.mark.parametrize("header", check.withheld_headers())
+def test_withheld_header_in_the_wheel_is_reported(tmp_path, header):
+    extra = f"vallis/chem/_sdk/include/{header}"
+    assert check.check_manifest(make(tmp_path, MAC, [*COMPLETE, extra])) == [f"unexpected: {extra}"]
+
+
+def test_withheld_headers_skips_comments_and_blank_lines(tmp_path):
+    (tmp_path / "cmake").mkdir()
+    (tmp_path / "cmake" / "sdk_withheld_headers.txt").write_text("# why\n\na/detail/b.h\n")
+    assert check.withheld_headers(tmp_path) == ["a/detail/b.h"]
+
+
+def test_missing_withheld_list_is_a_problem(tmp_path):
+    (tmp_path / "include").mkdir()
+    problems = check.check_manifest(make(tmp_path, MAC, COMPLETE), source_root=tmp_path)
+    assert len(problems) == 1 and problems[0].startswith("source: withheld header list")
 
 
 def test_missing_source_include_is_a_problem(tmp_path):

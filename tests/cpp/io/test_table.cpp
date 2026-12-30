@@ -19,6 +19,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -31,6 +32,7 @@
 
 #ifndef _WIN32
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace io = vallis::chem::io;
@@ -139,15 +141,21 @@ void make_fixture_batch(ArrowArray* out) {
 /// Producer state. `release_count`, when set, counts calls to release;
 /// `fail_next` makes get_next fail, as a producer hitting an error mid-stream.
 /// `on_get_next`, when set, runs at the start of every get_next call, while
-/// write_table has its output file open.
+/// write_table has its output file open. `on_get_schema` does the same for
+/// get_schema, which write_table's import calls once the output is open.
 struct StreamState {
     bool sent = false;
     bool fail_next = false;
     int* release_count = nullptr;
+    /// When set, receives whether the released struct had a get_last_error.
+    bool* had_last_error_at_release = nullptr;
     std::function<void()> on_get_next;
+    std::function<void()> on_get_schema;
 };
 
-int stream_get_schema(ArrowArrayStream*, ArrowSchema* out) {
+int stream_get_schema(ArrowArrayStream* stream, ArrowSchema* out) {
+    auto* state = static_cast<StreamState*>(stream->private_data);
+    if (state->on_get_schema) state->on_get_schema();
     make_fixture_schema(out);
     return 0;
 }
@@ -173,6 +181,9 @@ const char* stream_get_last_error(ArrowArrayStream* stream) {
 void stream_release(ArrowArrayStream* stream) {
     auto* state = static_cast<StreamState*>(stream->private_data);
     if (state->release_count != nullptr) ++*state->release_count;
+    if (state->had_last_error_at_release != nullptr) {
+        *state->had_last_error_at_release = stream->get_last_error != nullptr;
+    }
     delete state;
     stream->release = nullptr;
 }
@@ -201,6 +212,13 @@ io::ArrowStream make_stream(int* release_count = nullptr, bool fail_next = false
 io::ArrowStream make_observed_stream(std::function<void()> on_get_next) {
     ArrowArrayStream raw = make_raw_stream();
     static_cast<StreamState*>(raw.private_data)->on_get_next = std::move(on_get_next);
+    return io::ArrowStream(hand_over(raw));
+}
+
+/// The fixture stream, calling `on_get_schema` from every get_schema.
+io::ArrowStream make_schema_observed_stream(std::function<void()> on_get_schema) {
+    ArrowArrayStream raw = make_raw_stream();
+    static_cast<StreamState*>(raw.private_data)->on_get_schema = std::move(on_get_schema);
     return io::ArrowStream(hand_over(raw));
 }
 
@@ -523,6 +541,43 @@ TEST_F(Table, FailingStreamWithoutGetLastErrorIsFileErrorAndLeavesNoFile) {
     }
 }
 
+TEST_F(Table, WriteLeavesTheCallersStreamUnmodified) {
+    // write_table consumes the stream, so what it must not do is write into
+    // the struct it was handed: the producer's release sees that struct.
+    int releases = 0;
+    bool had_last_error = true;
+    ArrowArrayStream raw = make_raw_stream(&releases, /*fail_next=*/true);
+    raw.get_last_error = nullptr;
+    static_cast<StreamState*>(raw.private_data)->had_last_error_at_release = &had_last_error;
+    EXPECT_THROW(io::write_table(Path("a.parquet"), io::ArrowStream(hand_over(raw))),
+                 io::FileError);
+    EXPECT_EQ(releases, 1);
+    EXPECT_FALSE(had_last_error);
+}
+
+TEST_F(Table, TemporaryNameAddsAtMostThirteenCharacters) {
+    // `.`, eight hex digits and `.tmp`, so a target name near the file
+    // system's limit leaves room for its temporary file.
+    constexpr std::size_t MAX_ADDED = 13;
+    for (const std::string file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        std::vector<std::string> seen;
+        io::write_table(Path(file), make_observed_stream([&] {
+                            for (const std::string& name : Entries()) {
+                                if (name != file) {
+                                    seen.push_back(name);
+                                }
+                            }
+                        }));
+        ASSERT_FALSE(seen.empty());
+        for (const std::string& name : seen) {
+            EXPECT_EQ(name.rfind(file + ".", 0), 0U) << name;
+            EXPECT_LE(name.size(), file.size() + MAX_ADDED) << name;
+        }
+        std::filesystem::remove(Path(file));
+    }
+}
+
 TEST_F(Table, WriteOverADirectoryIsFileErrorAndLeavesNoTemporaryFile) {
     // The rename onto a directory fails, so the error is reported and the
     // finished temporary file is removed.
@@ -536,9 +591,29 @@ TEST_F(Table, WriteOverADirectoryIsFileErrorAndLeavesNoTemporaryFile) {
 
 #ifndef _WIN32
 
+// Fault injection defined in src/detail/file_replace.cpp, outside the public API.
+namespace vallis::chem::detail::test {
+void SetDirectoryOpenErrorForTesting(int error) noexcept;
+void SetDirectorySyncErrorForTesting(int error) noexcept;
+} // namespace vallis::chem::detail::test
+
 namespace {
 
 using std::filesystem::perms;
+
+/// Inject an errno into one step of the post-rename directory sync for one
+/// test, and clear it afterwards so later tests sync normally.
+class ScopedDirectoryFault {
+public:
+    using Setter = void (*)(int) noexcept;
+    ScopedDirectoryFault(Setter setter, int error) : setter_(setter) { setter_(error); }
+    ScopedDirectoryFault(const ScopedDirectoryFault&) = delete;
+    ScopedDirectoryFault& operator=(const ScopedDirectoryFault&) = delete;
+    ~ScopedDirectoryFault() { setter_(0); }
+
+private:
+    Setter setter_;
+};
 
 /// A file's permission bits as an integer, so a failure prints them readably.
 unsigned permission_bits(const std::string& path) {
@@ -633,6 +708,121 @@ TEST_F(Table, TemporaryFileIsOwnerOnlyWhileTheTableIsWritten) {
         }
         std::filesystem::remove(Path(file));
     }
+}
+
+TEST_F(Table, TemporaryFileIsTheDescriptorArrowWrites) {
+    // The file created owner-only is the one Arrow fills and the one renamed
+    // into place: same inode at the first get_next and at the end.
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        std::optional<ino_t> temporary_inode;
+        io::write_table(Path(file), make_observed_stream([&] {
+                            if (temporary_inode) {
+                                return;
+                            }
+                            for (const auto& entry : std::filesystem::directory_iterator(dir_)) {
+                                struct stat info{};
+                                if (entry.path().extension() == ".tmp" &&
+                                    ::stat(entry.path().c_str(), &info) == 0) {
+                                    temporary_inode = info.st_ino;
+                                }
+                            }
+                        }));
+        ASSERT_TRUE(temporary_inode.has_value());
+        struct stat info{};
+        ASSERT_EQ(::stat(Path(file).c_str(), &info), 0);
+        EXPECT_EQ(info.st_ino, *temporary_inode);
+        std::filesystem::remove(Path(file));
+    }
+}
+
+TEST_F(Table, WriteKeepsTheDescriptorWhenTheTemporaryLosesItsPermissions) {
+    // The import calls get_schema after the temporary file is open. Taking
+    // every permission bit away there makes a later reopen by name fail with
+    // EACCES, while the descriptor that created the file keeps writing. The
+    // target's permissions are applied to the file afterwards.
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root opens files regardless of their permission bits";
+    }
+    const ScopedUmask umask(022);
+    constexpr unsigned UMASK_DEFAULT = 0644;
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        int revoked = 0;
+        io::write_table(Path(file), make_schema_observed_stream([&] {
+                            for (const auto& entry : std::filesystem::directory_iterator(dir_)) {
+                                std::error_code error;
+                                if (entry.path().extension() == ".tmp") {
+                                    std::filesystem::permissions(entry.path(), perms::none, error);
+                                    revoked += error ? 0 : 1;
+                                }
+                            }
+                        }));
+        EXPECT_EQ(revoked, 1);
+        EXPECT_EQ(permission_bits(Path(file)), UMASK_DEFAULT);
+        io::ArrowStream stream = io::read_table(Path(file));
+        expect_fixture(consume(stream));
+        EXPECT_EQ(Entries(), std::vector<std::string>{file});
+        std::filesystem::remove(Path(file));
+    }
+}
+
+TEST_F(Table, WriteNearTheNameLimitSucceeds) {
+    // A 240-byte name gives a 253-byte temporary name, under the 255-byte
+    // limit common to POSIX file systems. Not run on Windows, where the
+    // whole path would pass MAX_PATH unless long paths are enabled.
+    constexpr std::size_t NAME_LENGTH = 240;
+    for (const std::string extension : {".parquet", ".arrow"}) {
+        SCOPED_TRACE(extension);
+        const std::string file = std::string(NAME_LENGTH - extension.size(), 'n') + extension;
+        io::write_table(Path(file), make_stream());
+        io::ArrowStream stream = io::read_table(Path(file));
+        expect_fixture(consume(stream));
+        EXPECT_EQ(Entries(), std::vector<std::string>{file});
+        std::filesystem::remove(Path(file));
+    }
+}
+
+TEST_F(Table, DirectorySyncFailureIsReported) {
+    const ScopedDirectoryFault fault(&vallis::chem::detail::test::SetDirectorySyncErrorForTesting,
+                                     EIO);
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        const std::string path = Path(file);
+        std::ofstream(path) << "old contents";
+        try {
+            io::write_table(path, make_stream());
+            ADD_FAILURE() << "write_table did not report the failed directory sync";
+        } catch (const io::FileError& error) {
+            const std::string message = error.what();
+            EXPECT_NE(message.find(path), std::string::npos) << message;
+            EXPECT_NE(message.find("directory could not be synced"), std::string::npos) << message;
+        }
+        // The rename happened before the sync failed, so the new table is in
+        // place and nothing is rolled back.
+        io::ArrowStream stream = io::read_table(path);
+        expect_fixture(consume(stream));
+        EXPECT_EQ(Entries(), std::vector<std::string>{file});
+        std::filesystem::remove(path);
+    }
+}
+
+TEST_F(Table, UnsupportedDirectorySyncIsBestEffort) {
+    const ScopedDirectoryFault fault(&vallis::chem::detail::test::SetDirectorySyncErrorForTesting,
+                                     EINVAL);
+    const std::string path = Path("fixture.parquet");
+    io::write_table(path, make_stream());
+    io::ArrowStream stream = io::read_table(path);
+    expect_fixture(consume(stream));
+}
+
+TEST_F(Table, UnreadableDirectoryIsBestEffort) {
+    const ScopedDirectoryFault fault(&vallis::chem::detail::test::SetDirectoryOpenErrorForTesting,
+                                     EACCES);
+    const std::string path = Path("fixture.parquet");
+    io::write_table(path, make_stream());
+    io::ArrowStream stream = io::read_table(path);
+    expect_fixture(consume(stream));
 }
 
 #endif // _WIN32

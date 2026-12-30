@@ -20,6 +20,8 @@ namespace vallis::chem::descriptor::test {
 
 namespace {
 
+using namespace ::vallis::chem::test::arrow;
+
 class TempDescriptorFile {
 public:
     explicit TempDescriptorFile(const std::string& extension) {

@@ -473,7 +473,7 @@ def _load_cached_extension(
     module_name: str,
     extension_path: Path,
     cache_dir: Path,
-) -> None:
+) -> ModuleType:
     """Load one extension from the alias cache under its package name.
 
     The copy in the cache resolves the expected-name aliases beside it through
@@ -485,13 +485,15 @@ def _load_cached_extension(
     :param module_name: Extension module name within the package.
     :param extension_path: The extension's file in ``package_dir``.
     :param cache_dir: The alias cache directory.
+    :returns: The module loaded from the cache, or the one already registered
+        in ``sys.modules`` under the package name.
     :raises ImportError: When the cache cannot be written or the module fails
         to load.
     """
     qualified_name = f"{package}.{module_name}"
     if qualified_name in sys.modules:
         _bind_to_parent(package, module_name, sys.modules[qualified_name])
-        return
+        return sys.modules[qualified_name]
 
     cached_extension_path = cache_dir / extension_path.name
     try:
@@ -516,6 +518,7 @@ def _load_cached_extension(
         sys.modules.pop(qualified_name, None)
         raise
     _bind_to_parent(package, module_name, module)
+    return module
 
 
 def _bind_to_parent(package: str, module_name: str, module: ModuleType) -> None:

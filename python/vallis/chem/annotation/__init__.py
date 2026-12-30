@@ -3,6 +3,12 @@
 Importing this module first imports the parent package, :mod:`vallis.chem`,
 which prepares the OpenEye runtime before the ``_annotation`` extension
 loads.
+
+:func:`renumber_residues` returns a copy of a set for a molecule whose residues
+were renumbered, from a :class:`vallis.chem.hierarchy.ResidueRenumbering`. It
+raises :class:`ValueError` when an annotation or a sequence map would no longer
+point at the same residues. :func:`rename_chains` does the same for chains with new
+ids, from a dict of the new ids by the old ones.
 """
 
 from typing import Any
@@ -122,7 +128,6 @@ from vallis.chem._annotation import (
     ReferenceSequenceVector,
     ReferenceVector,
     RegionAnnotation,
-    ResidueKey,
     ResidueKeyVector,
     Resolution,
     ResolveOptions,
@@ -131,7 +136,6 @@ from vallis.chem._annotation import (
     RunType_MATCH,
     RunType_REFERENCE_ONLY,
     RunVector,
-    SameName,
     SegmentAnnotation,
     SequenceMap,
     SequenceMapVector,
@@ -177,14 +181,16 @@ from vallis.chem._annotation import (
     mirror_to_atoms,
     prosite_to_regex,
     read_json,
+    rename_chains,
+    renumber_residues,
     residue_key_of,
-    residue_order,
     resolve,
     sequence_map_from_pairs,
     set_annotations,
     to_json,
     write_json,
 )
+from vallis.chem._hierarchy import ResidueKey, SameName, residue_order
 from vallis.chem.annotation._typed import KIND_CLASSES, register_kind_class, typed
 from vallis.chem.annotation._values import from_value, to_value
 
@@ -397,6 +403,8 @@ __all__ = [
     "prosite_to_regex",
     "read_json",
     "register_kind_class",
+    "rename_chains",
+    "renumber_residues",
     "residue_key_of",
     "residue_order",
     "resolve",

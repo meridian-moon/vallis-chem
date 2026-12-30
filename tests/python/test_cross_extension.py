@@ -4,7 +4,16 @@ Each module has its own SWIG extension, and they share one SWIG runtime, so a
 batch built by ``_fingerprint_ext`` or ``_descriptor_ext`` is a valid argument to
 ``_similarity_ext``. Every batch also carries a title and a record index per row
 (per molecule for the atom and bond batches).
+
+SWIG also shares its types between the extensions, by name, and the description of
+the extension imported first is the one that counts. A container class that works
+alone can therefore fail after the import of another extension.
 """
+
+import pkgutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -72,6 +81,26 @@ def test_similarity_rejects_objects_it_does_not_compare(mols):
         similarity.cdist(batch, mols, similarity.Metric.tanimoto())
 
 
+def test_similarity_takes_unfolded_torsion_counts():
+    from vallis.chem import fingerprint, similarity
+
+    # Chains long enough to share torsions, whose identifiers need 64 bits.
+    mols = [_molecule(smiles, "") for smiles in ("CCCCO", "CCCCCO", "CCCCN")]
+    batch = fingerprint.CountBatch64.from_molecules(mols, fingerprint.TopologicalTorsionGenerator())
+    fps = [fingerprint.topological_torsion_sparse_count(mol) for mol in mols]
+    assert batch.indices.max() >= 2**32
+    metric = similarity.Metric.tanimoto()
+
+    scalar = np.array([[similarity.compare(a, b, metric) for b in fps] for a in fps])
+
+    # Some pairs share torsions and some do not, so the values are not all alike.
+    assert 0.0 < scalar[0, 1] < 1.0
+    np.testing.assert_array_equal(np.diag(scalar), 1.0)
+    np.testing.assert_array_equal(similarity.cdist(batch, batch, metric), scalar)
+    np.testing.assert_array_equal(similarity.pdist(batch, metric), scalar[[0, 0, 1], [1, 2, 2]])
+    np.testing.assert_array_equal(similarity.compare(fps[0], batch, metric), scalar[0])
+
+
 def test_mismatched_specs_raise_value_error(mols):
     from vallis.chem import fingerprint, similarity
 
@@ -86,11 +115,14 @@ def test_mismatched_specs_raise_value_error(mols):
 # ============================================================================
 
 
-@pytest.mark.parametrize("batch_name", ["Batch", "CountBatch", "SparseBatch"])
+@pytest.mark.parametrize("batch_name", ["Batch", "CountBatch", "CountBatch64", "SparseBatch"])
 def test_fingerprint_from_molecules_keeps_titles_and_positions(mols, batch_name):
     from vallis.chem import fingerprint
 
-    generator = fingerprint.MorganGenerator()
+    if batch_name == "CountBatch64":
+        generator = fingerprint.TopologicalTorsionGenerator()
+    else:
+        generator = fingerprint.MorganGenerator()
     batch = getattr(fingerprint, batch_name).from_molecules(mols, generator)
 
     assert batch.titles() == TITLES
@@ -224,3 +256,57 @@ def test_atom_and_bond_batches_keep_one_title_per_molecule(mols):
     for batch in (atoms, bonds):
         assert batch.titles() == ["ethanol", "empty", "acetic acid"]
         assert list(batch.record_indices()) == [0, 1, 2]
+
+
+# ============================================================================
+# Import order
+# ============================================================================
+
+# Imports the extensions named on the command line in that order, then reads the elements
+# of a vector or array of every class they wrap. Prints the classes that were read.
+_READ_CONTAINERS = """
+import importlib
+import sys
+
+modules = [importlib.import_module(f"vallis.chem.{name}") for name in sys.argv[1:]]
+for module in modules:
+    for name, cls in sorted(vars(module).items()):
+        if not isinstance(cls, type) or not name.endswith(("Vector", "Array")):
+            continue
+        label = f"{module.__name__}.{name}"
+        try:
+            container = cls(2) if name.endswith("Vector") else cls()
+            assert len([container[i] for i in range(len(container))]) == len(container) > 0
+        except Exception as error:
+            sys.exit(f"{label}: {type(error).__name__}: {error}")
+        print(label)
+"""
+
+
+def _read_containers(modules):
+    return subprocess.run(
+        [sys.executable, "-c", _READ_CONTAINERS, *modules], capture_output=True, text=True
+    )
+
+
+def test_containers_work_whichever_extension_is_imported_first():
+    import vallis.chem
+
+    # The proxy module of each extension, so that a new one is covered without being named here.
+    modules = [
+        module.name.removesuffix("_ext")
+        for module in pkgutil.iter_modules(vallis.chem.__path__)
+        if module.name.endswith("_ext")
+    ]
+    orders = [[first, *(name for name in modules if name != first)] for first in modules]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = dict(zip(modules, pool.map(_read_containers, orders), strict=True))
+
+    assert {first: r.stderr for first, r in results.items() if r.returncode != 0} == {}
+    read = {first: set(r.stdout.split()) for first, r in results.items()}
+    assert {
+        "vallis.chem._fingerprint.DoubleVector",
+        "vallis.chem._grid.Double3Array",
+        "vallis.chem._grid.DoubleVector",
+    } <= read["_geometry"]
+    assert all(names == read["_geometry"] for names in read.values())

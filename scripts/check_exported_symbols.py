@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a shared library exports Arrow, Parquet, DuckDB or bundled-dependency symbols.
+"""Fail when a shared library exports symbols of a privately linked dependency.
 
 Usage: ``check_exported_symbols.py <library-or-directory>``
 
@@ -13,6 +13,9 @@ with ``nm`` and reports every one that demangles into the ``arrow::``,
 ``duckdb_``, or names one of Arrow's bundled dependencies (thrift, zstd, lz4,
 snappy, mimalloc). ``DuckDBStore``, the store library's own class, is not
 DuckDB's and is not reported.
+
+maeparser and the Boost it is built against are private for the same reason:
+symbols in the ``schrodinger::`` or ``boost::`` namespaces are reported too.
 
 Given a directory, such as a virtual environment with the wheel installed, the
 script checks every ``libvallis_chem`` and ``libvallis_chem_mmpa_store`` below
@@ -30,7 +33,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-_NAMESPACE = re.compile(r"\b(?:arrow|parquet|duckdb(?:_\w+)?)::")
+_NAMESPACE = re.compile(r"\b(?:arrow|parquet|schrodinger|boost|duckdb(?:_\w+)?)::")
 _DEPENDENCY = re.compile(r"thrift|zstd|lz4|snappy|mimalloc", re.IGNORECASE)
 # mimalloc's C API uses an ``mi_`` prefix rather than its name. Mach-O prefixes
 # C names with an underscore.
@@ -70,7 +73,7 @@ def exported_symbols(library: Path) -> list[str]:
 
 
 def is_offender(symbol: str) -> bool:
-    """Return whether an exported symbol belongs to Arrow, DuckDB or a bundled dependency.
+    """Return whether an exported symbol belongs to a privately linked dependency.
 
     :param symbol: A demangled symbol name.
     :returns: True when the symbol must not be exported.
@@ -103,14 +106,11 @@ def _check_library(library: Path) -> int:
         return 2
     offenders = [symbol for symbol in symbols if is_offender(symbol)]
     if offenders:
-        print(f"{library} exports {len(offenders)} Arrow, DuckDB or bundled-dependency symbol(s):")
+        print(f"{library} exports {len(offenders)} private-dependency symbol(s):")
         for symbol in offenders:
             print(f"  {symbol}")
         return 1
-    print(
-        f"{library}: {len(symbols)} exported symbol(s), "
-        "none from Arrow, DuckDB or their dependencies"
-    )
+    print(f"{library}: {len(symbols)} exported symbol(s), none from a private dependency")
     return 0
 
 

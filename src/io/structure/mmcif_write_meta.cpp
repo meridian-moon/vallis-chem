@@ -254,7 +254,7 @@ std::vector<Row> poly_rows(const Structure& s) {
         }
         rows.push_back({{"entity_id", Cell::Of(e.id)},
                         {"type", Cell::Of(e.polymer_type)},
-                        {"pdbx_strand_id", Cell::Of(join(e.strand_ids, ","), derived)}});
+                        {"pdbx_strand_id", Cell::Of(chain_list(e.strand_ids, ","), derived)}});
     }
     return rows;
 }
@@ -965,12 +965,18 @@ std::vector<Row> atom_type_rows(const Structure& s) {
 
 OutTable entity_atom_chains_table(const Structure& s) {
     OutTable t{"_vallis_entity_atom_chains", {"entity_id", "auth_asym_ids"}, {}};
+    const auto has_long_id = [](const std::vector<std::string>& chains) {
+        return !std::all_of(chains.begin(), chains.end(), fits_chain_column);
+    };
+    const bool any_long_id = std::any_of(
+        s.entities.begin(), s.entities.end(),
+        [&](const Entity& e) { return is_polymer(e) && has_long_id(atom_strands(s, e.id)); });
     for (const Entity& e : s.entities) {
-        if (!is_polymer(e) || !e.compnd.empty() || !e.sequence.empty()) continue;
+        if (!is_polymer(e) || !e.compnd.empty() || (!e.sequence.empty() && !any_long_id)) continue;
         const std::vector<std::string> chains = atom_strands(s, e.id);
         t.rows.push_back({cif_quote(e.id, "_vallis_entity_atom_chains.entity_id"),
                           chains.empty() ? "?"
-                                         : cif_quote(join(chains, ","),
+                                         : cif_quote(chain_list(chains, ","),
                                                      "_vallis_entity_atom_chains.auth_asym_ids")});
     }
     return t;
@@ -1060,7 +1066,7 @@ std::vector<SpecToken> derived_compnd(const Structure& s, const Entity& e) {
     items.description =
         written_entity_value(s, e, "pdbx_description",
                              e.description.empty() ? token(e.compnd, "MOLECULE") : e.description);
-    items.chains = join(e.strand_ids.empty() ? atom_strands(s, e.id) : e.strand_ids, ", ");
+    items.chains = chain_list(e.strand_ids.empty() ? atom_strands(s, e.id) : e.strand_ids, ", ");
     items.fragment = written_entity_value(s, e, "pdbx_fragment", token(e.compnd, "FRAGMENT"));
     items.synonym = token(e.compnd, "SYNONYM");
     items.ec = written_entity_value(s, e, "pdbx_ec", token(e.compnd, "EC"));

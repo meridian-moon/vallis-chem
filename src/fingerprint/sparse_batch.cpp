@@ -189,19 +189,9 @@ SparseBatch sparse_batch_from_producer(chem::detail::RecordProducer& producer,
     SparseBatch batch(generator.SparseSpec());
     const std::function<SparseFingerprint(const OEChem::OEMolBase&)> compute =
         [&generator](const OEChem::OEMolBase& mol) { return generator.Sparse(mol); };
-    // Row by row: Append keeps its own strong guarantee and grows geometrically, and an
-    // exception here ends the build and discards the batch, so no caller sees a chunk
-    // half appended.
-    const std::function<void(std::vector<SparseFingerprint>&&,
-                             const chem::detail::IdentityColumns&)>
-        append = [&batch](std::vector<SparseFingerprint>&& rows,
-                          const chem::detail::IdentityColumns& identity) {
-            for (std::size_t row = 0; row < rows.size(); ++row) {
-                batch.Append(rows[row], identity.Title(row), identity.record_indices[row]);
-            }
-        };
-    chem::detail::run_pipeline<SparseFingerprint>(producer, compute, append, options, checkpoint,
-                                                  "fingerprint");
+    chem::detail::run_pipeline<SparseFingerprint>(
+        producer, compute, chem::detail::append_rows<SparseFingerprint>(batch), options, checkpoint,
+        "fingerprint");
     return batch;
 }
 

@@ -150,7 +150,7 @@ bool CubeSink::Write(const OEChem::OEMolBase& mol,
     const std::array<double, 3> origin_bohr = {origin_ang[0] * inv, origin_ang[1] * inv,
                                                origin_ang[2] * inv};
 
-    out << "CUBE file written by MolIO\n";
+    out << "CUBE file written by vallis-chem\n";
     out << "OEScalarGrid volumetric data\n";
 
     // Atom count: negative if multi-grid (MO cube).

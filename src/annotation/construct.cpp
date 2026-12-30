@@ -1,7 +1,7 @@
 #include "construct.h"
 
-#include "aligner.h"
-#include "residue_codes.h"
+#include "align_runs.h"
+#include "vallis/chem/detail/sequence/residue_codes.h"
 #include "vallis/chem/io/structure/oemol_bridge.h"
 
 #include <oebio.h>
@@ -15,11 +15,14 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 namespace vallis::chem::annotation {
+
+using vallis::chem::detail::sequence::one_letter_code;
 
 namespace {
 
@@ -50,22 +53,30 @@ bool is_expression_tag(const std::string& conflict) {
     return equals_ignoring_case(conflict, EXPRESSION_TAG_CONFLICT);
 }
 
-/// Expression tags the header names in one chain, by author number and insertion code.
-std::set<std::pair<int, char>> expression_tag_numbers(const structure::Structure& header,
-                                                      const std::string& chain) {
-    std::set<std::pair<int, char>> tags;
+/// Author number and normalised insertion code of each expression tag of a chain.
+using TagNumbers = std::set<std::pair<int, char>>;
+
+/// Expression tags the header names in one chain. Insertion codes are normalised as ResidueKey
+/// compares them, so a lower-case or missing SEQADV code still finds its residue.
+TagNumbers expression_tag_numbers(const structure::Structure& header, const std::string& chain) {
+    TagNumbers tags;
     for (const structure::SeqAdv& record : header.seqadvs) {
         if (is_expression_tag(record.conflict) && record.res.chain == chain) {
-            tags.emplace(record.res.seq_num, record.res.icode);
+            tags.emplace(record.res.seq_num, normalize_insertion_code(record.res.icode));
         }
     }
     return tags;
 }
 
+bool is_tagged(const TagNumbers& tags, int number, char insertion_code) {
+    return tags.count({number, normalize_insertion_code(insertion_code)}) > 0;
+}
+
 /// Mark expression tags at unobserved positions. They have no author number, so it is
-/// estimated by counting from the nearest observed neighbour; a SEQADV counts only when its
-/// number falls strictly between the neighbours' numbers.
-void tag_unobserved(const std::set<std::pair<int, char>>& tags, const std::vector<int>& numbers,
+/// estimated by counting from the nearest observed neighbour. A run between two observed
+/// residues gets numbers only when the neighbours' numbers leave exactly the run's length
+/// between them; a numbering jump or reset there says nothing about which numbers the run holds.
+void tag_unobserved(const TagNumbers& tags, const std::vector<int>& numbers,
                     std::vector<ConstructResidue>& residues) {
     std::vector<int> observed_positions;
     for (std::size_t i = 0; i < residues.size(); ++i) {
@@ -83,18 +94,22 @@ void tag_unobserved(const std::set<std::pair<int, char>>& tags, const std::vecto
         const bool has_right = right != observed_positions.end();
         const bool has_left = right != observed_positions.begin();
         int estimate = 0;
-        bool below_right = true;
         if (has_left) {
             const int left = *std::prev(right);
             const int left_number = numbers[static_cast<std::size_t>(left)];
+            if (has_right) {
+                const long long number_span =
+                    static_cast<long long>(numbers[static_cast<std::size_t>(*right)]) - left_number;
+                if (number_span != *right - left) {
+                    residues[i].expression_tag = false;
+                    continue;
+                }
+            }
             estimate = left_number + (position - left);
         } else {
             estimate = numbers[static_cast<std::size_t>(*right)] - (*right - position);
         }
-        if (has_right) {
-            below_right = estimate < numbers[static_cast<std::size_t>(*right)];
-        }
-        residues[i].expression_tag = below_right && tags.count({estimate, ' '}) > 0;
+        residues[i].expression_tag = is_tagged(tags, estimate, ' ');
     }
 }
 
@@ -247,15 +262,25 @@ Construct observed_construct(const OEChem::OEMolBase& mol, const std::string& ch
     return construct;
 }
 
-/// The first variant whose one-letter code is the given entity letter; nullptr when none is.
-const ConstructResidue* variant_with_letter(const ObservedPosition& variants, char letter) {
+/// True when a residue can sit at an entity position: the same one-letter code and, for X, the
+/// same name. A code-less residue (a ligand with backbone atoms that the entity lists somewhere)
+/// would otherwise fit every X position, an UNK among them.
+bool fits_position(char code, const std::string& name, char entity_code,
+                   const std::string& entity_name) {
+    return code == entity_code && (code != 'X' || name == entity_name);
+}
+
+/// The first variant that fits the entity position; nullptr when none does.
+const ConstructResidue* variant_fitting(const ObservedPosition& variants, char entity_code,
+                                        const std::string& entity_name) {
     const auto found =
-        std::find_if(variants.begin(), variants.end(),
-                     [letter](const ConstructResidue& v) { return v.code == letter; });
+        std::find_if(variants.begin(), variants.end(), [&](const ConstructResidue& v) {
+            return fits_position(v.code, v.key.name, entity_code, entity_name);
+        });
     return found == variants.end() ? nullptr : &*found;
 }
 
-using ResidueOrder = std::pair<int, char>;
+using ResidueOrder = std::pair<int, int>; // as returned by residue_order
 
 std::string mismatch_message(const std::string& chain) {
     return "chain '" + chain + "' residues do not match its entity sequence";
@@ -274,7 +299,8 @@ std::vector<std::string> recorded_gaps(const structure::Structure& header, const
     std::vector<ResidueOrder> orders;
     orders.reserve(count);
     for (const ObservedPosition& variants : observed) {
-        orders.emplace_back(variants.front().key.number, variants.front().key.insertion_code);
+        orders.push_back(
+            residue_order(variants.front().key.number, variants.front().key.insertion_code));
     }
     const std::set<ResidueOrder> observed_orders(orders.begin(), orders.end());
 
@@ -292,8 +318,7 @@ std::vector<std::string> recorded_gaps(const structure::Structure& header, const
         if (record.model != first_model) {
             continue;
         }
-        const ResidueOrder order{record.res.seq_num,
-                                 record.res.icode == '\0' ? ' ' : record.res.icode};
+        const ResidueOrder order = residue_order(record.res.seq_num, record.res.icode);
         if (observed_orders.count(order) > 0) {
             continue;
         }
@@ -346,7 +371,7 @@ bool gap_agrees(const std::string& reference, std::size_t begin, std::size_t end
 /// ids were derived and so say nothing about positions (a PDB-format record). Throws
 /// std::invalid_argument when the residues cannot sit, in order, on identical entity letters.
 ///
-/// The observed one-letter string is aligned to the entity with align_semi_global, and the
+/// The observed one-letter string is aligned to the entity with align_runs, and the
 /// alignment's MATCH columns are the preferred positions. Gaps are then refined:
 ///
 /// - (a) where REMARK 465 records of the chain say which observed neighbours a gap lies between
@@ -366,10 +391,18 @@ bool gap_agrees(const std::string& reference, std::size_t begin, std::size_t end
 ///
 /// A position with several residue-name variants (microheterogeneity) may sit on an entity
 /// letter that any of its variants carries, and takes the key of the first variant with that
-/// letter. The aligner sees only the first variant's letter.
+/// letter. The aligner sees only the first variant's letter. An X residue sits only on an
+/// entity position of the same name (fits_position).
+///
+/// Cost: for L observed residues with up to P candidate positions each (P is at most the entity
+/// length), a gap with records compares every candidate of a residue with every candidate of
+/// the one before, so the search is O(P^2 x L); a gap without records keeps a running minimum
+/// and costs O(P x L). Candidates are only the identical-letter positions, which keeps P well
+/// below the entity length for real sequences, so this is left as is.
 void place_by_sequence(const structure::Structure& header, const std::string& chain,
                        const std::vector<ObservedPosition>& observed,
                        const std::map<std::string, std::string>& parents,
+                       const std::vector<std::string>& entity_names,
                        std::vector<ConstructResidue>& residues) {
     const std::size_t total = residues.size();
     const std::size_t count = observed.size();
@@ -392,7 +425,7 @@ void place_by_sequence(const structure::Structure& header, const std::string& ch
     // The aligned entity position of each observed residue; none for a CONSTRUCT_ONLY one.
     constexpr auto NONE = static_cast<std::size_t>(-1);
     std::vector<std::size_t> aligned(count, NONE);
-    for (const Run& run : align_semi_global(reference, codes, 10, 1).runs) {
+    for (const Run& run : align_runs(reference, codes, AlignmentMode::SEMI_GLOBAL, 10, 1)) {
         for (int k = 0; run.type == RunType::MATCH && k < run.length; ++k) {
             aligned[static_cast<std::size_t>(run.construct_begin + k - 1)] =
                 static_cast<std::size_t>(run.reference_begin + k - 1);
@@ -415,7 +448,7 @@ void place_by_sequence(const structure::Structure& header, const std::string& ch
     std::vector<std::vector<std::size_t>> from(count);
     for (std::size_t i = 0; i < count; ++i) {
         for (std::size_t p = i; p + count - i <= total; ++p) {
-            if (variant_with_letter(observed[i], reference[p]) != nullptr) {
+            if (variant_fitting(observed[i], reference[p], entity_names[p]) != nullptr) {
                 positions[i].push_back(p);
             }
         }
@@ -476,9 +509,10 @@ void place_by_sequence(const structure::Structure& header, const std::string& ch
         throw std::invalid_argument(mismatch_message(chain));
     }
     for (std::size_t i = count; i-- > 0;) {
-        ConstructResidue& slot = residues[positions[i][last]];
+        const std::size_t p = positions[i][last];
+        ConstructResidue& slot = residues[p];
         slot.observed = true;
-        slot.key = variant_with_letter(observed[i], slot.code)->key;
+        slot.key = variant_fitting(observed[i], slot.code, entity_names[p])->key;
         last = from[i][last];
     }
 }
@@ -509,17 +543,19 @@ bool place_residues(const structure::Structure& header, const structure::Entity&
                     residues[static_cast<std::size_t>(position) - 1].observed) {
                     continue;
                 }
-                ConstructResidue& slot = residues[static_cast<std::size_t>(position) - 1];
-                if (one_letter_code(residue.name, parents) != slot.code) {
+                const auto index = static_cast<std::size_t>(position) - 1;
+                ConstructResidue& slot = residues[index];
+                if (!fits_position(one_letter_code(residue.name, parents), residue.name, slot.code,
+                                   entity.sequence[index])) {
                     // Another variant at this position (microheterogeneity) may still match.
-                    mismatched[static_cast<std::size_t>(position) - 1] = true;
+                    mismatched[index] = true;
                     continue;
                 }
                 slot.observed = true;
                 slot.key =
                     ResidueKey{chain, residue.seq_num, residue.icode, residue.name, component};
-                slot.expression_tag = tags.count({residue.seq_num, residue.icode}) > 0;
-                numbers[static_cast<std::size_t>(position) - 1] = residue.seq_num;
+                slot.expression_tag = is_tagged(tags, residue.seq_num, residue.icode);
+                numbers[index] = residue.seq_num;
                 placed_any = true;
             }
         }
@@ -553,7 +589,7 @@ bool is_polypeptide_entity(const structure::Entity& entity) {
     return entity.type == "polymer" && polypeptide && !entity.sequence.empty();
 }
 
-bool equals_ignoring_case(const std::string& text, const std::string& upper) {
+bool equals_ignoring_case(std::string_view text, std::string_view upper) {
     return text.size() == upper.size() &&
            std::equal(text.begin(), text.end(), upper.begin(), [](char a, char b) {
                return std::toupper(static_cast<unsigned char>(a)) == b;
@@ -562,7 +598,11 @@ bool equals_ignoring_case(const std::string& text, const std::string& upper) {
 
 Construct build_construct(const OEChem::OEMolBase& mol, const std::string& chain,
                           const std::string& component) {
-    const structure::Structure header = structure::from_oemol(mol);
+    return build_construct(mol, chain, component, structure::from_oemol(mol));
+}
+
+Construct build_construct(const OEChem::OEMolBase& mol, const std::string& chain,
+                          const std::string& component, const structure::Structure& header) {
     const auto parents = modres_parents(header);
     const structure::Entity* entity = find_entity(header, chain);
 
@@ -587,7 +627,8 @@ Construct build_construct(const OEChem::OEMolBase& mol, const std::string& chain
             const std::vector<ObservedPosition> observed =
                 observed_positions(mol, chain, component, parents, entity);
             if (!observed.empty()) {
-                place_by_sequence(header, chain, observed, parents, construct.residues);
+                place_by_sequence(header, chain, observed, parents, entity->sequence,
+                                  construct.residues);
                 const auto tags = expression_tag_numbers(header, chain);
                 std::vector<int> numbers(construct.residues.size(), 0);
                 for (std::size_t i = 0; i < construct.residues.size(); ++i) {
@@ -595,7 +636,7 @@ Construct build_construct(const OEChem::OEMolBase& mol, const std::string& chain
                     if (slot.observed) {
                         numbers[i] = slot.key.number;
                         slot.expression_tag =
-                            tags.count({slot.key.number, slot.key.insertion_code}) > 0;
+                            is_tagged(tags, slot.key.number, slot.key.insertion_code);
                     }
                 }
                 tag_unobserved(tags, numbers, construct.residues);

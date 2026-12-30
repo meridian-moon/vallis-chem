@@ -54,6 +54,10 @@ constexpr std::size_t LIST_CHUNKS_PER_WORKER = 4;
 /// chunks waiting for their turn hold rows, not molecules.
 constexpr std::size_t CHUNKS_AHEAD_PER_THREAD = 3;
 
+/// The most records a chunk reserves room for before it is read. BuildOptions::chunk_size may be
+/// far larger than the input, as in a request for one chunk; past this the vector grows.
+constexpr std::size_t MAX_RESERVED_RECORDS = 1024;
+
 /// A failed record, as the summary and BuildError report it.
 struct Failure {
     std::uint64_t record_index = 0;
@@ -91,6 +95,10 @@ std::string format_summary(const char* module_name, const Summary& summary, cons
 /// - reader_cv_: the reader, waiting for the appends to fall below the in-flight limit;
 /// - worker_cv_: workers, waiting for a queued chunk or for the input to end;
 /// - collector_cv_: the calling thread, waiting for the next chunk in order.
+///
+/// When the input or a worker fails, failed_chunk_ records the first chunk that may never
+/// be finished. Under RAISE the calling thread keeps collecting the chunks before it, so a
+/// failing record among them is reported ahead of the input's or the worker's exception.
 ///
 /// The destructor stops and joins every thread, so no path out of Run, normal or
 /// exceptional, leaves a thread running.
@@ -161,6 +169,9 @@ private:
     }
 
     void ReadLoop() {
+        // Outside the try, so that a failure of next_ can still queue the records read
+        // before it.
+        std::unique_ptr<Chunk> chunk;
         try {
             std::uint64_t number = 0;
             bool more = true;
@@ -175,9 +186,9 @@ private:
                         break;
                     }
                 }
-                auto chunk = std::make_unique<Chunk>();
+                chunk = std::make_unique<Chunk>();
                 chunk->number = number++;
-                chunk->records.reserve(chunk_size_);
+                chunk->records.reserve(std::min(chunk_size_, MAX_RESERVED_RECORDS));
                 while (chunk->records.size() < chunk_size_) {
                     // A slow input (a Python iterable, say) should not hold up a stop
                     // for a whole chunk.
@@ -211,8 +222,28 @@ private:
                 worker_cv_.notify_one();
             }
         } catch (...) {
-            const std::scoped_lock lock(mutex_);
-            reader_error_ = std::current_exception();
+            bool queued = false;
+            {
+                const std::scoped_lock lock(mutex_);
+                reader_error_ = std::current_exception();
+                // The records read before the failure precede it, so under RAISE a failing
+                // record among them is still the one to report: queue them as a last,
+                // short chunk. An exception here would end the program, since nothing
+                // catches it on this thread, so a failed push loses the chunk instead.
+                if (!stop_ && chunk && !chunk->records.empty()) {
+                    try {
+                        queue_.push_back(std::move(chunk));
+                        ++read_;
+                        queued = true;
+                    } catch (...) { // NOLINT(bugprone-empty-catch): the chunk is lost
+                    }
+                }
+                // Every chunk before read_ has been queued, the short one included.
+                failed_chunk_ = std::min(failed_chunk_, read_);
+            }
+            if (queued) {
+                worker_cv_.notify_one();
+            }
         }
         {
             const std::scoped_lock lock(mutex_);
@@ -223,6 +254,8 @@ private:
     }
 
     void WorkLoop() {
+        // The number of the chunk this worker holds, which a failure loses.
+        std::optional<std::uint64_t> held;
         try {
             while (true) {
                 std::unique_ptr<Chunk> chunk;
@@ -235,6 +268,7 @@ private:
                     }
                     chunk = std::move(queue_.front());
                     queue_.pop_front();
+                    held = chunk->number;
                 }
                 processor_.Compute(*chunk, raise_);
                 const bool has_failure =
@@ -254,6 +288,7 @@ private:
                     const std::scoped_lock lock(mutex_);
                     const std::uint64_t number = chunk->number;
                     finished_.emplace(number, std::move(chunk));
+                    held.reset();
                 }
                 collector_cv_.notify_one();
             }
@@ -263,6 +298,11 @@ private:
                 if (!worker_error_) {
                     worker_error_ = std::current_exception();
                 }
+                // The queue hands out chunks in order, so every chunk before the held one
+                // was taken by a worker that will finish it or record its own failure.
+                // Without a held chunk nothing bounds which chunks will arrive, so the
+                // error is reported at once.
+                failed_chunk_ = std::min(failed_chunk_, held.value_or(0));
             }
             collector_cv_.notify_one();
         }
@@ -271,11 +311,19 @@ private:
     /// Wait for the next chunk in order, calling the checkpoint at least every
     /// CHECKPOINT_INTERVAL while waiting.
     ///
+    /// Once the input or a worker has failed, under RAISE it still returns the chunks
+    /// before failed_chunk_, so that Collect reports the lowest failing record among them;
+    /// otherwise, and after those chunks, it rethrows the stored exception. Each of those
+    /// chunks is queued, held by a live worker or finished, so the wait for it ends.
+    ///
     /// \returns The chunk, or null once every chunk read has been collected.
     std::unique_ptr<Chunk> NextInOrder(const Checkpoint& checkpoint) {
         std::unique_lock lock(mutex_);
-        const auto ready = [this] {
-            return reader_error_ || worker_error_ || finished_.count(collected_) != 0 ||
+        const auto error_due = [this] {
+            return (reader_error_ || worker_error_) && (!raise_ || collected_ >= failed_chunk_);
+        };
+        const auto ready = [this, &error_due] {
+            return error_due() || finished_.count(collected_) != 0 ||
                    (reader_done_ && collected_ == read_);
         };
         while (!ready()) {
@@ -287,6 +335,12 @@ private:
                 lock.lock();
             }
         }
+        const auto found = finished_.find(collected_);
+        if (found != finished_.end() && !error_due()) {
+            std::unique_ptr<Chunk> chunk = std::move(found->second);
+            finished_.erase(found);
+            return chunk;
+        }
         // The input's own exception wins over a worker's, since a producer exception is
         // a calling error that should surface as itself.
         if (reader_error_) {
@@ -295,13 +349,7 @@ private:
         if (worker_error_) {
             std::rethrow_exception(worker_error_);
         }
-        const auto found = finished_.find(collected_);
-        if (found == finished_.end()) {
-            return nullptr;
-        }
-        std::unique_ptr<Chunk> chunk = std::move(found->second);
-        finished_.erase(found);
-        return chunk;
+        return nullptr;
     }
 
     void Collect(Chunk& chunk, Summary& summary, const char* module_name) {
@@ -353,6 +401,8 @@ private:
     bool stop_ = false;
     std::exception_ptr reader_error_;
     std::exception_ptr worker_error_;
+    /// The lowest chunk number a failure of the input or a worker may have lost.
+    std::uint64_t failed_chunk_ = std::numeric_limits<std::uint64_t>::max();
 
     /// stop_, readable by the reader between records without taking the mutex.
     std::atomic<bool> stop_requested_{false};

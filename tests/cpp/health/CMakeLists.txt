@@ -13,7 +13,6 @@ add_executable(vallis_chem_health_tests
     test_normalization.cpp
     test_planar_groups.cpp
     test_plane_fit.cpp
-    test_sasa.cpp
     test_result.cpp
     test_allen_matcher.cpp
     test_small_molecules.cpp
@@ -44,4 +43,4 @@ target_link_libraries(vallis_chem_health_tests
         GTest::gtest_main
 )
 
-gtest_discover_tests(vallis_chem_health_tests)
+gtest_discover_tests(vallis_chem_health_tests DISCOVERY_TIMEOUT 60)

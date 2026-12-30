@@ -597,6 +597,29 @@ TEST(CubeWriter, RoundTripSingleGridPreservesOriginAndValues) {
     std::filesystem::remove(tmp);
 }
 
+TEST(CubeWriter, CommentLineNamesVallisChem) {
+    auto tmp = std::filesystem::temp_directory_path() /
+               ("oeio_cube_comment_" + std::to_string(getpid()) + ".cube");
+    OEChem::OEMol mol;
+    OEChem::OEAtomBase* a = mol.NewAtom(6);
+    const std::array<float, 3> coords = {0.0f, 0.0f, 0.0f};
+    mol.SetCoords(a, coords.data());
+    OESystem::OEScalarGrid g(2, 2, 2, 0.0f, 0.0f, 0.0f, 0.5f);
+    std::vector<float> vals(8, 1.0f);
+    g.SetValues(vals.data(), 8);
+    {
+        vallis::chem::io::builtin::CubeSink sink(tmp.string());
+        std::vector<const OESystem::OEScalarGrid*> grids = {&g};
+        ASSERT_TRUE(sink.Write(mol, grids));
+        sink.Close();
+    }
+    std::ifstream in(tmp);
+    std::string first;
+    std::getline(in, first);
+    EXPECT_EQ(first, "CUBE file written by vallis-chem");
+    std::filesystem::remove(tmp);
+}
+
 TEST(CubeWriter, WriteWithoutGridRaises) {
     auto tmp = std::filesystem::temp_directory_path() /
                ("oeio_cube_nogrid_" + std::to_string(getpid()) + ".cube");

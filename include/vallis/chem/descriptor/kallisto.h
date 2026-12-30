@@ -210,9 +210,10 @@ public:
 
     /// Compute descriptors for a batch of molecules in parallel.
     ///
-    /// Runs through the same pipeline as the reader overload, with its default options: a
-    /// molecule whose computation throws is left out, leaving a gap in the record indices
-    /// (0 to n-1), and reported in one OEThrow warning.
+    /// Runs through the same pipeline as the reader overload, with OnError::SKIP and a
+    /// chunk size and thread count chosen for the list's length: a molecule whose
+    /// computation throws is left out, leaving a gap in the record indices (0 to n-1),
+    /// and reported in one OEThrow warning.
     ///
     /// :param mols: Vector of molecule pointers (must not be null).
     /// :returns: AtomBatch with one segment per molecule (may be empty for ineligible).
@@ -221,6 +222,21 @@ public:
     /// Note: kallisto_atoms already uses one KallistoGeometryContext per molecule
     /// (covcn/eeq/polarizabilities computed once per molecule).
     AtomBatch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const;
+
+    /// Compute descriptors for a batch of molecules in parallel with \p options.
+    ///
+    /// As the overload without options, with the caller's threads, chunk size and
+    /// failure handling.
+    ///
+    /// :param mols: Vector of molecule pointers (must not be null).
+    /// :param options: How the batch is built.
+    /// :returns: AtomBatch with one segment per molecule (may be empty for ineligible).
+    /// :throws BuildError: Under OnError::RAISE, for the failing molecule with the lowest
+    ///     index.
+    /// :throws std::invalid_argument: When any molecule pointer is null or
+    ///     options.chunk_size is 0.
+    AtomBatch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols,
+                             const BuildOptions& options) const;
 
     /// \brief Compute atom descriptors for every molecule \p reader reads, in parallel.
     ///
@@ -287,14 +303,30 @@ public:
 
     /// Compute descriptors for a batch of molecules in parallel.
     ///
-    /// Runs through the same pipeline as the reader overload, with its default options: a
-    /// molecule whose computation throws is left out, leaving a gap in the record indices
-    /// (0 to n-1), and reported in one OEThrow warning.
+    /// Runs through the same pipeline as the reader overload, with OnError::SKIP and a
+    /// chunk size and thread count chosen for the list's length: a molecule whose
+    /// computation throws is left out, leaving a gap in the record indices (0 to n-1),
+    /// and reported in one OEThrow warning.
     ///
     /// :param mols: Vector of molecule pointers (must not be null).
     /// :returns: BondBatch with one segment per molecule (may be empty for ineligible).
     /// :throws std::invalid_argument: When any molecule pointer is null.
     BondBatch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const;
+
+    /// Compute descriptors for a batch of molecules in parallel with \p options.
+    ///
+    /// As the overload without options, with the caller's threads, chunk size and
+    /// failure handling.
+    ///
+    /// :param mols: Vector of molecule pointers (must not be null).
+    /// :param options: How the batch is built.
+    /// :returns: BondBatch with one segment per molecule (may be empty for ineligible).
+    /// :throws BuildError: Under OnError::RAISE, for the failing molecule with the lowest
+    ///     index.
+    /// :throws std::invalid_argument: When any molecule pointer is null or
+    ///     options.chunk_size is 0.
+    BondBatch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols,
+                             const BuildOptions& options) const;
 
     /// \brief Compute bond descriptors for every molecule \p reader reads, in parallel.
     ///
@@ -317,6 +349,19 @@ public:
 ///
 /// The free-function form of KallistoBondSource::CalculateBatch.
 BondBatch kallisto_bond_batch(const std::vector<const OEChem::OEMolBase*>& mols);
+
+/// Compute kallisto bond descriptors for a batch of molecules in parallel with \p options.
+///
+/// :param mols: Vector of molecule pointers (must not be null).
+/// :param options: How the batch is built.
+/// :returns: BondBatch with one segment per molecule (may be empty for ineligible).
+/// :throws BuildError: Under OnError::RAISE, for the failing molecule with the lowest index.
+/// :throws std::invalid_argument: When any molecule pointer is null or options.chunk_size
+///     is 0.
+///
+/// The free-function form of KallistoBondSource::CalculateBatch with options.
+BondBatch kallisto_bond_batch(const std::vector<const OEChem::OEMolBase*>& mols,
+                              const BuildOptions& options);
 
 } // namespace vallis::chem::descriptor
 

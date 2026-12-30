@@ -76,6 +76,12 @@ static int vallis_desalt_add_exception(PyObject* module, const char* qualified_n
 // ============================================================================
 // Include STL typemaps
 // ============================================================================
+// SWIG_NO_EXPORT_ITERATOR_METHODS drops the begin/end/rbegin/rend, iterator
+// insert/erase and __iter__ wrappers of the vector class. Each holds a C++
+// iterator into the vector, which a later append, resize or erase invalidates.
+// Python then iterates through __getitem__, which bounds-checks every step and
+// returns elements by value. It must precede the first container include.
+#define SWIG_NO_EXPORT_ITERATOR_METHODS
 %include "std_string.i"
 %include "std_vector.i"
 %include "stdint.i"

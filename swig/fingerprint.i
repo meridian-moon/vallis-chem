@@ -33,25 +33,11 @@ namespace OEGraphSim {
 }
 
 %{
-static PyObject* _vallis_oe_oefingerprint_type = NULL;
-
-static bool _vallis_is_oefingerprint(PyObject* obj) {
-    if (!_vallis_oe_oefingerprint_type) {
-        PyObject* mod = PyImport_ImportModule("openeye.oegraphsim");
-        if (mod) {
-            _vallis_oe_oefingerprint_type = PyObject_GetAttrString(mod, "OEFingerPrint");
-            Py_DECREF(mod);
-        }
-        if (!_vallis_oe_oefingerprint_type) {
-            PyErr_Clear();
-            return false;
-        }
-    }
-    return PyObject_IsInstance(obj, _vallis_oe_oefingerprint_type) == 1;
-}
+DEFINE_OE_TYPE_CHECKER(oefingerprint, "openeye.oegraphsim", "OEFingerPrint",
+                       "_p_OEGraphSim__OEFingerPrint")
 %}
 
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEGraphSim::OEFingerPrint, _vallis_is_oefingerprint, "Expected OEFingerPrint object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEGraphSim::OEFingerPrint, oefingerprint, "Expected OEFingerPrint object.")
 
 // ============================================================================
 // Include STL typemaps
@@ -79,6 +65,7 @@ OE_CROSS_RUNTIME_REF_TYPEMAPS(OEGraphSim::OEFingerPrint, _vallis_is_oefingerprin
 // The batch builds from readers and iterables, shared with the descriptor
 // interface.
 %include "build_in.i"
+%include "common_in.i"
 
 // SWIG's python/std_common.i registers numeric value traits only for the
 // fundamental spellings (long long, unsigned long long, unsigned int, ...).
@@ -163,63 +150,33 @@ namespace std {
 // ============================================================================
 // Exception handling
 // ============================================================================
-// std::invalid_argument (bad options, mismatched specs) becomes ValueError;
-// every other C++ exception becomes RuntimeError. Defined after %import "io.i"
-// so this module does not pick up io's exception classes.
-%exception {
-    try {
-        $action
-    } catch (const std::invalid_argument& e) {
-        SWIG_exception(SWIG_ValueError, e.what());
-    } catch (const std::exception& e) {
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
+// Applied after %import "io.i" so this module does not pick up io's exception
+// classes.
+VALLIS_DEFAULT_EXCEPTION
 
 // Fingerprint generation reads only the C++ molecule, so it runs without the
 // GIL and other Python threads can generate at the same time.
-%define VALLIS_FINGERPRINT_RELEASE_GIL(FUNC)
-%exception FUNC {
-    PyThreadState* _vallis_thread_state = PyEval_SaveThread();
-    try {
-        $action
-        PyEval_RestoreThread(_vallis_thread_state);
-    } catch (const std::invalid_argument& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_ValueError, e.what());
-    } catch (const std::exception& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
-%enddef
-
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::MorganGenerator::Fingerprint)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::AtomPairGenerator::Fingerprint)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::TopologicalTorsionGenerator::Fingerprint)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_with_mapping)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_count)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_count_with_mapping)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_with_mapping)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_count)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_count_with_mapping)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::profile_morgan)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::atom_pair)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_count)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_sparse)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_sparse_count)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::profile_atom_pair)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_count)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sparse)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sparse_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::MorganGenerator::Fingerprint)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::AtomPairGenerator::Fingerprint)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::TopologicalTorsionGenerator::Fingerprint)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_with_mapping)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_count_with_mapping)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_with_mapping)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_count_with_mapping)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::profile_morgan)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::atom_pair)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_sparse)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_sparse_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::profile_atom_pair)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sparse)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sparse_count)
 
 // ============================================================================
 // numpy views
@@ -238,15 +195,11 @@ VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sp
 
 // Spec() and Options() return references into their owner; Python gets copies,
 // because a view would dangle once Python collects the owner.
-%define VALLIS_FINGERPRINT_RETURN_COPY(TYPE)
-%typemap(out) const TYPE& {
-    $result = SWIG_NewPointerObj(new TYPE(*$1), $descriptor(TYPE*), SWIG_POINTER_OWN);
-}
-%enddef
-VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::Spec)
-VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::MorganOptions)
-VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::AtomPairOptions)
-VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::TopologicalTorsionOptions)
+VALLIS_RETURN_COPY(
+    vallis::chem::fingerprint::Spec,
+    vallis::chem::fingerprint::MorganOptions,
+    vallis::chem::fingerprint::AtomPairOptions,
+    vallis::chem::fingerprint::TopologicalTorsionOptions)
 
 // ============================================================================
 // Python presentation
@@ -265,6 +218,9 @@ VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::TopologicalTorsionOpti
 %ignore vallis::chem::fingerprint::CountBatch::IndexDataAddress;
 %ignore vallis::chem::fingerprint::CountBatch::CountDataAddress;
 %ignore vallis::chem::fingerprint::CountBatch::RowOffsetDataAddress;
+%ignore vallis::chem::fingerprint::CountBatch64::IndexDataAddress;
+%ignore vallis::chem::fingerprint::CountBatch64::CountDataAddress;
+%ignore vallis::chem::fingerprint::CountBatch64::RowOffsetDataAddress;
 %ignore vallis::chem::fingerprint::SparseBatch::IndexDataAddress;
 %ignore vallis::chem::fingerprint::SparseBatch::RowOffsetDataAddress;
 %ignore vallis::chem::fingerprint::Fingerprint::Words;
@@ -292,6 +248,14 @@ VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::TopologicalTorsionOpti
 %ignore vallis::chem::fingerprint::CountBatch::IndexData;
 %ignore vallis::chem::fingerprint::CountBatch::CountData;
 %ignore vallis::chem::fingerprint::CountBatch::RowOffsetData;
+%ignore vallis::chem::fingerprint::CountBatch64::RowIndices;
+%ignore vallis::chem::fingerprint::CountBatch64::RowCounts;
+%ignore vallis::chem::fingerprint::CountBatch64::Indices;
+%ignore vallis::chem::fingerprint::CountBatch64::Counts;
+%ignore vallis::chem::fingerprint::CountBatch64::RowOffsets;
+%ignore vallis::chem::fingerprint::CountBatch64::IndexData;
+%ignore vallis::chem::fingerprint::CountBatch64::CountData;
+%ignore vallis::chem::fingerprint::CountBatch64::RowOffsetData;
 %ignore vallis::chem::fingerprint::SparseBatch::RowIndices;
 %ignore vallis::chem::fingerprint::SparseBatch::Indices;
 %ignore vallis::chem::fingerprint::SparseBatch::RowOffsets;
@@ -307,6 +271,7 @@ VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::TopologicalTorsionOpti
 %rename(_spec) vallis::chem::fingerprint::SparseFingerprint::Spec;
 %rename(_spec) vallis::chem::fingerprint::Batch::Spec;
 %rename(_spec) vallis::chem::fingerprint::CountBatch::Spec;
+%rename(_spec) vallis::chem::fingerprint::CountBatch64::Spec;
 %rename(_spec) vallis::chem::fingerprint::SparseBatch::Spec;
 %rename(_nonzero_count) vallis::chem::fingerprint::CountFingerprint::NonzeroCount;
 %rename(_total_count) vallis::chem::fingerprint::CountFingerprint::TotalCount;
@@ -314,8 +279,10 @@ VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::TopologicalTorsionOpti
 %rename(_total_count) vallis::chem::fingerprint::CountFingerprint64::TotalCount;
 %rename(_size) vallis::chem::fingerprint::Batch::Size;
 %rename(_size) vallis::chem::fingerprint::CountBatch::Size;
+%rename(_size) vallis::chem::fingerprint::CountBatch64::Size;
 %rename(_size) vallis::chem::fingerprint::SparseBatch::Size;
 %rename(_entry_count) vallis::chem::fingerprint::CountBatch::EntryCount;
+%rename(_entry_count) vallis::chem::fingerprint::CountBatch64::EntryCount;
 %rename(_entry_count) vallis::chem::fingerprint::SparseBatch::EntryCount;
 %rename(_fingerprint) vallis::chem::fingerprint::MappedFingerprint::Fingerprint;
 %rename(_mapping) vallis::chem::fingerprint::MappedFingerprint::Mapping;
@@ -347,9 +314,11 @@ VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::TopologicalTorsionOpti
 // replaced: FromArrow takes an rvalue ArrowStream, which Python cannot pass.
 %rename(_to_arrow) vallis::chem::fingerprint::Batch::ToArrow;
 %rename(_to_arrow) vallis::chem::fingerprint::CountBatch::ToArrow;
+%rename(_to_arrow) vallis::chem::fingerprint::CountBatch64::ToArrow;
 %rename(_to_arrow) vallis::chem::fingerprint::SparseBatch::ToArrow;
 %ignore vallis::chem::fingerprint::Batch::FromArrow;
 %ignore vallis::chem::fingerprint::CountBatch::FromArrow;
+%ignore vallis::chem::fingerprint::CountBatch64::FromArrow;
 %ignore vallis::chem::fingerprint::SparseBatch::FromArrow;
 
 // The Python package exports an OEFingerPrint itself, through the
@@ -369,6 +338,7 @@ VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::TopologicalTorsionOpti
 // iterable (see sequence_in.i) rather than wrapped as a class.
 VALLIS_OBJECT_VECTOR_IN(vallis::chem::fingerprint::Fingerprint, "Fingerprint")
 VALLIS_OBJECT_VECTOR_IN(vallis::chem::fingerprint::CountFingerprint, "CountFingerprint")
+VALLIS_OBJECT_VECTOR_IN(vallis::chem::fingerprint::CountFingerprint64, "CountFingerprint64")
 VALLIS_OBJECT_VECTOR_IN(vallis::chem::fingerprint::SparseFingerprint, "SparseFingerprint")
 
 // Python reads a batch's row identity through titles() and record_indices(),
@@ -376,14 +346,18 @@ VALLIS_OBJECT_VECTOR_IN(vallis::chem::fingerprint::SparseFingerprint, "SparseFin
 VALLIS_IDENTITY_OUT
 %ignore vallis::chem::fingerprint::Batch::Identity;
 %ignore vallis::chem::fingerprint::CountBatch::Identity;
+%ignore vallis::chem::fingerprint::CountBatch64::Identity;
 %ignore vallis::chem::fingerprint::SparseBatch::Identity;
 
 // Python builds batches from readers through from_reader (see the build
-// functions below), so the C++ FromReader methods, the Generator base and the
-// sparse and count forms it adds to the generators are not wrapped.
+// functions below), so the C++ FromReader methods, CountBatch's CountForm, the
+// Generator base and the sparse and count forms it adds to the generators are
+// not wrapped.
 %ignore vallis::chem::fingerprint::Batch::FromReader;
 %ignore vallis::chem::fingerprint::CountBatch::FromReader;
+%ignore vallis::chem::fingerprint::CountBatch64::FromReader;
 %ignore vallis::chem::fingerprint::SparseBatch::FromReader;
+%ignore vallis::chem::fingerprint::CountForm;
 %ignore vallis::chem::fingerprint::Generator;
 %ignore vallis::chem::fingerprint::Generator::operator=;
 %ignore vallis::chem::fingerprint::MorganGenerator::Sparse;
@@ -391,20 +365,74 @@ VALLIS_IDENTITY_OUT
 %ignore vallis::chem::fingerprint::MorganGenerator::BinarySpec;
 %ignore vallis::chem::fingerprint::MorganGenerator::SparseSpec;
 %ignore vallis::chem::fingerprint::MorganGenerator::CountSpec;
+%ignore vallis::chem::fingerprint::MorganGenerator::SparseCount;
+%ignore vallis::chem::fingerprint::MorganGenerator::SparseCountSpec;
 %ignore vallis::chem::fingerprint::AtomPairGenerator::Sparse;
 %ignore vallis::chem::fingerprint::AtomPairGenerator::Count;
 %ignore vallis::chem::fingerprint::AtomPairGenerator::BinarySpec;
 %ignore vallis::chem::fingerprint::AtomPairGenerator::SparseSpec;
 %ignore vallis::chem::fingerprint::AtomPairGenerator::CountSpec;
+%ignore vallis::chem::fingerprint::AtomPairGenerator::SparseCount;
+%ignore vallis::chem::fingerprint::AtomPairGenerator::SparseCountSpec;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::Sparse;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::Count;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::BinarySpec;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::SparseSpec;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::CountSpec;
+%ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::SparseCount64;
+%ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::SparseCount64Spec;
+// The headers describe C++ copies of a batch, which share storage and then
+// change separately. copy.copy() in Python makes a second proxy of one batch.
+%feature("docstring") vallis::chem::fingerprint::Batch "
+Contiguous row-major storage for dense binary fingerprints.
+
+A numpy view or an Arrow export keeps the rows it was made from when the
+batch grows.
+"
+%feature("docstring") vallis::chem::fingerprint::SparseBatch "
+Contiguous sparse binary fingerprint batch.
+
+Rows are stored in CSR-like form. ``row_offsets[row]`` and
+``row_offsets[row + 1]`` bound each row in the flattened index array.
+
+A numpy view or an Arrow export keeps the rows it was made from when the
+batch grows.
+"
+%feature("docstring") vallis::chem::fingerprint::CountBatch "
+Contiguous sparse counted fingerprint batch.
+
+Rows are stored in CSR-like form. ``row_offsets[row]`` and
+``row_offsets[row + 1]`` bound each row in the flattened index and count
+arrays.
+
+A numpy view or an Arrow export keeps the rows it was made from when the
+batch grows.
+"
+%feature("docstring") vallis::chem::fingerprint::CountBatch64 "
+Contiguous sparse counted fingerprint batch with 64-bit indices.
+
+Holds ``CountFingerprint64`` rows: the unfolded counts of a method whose own
+feature identifiers exceed 32 bits, as topological torsions' do. ``CountBatch``
+holds folded counts and the unfolded counts of the methods with 32-bit
+identifiers.
+
+Rows are stored in CSR-like form. ``row_offsets[row]`` and
+``row_offsets[row + 1]`` bound each row in the flattened index and count
+arrays.
+
+A numpy view or an Arrow export keeps the rows it was made from when the
+batch grows.
+"
+// SWIG would put the \endcond before this class into its docstring.
+%feature("docstring") vallis::chem::fingerprint::MappedFingerprint "
+Dense binary Morgan fingerprint plus separate environment mappings.
+"
+
 %include "vallis/chem/fingerprint/generator.h"
 
 %include "vallis/chem/fingerprint/batch.h"
 %include "vallis/chem/fingerprint/count_batch.h"
+%include "vallis/chem/fingerprint/count_batch64.h"
 %include "vallis/chem/fingerprint/sparse_batch.h"
 %include "vallis/chem/fingerprint/morgan.h"
 %include "vallis/chem/fingerprint/atom_pair.h"
@@ -420,6 +448,28 @@ VALLIS_IDENTITY_OUT
 // wrapped generator classes.
 %{
 #include "vallis/chem/fingerprint/detail/build.h"
+
+namespace {
+
+// Raises TypeError when GENERATOR lacks the unfolded count form SPEC_OF describes: it is
+// the wrong type of argument. Asking for the spec before the build, rather than catching
+// std::logic_error from it, keeps any other logic error a RuntimeError, and leaves the
+// source untouched. Options that rule the form out are a std::invalid_argument, which
+// stays a ValueError.
+void vallis_require_unfolded_form(
+    const vallis::chem::fingerprint::Generator& generator,
+    vallis::chem::fingerprint::Spec (vallis::chem::fingerprint::Generator::*spec_of)() const) {
+    try {
+        (void)(generator.*spec_of)();
+    } catch (const std::invalid_argument&) {
+        throw;
+    } catch (const std::logic_error& e) {
+        PyErr_SetString(PyExc_TypeError, e.what());
+        throw VallisPythonErrorSet{};
+    }
+}
+
+}  // namespace
 %}
 
 %typemap(in) const vallis::chem::fingerprint::Generator& generator {
@@ -450,6 +500,7 @@ VALLIS_IDENTITY_OUT
 VALLIS_BUILD_EXCEPTION(_dense_batch_from_source)
 VALLIS_BUILD_EXCEPTION(_sparse_batch_from_source)
 VALLIS_BUILD_EXCEPTION(_count_batch_from_source)
+VALLIS_BUILD_EXCEPTION(_count_batch64_from_source)
 
 %inline %{
 vallis::chem::fingerprint::Batch
@@ -476,11 +527,31 @@ _sparse_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Gen
 
 vallis::chem::fingerprint::CountBatch
 _count_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Generator& generator,
-                         std::size_t threads, std::size_t chunk_size, bool raise_errors) {
+                         std::size_t threads, std::size_t chunk_size, bool raise_errors,
+                         bool unfolded) {
+    if (unfolded) {
+        vallis_require_unfolded_form(generator,
+                                     &vallis::chem::fingerprint::Generator::SparseCountSpec);
+    }
+    const auto form = unfolded ? vallis::chem::fingerprint::CountForm::UNFOLDED
+                               : vallis::chem::fingerprint::CountForm::FOLDED;
+    return vallis_build_from_source(
+        source, threads, chunk_size, raise_errors,
+        [&generator, form](auto& producer, const auto& options, const auto& checkpoint) {
+            return vallis::chem::fingerprint::detail::count_batch_from_producer(
+                producer, generator, options, checkpoint, form);
+        });
+}
+
+vallis::chem::fingerprint::CountBatch64
+_count_batch64_from_source(PyObject* source, const vallis::chem::fingerprint::Generator& generator,
+                           std::size_t threads, std::size_t chunk_size, bool raise_errors) {
+    vallis_require_unfolded_form(generator,
+                                 &vallis::chem::fingerprint::Generator::SparseCount64Spec);
     return vallis_build_from_source(
         source, threads, chunk_size, raise_errors,
         [&generator](auto& producer, const auto& options, const auto& checkpoint) {
-            return vallis::chem::fingerprint::detail::count_batch_from_producer(
+            return vallis::chem::fingerprint::detail::count_batch64_from_producer(
                 producer, generator, options, checkpoint);
         });
 }
@@ -542,6 +613,13 @@ _count_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Gene
                             snapshot->RowOffsets().size())
     VALLIS_FINGERPRINT_BATCH_SHARED(CountBatch)
 }
+%extend vallis::chem::fingerprint::CountBatch64 {
+    VALLIS_FINGERPRINT_VIEW(_indices_view, CountBatch64, Indices, snapshot->EntryCount())
+    VALLIS_FINGERPRINT_VIEW(_counts_view, CountBatch64, Counts, snapshot->EntryCount())
+    VALLIS_FINGERPRINT_VIEW(_row_offsets_view, CountBatch64, RowOffsets,
+                            snapshot->RowOffsets().size())
+    VALLIS_FINGERPRINT_BATCH_SHARED(CountBatch64)
+}
 
 // ============================================================================
 // Arrow
@@ -560,6 +638,10 @@ vallis::chem::fingerprint::SparseBatch _sparse_batch_from_arrow(PyObject* capsul
 
 vallis::chem::fingerprint::CountBatch _count_batch_from_arrow(PyObject* capsule) {
     return vallis_batch_from_arrow_capsule<vallis::chem::fingerprint::CountBatch>(capsule);
+}
+
+vallis::chem::fingerprint::CountBatch64 _count_batch64_from_arrow(PyObject* capsule) {
+    return vallis_batch_from_arrow_capsule<vallis::chem::fingerprint::CountBatch64>(capsule);
 }
 %}
 
@@ -737,6 +819,7 @@ VALLIS_FINGERPRINT_COUNT_PRESENTATION(CountFingerprint64)
 }
 %enddef
 VALLIS_FINGERPRINT_SPARSE_BATCH_PRESENTATION(CountBatch)
+VALLIS_FINGERPRINT_SPARSE_BATCH_PRESENTATION(CountBatch64)
 VALLIS_FINGERPRINT_SPARSE_BATCH_PRESENTATION(SparseBatch)
 
 %extend vallis::chem::fingerprint::BitMapping {

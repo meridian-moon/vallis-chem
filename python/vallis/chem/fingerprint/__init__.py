@@ -13,7 +13,14 @@ SWIG does not express well:
   copies it and the view stays a snapshot of the rows it was taken with; a
   fingerprint view reads a snapshot copy of the fingerprint;
 - Arrow export (``pyarrow.table(batch)``, :func:`vallis.chem.io.write_table`)
-  through ``__arrow_c_stream__``, without copying, and ``from_arrow``;
+  through ``__arrow_c_stream__``, without copying, and ``from_arrow``. After
+  ``record_index`` (uint64) and ``title`` (large_string), a :class:`Batch`
+  has ``fingerprint``, a ``fixed_size_list<uint64>`` of the row's words; a
+  :class:`SparseBatch` ``indices``, a ``large_list<uint32>``; a
+  :class:`CountBatch` ``indices`` and ``counts``, two ``large_list<uint32>``
+  columns; a :class:`CountBatch64` the same columns with ``indices`` a
+  ``large_list<uint64>``. The schema metadata holds ``vallis.format_version``
+  (``"1"``) and ``vallis.fingerprint_spec_json``;
 - keyword-argument generators and functions (``morgan(mol, radius=2)``), which
   validate their options with oefp's error messages and reuse a cached generator
   for repeated dense calls;
@@ -26,10 +33,8 @@ which prepares the OpenEye runtime before the extension loads.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Iterable, Sequence
 from functools import lru_cache
-from numbers import Integral
 from typing import Any
 
 import numpy as np
@@ -43,6 +48,7 @@ from vallis.chem._fingerprint import (
     BitLabels,
     BitMapping,
     CountBatch,
+    CountBatch64,
     CountFingerprint,
     CountFingerprint64,
     Fingerprint,
@@ -63,6 +69,20 @@ from vallis.chem._fingerprint import (
     profile_atom_pair,
     profile_morgan,
 )
+from vallis.chem._fingerprint_options import (
+    atom_pair_options,
+    morgan_options,
+    normalized_atom_pair_values,
+    normalized_morgan_values,
+    normalized_topological_torsion_values,
+    topological_torsion_options,
+)
+from vallis.chem._presentation import (
+    arrow_builder,
+    arrow_c_stream,
+    install_equality,
+    storage_view,
+)
 
 __all__ = [
     "AtomPairGenerator",
@@ -73,6 +93,7 @@ __all__ = [
     "BitLabels",
     "BitMapping",
     "CountBatch",
+    "CountBatch64",
     "CountFingerprint",
     "CountFingerprint64",
     "Fingerprint",
@@ -113,8 +134,6 @@ __all__ = [
     "topological_torsion_sparse_count",
 ]
 
-_UINT32_MAX = 2**32 - 1
-
 # The sparse functions do not fold, but the options still carry a fold size;
 # these are the values oefp passed.
 _ATOM_PAIR_SPARSE_NUM_BITS = 1 << 23
@@ -125,68 +144,59 @@ _UNFOLDED_NUM_BITS = 2048
 # ============================================================================
 
 
-def _storage_view(
-    source: tuple[Any, tuple[int, ...]], dtype: type[np.generic]
-) -> np.ndarray[Any, Any]:
-    """Return a read-only numpy array over a ``(StorageBuffer, shape)`` pair.
-
-    The extension's ``_*_view`` methods return the pair. The buffer is
-    read-only and holds the storage it exposes, so the array (whose base it
-    is) stays valid as long as it lives, and no write can reach the storage
-    or the values the C++ object derives from it (popcounts, row offsets).
-    """
-    buffer, shape = source
-    return np.frombuffer(buffer, dtype=dtype, count=math.prod(shape)).reshape(shape)
-
-
 def _fingerprint_words(self: Any) -> np.ndarray[Any, Any]:
     """Read-only snapshot of the uint64 words, one row of ``word_count()`` words."""
-    return _storage_view(self._words_view(), np.uint64)
+    return storage_view(self._words_view(), np.uint64)
 
 
 def _count_indices(self: Any) -> np.ndarray[Any, Any]:
     """Read-only snapshot of the sorted uint32 indices of the nonzero counts."""
-    return _storage_view(self._indices_view(), np.uint32)
+    return storage_view(self._indices_view(), np.uint32)
 
 
 def _count64_indices(self: Any) -> np.ndarray[Any, Any]:
     """Read-only snapshot of the sorted uint64 indices of the nonzero counts."""
-    return _storage_view(self._indices_view(), np.uint64)
+    return storage_view(self._indices_view(), np.uint64)
 
 
 def _count_counts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only snapshot of the uint32 counts, parallel to ``indices``."""
-    return _storage_view(self._counts_view(), np.uint32)
+    return storage_view(self._counts_view(), np.uint32)
 
 
 def _sparse_indices(self: Any) -> np.ndarray[Any, Any]:
     """Read-only snapshot of the sorted uint32 on-bit identifiers."""
-    return _storage_view(self._indices_view(), np.uint32)
+    return storage_view(self._indices_view(), np.uint32)
 
 
 def _batch_words(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the row-major uint64 word matrix, rows x words per row."""
-    return _storage_view(self._words_view(), np.uint64)
+    return storage_view(self._words_view(), np.uint64)
 
 
 def _batch_popcounts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of one uint32 popcount per row."""
-    return _storage_view(self._popcounts_view(), np.uint32)
+    return storage_view(self._popcounts_view(), np.uint32)
 
 
 def _sparse_batch_indices(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the flattened uint32 indices of every row."""
-    return _storage_view(self._indices_view(), np.uint32)
+    return storage_view(self._indices_view(), np.uint32)
+
+
+def _count_batch64_indices(self: Any) -> np.ndarray[Any, Any]:
+    """Read-only view of the flattened uint64 indices of every row."""
+    return storage_view(self._indices_view(), np.uint64)
 
 
 def _sparse_batch_counts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the flattened uint32 counts, parallel to ``indices``."""
-    return _storage_view(self._counts_view(), np.uint32)
+    return storage_view(self._counts_view(), np.uint32)
 
 
 def _sparse_batch_row_offsets(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the ``size + 1`` uint64 row offsets into ``indices``."""
-    return _storage_view(self._row_offsets_view(), np.uint64)
+    return storage_view(self._row_offsets_view(), np.uint64)
 
 
 Fingerprint.words = property(_fingerprint_words)
@@ -200,6 +210,9 @@ Batch.popcounts = property(_batch_popcounts)
 CountBatch.indices = property(_sparse_batch_indices)
 CountBatch.counts = property(_sparse_batch_counts)
 CountBatch.row_offsets = property(_sparse_batch_row_offsets)
+CountBatch64.indices = property(_count_batch64_indices)
+CountBatch64.counts = property(_sparse_batch_counts)
+CountBatch64.row_offsets = property(_sparse_batch_row_offsets)
 SparseBatch.indices = property(_sparse_batch_indices)
 SparseBatch.row_offsets = property(_sparse_batch_row_offsets)
 
@@ -212,80 +225,30 @@ SparseBatch.row_offsets = property(_sparse_batch_row_offsets)
 # Arrow export and import, equality
 # ============================================================================
 
+_FROM_ARROW_DOC = """Build a batch from an Arrow table in the ``__arrow_c_stream__`` layout.
 
-def _arrow_c_stream(self: Any, requested_schema: Any = None) -> Any:
-    """Export the batch as an Arrow C stream PyCapsule, without copying.
+    The rows are copied and validated as appended fingerprints are; the copy
+    runs with the GIL released.
 
-    The columns are ``record_index`` (uint64), ``title`` (large_string) and
-    the fingerprint data: ``fingerprint``, a ``fixed_size_list<uint64>`` of
-    the row's words, for a :class:`Batch`; ``indices``, a
-    ``large_list<uint32>``, for a :class:`SparseBatch`; ``indices`` and
-    ``counts``, two ``large_list<uint32>`` columns, for a
-    :class:`CountBatch`. The schema metadata holds ``vallis.format_version``
-    (``"1"``) and ``vallis.fingerprint_spec_json``. The buffers point into
-    the batch's storage and hold it, so a table made from the stream
-    (``pyarrow.table(batch)``) stays valid after the batch is gone and is
-    not changed by a later ``append``, which copies the storage first.
-
-    :param requested_schema: ``None``, or an ``arrow_schema`` PyCapsule
-        naming the same fields in the same order; the stream cannot be cast.
-    :returns: A PyCapsule named ``"arrow_array_stream"``.
-    :raises ValueError: When the requested schema has other fields.
+    :param source: Any object with ``__arrow_c_stream__``: an
+        :func:`vallis.chem.io.read_table` stream, a ``pyarrow.Table``, a batch.
+    :returns: A new batch.
+    :raises TypeError: When ``source`` is not an Arrow stream producer.
+    :raises ValueError: When the table has no ``vallis.fingerprint_spec_json``
+        metadata, another ``vallis.format_version``, a spec for another batch
+        type, a missing or mistyped column, a null value or an invalid row.
     """
-    return self._to_arrow().__arrow_c_stream__(requested_schema)
-
-
-def _arrow_builder(build: Callable[[Any], Any]) -> Any:
-    def from_arrow(cls: Any, source: Any, /) -> Any:
-        """Build a batch from an Arrow table laid out as ``__arrow_c_stream__`` exports it.
-
-        The rows are copied and validated as appended fingerprints are; the
-        copy runs with the GIL released.
-
-        :param source: Any object with ``__arrow_c_stream__``: an
-            :func:`vallis.chem.io.read_table` stream, a ``pyarrow.Table``, a
-            batch.
-        :returns: A new batch.
-        :raises TypeError: When ``source`` is not an Arrow stream producer.
-        :raises ValueError: When the table has no ``vallis.fingerprint_spec_json``
-            metadata, another ``vallis.format_version``, a spec for another
-            batch type, a missing or mistyped column, a null value or an
-            invalid row.
-        """
-        export = getattr(source, "__arrow_c_stream__", None)
-        if export is None:
-            raise TypeError(
-                f"from_arrow expects an object with __arrow_c_stream__, not {type(source)!r}"
-            )
-        return build(export())
-
-    return classmethod(from_arrow)
-
-
-def _batch_equals(self: Any, other: Any) -> Any:
-    """Return whether two batches hold the same spec, rows, titles and record indices."""
-    if type(other) is not type(self):
-        return NotImplemented
-    return self._equals(other)
-
-
-def _batch_not_equals(self: Any, other: Any) -> Any:
-    result = _batch_equals(self, other)
-    return result if result is NotImplemented else not result
-
 
 for _batch_type, _build_from_arrow in (
     (Batch, _fingerprint._dense_batch_from_arrow),
     (SparseBatch, _fingerprint._sparse_batch_from_arrow),
     (CountBatch, _fingerprint._count_batch_from_arrow),
+    (CountBatch64, _fingerprint._count_batch64_from_arrow),
 ):
-    _batch_type.__arrow_c_stream__ = _arrow_c_stream
-    _batch_type.from_arrow = _arrow_builder(_build_from_arrow)
-    _batch_type.__eq__ = _batch_equals
-    _batch_type.__ne__ = _batch_not_equals
-    # A batch is mutable, so it must not be hashed by value.
-    _batch_type.__hash__ = None
+    _batch_type.__arrow_c_stream__ = arrow_c_stream
+    _batch_type.from_arrow = arrow_builder(_build_from_arrow, _FROM_ARROW_DOC)
 del _batch_type, _build_from_arrow
+install_equality((Batch, SparseBatch, CountBatch, CountBatch64))
 
 # ============================================================================
 # Construction helpers
@@ -317,310 +280,208 @@ def _from_on_bits(
 Fingerprint.from_on_bits = classmethod(_from_on_bits)
 
 
-def _batch_builder(build: Callable[..., Any], rows: str) -> tuple[Any, Any]:
+_ANY_GENERATOR = """A :class:`MorganGenerator`, :class:`AtomPairGenerator`
+        or :class:`TopologicalTorsionGenerator`. A Morgan generator with
+        ``count_simulation=True`` builds a :class:`Batch` only; for it,
+        :class:`SparseBatch` and :class:`CountBatch` raise a ``ValueError``."""
+
+
+def _from_reader_doc(
+    rows: str, generator: str = _ANY_GENERATOR, form_param: str = "", type_error: str = ""
+) -> str:
+    """Return the docstring of one batch type's ``from_reader``.
+
+    :param rows: How a generator makes each row.
+    :param generator: The text of the ``generator`` parameter's entry.
+    :param form_param: The ``:param:`` entry of a keyword only this type takes.
+    :param type_error: Another reason for the ``TypeError`` about ``generator``.
+    """
+    return f"""Build a batch from an io reader or an iterable of molecules.
+
+    Each row is {rows} for one molecule.
+{_build.BUILD_DOC}
+    :param source: An :class:`vallis.chem.io.Reader`, or an iterable of
+        ``OEMolBase``.
+    :param generator: {generator}{form_param}
+    {_build.BUILD_PARAMS}
+    :returns: A new batch, in input order.
+    {_build.BUILD_RAISES}
+    :raises TypeError: When ``generator`` is not a generator object{type_error}.
+    """
+
+
+def _from_molecules_doc(form: str = "") -> str:
+    """Return the docstring of one batch type's ``from_molecules``.
+
+    :param form: A closing sentence about a keyword only this type takes.
+    """
+    return f"""Build a batch from molecules; another name for :meth:`from_reader`.
+
+    oefp's form that took a fingerprint function and keyword options is not
+    kept: a generator object carries the options.{form}
+    """
+
+
+def _build_batch(
+    build: Callable[..., Any],
+    source: Any,
+    generator: Any,
+    threads: int,
+    chunk_size: int,
+    on_error: str,
+    *form: bool,
+) -> Any:
+    """Run one batch type's build: the body every ``from_reader`` shares.
+
+    :param build: The extension function that builds the batch type.
+    :param form: The extension function's arguments after the build options.
+    """
+    options = _build.build_options(threads, chunk_size, on_error)
+    with _build.build_source(source) as built:
+        return build(built, generator, *options, *form)
+
+
+def _public_class_methods(owner: str, *functions: Callable[..., Any]) -> tuple[Any, ...]:
+    """Return ``functions`` as class methods that name ``owner`` in their errors.
+
+    The TypeError for a wrong call is built from ``__qualname__``, which would
+    otherwise name the private factory the function was defined in.
+    """
+    for function in functions:
+        function.__qualname__ = f"{owner}.{function.__name__}"
+    return tuple(classmethod(function) for function in functions)
+
+
+def _batch_builder(build: Callable[..., Any], doc: str, owner: str) -> tuple[Any, ...]:
     """Return the ``from_reader`` and ``from_molecules`` class methods of one batch type.
 
     :param build: The extension function that builds this batch type.
-    :param rows: How a generator makes each row, for the docstring.
+    :param doc: The docstring of ``from_reader``.
+    :param owner: The batch class's name, so a wrong call's TypeError names
+        ``Owner.from_reader`` rather than this factory's local function.
     """
 
     def from_reader(
         cls: Any,
         source: Any,
         generator: Any,
-        /,
         *,
         threads: int = 0,
         chunk_size: int = 256,
         on_error: str = "skip",
     ) -> Any:
-        options = _build.build_options(threads, chunk_size, on_error)
-        with _build.build_source(source) as built:
-            return build(built, generator, *options)
-
-    from_reader.__doc__ = f"""Build a batch from an io reader or an iterable of molecules.
-
-        Each row is ``{rows}`` for one molecule. The build runs in C++ on
-        ``threads`` worker threads with the GIL released, and the rows come
-        out in input order whatever the thread count.
-
-        An :class:`vallis.chem.io.Reader` is read by the C++ build itself.
-        Each row's record index is the record's position in the input,
-        continuing from any records already read from the reader, and its
-        title is the record's title. The reader is left after the last
-        record the build read; while the build runs, reading it from Python
-        raises ``RuntimeError``.
-
-        Any other iterable is read one molecule at a time by the build's
-        reader thread, which takes the GIL only while it takes and copies a
-        molecule. Its record indices are positions in the iterable,
-        counting from 0, and its titles the molecules' titles.
-
-        :param source: An :class:`vallis.chem.io.Reader`, or an iterable of
-            ``OEMolBase``.
-        :param generator: A :class:`MorganGenerator`,
-            :class:`AtomPairGenerator` or :class:`TopologicalTorsionGenerator`.
-        :param threads: Worker threads; 0 uses one per hardware thread.
-        :param chunk_size: Records handed to a worker at a time.
-        :param on_error: ``"skip"`` leaves out a record that fails, so the
-            batch can have fewer rows than the input and
-            ``record_indices()`` has a gap, and writes one OpenEye warning
-            listing the skipped records. ``"raise"`` raises
-            :class:`vallis.chem.BuildError` for the failing record with the
-            lowest index.
-        :returns: A new batch, in input order.
-        :raises vallis.chem.BuildError: When a record fails under
-            ``on_error="raise"``.
-        :raises TypeError: When an item of an iterable is not an
-            ``OEMolBase`` (whatever ``on_error`` is), or ``generator`` is not
-            a generator object.
-        :raises ValueError: When ``on_error`` is neither ``"skip"`` nor
-            ``"raise"``, ``chunk_size`` is not positive, ``threads`` is
-            negative, or ``source`` is a closed reader.
-        :raises KeyboardInterrupt: When Ctrl-C stops the build; it stops
-            within about 100 ms, after its threads have joined.
-        """
+        return _build_batch(build, source, generator, threads, chunk_size, on_error)
 
     def from_molecules(
         cls: Any,
         molecules: Any,
         generator: Any,
-        /,
         *,
         threads: int = 0,
         chunk_size: int = 256,
         on_error: str = "skip",
     ) -> Any:
-        """Build a batch from molecules; another name for :meth:`from_reader`.
-
-        oefp's form that took a fingerprint function and keyword options is
-        not kept: a generator object carries the options.
-        """
         return cls.from_reader(
             molecules, generator, threads=threads, chunk_size=chunk_size, on_error=on_error
         )
 
-    return classmethod(from_reader), classmethod(from_molecules)
+    from_reader.__doc__ = doc
+    from_molecules.__doc__ = _from_molecules_doc()
+    return _public_class_methods(owner, from_reader, from_molecules)
+
+
+def _count_batch_builder() -> tuple[Any, ...]:
+    """Return ``CountBatch``'s ``from_reader`` and ``from_molecules`` class methods.
+
+    They are :func:`_batch_builder`'s with the ``unfolded`` keyword, which no
+    other batch type takes.
+    """
+
+    def from_reader(
+        cls: Any,
+        source: Any,
+        generator: Any,
+        *,
+        unfolded: bool = False,
+        threads: int = 0,
+        chunk_size: int = 256,
+        on_error: str = "skip",
+    ) -> Any:
+        return _build_batch(
+            _fingerprint._count_batch_from_source,
+            source,
+            generator,
+            threads,
+            chunk_size,
+            on_error,
+            bool(unfolded),
+        )
+
+    def from_molecules(
+        cls: Any,
+        molecules: Any,
+        generator: Any,
+        *,
+        unfolded: bool = False,
+        threads: int = 0,
+        chunk_size: int = 256,
+        on_error: str = "skip",
+    ) -> Any:
+        return cls.from_reader(
+            molecules,
+            generator,
+            unfolded=unfolded,
+            threads=threads,
+            chunk_size=chunk_size,
+            on_error=on_error,
+        )
+
+    from_reader.__doc__ = _from_reader_doc(
+        "the generator's folded count fingerprint, or its unfolded one\n"
+        "    (:func:`morgan_sparse_count`, :func:`atom_pair_sparse_count`) with\n"
+        "    ``unfolded=True``,",
+        form_param="""
+    :param unfolded: Whether the rows keep the method's own feature identifiers
+        as indices instead of folding them to the generator's ``num_bits``. A
+        :class:`TopologicalTorsionGenerator`'s identifiers need 64 bits; build
+        those rows with :class:`CountBatch64`.""",
+        type_error=""",
+        or ``unfolded`` is set and the generator has no 32-bit unfolded count
+        form; nothing is read from ``source`` then""",
+    )
+    from_molecules.__doc__ = _from_molecules_doc(
+        """ ``unfolded=True``
+    keeps the unfolded counts, as in :meth:`from_reader`."""
+    )
+    return _public_class_methods("CountBatch", from_reader, from_molecules)
 
 
 Batch.from_reader, Batch.from_molecules = _batch_builder(
-    _fingerprint._dense_batch_from_source, "generator.fingerprint(mol)"
+    _fingerprint._dense_batch_from_source,
+    _from_reader_doc("``generator.fingerprint(mol)``"),
+    "Batch",
 )
 SparseBatch.from_reader, SparseBatch.from_molecules = _batch_builder(
-    _fingerprint._sparse_batch_from_source, "the generator's sparse binary fingerprint"
+    _fingerprint._sparse_batch_from_source,
+    _from_reader_doc("the generator's sparse binary fingerprint"),
+    "SparseBatch",
 )
-CountBatch.from_reader, CountBatch.from_molecules = _batch_builder(
-    _fingerprint._count_batch_from_source, "the generator's folded count fingerprint"
+CountBatch.from_reader, CountBatch.from_molecules = _count_batch_builder()
+CountBatch64.from_reader, CountBatch64.from_molecules = _batch_builder(
+    _fingerprint._count_batch64_from_source,
+    _from_reader_doc(
+        "the generator's unfolded count fingerprint\n"
+        "    (:func:`topological_torsion_sparse_count`)",
+        generator="""A :class:`TopologicalTorsionGenerator`, whose ``num_bits``
+        and count simulation do not affect the rows. The unfolded counts of the
+        other generators have 32-bit indices; build those with
+        :class:`CountBatch` and ``unfolded=True``.""",
+        type_error=""",
+        or has no 64-bit unfolded count form; nothing is read from ``source``
+        then""",
+    ),
+    "CountBatch64",
 )
-
-# ============================================================================
-# Option validation (oefp's messages)
-# ============================================================================
-
-
-def _uint32_option(context: str, name: str, value: Any, *, positive: bool) -> int:
-    if not isinstance(value, Integral):
-        raise TypeError(f"{context} {name} must be an integer.")
-    normalized = int(value)
-    if positive:
-        if normalized <= 0:
-            raise ValueError(f"{context} {name} must be greater than zero.")
-    elif normalized < 0:
-        raise ValueError(f"{context} {name} must be non-negative.")
-    if normalized > _UINT32_MAX:
-        raise ValueError(f"{context} {name} must be no greater than {_UINT32_MAX}.")
-    return normalized
-
-
-def _uint32_sequence(context: str, name: str, values: Iterable[Any]) -> list[int]:
-    normalized_values: list[int] = []
-    for value in values:
-        if not isinstance(value, Integral):
-            raise TypeError(f"{context} {name} entries must be integers.")
-        normalized = int(value)
-        if normalized < 0:
-            raise ValueError(f"{context} {name} entries must be non-negative.")
-        if normalized > _UINT32_MAX:
-            raise ValueError(f"{context} {name} entries must be no greater than {_UINT32_MAX}.")
-        normalized_values.append(normalized)
-    return normalized_values
-
-
-def _normalized_count_bounds(context: str, count_bounds: Sequence[int] | None) -> tuple[int, ...]:
-    if count_bounds is None:
-        return (1, 2, 4, 8)
-    return tuple(_uint32_sequence(context, "count_bounds", count_bounds))
-
-
-def _check_count_simulation(
-    context: str, count_simulation: bool, count_bounds: tuple[int, ...], num_bits: int
-) -> None:
-    if count_simulation and not count_bounds:
-        raise ValueError(
-            f"{context} count_bounds cannot be empty when count simulation is enabled."
-        )
-    if count_simulation and len(count_bounds) >= num_bits:
-        raise ValueError(f"{context} count_bounds length must be smaller than num_bits.")
-
-
-def _normalized_morgan_values(
-    radius: int,
-    num_bits: int,
-    use_chirality: bool,
-    use_features: bool,
-    use_bond_types: bool,
-    only_nonzero_invariants: bool,
-    include_ring_membership: bool,
-    include_redundant_environments: bool,
-    count_simulation: bool,
-    count_bounds: Sequence[int] | None,
-) -> tuple[int, int, bool, bool, bool, bool, bool, bool, bool, tuple[int, ...]]:
-    radius_int = _uint32_option("Morgan", "radius", radius, positive=False)
-    num_bits_int = _uint32_option("Morgan", "num_bits", num_bits, positive=True)
-    bounds = _normalized_count_bounds("Morgan", count_bounds)
-    _check_count_simulation("Morgan", count_simulation, bounds, num_bits_int)
-    return (
-        radius_int,
-        num_bits_int,
-        bool(use_chirality),
-        bool(use_features),
-        bool(use_bond_types),
-        bool(only_nonzero_invariants),
-        bool(include_ring_membership),
-        bool(include_redundant_environments),
-        bool(count_simulation),
-        bounds,
-    )
-
-
-def _morgan_options(
-    radius: int = 2,
-    num_bits: int = 2048,
-    use_chirality: bool = False,
-    use_features: bool = False,
-    use_bond_types: bool = True,
-    only_nonzero_invariants: bool = False,
-    include_ring_membership: bool = True,
-    include_redundant_environments: bool = False,
-    count_simulation: bool = False,
-    count_bounds: Sequence[int] | None = None,
-) -> Any:
-    values = _normalized_morgan_values(
-        radius,
-        num_bits,
-        use_chirality,
-        use_features,
-        use_bond_types,
-        only_nonzero_invariants,
-        include_ring_membership,
-        include_redundant_environments,
-        count_simulation,
-        count_bounds,
-    )
-    options = MorganOptions()
-    options.radius = values[0]
-    options.num_bits = values[1]
-    options.use_chirality = values[2]
-    options.use_features = values[3]
-    options.use_bond_types = values[4]
-    options.only_nonzero_invariants = values[5]
-    options.include_ring_membership = values[6]
-    options.include_redundant_environments = values[7]
-    options.count_simulation = values[8]
-    options.count_bounds = list(values[9])
-    return options
-
-
-def _normalized_atom_pair_values(
-    min_distance: int,
-    max_distance: int,
-    num_bits: int,
-    use_chirality: bool,
-    count_simulation: bool,
-    count_bounds: Sequence[int] | None,
-) -> tuple[int, int, int, bool, bool, tuple[int, ...]]:
-    min_distance_int = _uint32_option("Atom Pair", "min_distance", min_distance, positive=False)
-    max_distance_int = _uint32_option("Atom Pair", "max_distance", max_distance, positive=False)
-    num_bits_int = _uint32_option("Atom Pair", "num_bits", num_bits, positive=True)
-    bounds = _normalized_count_bounds("Atom Pair", count_bounds)
-    if min_distance_int > max_distance_int:
-        raise ValueError("Atom Pair min_distance cannot exceed max_distance.")
-    if max_distance_int >= 31:
-        raise ValueError("Atom Pair max_distance must be smaller than 31.")
-    _check_count_simulation("Atom Pair", count_simulation, bounds, num_bits_int)
-    return (
-        min_distance_int,
-        max_distance_int,
-        num_bits_int,
-        bool(use_chirality),
-        bool(count_simulation),
-        bounds,
-    )
-
-
-def _atom_pair_options(
-    min_distance: int,
-    max_distance: int,
-    num_bits: int,
-    use_chirality: bool,
-    count_simulation: bool,
-    count_bounds: Sequence[int] | None,
-) -> Any:
-    values = _normalized_atom_pair_values(
-        min_distance, max_distance, num_bits, use_chirality, count_simulation, count_bounds
-    )
-    options = AtomPairOptions()
-    options.min_distance = values[0]
-    options.max_distance = values[1]
-    options.num_bits = values[2]
-    options.use_chirality = values[3]
-    options.count_simulation = values[4]
-    options.count_bounds = list(values[5])
-    return options
-
-
-def _normalized_topological_torsion_values(
-    torsion_atom_count: int,
-    num_bits: int,
-    use_chirality: bool,
-    count_simulation: bool,
-    count_bounds: Sequence[int] | None,
-) -> tuple[int, int, bool, bool, tuple[int, ...]]:
-    torsion_atom_count_int = _uint32_option(
-        "Topological Torsions", "torsion_atom_count", torsion_atom_count, positive=True
-    )
-    num_bits_int = _uint32_option("Topological Torsions", "num_bits", num_bits, positive=True)
-    bounds = _normalized_count_bounds("Topological Torsions", count_bounds)
-    if torsion_atom_count_int >= 8:
-        raise ValueError("Topological Torsions torsion_atom_count must be smaller than 8.")
-    _check_count_simulation("Topological Torsions", count_simulation, bounds, num_bits_int)
-    return (
-        torsion_atom_count_int,
-        num_bits_int,
-        bool(use_chirality),
-        bool(count_simulation),
-        bounds,
-    )
-
-
-def _topological_torsion_options(
-    torsion_atom_count: int,
-    num_bits: int,
-    use_chirality: bool,
-    count_simulation: bool,
-    count_bounds: Sequence[int] | None,
-) -> Any:
-    values = _normalized_topological_torsion_values(
-        torsion_atom_count, num_bits, use_chirality, count_simulation, count_bounds
-    )
-    options = TopologicalTorsionOptions()
-    options.torsion_atom_count = values[0]
-    options.num_bits = values[1]
-    options.use_chirality = values[2]
-    options.count_simulation = values[3]
-    options.count_bounds = list(values[4])
-    return options
-
 
 # ============================================================================
 # Generators
@@ -652,7 +513,7 @@ class MorganGenerator(_fingerprint.MorganGenerator):
         :raises ValueError: When an option is out of range.
         """
         super().__init__(
-            _morgan_options(
+            morgan_options(
                 radius,
                 num_bits,
                 use_chirality,
@@ -686,7 +547,7 @@ class AtomPairGenerator(_fingerprint.AtomPairGenerator):
         :raises ValueError: When an option is out of range.
         """
         super().__init__(
-            _atom_pair_options(
+            atom_pair_options(
                 min_distance, max_distance, num_bits, use_chirality, count_simulation, count_bounds
             )
         )
@@ -710,7 +571,7 @@ class TopologicalTorsionGenerator(_fingerprint.TopologicalTorsionGenerator):
         :raises ValueError: When an option is out of range.
         """
         super().__init__(
-            _topological_torsion_options(
+            topological_torsion_options(
                 torsion_atom_count, num_bits, use_chirality, count_simulation, count_bounds
             )
         )
@@ -810,7 +671,7 @@ def morgan(
     :returns: A :class:`Fingerprint`; the options are :class:`MorganGenerator`'s.
     """
     generator = _cached_morgan_generator(
-        *_normalized_morgan_values(
+        *normalized_morgan_values(
             radius,
             num_bits,
             use_chirality,
@@ -845,7 +706,7 @@ def morgan_with_mapping(
     :param mol: OpenEye molecule.
     :returns: A :class:`MappedFingerprint` (``.fingerprint`` and ``.mapping``).
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         num_bits,
         use_chirality,
@@ -877,7 +738,7 @@ def morgan_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint`.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         num_bits,
         use_chirality,
@@ -907,7 +768,7 @@ def morgan_count_with_mapping(
     :param mol: OpenEye molecule.
     :returns: A :class:`MappedCountFingerprint`.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         num_bits,
         use_chirality,
@@ -936,7 +797,7 @@ def morgan_sparse(
     :param mol: OpenEye molecule.
     :returns: A :class:`SparseFingerprint`.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         _UNFOLDED_NUM_BITS,
         use_chirality,
@@ -965,7 +826,7 @@ def morgan_sparse_with_mapping(
     :param mol: OpenEye molecule.
     :returns: A :class:`MappedSparseFingerprint`.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         _UNFOLDED_NUM_BITS,
         use_chirality,
@@ -994,7 +855,7 @@ def morgan_sparse_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint` over the raw identifier domain.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         _UNFOLDED_NUM_BITS,
         use_chirality,
@@ -1023,7 +884,7 @@ def morgan_sparse_count_with_mapping(
     :param mol: OpenEye molecule.
     :returns: A :class:`MappedSparseCountFingerprint`.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         _UNFOLDED_NUM_BITS,
         use_chirality,
@@ -1057,7 +918,7 @@ def atom_pair(
     :returns: A :class:`Fingerprint`; the options are :class:`AtomPairGenerator`'s.
     """
     generator = _cached_atom_pair_generator(
-        *_normalized_atom_pair_values(
+        *normalized_atom_pair_values(
             min_distance, max_distance, num_bits, use_chirality, count_simulation, count_bounds
         )
     )
@@ -1077,7 +938,7 @@ def atom_pair_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint`.
     """
-    options = _atom_pair_options(min_distance, max_distance, num_bits, use_chirality, False, None)
+    options = atom_pair_options(min_distance, max_distance, num_bits, use_chirality, False, None)
     return _fingerprint.atom_pair_count(mol, options)
 
 
@@ -1095,7 +956,7 @@ def atom_pair_sparse(
     :param mol: OpenEye molecule.
     :returns: A :class:`SparseFingerprint`.
     """
-    options = _atom_pair_options(
+    options = atom_pair_options(
         min_distance,
         max_distance,
         _ATOM_PAIR_SPARSE_NUM_BITS,
@@ -1118,7 +979,7 @@ def atom_pair_sparse_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint` over the raw identifier domain.
     """
-    options = _atom_pair_options(
+    options = atom_pair_options(
         min_distance, max_distance, _ATOM_PAIR_SPARSE_NUM_BITS, use_chirality, False, None
     )
     return _fingerprint.atom_pair_sparse_count(mol, options)
@@ -1145,7 +1006,7 @@ def topological_torsion(
         :class:`TopologicalTorsionGenerator`'s.
     """
     generator = _cached_topological_torsion_generator(
-        *_normalized_topological_torsion_values(
+        *normalized_topological_torsion_values(
             torsion_atom_count, num_bits, use_chirality, count_simulation, count_bounds
         )
     )
@@ -1164,7 +1025,7 @@ def topological_torsion_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint`.
     """
-    options = _topological_torsion_options(torsion_atom_count, num_bits, use_chirality, False, None)
+    options = topological_torsion_options(torsion_atom_count, num_bits, use_chirality, False, None)
     return _fingerprint.topological_torsion_count(mol, options)
 
 
@@ -1181,7 +1042,7 @@ def topological_torsion_sparse(
     :param mol: OpenEye molecule.
     :returns: A :class:`SparseFingerprint`.
     """
-    options = _topological_torsion_options(
+    options = topological_torsion_options(
         torsion_atom_count, _UNFOLDED_NUM_BITS, use_chirality, count_simulation, count_bounds
     )
     return _fingerprint.topological_torsion_sparse(mol, options)
@@ -1198,7 +1059,7 @@ def topological_torsion_sparse_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint64`, whose indices are uint64 codes.
     """
-    options = _topological_torsion_options(
+    options = topological_torsion_options(
         torsion_atom_count, _UNFOLDED_NUM_BITS, use_chirality, False, None
     )
     return _fingerprint.topological_torsion_sparse_count(mol, options)

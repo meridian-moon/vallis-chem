@@ -14,29 +14,29 @@
 namespace vallis::chem::io {
 
 enum class ReadStatus {
-    Ok,          ///< A molecule was read.
-    EndOfStream, ///< No more records; the stream ended cleanly.
-    RecordError, ///< One record failed. See resynchronized for whether to continue.
+    OK,            ///< A molecule was read.
+    END_OF_STREAM, ///< No more records; the stream ended cleanly.
+    RECORD_ERROR,  ///< One record failed. See resynchronized for whether to continue.
 };
 
 struct ReadResult {
-    ReadStatus status = ReadStatus::EndOfStream;
+    ReadStatus status = ReadStatus::END_OF_STREAM;
 
-    /// Human-readable reason, populated only for RecordError.
+    /// Human-readable reason, populated only for RECORD_ERROR.
     std::string message;
 
     /// True when the reader positioned itself at the next record boundary, so
     /// the caller may keep reading. False means the stream must be abandoned.
     bool resynchronized = false;
 
-    /// \returns True only for Ok, so `if (result)` reads as "got a molecule".
-    explicit operator bool() const { return status == ReadStatus::Ok; }
+    /// \returns True only for OK, so `if (result)` reads as "got a molecule".
+    explicit operator bool() const { return status == ReadStatus::OK; }
 };
 
-inline ReadResult read_ok() { return ReadResult{ReadStatus::Ok, {}, false}; }
-inline ReadResult read_end() { return ReadResult{ReadStatus::EndOfStream, {}, false}; }
+inline ReadResult read_ok() { return ReadResult{ReadStatus::OK, {}, false}; }
+inline ReadResult read_end() { return ReadResult{ReadStatus::END_OF_STREAM, {}, false}; }
 inline ReadResult read_error(std::string message, bool resynchronized) {
-    return ReadResult{ReadStatus::RecordError, std::move(message), resynchronized};
+    return ReadResult{ReadStatus::RECORD_ERROR, std::move(message), resynchronized};
 }
 
 } // namespace vallis::chem::io

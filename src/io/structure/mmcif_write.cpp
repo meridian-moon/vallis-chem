@@ -19,6 +19,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 
 #include "cif_table.h"
@@ -666,9 +667,9 @@ std::vector<int> written_ids(const Model& m) {
     return ids;
 }
 
-void write_atom_site(const Structure& s, std::ostream& out) {
+void write_atom_site(std::span<const Model> models, std::ostream& out) {
     bool any = false;
-    for (const Model& m : s.models) {
+    for (const Model& m : models) {
         for (const Chain& c : m.chains) {
             for (const Residue& r : c.residues) any = any || !r.atoms.empty();
         }
@@ -698,7 +699,7 @@ void write_atom_site(const Structure& s, std::ostream& out) {
     out << "loop_\n";
     for (const char* c : COLUMNS) out << "_atom_site." << c << '\n';
     std::array<char, 160> numbers{};
-    for (const Model& m : s.models) {
+    for (const Model& m : models) {
         const int model_number = std::max(m.number, 1);
         const std::vector<int> ids = written_ids(m);
         std::size_t next = 0;
@@ -928,7 +929,8 @@ void write_private(const Structure& s, const WrittenHeader& header,
             // chains were edited); the item's list takes its place.
             const bool stale_chain = given[i].first == "CHAIN" && std::string(record) == "COMPND" &&
                                      !e.strand_ids.empty() &&
-                                     compnd_chain_ids(given[i].second) != e.strand_ids;
+                                     compnd_chain_ids(given[i].second) !=
+                                         compnd_chain_ids(chain_list(e.strand_ids, ","));
             // A value is always quoted, so a literal "." or "?" is told from
             // the null that stands for an item's value.
             const bool from_item =
@@ -1028,13 +1030,12 @@ void write_private(const Structure& s, const WrittenHeader& header,
                 };
                 ++row;
                 if (derived_assembly_chains(label_chains, written(lists)) == g.chains) continue;
-                std::string listed;
-                for (const std::string& c : g.chains) listed += (listed.empty() ? "" : ",") + c;
                 chains.rows.push_back(
                     {cif_quote(written(ids), "_vallis_assembly_chains.assembly_id"),
                      cif_quote(written(expressions), "_vallis_assembly_chains.oper_expression"),
                      cif_quote(written(lists), "_vallis_assembly_chains.asym_id_list"),
-                     cif_quote(listed, "_vallis_assembly_chains.auth_asym_id_list")});
+                     cif_quote(chain_list(g.chains, ","),
+                               "_vallis_assembly_chains.auth_asym_id_list")});
             }
         }
     }
@@ -1309,6 +1310,10 @@ bool written_block_has_pdb_pairs(const Structure& s) {
 }
 
 void write_mmcif_block(const Structure& s, std::ostream& out, bool include_atoms) {
+    write_block(s, out, include_atoms ? BlockContent::FILE : BlockContent::HEADER);
+}
+
+void write_block(const Structure& s, std::ostream& out, BlockContent content) {
     std::ostringstream text;
     const std::string name = printed_block_name(s);
     text << "data_" << name << "\n#\n";
@@ -1349,16 +1354,18 @@ void write_mmcif_block(const Structure& s, std::ostream& out, bool include_atoms
                         plain_table("_chem_comp_bond", regenerated_rows(s, "_chem_comp_bond")));
         }
     }
-    if (include_atoms) {
+    if (content != BlockContent::HEADER) {
         print_table(text, plain_table("_atom_type", regenerated_rows(s, "_atom_type")));
-        write_atom_site(s, text);
+        std::span<const Model> models = s.models;
+        if (content == BlockContent::HEADER_WITH_ATOMS && !models.empty()) models = models.first(1);
+        write_atom_site(models, text);
     }
     for (const RawCategory& c : extra) {
         if (&c != conform) print_table(text, raw_table(c));
     }
     for (const RawCategory& c : created) print_table(text, raw_table(c));
     write_private(s, header, conn_ids, assembly_gens, text);
-    if (include_atoms) {
+    if (content == BlockContent::FILE) {
         write_segments(s, text);
         write_bonds(s, text);
     } else {

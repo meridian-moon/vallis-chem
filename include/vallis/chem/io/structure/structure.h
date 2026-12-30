@@ -145,7 +145,7 @@ struct Entity {
     std::string polymer_type;            ///< _entity_poly.type
     std::string description;             ///< _entity.pdbx_description
     std::vector<std::string> sequence;   ///< full sequence, one component id per position
-    std::vector<std::string> strand_ids; ///< author chains (pdbx_strand_id)
+    std::vector<std::string> strand_ids; ///< author chains (pdbx_strand_id); "" for a blank one
     std::vector<std::string> subchains;  ///< label_asym_ids
     std::vector<SpecToken> compnd;       ///< COMPND tokens after MOL_ID, wwPDB order
     std::vector<SpecToken> source;       ///< SOURCE tokens after MOL_ID, wwPDB order
@@ -216,7 +216,7 @@ struct Site {
 };
 
 struct AssemblyGen {
-    std::vector<std::string> chains;
+    std::vector<std::string> chains; ///< author chains; "" for a blank one
     std::vector<int> oper_ids;
 };
 struct Assembly {

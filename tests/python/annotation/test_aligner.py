@@ -1,5 +1,7 @@
 """Tests for the sequence aligner."""
 
+import pytest
+
 
 def test_identical_sequences_give_one_match_run():
     from vallis.chem.annotation import RunType_MATCH, align_sequences
@@ -26,3 +28,10 @@ def test_global_mode_and_runs_survive_their_parent():
     assert first.type == RunType_REFERENCE_ONLY
     assert first.length == 4
     assert first.construct_begin == -1
+
+
+def test_negative_gap_cost_is_a_value_error():
+    from vallis.chem.annotation import AlignmentMode_SEMI_GLOBAL, align_sequences
+
+    with pytest.raises(ValueError, match="gap cost"):
+        align_sequences("MKV", "MKV", AlignmentMode_SEMI_GLOBAL, -1, 1)

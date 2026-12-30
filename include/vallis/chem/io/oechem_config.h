@@ -18,6 +18,11 @@ constexpr unsigned int CONF_TEST_ABS_CANONICAL = 4; ///< OEAbsCanonicalConfTest
 
 /// \brief Configuration for OEChem-based molecule readers.
 struct ReaderConfig {
+    /// Declared so that the struct is not an aggregate. The removed num_threads
+    /// was the fourth member, and an old brace list of four values would
+    /// otherwise set conf_test.
+    ReaderConfig() = default;
+
     /// The file format constant (e.g., OEFormat::SDF). 0 means auto-detect.
     unsigned int format = 0;
 
@@ -26,10 +31,6 @@ struct ReaderConfig {
 
     /// Input flavor flags.
     unsigned int iflavor = 0;
-
-    /// Not used: the OEChem handler reads with a single-threaded
-    /// oemolistream whatever the value (see BACKLOG.md).
-    unsigned int num_threads = 0;
 
     /// Conformer test (one of the CONF_TEST_* constants).
     unsigned int conf_test = CONF_TEST_DEFAULT;
@@ -45,10 +46,6 @@ struct WriterConfig {
 
     /// Output flavor flags.
     unsigned int oflavor = 0;
-
-    /// Not used: the OEChem handler writes with a single-threaded
-    /// oemolostream whatever the value.
-    unsigned int num_threads = 0;
 };
 
 } // namespace vallis::chem::io::oechem

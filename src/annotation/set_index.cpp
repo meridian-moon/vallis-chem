@@ -38,11 +38,11 @@ std::string atom_text(const AtomKey& key) {
     text += SEPARATOR;
     text += std::to_string(r.number);
     text += SEPARATOR;
-    text += r.insertion_code;
+    text += normalize_insertion_code(r.insertion_code);
     text += SEPARATOR;
     text += key.atom_name;
     text += SEPARATOR;
-    text += key.alt_loc;
+    text += normalize_alt_loc(key.alt_loc);
     return text;
 }
 
@@ -75,18 +75,22 @@ void unique_sorted(std::vector<T>& values, Less less) {
 
 template <class Map, class Key>
 void reserve_in(Map& map, const Key& key) {
-    auto& list = map[key];
-    list.reserve(list.size() + 1);
+    reserve_extra(map[key], 1);
 }
 
 /// Reserve room for every range of one annotation. The ranges are sorted by key, so each
 /// distinct key is reserved once for all the ranges the annotation adds under it.
 template <class Range>
 void reserve_ranges(IntervalIndex& index, const std::vector<Range>& ranges) {
+    std::vector<IntervalIndex::Range> under_key;
     for (auto first = ranges.begin(); first != ranges.end();) {
         const auto last = std::find_if(first, ranges.end(),
                                        [&first](const Range& r) { return r.key != first->key; });
-        index.Reserve(first->key, static_cast<std::size_t>(last - first));
+        under_key.clear();
+        for (auto it = first; it != last; ++it) {
+            under_key.push_back({it->begin, it->end});
+        }
+        index.Reserve(first->key, under_key);
         first = last;
     }
 }
@@ -121,8 +125,7 @@ const std::vector<std::size_t>* lookup(const Map& map, const Key& key) {
 } // namespace
 
 std::int64_t SetIndex::ResidueOrdinal(int number, char insertion_code) {
-    // residue_order ranks a blank code 0 and a code character c as 1 + (toupper(c) - 'A'),
-    // which spans [-64, 190] for any char; the band is wide enough to hold that rank
+    // residue_order ranks a code in [0, 154]; the band is wide enough to hold that rank
     // without spilling into a neighbouring residue number.
     constexpr std::int64_t BAND = 1024;
     constexpr std::int64_t OFFSET = 512;
@@ -219,9 +222,9 @@ void SetIndex::Reserve(const Entries& entries) {
 
 // Precondition: Reserve(entries) succeeded and nothing was linked since. It left every
 // posting list with room for the one serial linked here (the entries are unique per list)
-// and every interval bucket with room for all of this annotation's ranges under that key
-// (reserved as size + count), so no insert below allocates. clang-tidy cannot see that
-// precondition, hence the suppression.
+// and every interval length class with room for all of this annotation's ranges in it
+// under that key (at least size + count), so no insert below allocates. clang-tidy cannot
+// see that precondition, hence the suppression.
 // NOLINTNEXTLINE(bugprone-exception-escape)
 void SetIndex::Link(const Entries& entries, std::size_t serial) noexcept {
     for (const std::string& key : entries.keys) {
@@ -287,6 +290,31 @@ void SetIndex::Add(const Annotation& annotation, std::size_t serial) {
     const Entries entries = Describe(annotation);
     Reserve(entries);
     Link(entries, serial);
+}
+
+void SetIndex::AddAll(const std::vector<Annotation>& annotations, std::size_t first_serial) {
+    std::vector<Entries> described;
+    described.reserve(annotations.size());
+    for (const Annotation& annotation : annotations) {
+        described.push_back(Describe(annotation));
+    }
+    std::size_t linked = 0;
+    try {
+        // Reserve per annotation: each Reserve sizes the lists for one more serial on top of
+        // those already linked, which a single up-front Reserve for the batch would not.
+        for (; linked < described.size(); ++linked) {
+            Reserve(described[linked]);
+            Link(described[linked], first_serial + linked);
+        }
+    } catch (...) {
+        for (std::size_t i = 0; i < linked; ++i) {
+            Unlink(described[i], first_serial + i);
+        }
+        for (std::size_t i = 0; i < linked; ++i) {
+            Prune(described[i]);
+        }
+        throw;
+    }
 }
 
 void SetIndex::Remove(const Annotation& annotation, std::size_t serial) {

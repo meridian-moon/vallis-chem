@@ -314,8 +314,9 @@ std::vector<BrokenCase> broken_site_connection_interaction_cases() {
 class SiteConnectionInteractionValidation : public ::testing::TestWithParam<BrokenCase> {};
 
 TEST_P(SiteConnectionInteractionValidation, RejectsEachBrokenRule) {
-    const std::shared_ptr<Annotation> broken = GetParam().make();
     try {
+        // The named constructors validate, so a broken case may already throw while it is built.
+        const std::shared_ptr<Annotation> broken = GetParam().make();
         broken->Validate();
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
@@ -635,8 +636,9 @@ std::vector<BrokenCase> broken_variant_missing_cases() {
 class VariantMissingValidation : public ::testing::TestWithParam<BrokenCase> {};
 
 TEST_P(VariantMissingValidation, RejectsEachBrokenRule) {
-    const std::shared_ptr<Annotation> broken = GetParam().make();
     try {
+        // The named constructors validate, so a broken case may already throw while it is built.
+        const std::shared_ptr<Annotation> broken = GetParam().make();
         broken->Validate();
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
@@ -723,7 +725,9 @@ TEST(MissingAnnotation, ResiduesWithNoAnchorAreValid) {
 }
 
 TEST(VariantAnnotation, MissingOriginIsInvalid) {
-    VariantAnnotation v = VariantAnnotation::Substitution("r", 1, "C", "T", "");
+    EXPECT_THROW(VariantAnnotation::Substitution("r", 1, "C", "T", ""), std::invalid_argument);
+    VariantAnnotation v = VariantAnnotation::Substitution("r", 1, "C", "T", ORIGIN_MUTAGENESIS);
+    v.SetOrigin("");
     EXPECT_THROW(v.Validate(), std::invalid_argument);
     v.SetOrigin(ORIGIN_MUTAGENESIS);
     EXPECT_NO_THROW(v.Validate());
@@ -829,4 +833,52 @@ TEST(KindRegistry, ValidatesVariantAndMissingKinds) {
     EXPECT_THROW(KindRegistry::Instance().Validate(Annotation("missing")), std::invalid_argument);
     EXPECT_NO_THROW(KindRegistry::Instance().Validate(
         VariantAnnotation::Substitution("r", 1, "C", "T", ORIGIN_NATURAL)));
+}
+
+namespace {
+
+template <typename Make>
+void expect_invalid_argument(Make make) {
+    EXPECT_THROW(make(), std::invalid_argument);
+}
+
+} // namespace
+
+TEST(Kinds, NamedConstructorsRejectInvalidAnnotations) {
+    expect_invalid_argument([] { return SiteAnnotation::Binding({}, "ATP"); });
+    expect_invalid_argument(
+        [] { return InteractionAnnotation::For(Target::Residue(residue(1), ROLE_SUBJECT)); });
+    expect_invalid_argument([] {
+        return InteractionAnnotation::For(
+            Target::Interaction("hbond", {atom(1)}, {atom(2)}, ROLE_ANCHOR));
+    });
+    expect_invalid_argument([] { return MissingAnnotation::Residues("", 3, nullptr, nullptr); });
+}
+
+TEST(Kinds, MissingAcceptsOtherTypeStrings) {
+    MissingAnnotation other;
+    other.SetMissingType("foo");
+    other.AddTarget(Target::Residue(residue(1)));
+    EXPECT_NO_THROW(other.Validate());
+
+    MissingAnnotation atoms_shape;
+    atoms_shape.SetMissingType(MISSING_RESIDUES);
+    atoms_shape.AddTarget(Target::Atom(atom(1), ROLE_ANCHOR));
+    EXPECT_THROW(atoms_shape.Validate(), std::invalid_argument);
+}
+
+TEST(Kinds, IntegerDistanceReadsAsReal) {
+    ConnectionAnnotation c = ConnectionAnnotation::Between("disulfide", atom(1), atom(2));
+    c.SetProperty("distance", Value::FromInt(2));
+    EXPECT_DOUBLE_EQ(c.GetDistance(), 2.0);
+}
+
+TEST(Kinds, SegmentTaxonKeepsSixtyFourBits) {
+    SegmentAnnotation s = SegmentAnnotation::OfResidues("linker", "A", 1, ' ', 2, ' ');
+    s.SetProperty("taxon_id", Value::FromInt(std::int64_t{5000000000}));
+    s.SetProperty("source_begin", Value::FromInt(std::int64_t{5000000001}));
+    s.SetProperty("source_end", Value::FromInt(std::int64_t{5000000002}));
+    EXPECT_EQ(s.GetTaxonId(), std::int64_t{5000000000});
+    EXPECT_EQ(s.GetSourceBegin(), std::int64_t{5000000001});
+    EXPECT_EQ(s.GetSourceEnd(), std::int64_t{5000000002});
 }

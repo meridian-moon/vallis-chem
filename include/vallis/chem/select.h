@@ -4,16 +4,7 @@
  *
  * Include this header to access all selection functionality. It provides
  * PyMOL-style atom selection for OpenEye Toolkit molecules.
- *
- * @code
- * #include <vallis/chem/select.h>
- *
- * auto sele = vallis::chem::select::Selection::Parse("protein and chain A");
- * vallis::chem::select::Select sel(mol, sele);
- * for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(sel); atom; ++atom) {
- *     // process selected atoms
- * }
- * @endcode
+ * Select shows how to use a selection as an atom predicate.
  */
 
 #ifndef VALLIS_SELECT_H

@@ -168,3 +168,56 @@ TEST(Merge, MergingASetIntoItselfRenumbersEveryAnnotation) {
     a.Merge(a);
     EXPECT_EQ(ids_of(a), (std::vector<std::string>{"a1", "a2"}));
 }
+
+TEST(Merge, RenumbersClashingGeneratedIds) {
+    AnnotationSet a;
+    Annotation first = note_on(1);
+    first.SetLabel("this one");
+    a.Add(first);
+    Annotation second = note_on(2);
+    second.SetLabel("this two");
+    a.Add(second);
+    AnnotationSet b;
+    Annotation other_first = note_on(3);
+    other_first.SetLabel("other one");
+    other_first.AddTag("incoming");
+    b.Add(other_first);
+    b.Add(note_on(4));
+    Annotation other_third = note_on(5);
+    other_third.SetLabel("other three");
+    b.Add(other_third);
+    b.Remove("a2");
+    ASSERT_EQ(ids_of(b), (std::vector<std::string>{"a1", "a3"}));
+
+    a.Merge(b);
+    // b's a1 clashes and takes the next free a3; b's a3 then clashes with it and takes a4.
+    EXPECT_EQ(ids_of(a), (std::vector<std::string>{"a1", "a2", "a3", "a4"}));
+    const auto expect_note = [&a](const std::string& id, int residue, const std::string& label) {
+        const Annotation got = a.Get(id);
+        ASSERT_EQ(got.GetTargets().size(), 1U) << id;
+        EXPECT_EQ(got.GetTargets()[0].residue.number, residue) << id;
+        EXPECT_EQ(got.GetLabel(), label) << id;
+    };
+    expect_note("a1", 1, "this one");
+    expect_note("a2", 2, "this two");
+    expect_note("a3", 3, "other one");
+    expect_note("a4", 5, "other three");
+    EXPECT_TRUE(a.Get("a3").HasTag("incoming"));
+    ASSERT_EQ(a.ForResidue(rkey(5)).size(), 1U);
+    EXPECT_EQ(a.ForResidue(rkey(5))[0].GetId(), "a4");
+    EXPECT_EQ(a.Add(note_on(6)), "a5");
+}
+
+TEST(Merge, LookAlikeIdsAreUserIds) {
+    AnnotationSet a;
+    // A zero or a leading zero is not the generated a<N> form, so Add accepts both.
+    EXPECT_EQ(a.Add(note_on(1, "a0")), "a0");
+    EXPECT_EQ(a.Add(note_on(2, "a01")), "a01");
+    EXPECT_EQ(a.Add(note_on(3)), "a1");
+    AnnotationSet b;
+    b.Add(note_on(4, "a01"));
+    // Only generated ids are renumbered, so a clash on a01 is an error like any user id.
+    EXPECT_THROW(a.Merge(b), std::invalid_argument);
+    EXPECT_EQ(ids_of(a), (std::vector<std::string>{"a0", "a01", "a1"}));
+    EXPECT_TRUE(a.ForResidue(rkey(4)).empty());
+}
