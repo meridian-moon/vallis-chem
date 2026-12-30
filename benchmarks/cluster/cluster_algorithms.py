@@ -1,7 +1,7 @@
 """Benchmark native clustering against scikit-learn precomputed clustering.
 
 The benchmark isolates clustering time: the synthetic distance matrix and
-oecluster storage are built once, then each algorithm is timed repeatedly.
+vallis-chem storage are built once, then each algorithm is timed repeatedly.
 """
 
 from __future__ import annotations
@@ -51,14 +51,14 @@ def square_distances(points: np.ndarray) -> np.ndarray:
 
 
 def dense_distance_matrix(square: np.ndarray):
-    """Build an oecluster DistanceMatrix from a square matrix."""
-    import oecluster
+    """Build a vallis-chem distance Matrix from a square matrix."""
+    from vallis.chem import distance
 
-    storage = oecluster.DenseStorage(square.shape[0])
+    storage = distance.DenseStorage(square.shape[0])
     for i in range(square.shape[0]):
         for j in range(i + 1, square.shape[0]):
-            storage.Set(i, j, float(square[i, j]))
-    return oecluster.SymmetricDistanceMatrix(
+            storage.set(i, j, float(square[i, j]))
+    return distance.Matrix(
         storage,
         "synthetic",
         [f"item_{i}" for i in range(square.shape[0])],
@@ -90,7 +90,7 @@ def time_call(func: Callable[[], Any], repeats: int, warmups: int) -> float:
 
 def check_dbscan_parity(square: np.ndarray, distance_matrix, eps: float, min_samples: int) -> None:
     """Verify native DBSCAN cluster membership against scikit-learn."""
-    import oecluster
+    from vallis.chem import cluster
     from sklearn.cluster import dbscan as sklearn_dbscan
 
     expected_core, expected_labels = sklearn_dbscan(
@@ -99,7 +99,7 @@ def check_dbscan_parity(square: np.ndarray, distance_matrix, eps: float, min_sam
         min_samples=min_samples,
         metric="precomputed",
     )
-    observed = oecluster.dbscan(
+    observed = cluster.dbscan(
         distance_matrix,
         eps=eps,
         min_samples=min_samples,
@@ -117,7 +117,7 @@ def check_hdbscan_parity(
     min_samples: int,
 ) -> None:
     """Verify native HDBSCAN cluster membership against scikit-learn."""
-    import oecluster
+    from vallis.chem import cluster
     from sklearn.cluster import HDBSCAN as SklearnHDBSCAN
 
     expected = SklearnHDBSCAN(
@@ -127,7 +127,7 @@ def check_hdbscan_parity(
         cluster_selection_method="eom",
         copy=True,
     ).fit(square)
-    observed = oecluster.hdbscan(
+    observed = cluster.hdbscan(
         distance_matrix,
         min_cluster_size=min_cluster_size,
         min_samples=min_samples,
@@ -151,13 +151,13 @@ def benchmark_dbscan(
     num_threads: int,
 ) -> BenchmarkResult:
     """Benchmark native DBSCAN and scikit-learn DBSCAN."""
-    import oecluster
+    from vallis.chem import cluster
     from sklearn.cluster import dbscan as sklearn_dbscan
 
     eps = 0.2
     min_samples = 5
     native_seconds = time_call(
-        lambda: oecluster.dbscan(
+        lambda: cluster.dbscan(
             distance_matrix,
             eps=eps,
             min_samples=min_samples,
@@ -188,13 +188,13 @@ def benchmark_hdbscan(
     num_threads: int,
 ) -> BenchmarkResult:
     """Benchmark native HDBSCAN and scikit-learn HDBSCAN."""
-    import oecluster
+    from vallis.chem import cluster
     from sklearn.cluster import HDBSCAN as SklearnHDBSCAN
 
     min_cluster_size = 5
     min_samples = 5
     native_seconds = time_call(
-        lambda: oecluster.hdbscan(
+        lambda: cluster.hdbscan(
             distance_matrix,
             min_cluster_size=min_cluster_size,
             min_samples=min_samples,

@@ -10,7 +10,7 @@ attempted; its would-be size is reported instead.
 
 Example::
 
-    python benchmarks/streaming_threshold.py --sizes 20000 \\
+    python benchmarks/cluster/streaming_threshold.py --sizes 20000 \\
         --streaming-only-sizes 100000 --json
 """
 
@@ -108,8 +108,9 @@ def measure(spec: dict[str, Any]) -> dict[str, Any]:
     :returns: The spec plus ``seconds``, ``n_clusters``, ``rss_inputs_bytes``
         and ``rss_peak_bytes``.
     """
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import cluster, distance
 
     mols = []
     for smi in library_smiles(spec["n_items"], spec["seed"]):
@@ -119,19 +120,19 @@ def measure(spec: dict[str, Any]) -> dict[str, Any]:
         mols.append(mol)
     rss_inputs = peak_rss_bytes()
 
-    cluster = oecluster.butina if spec["algorithm"] == "butina" else oecluster.dbscan
+    algorithm = cluster.butina if spec["algorithm"] == "butina" else cluster.dbscan
     options: dict[str, Any] = {"num_threads": spec["num_threads"]}
     if spec["algorithm"] == "dbscan":
         options["min_samples"] = spec["min_samples"]
 
     started = time.perf_counter()
     if spec["path"] == "streaming":
-        result = cluster(mols, spec["threshold"], comparison="fingerprint",
-                         **options)
+        result = algorithm(mols, spec["threshold"], comparison="fingerprint",
+                           **options)
     else:
-        matrix = oecluster.pdist(mols, "fingerprint",
-                                 num_threads=spec["num_threads"])
-        result = cluster(matrix, spec["threshold"], **options)
+        matrix = distance.pdist(mols, "fingerprint",
+                                num_threads=spec["num_threads"])
+        result = algorithm(matrix, spec["threshold"], **options)
     seconds = time.perf_counter() - started
     return {**spec, "seconds": seconds, "n_clusters": result.num_clusters,
             "rss_inputs_bytes": rss_inputs, "rss_peak_bytes": peak_rss_bytes()}

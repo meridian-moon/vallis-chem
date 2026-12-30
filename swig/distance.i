@@ -341,6 +341,24 @@ public:
 }  // namespace chem
 }  // namespace vallis
 
+// SWIG writes a constructor with a default argument as (*args); this one
+// names the parameters, as oecluster's MMapStorage(path, n) did.
+%extend vallis::chem::distance::MMapStorage {
+%pythoncode %{
+def __init__(self, path, n, mode=MMapOpenMode_CREATE_OR_OPEN):
+    """Map a file of ``n * (n - 1) / 2`` doubles as the condensed distances.
+
+    :param path: The file, created if missing unless ``mode`` says otherwise.
+    :param n: Number of items.
+    :param mode: ``MMapOpenMode_CREATE_OR_OPEN`` (open or create),
+        ``MMapOpenMode_CREATE_EXCLUSIVE`` (refuse a file that exists) or
+        ``MMapOpenMode_EXISTING_ONLY`` (refuse a missing file).
+    :raises StorageError: If the file cannot be opened, created or mapped.
+    """
+    _distance_ext.MMapStorage_swiginit(self, _distance_ext.new_MMapStorage(path, n, mode))
+%}
+}
+
 %extend vallis::chem::distance::StorageBackend {
     /** Return the address of the condensed buffer, for numpy views. */
     std::size_t _data_ptr() {
@@ -729,8 +747,7 @@ def __init__(self, mols, options=None, *, fp_type=None, storage=None, metric=Non
     :param mols: List of OEMolBase molecules.
     :param options: A FingerprintOptions, instead of the keyword options.
     :param fp_type: Fingerprint family: "morgan" (the default), "atom_pair",
-        "topological_atom_pair", "topological_torsions", "circular", "tree",
-        "path" or "maccs".
+        "topological_torsion", "circular", "tree", "path" or "maccs".
     :param storage: "binary" (the default), "count", "sparse" or "sparse_count".
     :param metric: Scalar metric name. Defaults to "tanimoto".
     :param num_bits: Fingerprint size in bits. Defaults to 2048, and to

@@ -25,29 +25,9 @@ with warnings.catch_warnings():
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
-# The cluster tests copied from oecluster still import oecluster, so each file is
-# left out until the task that ports the functions it calls (Tasks 23 to 26).
-collect_ignore = [
-    f"cluster/{name}.py"
-    for name in (
-        "test_bitbirch_benchmark",
-        "test_cluster_caller_pool_mode",
-        "test_cluster_cdist",
-        "test_cluster_cli",
-        "test_cluster_descriptor_comparison",
-        "test_cluster_from_condensed",
-        "test_cluster_gil_release",
-        "test_cluster_mcs",
-        "test_cluster_native_bindings",
-        "test_cluster_pool_mode",
-        "test_cluster_rmsd",
-        "test_cluster_sparse_accessors",
-        "test_examples",
-        "test_integer_arguments",
-        "test_streaming_benchmark",
-        "test_streaming_mst_benchmark",
-    )
-]
+# test_cluster_cli.py still runs oecluster's mol_cluster command, which returns
+# with Task 26; it is left out until then.
+collect_ignore = ["cluster/test_cluster_cli.py"]
 
 @pytest.fixture
 def crambin():

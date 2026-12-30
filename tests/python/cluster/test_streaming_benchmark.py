@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "benchmarks" / "streaming_threshold.py"
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPT = ROOT / "benchmarks" / "cluster" / "streaming_threshold.py"
 
 
 def _load_benchmark_module():
     spec = importlib.util.spec_from_file_location(
-        "oecluster_streaming_benchmark", SCRIPT)
+        "vallis_streaming_benchmark", SCRIPT)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)

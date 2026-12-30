@@ -6,7 +6,7 @@ set for all the others. The condensed distance array is built directly, one row
 at a time, and never as a square matrix: a square ``N x N`` float64 array is
 twice the condensed size and would count against the peak before clustering
 starts. The matrix is built inside a helper that returns only the
-``SymmetricDistanceMatrix``, so the NumPy source array is gone, and collected,
+``Matrix``, so the NumPy source array is gone, and collected,
 before the timed region; otherwise the source array, the native storage and the
 algorithm's workspace would be three quadratic buffers at once. Every fixture is
 a metric, because ``from_condensed`` probes the triangle inequality and
@@ -20,7 +20,7 @@ the harness grades its own interference as ambient load.
 
 Example::
 
-    python benchmarks/linkage_memory.py --sizes 2000 5000 \\
+    python benchmarks/cluster/linkage_memory.py --sizes 2000 5000 \\
         --linkages complete average weighted --fixtures random --json
 """
 
@@ -101,15 +101,15 @@ def build_condensed(fixture: str, n_items: int, seed: int) -> Any:
 
 
 def build_matrix(fixture: str, n_items: int, seed: int) -> Any:
-    """Return a ``SymmetricDistanceMatrix`` and nothing else.
+    """Return a ``Matrix`` and nothing else.
 
     Keeping the source array local to this function is what lets it be freed
     before the timed region.
     """
-    import oecluster
+    from vallis.chem import distance
 
     condensed = build_condensed(fixture, n_items, seed)
-    return oecluster.SymmetricDistanceMatrix.from_condensed(condensed)
+    return distance.Matrix.from_condensed(condensed)
 
 
 def measure(spec: dict[str, Any]) -> dict[str, Any]:
@@ -122,7 +122,7 @@ def measure(spec: dict[str, Any]) -> dict[str, Any]:
         ``matrix_bytes``, ``n_clusters_found`` and
         ``load_average``.
     """
-    import oecluster
+    from vallis.chem import cluster
 
     dm = build_matrix(spec["fixture"], spec["n_items"], spec["seed"])
     gc.collect()
@@ -133,7 +133,7 @@ def measure(spec: dict[str, Any]) -> dict[str, Any]:
     load = load_average()
 
     started = time.perf_counter()
-    result = oecluster.agglomerative(
+    result = cluster.agglomerative(
         dm, linkage=spec["linkage"], n_clusters=spec["n_clusters"],
         num_threads=spec["num_threads"])
     seconds = time.perf_counter() - started

@@ -13,10 +13,10 @@ machine slows it more than the load suggests.
 
 Example::
 
-    python benchmarks/streaming_mst.py --sizes 20000 \\
+    python benchmarks/cluster/streaming_mst.py --sizes 20000 \\
         --streaming-only-sizes 100000 --threads 0 1 --json
 
-``--algorithms single --paths matrix`` restricts a run to what 5.19.0 can
+``--algorithms single --paths matrix`` restricts a run to what oecluster 5.19.0 can
 also execute, for the before-and-after comparison of matrix single linkage.
 """
 
@@ -65,8 +65,9 @@ def measure(spec: dict[str, Any]) -> dict[str, Any]:
         ``n_clusters_found``, ``rss_inputs_bytes``, ``rss_peak_bytes`` and
         ``load_average``.
     """
-    import oecluster
     from openeye import oechem
+
+    from vallis.chem import cluster, distance
 
     mols = []
     for smi in library_smiles(spec["n_items"], spec["seed"]):
@@ -82,16 +83,16 @@ def measure(spec: dict[str, Any]) -> dict[str, Any]:
         source: Any = mols
         extra: dict[str, Any] = {"comparison": "fingerprint"}
     else:
-        source = oecluster.pdist(mols, "fingerprint",
-                                 num_threads=spec["num_threads"])
+        source = distance.pdist(mols, "fingerprint",
+                                num_threads=spec["num_threads"])
         extra = {}
     cluster_started = time.perf_counter()
     if spec["algorithm"] == "hdbscan":
-        result = oecluster.hdbscan(
+        result = cluster.hdbscan(
             source, min_cluster_size=spec["min_cluster_size"],
             num_threads=spec["num_threads"], **extra)
     else:
-        result = oecluster.agglomerative(
+        result = cluster.agglomerative(
             source, linkage="single", n_clusters=spec["n_clusters"],
             num_threads=spec["num_threads"], **extra)
     finished = time.perf_counter()

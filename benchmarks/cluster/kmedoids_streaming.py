@@ -3,7 +3,7 @@
 Both paths start from the same synthetic library and the same fingerprint
 distances: the streaming path clusters a :class:`FingerprintComparison` and
 holds only an ``O(n_clusters * item count)`` column cache, the matrix path
-clusters a ``SymmetricDistanceMatrix`` that :func:`pdist` materialized first.
+clusters a ``Matrix`` that :func:`pdist` materialized first.
 Each measurement runs in its own subprocess, because peak RSS is a process
 high-water mark that whichever path ran first in a shared process would set for
 both.
@@ -19,7 +19,7 @@ carries what building the input peaked at, so the kernel's own growth is
 dominates.
 
 Every record carries its own provenance -- host, OS release, core count,
-requested *and* resolved thread count, oecluster version, chunk size, fixture,
+requested *and* resolved thread count, vallis-chem version, chunk size, fixture,
 seed, ``n_clusters``, init mode and the load averages taken as the measurement
 started -- because a table assembled from rows that cannot say which machine
 produced them cannot be re-checked, only re-measured.
@@ -42,8 +42,8 @@ the default comparison budget has to be stated in terms of. See
 
 Example::
 
-    python benchmarks/kmedoids_streaming.py --sizes 2000 5000 --cooldown 90 --json
-    python benchmarks/kmedoids_streaming.py --probe --probe-threads 1 --json
+    python benchmarks/cluster/kmedoids_streaming.py --sizes 2000 5000 --cooldown 90 --json
+    python benchmarks/cluster/kmedoids_streaming.py --probe --probe-threads 1 --json
 """
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ def provenance(n_items: int, num_threads: int) -> dict[str, Any]:
     these: a 1-minute load of 20 fails the validity rule on 14 cores and
     passes it on 64.
     """
-    import oecluster
+    import vallis.chem
 
     cores = os.cpu_count()
     load = load_average()
@@ -126,7 +126,7 @@ def provenance(n_items: int, num_threads: int) -> dict[str, Any]:
         valid = load[0] < cores / 2
     return {"host": platform.node(), "platform": platform.platform(),
             "cpu_count": cores, "resolved_workers": workers,
-            "oecluster_version": oecluster.__version__,
+            "vallis_chem_version": vallis.chem.__version__,
             "load_average": load, "timing_valid": valid}
 
 
@@ -186,17 +186,17 @@ def build_input(path: str, n_items: int, seed: int, num_threads: int) -> Any:
     :param n_items: Item count.
     :param seed: Seed for the library draw.
     :param num_threads: Threads for the matrix fill; ignored when streaming.
-    :returns: A ``FingerprintComparison`` or a ``SymmetricDistanceMatrix``.
+    :returns: A ``FingerprintComparison`` or a ``Matrix``.
     """
-    import oecluster
+    from vallis.chem import distance
 
     mols = build_molecules(n_items, seed)
     if path == "streaming":
         # Default options on both sides: FingerprintComparison(mols) and
         # pdist(mols, "fingerprint") produce the same distances, so the two
         # paths cluster the same problem rather than two similar ones.
-        return oecluster.FingerprintComparison(mols)
-    return oecluster.pdist(mols, "fingerprint", num_threads=num_threads)
+        return distance.FingerprintComparison(mols)
+    return distance.pdist(mols, "fingerprint", num_threads=num_threads)
 
 
 def measure(spec: dict[str, Any]) -> dict[str, Any]:
@@ -210,7 +210,7 @@ def measure(spec: dict[str, Any]) -> dict[str, Any]:
         ``matrix_bytes``, ``n_clusters_found``, ``n_iterations``,
         ``converged``, ``cost`` and everything :func:`provenance` returns.
     """
-    import oecluster
+    from vallis.chem import cluster
 
     target = build_input(spec["path"], spec["n_items"], spec["seed"],
                          spec["num_threads"])
@@ -227,7 +227,7 @@ def measure(spec: dict[str, Any]) -> dict[str, Any]:
         options["max_comparisons"] = spec["max_comparisons"]
 
     started = time.perf_counter()
-    result = oecluster.k_medoids(
+    result = cluster.k_medoids(
         target, n_clusters=spec["n_clusters"], init=spec["init"],
         max_iterations=spec["max_iterations"],
         num_threads=spec["num_threads"], chunk_size=spec["chunk_size"],
@@ -247,7 +247,7 @@ def probe(spec: dict[str, Any]) -> dict[str, Any]:
     """Price one comparison, two ways, and return the record.
 
     The budget counts ``Compare`` calls made inside the kernel, so that is
-    what has to be priced, and a Python loop over ``Compare`` prices the SWIG
+    what has to be priced, and a Python loop over ``compare`` prices the SWIG
     round trip instead -- an upper bound worth recording precisely because the
     gap between the two is large enough to change what the default budget
     means.
@@ -280,7 +280,7 @@ def probe(spec: dict[str, Any]) -> dict[str, Any]:
         ``kernel_compare_microseconds``, the medians and the full spreads
         behind it, ``sweep``, and everything :func:`provenance` returns.
     """
-    import oecluster
+    from vallis.chem import cluster
 
     n_items = spec["n_items"]
     comparison = build_input("streaming", n_items, spec["seed"],
@@ -292,7 +292,7 @@ def probe(spec: dict[str, Any]) -> dict[str, Any]:
     # warm cache the kernel's row scan does not get either.
     started = time.perf_counter()
     for index in range(spec["pairs"]):
-        comparison.Compare(index % n_items, (index * 7 + 1) % n_items)
+        comparison.compare(index % n_items, (index * 7 + 1) % n_items)
     python_seconds = time.perf_counter() - started
 
     k_probe = spec["n_clusters"]
@@ -301,7 +301,7 @@ def probe(spec: dict[str, Any]) -> dict[str, Any]:
 
     def timed(budget: int) -> float:
         started = time.perf_counter()
-        oecluster.k_medoids(
+        cluster.k_medoids(
             comparison, n_clusters=k_probe, init="explicit",
             initial_medoids=list(range(k_probe)),
             num_threads=spec["num_threads"], chunk_size=spec["chunk_size"],

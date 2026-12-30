@@ -10,24 +10,28 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPT = ROOT / "benchmarks" / "cluster" / "bitbirch.py"
 
-# Keep in step with benchmarks/bitbirch.py. Unless --native-only is passed the
-# harness compares against the upstream BitBirch reference, which ships as a
-# source checkout rather than a distribution, so those runs are skipped wherever
-# the sibling repository is absent.
-BITBIRCH_REPO = Path("/Users/johnss51/Development/python/bitbirch")
+# Unless --native-only is passed the harness compares against the upstream
+# BitBirch reference, which ships as source checkouts rather than a
+# distribution. The harness finds them through the variables
+# tests/python/cluster/test_bitbirch.py reads, so those runs are skipped
+# wherever the variables do not name both checkouts.
+_REFERENCE_REPOS = [os.environ.get(variable, "")
+                    for variable in ("VALLIS_BITBIRCH_REPO", "VALLIS_ISIM_REPO")]
 
 requires_bitbirch_reference = pytest.mark.skipif(
-    not BITBIRCH_REPO.is_dir(),
-    reason=f"BitBirch reference checkout not found at {BITBIRCH_REPO}",
+    not all(repo and Path(repo).is_dir() for repo in _REFERENCE_REPOS),
+    reason="set VALLIS_BITBIRCH_REPO and VALLIS_ISIM_REPO to the BitBirch and "
+           "iSIM checkouts",
 )
 
 
 def _load_benchmark_module():
     spec = importlib.util.spec_from_file_location(
-        "oecluster_bitbirch_benchmark",
-        ROOT / "benchmarks" / "bitbirch.py",
+        "vallis_bitbirch_benchmark",
+        SCRIPT,
     )
     assert spec is not None
     assert spec.loader is not None
@@ -49,7 +53,7 @@ def test_bitbirch_benchmark_supports_refinement_workflows():
     result = subprocess.run(
         [
             sys.executable,
-            "benchmarks/bitbirch.py",
+            str(SCRIPT),
             "--sizes",
             "8",
             "--bits",
@@ -107,7 +111,7 @@ def test_bitbirch_benchmark_handles_duplicate_block_reassign():
     result = subprocess.run(
         [
             sys.executable,
-            "benchmarks/bitbirch.py",
+            str(SCRIPT),
             "--sizes",
             "64",
             "--bits",

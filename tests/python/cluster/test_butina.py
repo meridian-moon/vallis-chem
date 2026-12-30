@@ -16,7 +16,7 @@ def _dense_distance_matrix(values, n):
 def _rdkit_butina(distance_matrix, threshold, *, reordering=False):
     """Return RDKit Butina clusters using square form to avoid order drift."""
     pytest.importorskip("rdkit")
-    from rdkit.ML.Cluster import Butina
+    from rdkit.ML.Cluster import Butina  # type: ignore[import-not-found]
 
     return Butina.ClusterData(
         distance_matrix.squareform(),

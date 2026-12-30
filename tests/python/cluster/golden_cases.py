@@ -168,7 +168,113 @@ class Api(Protocol):
 
 
 class VallisApi(Api):
-    """The cases' calls, made to vallis-chem. No method is ported yet."""
+    """The cases' calls, made to vallis-chem.
+
+    The packages are imported on first use, so that this module still loads where vallis-chem
+    is not installed, as in the generator's environment.
+    """
+
+    @staticmethod
+    def _distance() -> Any:
+        from vallis.chem import distance
+
+        return distance
+
+    @staticmethod
+    def _cluster() -> Any:
+        from vallis.chem import cluster
+
+        return cluster
+
+    def morgan_batch(self, mols: Sequence[Any], *, radius: int, num_bits: int) -> Any:
+        from vallis.chem import fingerprint
+
+        # One fingerprint at a time, as the generator builds oefp's batch.
+        generator = fingerprint.MorganGenerator(radius=radius, num_bits=num_bits)
+        return fingerprint.Batch.from_fingerprints([generator.fingerprint(mol) for mol in mols])
+
+    def pdist(self, items: Sequence[Any], comparison: str, **options: Any) -> Any:
+        return self._distance().pdist(items, comparison, **options)
+
+    def butina(self, items: Any, **options: Any) -> Any:
+        return self._cluster().butina(items, **options)
+
+    def dbscan(self, items: Any, **options: Any) -> Any:
+        return self._cluster().dbscan(items, **options)
+
+    def hdbscan(self, items: Any, **options: Any) -> Any:
+        return self._cluster().hdbscan(items, **options)
+
+    def agglomerative(self, items: Any, **options: Any) -> Any:
+        return self._cluster().agglomerative(items, **options)
+
+    def k_medoids(self, items: Any, **options: Any) -> Any:
+        return self._cluster().k_medoids(items, **options)
+
+    def sphere_exclusion(self, items: Any, **options: Any) -> Any:
+        return self._cluster().sphere_exclusion(items, **options)
+
+    def jarvis_patrick(self, items: Any, **options: Any) -> Any:
+        return self._cluster().jarvis_patrick(items, **options)
+
+    def leiden(self, items: Any, **options: Any) -> Any:
+        return self._cluster().leiden(items, **options)
+
+    def bitbirch(self, batch: Any, **options: Any) -> Any:
+        return self._cluster().bitbirch(batch, **options)
+
+    def bitbirch_recluster(self, batch: Any, **options: Any) -> Any:
+        return self._cluster().bitbirch_recluster(batch, **options)
+
+    def bitbirch_refine(self, batch: Any, **options: Any) -> Any:
+        return self._cluster().bitbirch_refine(batch, **options)
+
+    def murcko(self, mols: Sequence[Any], **options: Any) -> Any:
+        return self._cluster().murcko(mols, **options)
+
+    def report(self, result: Any, items: Any, **options: Any) -> Any:
+        return self._cluster().report(result, items, **options)
+
+    def isim_report(self, result: Any, batch: Any, **options: Any) -> Any:
+        return self._cluster().isim_report(result, batch, **options)
+
+    def partition_agreement(self, a: Any, b: Any, **options: Any) -> Any:
+        return self._cluster().partition_agreement(a, b, **options)
+
+    def sar_coherence(self, result: Any, activity: Any, **options: Any) -> Any:
+        return self._cluster().sar_coherence(result, activity, **options)
+
+    def activity_landscape(self, items: Any, activity: Any, **options: Any) -> Any:
+        return self._cluster().activity_landscape(items, activity, **options)
+
+    def modelability(self, items: Any, activity_classes: Sequence[str], **options: Any) -> Any:
+        return self._cluster().modelability(items, activity_classes, **options)
+
+    def vendi_score(self, items: Any, **options: Any) -> Any:
+        return self._cluster().vendi_score(items, **options)
+
+    def logdet_diversity(self, items: Any, **options: Any) -> Any:
+        return self._cluster().logdet_diversity(items, **options)
+
+    def circles(self, items: Any, **options: Any) -> Any:
+        return self._cluster().circles(items, **options)
+
+    def maxmin_select(self, items: Any, **options: Any) -> Any:
+        return self._cluster().maxmin_select(items, **options)
+
+    def spec(self, algorithm: str, **options: Any) -> Any:
+        return self._cluster().Spec(algorithm, **options)
+
+    def stability(self, spec: Any, items: Any, **options: Any) -> Any:
+        return self._cluster().stability(spec, items, **options)
+
+    def consensus(self, ensemble: Any, **options: Any) -> Any:
+        return self._cluster().consensus(ensemble, **options)
+
+    def select_parameter(
+        self, spec: Any, items: Any, parameter: str, values: Sequence[float], **options: Any
+    ) -> Any:
+        return self._cluster().select_parameter(spec, items, parameter, values, **options)
 
 
 # --- The inputs ---------------------------------------------------------------

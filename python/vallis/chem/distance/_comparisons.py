@@ -403,7 +403,8 @@ _FAMILY_ALIASES = {
     'maccs': 'maccs',
 }
 
-_OEFP_FAMILIES = ('morgan', 'atom_pair', 'topological_torsion')
+# The families vallis-chem's fingerprint module computes itself.
+_NATIVE_FAMILIES = ('morgan', 'atom_pair', 'topological_torsion')
 
 # The OpenEye types that read a width, a range and atom and bond masks.
 _OPENEYE_PARAMETERIZED = ('circular', 'tree', 'path')
@@ -738,7 +739,7 @@ def reject_inapplicable_fingerprint_kwargs(named, *, fp_type, storage, metric):
     it inert, and offers a way out -- a replacement option to pass, or the
     setting to change.
 
-    ``use_chirality`` applies to the three OEFP families and is refused for
+    ``use_chirality`` applies to the three native families and is refused for
     the four OpenEye types, which take chirality from ``Chiral`` in
     ``atom_type`` and ``bond_type``. ``maccs`` refuses every width, range and
     mask option. Ten spellings fold onto seven families; see
@@ -784,7 +785,7 @@ def reject_inapplicable_fingerprint_kwargs(named, *, fp_type, storage, metric):
             f"fingerprints take chirality from 'Chiral' in atom_type and "
             f"bond_type, and OpenEye's default atom types include it. Drop "
             f"use_chirality, or select one of "
-            f"{_quoted_families(_OEFP_FAMILIES)}.")
+            f"{_quoted_families(_NATIVE_FAMILIES)}.")
 
     # A family C++ accepted but this module does not know yields family=None.
     # Standing aside then makes the alias table's staleness benign in both

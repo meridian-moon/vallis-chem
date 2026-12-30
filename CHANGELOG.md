@@ -1,5 +1,139 @@
 # Changelog
 
+## Unreleased
+
+vallis-chem adds two modules, imported from oecluster 5.30.0 (commit 186b2e2)
+without its history: `distance`, the comparisons, `pdist`, `cdist` and the
+distance matrices, and `cluster`, the clustering algorithms, reports, SAR and
+diversity scores, parameter selection, stability and consensus. Every public
+oecluster name, with its destination and disposition (renamed, replaced,
+moved, internal or removed), is listed in
+`docs/hyperpowers/specs/2026-12-27-cluster-port-api-map.tsv`. There is no
+compatibility shim for `import oecluster`.
+
+The results agree with oecluster 5.30.0: the 386 cases of
+`tests/python/cluster/golden_cases.py` (distances, clusterings, reports,
+scores, selection, stability and consensus, fingerprint storage included)
+match the results oecluster recorded, 299 of them exactly, 83 within a
+relative 1e-12 and the 4 ROCS cases within 1e-6. The comparison found no
+difference.
+
+### Breaking: oecluster names
+
+- `SymmetricDistanceMatrix` is `distance.Matrix`, `CrossDistanceMatrix` is
+  `distance.CrossMatrix` and `load_distance_matrix` is `distance.load`.
+  `DistanceMatrix` is removed: test for `(distance.Matrix,
+  distance.CrossMatrix)`. `take` is `Matrix.take`, and `fingerprint.Batch.take`
+  for a fingerprint batch.
+- `ClusteringResult` is `cluster.Result`, `ClusteringSpec` is `cluster.Spec`,
+  `cluster_report` is `cluster.report`, and `ClusterReport`, `ClusterRecord`,
+  `ClusterReportRequested`, `ClusterReportComparison` and
+  `ClusterRepresentative` are `Report`, `Record`, `ReportRequested`,
+  `ReportComparison` and `Representative`. `cluster_stability`,
+  `ClusterStability` and `ClusterStabilityRecord` are `stability`,
+  `Stability` and `StabilityRecord`. Their reprs and the messages that name
+  them use the new names.
+- `SuperposeComparison` moved to vallis-bio (`vallis.bio.compare`), and
+  `pdist` no longer takes `"superpose"` or `"sitehopper"`: it raises
+  `ValueError` saying to pass vallis-bio's comparison object.
+- The keyword `numbits` is `num_bits`, and the OpenEye options
+  `oe_numbits`, `oe_min_distance` and `oe_max_distance` are
+  `openeye_num_bits`, `openeye_min_distance` and `openeye_max_distance`.
+  `fp_type="topological_torsions"` is `"topological_torsion"`, and
+  `"topological_atom_pair"`, which selected the same generator as
+  `"atom_pair"`, is refused.
+- oecluster's version (`oecluster.__version__`, `__version_info__`,
+  `OECLUSTER_VERSION_*`) is vallis-chem's.
+- C++: `OECluster::` is `vallis::chem::distance` and `vallis::chem::cluster`,
+  with headers under `vallis/chem/distance/` and `vallis/chem/cluster/`.
+  Free functions drop the `_cluster` suffix (`butina_cluster` is
+  `cluster::butina`, `murcko_cluster` is `cluster::murcko`), methods are
+  PascalCase, and enumerators are CAPITAL_SNAKE_CASE
+  (`AgglomerativeLinkageMethod::SINGLE`, `KMedoidsInit::FARTHEST_FIRST`,
+  `CirclesMethod::SEQUENTIAL`); in Python they read
+  `_cluster.CirclesMethod_SEQUENTIAL`. Murcko's messages name `murcko`.
+- The Python classes are the SWIG classes, with `__module__`
+  `vallis.chem._distance` or `vallis.chem._cluster`, re-exported from
+  `vallis.chem.distance` and `vallis.chem.cluster`. oecluster's wrapper
+  classes are gone. A comparison's constructor takes an options object after
+  the molecules as well as oecluster's keywords, and refuses both at once
+  with `TypeError`; so `similarity` on `FingerprintComparison`,
+  `ROCSComparison` and `MCSComparison` defaults to `None` (not given) rather
+  than `False`. `ROCSComparison` also takes `score_type` and
+  `color_ff_type`, as `pdist` did for `"rocs"`. `MMapStorage(path, n, mode)`
+  takes an optional open mode (`_distance.MMapOpenMode_CREATE_OR_OPEN`, the
+  default, `..._CREATE_EXCLUSIVE` or `..._EXISTING_ONLY`).
+- The native extensions wrap no `std::vector`: the native calls take and
+  return Python lists, so `SizeTVector`, `IntVector`, `DoubleVector`,
+  `ClusterActivityVector` and the other vector classes are gone. The score
+  and diversity result classes hold their C++ fields under a leading
+  underscore (`_indices`), which only the native calls return; the Python
+  functions fill the field names oecluster had (`indices`).
+
+### Behaviour changes for oecluster users
+
+- `std::invalid_argument` maps to `ValueError`, so refusals oecluster raised
+  as `RuntimeError` are now `ValueError`: the sparse-storage cutoff of
+  `butina`, `knn_graph`, `jarvis_patrick` and `leiden`; a result whose
+  labels and members describe different partitions in `report` and
+  `isim_report`, and an empty cluster in `isim_report` (and so in
+  `select_parameter` over a fingerprint batch); the input refusals of
+  `sar_coherence`, `maxmin_select`, `circles`, `vendi_score`,
+  `logdet_diversity` and the consensus kernels. A failed allocation is
+  `MemoryError`. `DistanceError`, `ComparisonError` and `StorageError` are
+  still `RuntimeError` subclasses.
+- `pdist([])` raises `ValueError` ("pdist requires a non-empty input set");
+  oecluster returned a matrix of no samples. The refusal comes before the
+  descriptor source-name check.
+- `pdist(output=path)` for a path that names no file computes the matrix in a
+  hidden `.pdist-<16 hex digits>.tmp` file beside it and links it to the path
+  when the run finishes, so a failed or interrupted run leaves nothing at the
+  path. A file that appears at the path meanwhile is not replaced
+  (`FileExistsError`). On a file system without hard links pdist raises
+  `OSError` before scoring any pair; create the file first, which pdist then
+  writes in place. A process killed outright leaves the hidden file behind.
+  The hidden file is removed by name, so a process that deletes it and creates
+  its own file under that name during the run loses that file; macOS offers
+  no portable way to close this. An existing file is written in place, as
+  before.
+- Matrix labels must be `str`. Matrix params are stored as plain JSON values:
+  a value JSON cannot hold, a key that is not a string, a NaN or an infinity,
+  a numpy `longdouble`, or a list or dict that holds itself raises `TypeError`
+  naming the key when a matrix is built or saved. oecluster turned keys into
+  strings and wrote NaN as `NaN`, which is not JSON; such a file still loads.
+- `to_file` writes to a temporary file beside the destination and replaces it,
+  so a failed save leaves an existing file intact. It needs write access to
+  the directory, keeps the permission bits but not the owner, group, ACLs or
+  extended attributes, and breaks a hard link. A read-only destination raises
+  `PermissionError` before anything is written. Labels and params are written
+  as last set.
+- A cross-matrix file whose matrix is not real-valued is refused.
+- `fingerprint.Batch.take` accepts a repeated index and raises `IndexError`
+  for one out of range; oecluster's `take` raised `ValueError` and refused
+  repeats. A seed draws the same resampling subsets as before.
+- `cdist` accepts a `Comparison` subclass as well as a name.
+- A progress callback that raises stops the run and the exception reaches the
+  caller; oecluster swallowed it.
+- `bitbirch`, `bitbirch_recluster` and `bitbirch_refine` take a
+  `fingerprint.Batch` and return their centroids as one; they refuse anything
+  else with `TypeError`.
+- The result classes, `Report`, `ISimReport`, `PartitionAgreement`,
+  `Representative`, `RepresentativeMetrics` and the score and diversity
+  results pickle and deep-copy. The result classes rebuild from their
+  constructor arguments; `KNNGraph` does not pickle, and `ConsensusResult`
+  pickles when its matrix is `None`. Classes that had `__slots__` now list
+  their fields in `_FIELDS`, and `PartitionAgreement`, `Representative` and
+  `RepresentativeMetrics` no longer refuse an unknown attribute.
+- `report`, `isim_report`, `partition_agreement` and `scaffold_agreement` read
+  a result's labels as Python holds them, so an edited label counts and a
+  hand-built or unpickled result works.
+- Messages name `Matrix`, `CrossMatrix`, `Result`, `Spec`, `Stability`,
+  `report`, `stability` and `fingerprint.Batch` where oecluster's named
+  `SymmetricDistanceMatrix`, `CrossDistanceMatrix`, `ClusteringResult`,
+  `ClusteringSpec`, `ClusterStability`, `cluster_report`,
+  `cluster_stability` and `OEFPBatch`. Fingerprint errors name the
+  fingerprint module, and an unknown `fp_type` lists the supported ones.
+
 ## 0.9.0
 
 vallis-chem 0.9.0 adds the superposition of two sets of points to `geometry`, and

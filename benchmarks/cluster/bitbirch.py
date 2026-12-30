@@ -1,10 +1,16 @@
-"""Benchmark native oecluster BitBirch against local Python BitBirch."""
+"""Benchmark native vallis-chem BitBirch against local Python BitBirch.
+
+Unless ``--native-only`` is passed, the harness imports the upstream BitBirch
+reference from source checkouts: set ``VALLIS_BITBIRCH_REPO`` and
+``VALLIS_ISIM_REPO`` to the BitBirch and iSIM repositories.
+"""
 
 from __future__ import annotations
 
 import argparse
 import importlib
 import json
+import os
 import statistics
 import sys
 import time
@@ -14,13 +20,15 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import oecluster
-import oefp
 
-BITBIRCH_REPO = Path("/Users/johnss51/Development/python/bitbirch")
-ISIM_REPO = Path("/Users/johnss51/Development/python/iSIM")
+from vallis.chem import cluster, distance, fingerprint
 
-# Must equal BITBIRCH_FAST_CHUNK_TARGET in src/clustering/BitBirchTree.cpp.
+# The same variables tests/python/cluster/test_bitbirch.py reads, so one
+# environment serves the parity tests and this harness.
+BITBIRCH_REPO_VARIABLE = "VALLIS_BITBIRCH_REPO"
+ISIM_REPO_VARIABLE = "VALLIS_ISIM_REPO"
+
+# Must equal BITBIRCH_FAST_CHUNK_TARGET in src/cluster/bitbirch_tree.cpp.
 # A batch larger than this triggers fast-mode partitioning (P >= 2).
 FAST_CHUNK_TARGET = 2048
 
@@ -46,8 +54,19 @@ class BenchmarkResult:
 
 
 def load_reference_bitbirch():
-    """Import the local Python BitBirch reference implementation."""
-    for repo in (str(ISIM_REPO), str(BITBIRCH_REPO)):
+    """Import the local Python BitBirch reference implementation.
+
+    :raises SystemExit: When either checkout is not named by its variable or
+        does not exist.
+    """
+    repos = []
+    for variable in (ISIM_REPO_VARIABLE, BITBIRCH_REPO_VARIABLE):
+        repo = os.environ.get(variable, "")
+        if not repo or not Path(repo).is_dir():
+            raise SystemExit(
+                f"set {variable} to a source checkout, or pass --native-only")
+        repos.append(repo)
+    for repo in repos:
         if repo not in sys.path:
             sys.path.insert(0, repo)
     module = importlib.import_module("bitbirch.bitbirch")
@@ -82,18 +101,17 @@ def make_bits(
 
 
 def batch_from_bits(bits: np.ndarray):
-    """Create an OEFP batch from a dense binary matrix."""
+    """Create a fingerprint batch from a dense binary matrix."""
     fingerprints = [
-        oefp.OEFP.from_on_bits(bits.shape[1], np.flatnonzero(row).astype(int).tolist())
+        fingerprint.Fingerprint.from_on_bits(
+            bits.shape[1], np.flatnonzero(row).astype(int).tolist())
         for row in bits
     ]
-    return oefp.OEFPBatch.from_fingerprints(fingerprints)
+    return fingerprint.Batch.from_fingerprints(fingerprints)
 
 
 def _tanimoto_distance_matrix(bits):
-    """Complete SymmetricDistanceMatrix of Tanimoto distances for a bit matrix."""
-    import oecluster
-
+    """Complete Matrix of Tanimoto distances for a bit matrix."""
     arr = np.asarray(bits, dtype=np.float64)
     n = arr.shape[0]
     popcounts = arr.sum(axis=1)
@@ -102,20 +120,19 @@ def _tanimoto_distance_matrix(bits):
     with np.errstate(invalid="ignore", divide="ignore"):
         sim = np.where(union == 0.0, 1.0, inter / union)
     dist = 1.0 - sim
-    storage = oecluster.DenseStorage(n)
+    storage = distance.DenseStorage(n)
     for i in range(n):
         for j in range(i + 1, n):
-            storage.Set(i, j, float(dist[i, j]))
-    return oecluster.SymmetricDistanceMatrix(storage, "tanimoto",
-                                             [str(k) for k in range(n)], {})
+            storage.set(i, j, float(dist[i, j]))
+    return distance.Matrix(storage, "tanimoto", [str(k) for k in range(n)], {})
 
 
 def reference_result(model, n_items: int) -> tuple[np.ndarray, tuple[tuple[int, ...], ...]]:
-    """Return reference labels and clusters in oecluster conventions."""
+    """Return reference labels and clusters in vallis-chem conventions."""
     labels = model.get_assignments(n_items) - 1
     clusters = tuple(
-        tuple(int(member) for member in cluster)
-        for cluster in model.get_cluster_mol_ids()
+        tuple(int(member) for member in members)
+        for members in model.get_cluster_mol_ids()
     )
     return labels.astype(np.intp), clusters
 
@@ -174,7 +191,7 @@ def native_cluster(
 ) -> tuple[np.ndarray, tuple[tuple[int, ...], ...]]:
     """Return one-pass native BitBirch clustering."""
     return native_result(
-        oecluster.bitbirch(
+        cluster.bitbirch(
             batch,
             threshold=threshold,
             branching_factor=branching_factor,
@@ -216,7 +233,7 @@ def native_recluster(
 ) -> tuple[np.ndarray, tuple[tuple[int, ...], ...]]:
     """Return native two-stage BitBirch reclustering."""
     return native_result(
-        oecluster.bitbirch_recluster(
+        cluster.bitbirch_recluster(
             batch,
             initial_threshold=threshold,
             second_threshold=second_threshold,
@@ -260,7 +277,7 @@ def native_refine(
 ) -> tuple[np.ndarray, tuple[tuple[int, ...], ...]]:
     """Return native BitBirch refinement output."""
     return native_result(
-        oecluster.bitbirch_refine(
+        cluster.bitbirch_refine(
             batch,
             threshold=threshold,
             branching_factor=branching_factor,
@@ -392,7 +409,7 @@ def _run_native(workflow: str, batch, args: argparse.Namespace, num_threads: int
     """Run native workflow and return the result object (not labels/clusters tuple)."""
     actual_threads = num_threads if num_threads is not None else args.num_threads
     if workflow == "cluster":
-        return oecluster.bitbirch(
+        return cluster.bitbirch(
             batch,
             threshold=args.threshold,
             branching_factor=args.branching_factor,
@@ -401,7 +418,7 @@ def _run_native(workflow: str, batch, args: argparse.Namespace, num_threads: int
             num_threads=actual_threads,
         )
     if workflow == "recluster":
-        return oecluster.bitbirch_recluster(
+        return cluster.bitbirch_recluster(
             batch,
             initial_threshold=args.threshold,
             second_threshold=args.second_threshold,
@@ -411,10 +428,14 @@ def _run_native(workflow: str, batch, args: argparse.Namespace, num_threads: int
             num_threads=actual_threads,
         )
     if workflow in ("reassign", "prune", "prune_reassign"):
-        kwargs = {"reassign_top_clusters": args.reassign_top_clusters} if workflow in ("reassign", "prune_reassign") else {}
+        kwargs = (
+            {"reassign_top_clusters": args.reassign_top_clusters}
+            if workflow in ("reassign", "prune_reassign")
+            else {}
+        )
         if workflow in ("prune", "prune_reassign"):
             kwargs["redistribute_largest_cluster"] = True
-        return oecluster.bitbirch_refine(
+        return cluster.bitbirch_refine(
             batch,
             threshold=args.threshold,
             branching_factor=args.branching_factor,
@@ -500,8 +521,6 @@ def benchmark(
 
 def compare_modes(args):
     """Print strict-vs-fast speedup, quality delta, and fast determinism."""
-    import oecluster
-
     print("| workflow | n | strict_s | fast_s | speedup | d_num_clusters | "
           "d_mean_intra | d_silhouette | deterministic |")
     print("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |")
@@ -519,12 +538,12 @@ def compare_modes(args):
             strict_s = time_call(strict_call, args.repeats, args.warmups)
             fast_s = time_call(fast_call, args.repeats, args.warmups)
 
-            # Quality delta via cluster_report on a Tanimoto matrix.
+            # Quality delta via report on a Tanimoto matrix.
             dm = _tanimoto_distance_matrix(bits)
             strict_result = _run_native(workflow, batch, strict_args)
             fast_result = _run_native(workflow, batch, fast_args)
-            rs = oecluster.cluster_report(strict_result, dm)
-            rf = oecluster.cluster_report(fast_result, dm)
+            rs = cluster.report(strict_result, dm)
+            rf = cluster.report(fast_result, dm)
             d_clusters = rf.num_clusters - rs.num_clusters
             d_intra = rf.mean_intra_distance - rs.mean_intra_distance
             d_sil = rf.silhouette - rs.silhouette

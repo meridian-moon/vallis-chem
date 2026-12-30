@@ -7,16 +7,17 @@ which proves the coercion runs before any comparison or ``int()``.
 """
 
 import numpy as np
-import oecluster
-import oefp
 import pytest
+
+from vallis.chem import cluster, fingerprint
+from vallis.chem.distance import Matrix
 
 
 def _line_matrix():
     """Six items on a line, in two groups of three."""
     positions = np.array([0.0, 1.0, 2.0, 10.0, 11.0, 12.0])
     square = np.abs(positions[:, None] - positions[None, :])
-    return oecluster.SymmetricDistanceMatrix.from_condensed(square)
+    return Matrix.from_condensed(square)
 
 
 _DM = _line_matrix()
@@ -36,8 +37,8 @@ def _batch_from_bits(bits):
     fingerprints = []
     for row in arr:
         on_bits = np.flatnonzero(row).astype(int).tolist()
-        fingerprints.append(oefp.OEFP.from_on_bits(arr.shape[1], on_bits))
-    return oefp.OEFPBatch.from_fingerprints(fingerprints)
+        fingerprints.append(fingerprint.Fingerprint.from_on_bits(arr.shape[1], on_bits))
+    return fingerprint.Batch.from_fingerprints(fingerprints)
 
 
 _BATCH = _batch_from_bits(_random_bits(30, 64, seed=5))
@@ -75,40 +76,40 @@ def _outcome(result):
 # the minimum, a float below the minimum)
 _CONTRACTS = {
     "dbscan.min_samples": (
-        lambda v: oecluster.dbscan(_DM, 1.5, min_samples=v), 2, 2.5, 0.5),
+        lambda v: cluster.dbscan(_DM, 1.5, min_samples=v), 2, 2.5, 0.5),
     "hdbscan.min_cluster_size": (
-        lambda v: oecluster.hdbscan(_DM, min_cluster_size=v), 2, 2.5, 1.5),
+        lambda v: cluster.hdbscan(_DM, min_cluster_size=v), 2, 2.5, 1.5),
     "hdbscan.min_samples": (
-        lambda v: oecluster.hdbscan(_DM, min_cluster_size=2, min_samples=v),
+        lambda v: cluster.hdbscan(_DM, min_cluster_size=2, min_samples=v),
         1, 1.5, 0.5),
     "hdbscan.max_cluster_size": (
-        lambda v: oecluster.hdbscan(_DM, min_cluster_size=2,
-                                    max_cluster_size=v),
+        lambda v: cluster.hdbscan(_DM, min_cluster_size=2,
+                                  max_cluster_size=v),
         6, 6.5, 0.5),
     "agglomerative.n_clusters": (
-        lambda v: oecluster.agglomerative(_DM, n_clusters=v), 2, 2.5, 0.5),
+        lambda v: cluster.agglomerative(_DM, n_clusters=v), 2, 2.5, 0.5),
     "representative.cluster": (
-        lambda v: oecluster.representative([v, 1, 2], _DM), 0, 0.5, -0.5),
+        lambda v: cluster.representative([v, 1, 2], _DM), 0, 0.5, -0.5),
     "rank_representatives.cluster": (
-        lambda v: oecluster.rank_representatives([v, 1, 2], _DM),
+        lambda v: cluster.rank_representatives([v, 1, 2], _DM),
         0, 0.5, -0.5),
     "select_representatives.cluster": (
-        lambda v: oecluster.select_representatives([v, 1, 2], _DM, k=1),
+        lambda v: cluster.select_representatives([v, 1, 2], _DM, k=1),
         0, 0.5, -0.5),
     "select_representatives.k": (
-        lambda v: oecluster.select_representatives([0, 1, 2], _DM, k=v),
+        lambda v: cluster.select_representatives([0, 1, 2], _DM, k=v),
         1, 1.5, -0.5),
     "bitbirch.branching_factor": (
-        lambda v: oecluster.bitbirch(_BATCH, branching_factor=v),
+        lambda v: cluster.bitbirch(_BATCH, branching_factor=v),
         50, 50.5, 0.5),
     "bitbirch_recluster.branching_factor": (
-        lambda v: oecluster.bitbirch_recluster(_BATCH, branching_factor=v),
+        lambda v: cluster.bitbirch_recluster(_BATCH, branching_factor=v),
         50, 50.5, 0.5),
     "bitbirch_refine.branching_factor": (
-        lambda v: oecluster.bitbirch_refine(_BATCH, branching_factor=v),
+        lambda v: cluster.bitbirch_refine(_BATCH, branching_factor=v),
         50, 50.5, 0.5),
     "bitbirch_refine.reassign_top_clusters": (
-        lambda v: oecluster.bitbirch_refine(_BATCH, reassign_top_clusters=v),
+        lambda v: cluster.bitbirch_refine(_BATCH, reassign_top_clusters=v),
         2, 2.5, -0.5),
 }
 
@@ -147,49 +148,49 @@ def test_an_index_only_value_is_accepted(name):
 
 
 def test_hdbscan_still_takes_none_for_min_samples_and_max_cluster_size():
-    oecluster.hdbscan(_DM, min_cluster_size=2, min_samples=None,
-                      max_cluster_size=None)
+    cluster.hdbscan(_DM, min_cluster_size=2, min_samples=None,
+                    max_cluster_size=None)
 
 
 def test_hdbscan_still_reports_min_cluster_size_before_max_cluster_size():
     with pytest.raises(ValueError, match="min_cluster_size must be at least two"):
-        oecluster.hdbscan(_DM, min_cluster_size=1, max_cluster_size=2.5)
+        cluster.hdbscan(_DM, min_cluster_size=1, max_cluster_size=2.5)
 
 
 def test_dbscan_still_reports_eps_before_min_samples():
     with pytest.raises(ValueError, match="eps must be non-negative"):
-        oecluster.dbscan(_DM, -1.0, min_samples=2.5)
+        cluster.dbscan(_DM, -1.0, min_samples=2.5)
 
 
 @pytest.mark.parametrize("value", [2.5, "2"], ids=["float", "str"])
 def test_agglomerative_refuses_a_non_integer_n_clusters_with_a_threshold(value):
     with pytest.raises(TypeError):
-        oecluster.agglomerative(_DM, n_clusters=value, distance_threshold=3.0)
+        cluster.agglomerative(_DM, n_clusters=value, distance_threshold=3.0)
 
 
 def test_agglomerative_accepts_an_index_only_n_clusters_with_a_threshold():
-    expected = oecluster.agglomerative(_DM, n_clusters=2,
-                                       distance_threshold=3.0)
-    got = oecluster.agglomerative(_DM, n_clusters=_IndexOnly(2),
-                                  distance_threshold=3.0)
+    expected = cluster.agglomerative(_DM, n_clusters=2,
+                                     distance_threshold=3.0)
+    got = cluster.agglomerative(_DM, n_clusters=_IndexOnly(2),
+                                distance_threshold=3.0)
     assert _outcome(got) == _outcome(expected)
 
 
 def test_agglomerative_reports_a_bad_threshold_before_a_float_n_clusters():
     with pytest.raises(ValueError, match="distance_threshold must be non-negative"):
-        oecluster.agglomerative(_DM, n_clusters=2.5, distance_threshold=-1.0)
+        cluster.agglomerative(_DM, n_clusters=2.5, distance_threshold=-1.0)
 
 
 def test_agglomerative_reports_a_bad_linkage_before_a_float_n_clusters():
     with pytest.raises(ValueError, match="Unknown agglomerative linkage"):
-        oecluster.agglomerative(_DM, n_clusters=2.5, distance_threshold=3.0,
-                                linkage="bogus")
+        cluster.agglomerative(_DM, n_clusters=2.5, distance_threshold=3.0,
+                              linkage="bogus")
 
 
 _BITBIRCH = {
-    "bitbirch": lambda **kw: oecluster.bitbirch(_BATCH, **kw),
-    "bitbirch_recluster": lambda **kw: oecluster.bitbirch_recluster(_BATCH, **kw),
-    "bitbirch_refine": lambda **kw: oecluster.bitbirch_refine(_BATCH, **kw),
+    "bitbirch": lambda **kw: cluster.bitbirch(_BATCH, **kw),
+    "bitbirch_recluster": lambda **kw: cluster.bitbirch_recluster(_BATCH, **kw),
+    "bitbirch_refine": lambda **kw: cluster.bitbirch_refine(_BATCH, **kw),
 }
 
 
@@ -208,23 +209,23 @@ def test_a_num_threads_past_size_t_is_still_left_to_the_binding(name):
 def test_bitbirch_refine_refuses_a_negative_reassign_top_clusters():
     with pytest.raises(ValueError,
                        match="reassign_top_clusters must be non-negative"):
-        oecluster.bitbirch_refine(_BATCH, reassign_top_clusters=-1)
+        cluster.bitbirch_refine(_BATCH, reassign_top_clusters=-1)
 
 
 def test_bitbirch_still_reports_threshold_before_a_float_branching_factor():
     with pytest.raises(ValueError, match="threshold must be non-negative"):
-        oecluster.bitbirch(_BATCH, threshold=-1.0, branching_factor=50.5)
+        cluster.bitbirch(_BATCH, threshold=-1.0, branching_factor=50.5)
 
 
 def test_bitbirch_refine_refuses_a_non_integer_reassign_ahead_of_num_threads():
     with pytest.raises(TypeError):
-        oecluster.bitbirch_refine(_BATCH, reassign_top_clusters=None,
-                                  num_threads=-1)
+        cluster.bitbirch_refine(_BATCH, reassign_top_clusters=None,
+                                num_threads=-1)
 
 
 def test_bitbirch_refine_refuses_a_negative_reassign_ahead_of_redistribute():
     with pytest.raises(ValueError,
                        match="reassign_top_clusters must be non-negative"):
-        oecluster.bitbirch_refine(_BATCH, reassign_top_clusters=-1,
-                                  redistribute_largest_cluster=True,
-                                  singly=True)
+        cluster.bitbirch_refine(_BATCH, reassign_top_clusters=-1,
+                                redistribute_largest_cluster=True,
+                                singly=True)

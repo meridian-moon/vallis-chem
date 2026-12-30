@@ -47,7 +47,7 @@ NOISE_B = [0, 0, 1, 1, 1, -1, 2, 2, 2, 3, 3, -1]
 
 
 def test_live_sklearn_parity_on_non_degenerate_fixtures():
-    from sklearn.metrics import (
+    from sklearn.metrics import (  # type: ignore[import-untyped]
         adjusted_mutual_info_score,
         adjusted_rand_score,
         fowlkes_mallows_score,

@@ -5,7 +5,7 @@ always: one overlay per clone was reused across pairs, which made a score
 depend on what the clone had scored before and moved an accepted input's
 ``cdist`` cell between 0.546 and a saturated 1.0. The rebuild is a correctness
 fix and is not justified by its cost, but the cost is quoted in
-``docs/python-api.md`` and in ``ROCSComparison.h``, so it has to be a number
+``include/vallis/chem/distance/rocs_comparison.h``, so it has to be a number
 anyone can reproduce.
 
 The two arms here are the two strategies, written against the OpenEye API with
@@ -21,8 +21,8 @@ number.
 
 Run::
 
-    python benchmarks/rocs_overlay_reuse.py
-    python benchmarks/rocs_overlay_reuse.py --repetitions 15 --conformers 50
+    python benchmarks/distance/rocs_overlay_reuse.py
+    python benchmarks/distance/rocs_overlay_reuse.py --repetitions 15 --conformers 50
 """
 
 from __future__ import annotations
