@@ -559,7 +559,7 @@ def load(path, spec: DistanceSpec | None = None, *, threads: int = 0,
         raise InputError(
             f"{os.path.basename(path)} was written with a cutoff of "
             f"{cutoff}, so a pair above it reads as 0, like two identical "
-            "molecules; write the matrix as .npz, which keeps the cutoff")
+            "items; write the matrix as .npz, which keeps the cutoff")
     labels = _label_list(sidecar.get("row_labels"), _sidecar_path(path))
     # _label_list proves the labels are strings, not that they can be written.
     # A JSON "\udcff" escape decodes to a lone surrogate, which is a perfectly

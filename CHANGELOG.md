@@ -64,6 +64,7 @@ the 4 ROCS cases within 1e-6. The comparison found no difference.
 | C++ `resolve_openeye_fingerprint_options` | `fingerprint::OpenEyeGenerator` |
 | C++ options `oe_numbits`, `oe_min_distance`, `oe_max_distance` | `openeye_num_bits`, `openeye_min_distance`, `openeye_max_distance` |
 | C++ `SuperposeMethod`, `SuperposeOptions` | vallis-bio's `compare::SuperposeComparisonMethod`, `compare::SuperposeComparisonOptions` |
+| C++ `SuperposeScoreType` | vallis-bio's `compare::SuperposeScoreType` |
 | C++ `ThreadPool`, and the functions and class of `PoolMode.h` | internal |
 
 The other public names are unchanged. In addition:
