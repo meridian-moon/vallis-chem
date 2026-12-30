@@ -336,7 +336,7 @@ def make_cli(
             _report_problem(prog_name, message)
 
         try:
-            write(matrix, output, destinations=destinations)
+            write(matrix, output, destinations=destinations, cutoff=cutoff)
         except Exception as error:
             _report_problem(prog_name, f"{output}: writing the matrix failed: {error}")
             ctx.exit(1)

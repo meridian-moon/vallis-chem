@@ -372,6 +372,25 @@ def test_the_sidecar_equals_the_one_oepdist_wrote(tmp_path, extension):
     assert written == json.loads(SIDECAR.read_text(encoding="utf-8"))
 
 
+@pytest.mark.parametrize("second", [(), (SIDECAR_INPUT,)], ids=["pdist", "cdist"])
+@pytest.mark.parametrize("extension", [".npy", ".bin"])
+def test_the_sidecar_records_a_cutoff(three, tmp_path, extension, second):
+    # The array alone cannot tell a pair the cutoff zeroed from two identical
+    # molecules.
+    def sidecar(name, *options):
+        result = run(three, *second, "-o", tmp_path / f"{name}{extension}", "--distance",
+                     "fingerprint", *options)
+        assert result.exit_code == 0, result.output
+        return json.loads((tmp_path / f"{name}.json").read_text(encoding="utf-8"))
+
+    plain_run = sidecar("plain")
+    assert "cutoff" not in plain_run
+    assert sidecar("cut", "--cutoff", "0.5") == {**plain_run, "cutoff": 0.5}
+    # These two keep every distance, and JSON has no infinity.
+    assert sidecar("zero", "--cutoff", "0") == plain_run
+    assert sidecar("infinite", "--cutoff", "inf") == plain_run
+
+
 def test_a_title_with_a_comma_and_a_quote_reads_back_through_csv(tmp_path):
     output = tmp_path / "d.csv"
     result = run(SIDECAR_INPUT, "-o", output, "--distance", "fingerprint")

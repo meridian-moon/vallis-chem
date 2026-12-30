@@ -4,8 +4,8 @@
 with labels, parameters and facts. ``.npy`` and ``.bin`` hold oepdist's
 arrays: the condensed distances of one set, or the rows-by-columns matrix of
 two, as an ``.npy`` file or raw little-endian doubles, each with oepdist's
-``.json`` sidecar beside it. ``.csv`` holds the labelled table, with titles
-quoted where CSV needs it.
+``.json`` sidecar beside it, which also records the cutoff when there was one.
+``.csv`` holds the labelled table, with titles quoted where CSV needs it.
 
 Every file is written to a temporary file in its directory first and then
 replaces its destination. The previous files are kept beside the new ones as
@@ -44,6 +44,7 @@ import csv
 import dataclasses
 import io
 import json
+import math
 import mmap
 import os
 import shutil
@@ -230,11 +231,11 @@ def _labels(matrix: distance.Matrix | distance.CrossMatrix) -> tuple[list[str], 
     return list(matrix.labels), list(matrix.labels)
 
 
-def _sidecar(matrix: distance.Matrix | distance.CrossMatrix) -> str:
+def _sidecar(matrix: distance.Matrix | distance.CrossMatrix, cutoff: float) -> str:
     rows, cols = _labels(matrix)
     # comparison_type repeats "comparison"; oepdist's params never held it.
     params = {key: value for key, value in matrix.params.items() if key != "comparison_type"}
-    body = {
+    body: dict[str, Any] = {
         "mode": "cdist" if isinstance(matrix, distance.CrossMatrix) else "pdist",
         "comparison": matrix.comparison_name,
         "params": params,
@@ -243,6 +244,10 @@ def _sidecar(matrix: distance.Matrix | distance.CrossMatrix) -> str:
         "row_labels": rows,
         "col_labels": cols,
     }
+    # The array holds 0 for a pair above the cutoff, as for identical items,
+    # so mol_cluster needs this to refuse it. An infinite cutoff zeroes none.
+    if 0.0 < cutoff < math.inf:
+        body["cutoff"] = cutoff
     return json.dumps(body, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -542,6 +547,7 @@ def write(
     path: str,
     *,
     destinations: Sequence[str] | None = None,
+    cutoff: float = 0.0,
 ) -> None:
     """Write ``matrix`` to ``path`` in the format the extension picks.
 
@@ -556,6 +562,8 @@ def write(
     :param destinations: What :func:`check_output` returned for ``path``: the
         files to replace, whose links are not followed again. By default the
         links at ``path`` and its sidecar are resolved now.
+    :param cutoff: The cutoff the matrix was computed with, 0 for none, which
+        a sidecar records.
     :raises ValueError: If the extension is not one of :data:`FORMATS`,
         ``destinations`` has not one name for each file, or links make the
         output and its sidecar one file.
@@ -577,7 +585,7 @@ def write(
     else:
         raise ValueError(f"{path}: unknown output format {extension!r}")
     if sidecar_path(path) is not None:
-        text = _sidecar(matrix).encode("utf-8")
+        text = _sidecar(matrix, cutoff).encode("utf-8")
         bodies.append(lambda handle: handle.write(text))
     if destinations is None:
         destinations = [os.path.realpath(target) for target in _targets(path)]

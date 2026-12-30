@@ -2938,6 +2938,42 @@ def test_csv_matrix_is_refused(tmp_path, command):
             "holds molecules") in result.stderr
 
 
+@each_command
+@pytest.mark.parametrize("suffix", [".npy", ".bin"])
+def test_a_matrix_written_with_a_cutoff_is_refused(tmp_path, monkeypatch,
+                                                   suffix, command):
+    # The pairs above the cutoff are zeros in the file, which would cluster
+    # as identical molecules.
+    def refuse(*args, **kwargs):
+        raise AssertionError("the values were read before the refusal")
+
+    monkeypatch.setattr(cli_input, "_values", refuse)
+    path = tmp_path / f"cut{suffix}"
+    written = CliRunner().invoke(mol_distance, [
+        str(_molecules(tmp_path)), "-o", str(path), "--quiet",
+        "--cutoff", "0.7", *FINGERPRINT])
+    assert written.exit_code == 0, written.output
+    result = _run(command, str(path), *WORKING[command])
+    assert result.exit_code == 1
+    assert f"cut{suffix} was written with a cutoff of 0.7" in result.stderr
+    assert "write the matrix as .npz" in result.stderr
+    assert result.stdout == ""
+
+
+def test_an_npz_written_with_a_cutoff_clusters_like_the_full_matrix(tmp_path):
+    source = _molecules(tmp_path)
+    labels = []
+    for name, options in (("cut", ("--cutoff", "0.7")), ("full", ())):
+        matrix, output = tmp_path / f"{name}.npz", tmp_path / f"{name}.csv"
+        written = CliRunner().invoke(mol_distance, [
+            str(source), "-o", str(matrix), "--quiet", *options, *FINGERPRINT])
+        assert written.exit_code == 0, written.output
+        result = _run("cluster", str(matrix), *BUTINA, "--output", str(output))
+        assert result.exit_code == 0, result.output
+        labels.append(output.read_bytes())
+    assert labels[0] == labels[1]
+
+
 def test_csv_of_molecules_with_distance_works(tmp_path):
     path = tmp_path / "m.csv"
     path.write_text("SMILES,TITLE\nc1ccccc1,benzene\nc1ccc(O)cc1,phenol\n"

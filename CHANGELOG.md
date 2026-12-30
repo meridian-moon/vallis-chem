@@ -168,6 +168,10 @@ The other names moved unchanged. In addition:
   `--no-progress` is `--quiet`, which also hides the closing summary.
   `--chunk-size` and `--verbose` are gone. `oepdist superpose` is vallis-bio's
   `structure_distance`.
+- `--cutoff` sets the distances above it to 0 for one input as well; oepdist did so
+  for two inputs only, and wrote every distance for one. The `.json` sidecar then
+  records the `cutoff`. A matrix written with `--cutoff` must be `.npz` to be
+  clustered.
 - Refusals are the Python layer's, naming keys rather than flags
   (`radius does not apply to fp_type='atom_pair'`). The fingerprint family is
   `topological_torsion`, not `topological_torsions`, and
@@ -194,8 +198,8 @@ The other names moved unchanged. In addition:
   interrupt during the clean-up, can also leave `.tmp` and `.bak` files, and an
   interrupt just as a temporary file is created leaves it, empty. After a power
   loss the `.bak` files may be missing too.
-- The `.npy` and `.bin` files hold the bytes oepdist wrote, and the `.json`
-  sidecar the same JSON, `numbits` included, now through a JSON encoder: a
+- Without `--cutoff`, the `.npy` and `.bin` files hold the bytes oepdist wrote, and
+  the `.json` sidecar the same JSON, `numbits` included, now through a JSON encoder: a
   title with a newline or another control character no longer makes it
   invalid. The sidecar of a distance other than `fingerprint` records each of
   its options with its value, then `metric` where it has one, and
@@ -223,6 +227,9 @@ The other names moved unchanged. In addition:
   `mol_distance`. The matrix is computed in memory. Repeated and empty titles
   are kept (an empty one is `mol_<index>`), and molecules and records left out
   are reported on standard error, as `mol_distance` does.
+- A `.npy` or `.bin` matrix whose sidecar records a cutoff is refused with exit
+  status 1, because the pairs above the cutoff are 0 in it, like identical
+  molecules; oecluster clusters such a file. A `.npz` keeps the cutoff.
 - A molecule that `descriptor` excludes keeps its row in `--output`, with the
   label -1; a `.json` output also lists it, with the reason, under `excluded`
   in `input`. It is not counted as noise. A matrix file holds no such rows,

@@ -552,6 +552,14 @@ def load(path, spec: DistanceSpec | None = None, *, threads: int = 0,
             f"{os.path.basename(_sidecar_path(path))} has a non-object "
             "'params' field")
     proven = _sidecar_orientation(params)
+    # oepdist recorded none and needs none: for one input it ignored
+    # --cutoff and wrote every distance.
+    cutoff = sidecar.get("cutoff")
+    if cutoff is not None:
+        raise InputError(
+            f"{os.path.basename(path)} was written with a cutoff of "
+            f"{cutoff}, so a pair above it reads as 0, like two identical "
+            "molecules; write the matrix as .npz, which keeps the cutoff")
     labels = _label_list(sidecar.get("row_labels"), _sidecar_path(path))
     # _label_list proves the labels are strings, not that they can be written.
     # A JSON "\udcff" escape decodes to a lone surrogate, which is a perfectly

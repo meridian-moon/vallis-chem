@@ -2920,7 +2920,8 @@ mol_distance --describe rocs   # a distance's options, with types and defaults
 `--distance` is `fingerprint`, `descriptor`, `rocs`, `rmsd` or `mcs`, and
 `--metric` and `--distance-option KEY=VALUE` set the options of the
 [distance](#distance) module. `--similarity` writes similarities and `--cutoff`
-sets distances above a value to zero.
+sets distances above a value to zero. A matrix written with `--cutoff` must be `.npz`
+to be clustered: `mol_cluster` refuses the other formats.
 
 The extension of `-o` picks the format: `.npz` keeps the titles, the parameters and
 what is known of the values, `.npy` and `.bin` hold the bare numbers with a `.json`
