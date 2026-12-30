@@ -25,7 +25,8 @@ return its centroids as one.
 
 Each result is a :class:`Result`: ``labels`` is one writable numpy ``intp``
 array per result, ``clusters`` a tuple of member tuples. A result can be
-built by hand from labels and clusters, and pickles and copies.
+built by hand from labels and clusters, and pickles and copies, except a
+:func:`bitbirch` result, whose centroids and native owner do not pickle.
 
 Errors raised by the C++ code are those of :mod:`vallis.chem.distance`.
 
