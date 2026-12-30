@@ -781,7 +781,8 @@ def _member(text, registry, threads, nonmetric):
               type=click.Choice(["singletons", "grouped", "excluded"]),
               help="How noise points count towards mean_agreement.")
 @click.option("--mmap", "mmap", default=None, metavar="PATH",
-              help="Keep the co-association matrix on disk, for large N.")
+              help="Keep the co-association matrix on disk, for large N. It "
+                   "covers only the molecules that were compared.")
 @_common
 @_translate
 @_reads_input
@@ -834,7 +835,7 @@ def consensus(matrix, molecules, algorithm, assignments, resamples, members, thr
 
     # Every member runs over this one loaded matrix. Building a member's
     # input any other way would bypass the loader's label-collision refusal,
-    # which _labels_of would then raise as a usage error at export time.
+    # which Items would then raise as a usage error at export time.
     loaded = cli_input.load(matrix, molecules, threads=threads)
     items = cli_input.Items(loaded)
     out = cli_render.console()
