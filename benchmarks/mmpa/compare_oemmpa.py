@@ -58,7 +58,8 @@ DEFAULT_OEMMPA_ROOTS = (
     Path("/private/tmp/mmpa-port/oemmpa-6.0.0/build-release"),
     Path("/private/tmp/mmpa-port/oemmpa-6.0.0/python/oemmpa"),
 )
-#: The stage benchmark's filters, which match mmpdb's index defaults.
+#: The stage benchmark's filters (mmpdb's index defaults), repeated from head_to_head
+#: because the timed children import only the standard library.
 MAX_HEAVY_ATOMS = 100
 MAX_ROTATABLE_BONDS = 10
 MAX_VARIABLE_HEAVIES = 10
@@ -292,7 +293,7 @@ def _judge(threads, timings):
 
 
 def _parse_arguments(argv):
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--oemmpa-python", help="Interpreter that imports oemmpa 6.0.0.")
     parser.add_argument("--vallis-python", help="Interpreter that imports vallis-chem.")
     parser.add_argument("--runs", type=int, default=5, help="Kept runs per build (default 5).")
