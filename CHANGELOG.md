@@ -158,7 +158,8 @@ difference.
 - The output's extension, its directory and that it is not an input file are
   checked before any molecule is read, and the files checked are the ones
   written: a link put at the output while the matrix is computed is replaced,
-  not followed. A link that was there before the run is written through.
+  not followed. A link that was there before the run is written through, but
+  an output that links make one file with its sidecar is refused.
 - An existing output, and its sidecar, are replaced through a temporary file in
   the same directory, so a run that fails or is interrupted while computing or
   writing leaves them as they were; oepdist wrote in place. A `.npy` or `.bin`

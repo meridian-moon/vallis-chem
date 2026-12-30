@@ -27,6 +27,7 @@ import json
 import os
 import shutil
 import stat
+import unicodedata
 import warnings
 from collections.abc import Callable, Sequence
 from typing import IO, Any, TypeAlias
@@ -66,6 +67,27 @@ def _same_file(first: str, second: str) -> bool:
     return os.path.realpath(first) == os.path.realpath(second)
 
 
+def _folded(name: str) -> str:
+    return unicodedata.normalize("NFD", name).casefold()
+
+
+def _same_destination(first: str, second: str) -> bool:
+    """Return whether replacing one resolved destination would replace the other.
+
+    Not :func:`_same_file`: two hard links are one file, but each name is
+    replaced on its own.
+    """
+    if not _same_file(os.path.dirname(first), os.path.dirname(second)):
+        return False
+    if _folded(os.path.basename(first)) != _folded(os.path.basename(second)):
+        return False
+    # Names that differ only in case are one entry on some file systems. Where
+    # neither file is there to ask, they are taken to be.
+    if os.path.exists(first) or os.path.exists(second):
+        return os.path.exists(first) and os.path.exists(second) and os.path.samefile(first, second)
+    return True
+
+
 def _targets(path: str) -> list[str]:
     # The files written for ``path``, in the order write() replaces them.
     sidecar = sidecar_path(path)
@@ -84,7 +106,8 @@ def check_output(path: str, inputs: Sequence[str]) -> list[str]:
         and not followed.
     :raises ValueError: If the extension is not one of :data:`FORMATS`, the
         directory is missing or not writable, a file to write is a directory,
-        an existing one may not be written, or a file to write is an input.
+        an existing one may not be written, a file to write is an input, or
+        links make the output and its sidecar one file.
     """
     extension = _extension(path)
     if extension not in FORMATS:
@@ -111,6 +134,9 @@ def check_output(path: str, inputs: Sequence[str]) -> list[str]:
         for source in inputs:
             if _same_file(destination, source):
                 raise ValueError(f"{target} is the input file {source}")
+    # The sidecar is replaced second, so the matrix would be lost.
+    if len(destinations) == 2 and _same_destination(*destinations):
+        raise ValueError(f"{targets[0]} and its sidecar {targets[1]} are the same file")
     return destinations
 
 

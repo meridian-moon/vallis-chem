@@ -25,7 +25,7 @@ from vallis.chem import _distance, distance
 from vallis.chem.distance.cli import main
 from vallis.chem.distance.cli.options import describe, parse
 from vallis.chem.distance.cli.reading import labels_of, read_molecules
-from vallis.chem.distance.cli.writing import write
+from vallis.chem.distance.cli.writing import check_output, write
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "cluster"
 MOLECULES = DATA_DIR / "molecules.smi"
@@ -725,6 +725,84 @@ def test_a_missing_directory_exits_2(three, tmp_path):
     result = run(three, "-o", tmp_path / "missing" / "d.npz", "--distance", "fingerprint")
     assert result.exit_code == 2
     assert "does not exist" in plain(result.stderr)
+
+
+# Links as {name: what it names}. Names in neither place are regular files.
+_ONE_FILE_LINKS = {
+    "array_to_sidecar": {"{array}": "d.json"},
+    "sidecar_to_array": {"d.json": "{array}"},
+    "both_to_a_third": {"{array}": "kept", "d.json": "kept"},
+}
+
+
+@pytest.mark.parametrize("dangling", [False, True], ids=["existing", "dangling"])
+@pytest.mark.parametrize("links_to", _ONE_FILE_LINKS)
+@pytest.mark.parametrize("extension", [".npy", ".bin"])
+def test_an_output_that_is_its_own_sidecar_exits_2(three, tmp_path, monkeypatch, extension,
+                                                    links_to, dangling):
+    array = f"d{extension}"
+    links = {name.format(array=array): target.format(array=array)
+             for name, target in _ONE_FILE_LINKS[links_to].items()}
+    for name, target in links.items():
+        (tmp_path / name).symlink_to(target)
+    if not dangling:
+        (tmp_path / next(iter(links.values()))).write_bytes(b"previous")
+    _expect_one_file(three, tmp_path, monkeypatch, array)
+
+
+def _expect_one_file(three, tmp_path, monkeypatch, array):
+    def state():
+        return {name: (os.readlink(path) if path.is_symlink() else path.read_bytes())
+                for name in listing(tmp_path) for path in [tmp_path / name]}
+
+    calls = []
+    monkeypatch.setattr(_distance, "_pdist", lambda *a, **k: calls.append(1))
+    before = state()
+    result = run(three, "-o", tmp_path / array, "--distance", "fingerprint")
+    assert result.exit_code == 2, result.output
+    assert "are the same file" in plain(result.stderr)
+    assert calls == []
+    assert state() == before
+    with pytest.raises(ValueError) as refusal:
+        check_output(str(tmp_path / array), [str(three)])
+    assert str(refusal.value) == (
+        f"{tmp_path / array} and its sidecar {tmp_path / 'd.json'} are the same file")
+
+
+def _ignores_case(directory):
+    probe = directory / "probe"
+    probe.write_bytes(b"")
+    found = (directory / "PROBE").exists()
+    probe.unlink()
+    return found
+
+
+@pytest.mark.parametrize("dangling", [False, True], ids=["existing", "dangling"])
+@pytest.mark.parametrize("linked", ["array", "sidecar"])
+@pytest.mark.parametrize("extension", [".npy", ".bin"])
+def test_a_link_in_another_case_to_the_other_output_exits_2(three, tmp_path, monkeypatch,
+                                                             extension, linked, dangling):
+    array = f"d{extension}"
+    name, other = (array, "d.json") if linked == "array" else ("d.json", array)
+    if not dangling:
+        # Where case counts, the link names a second file and nothing is lost.
+        if not _ignores_case(tmp_path):
+            pytest.skip("needs a file system that ignores case")
+        (tmp_path / other).write_bytes(b"previous")
+    (tmp_path / name).symlink_to(other.upper())
+    _expect_one_file(three, tmp_path, monkeypatch, array)
+
+
+@pytest.mark.parametrize("extension", [".npy", ".bin"])
+def test_an_output_hard_linked_to_its_sidecar_is_written(three, tmp_path, extension):
+    output = tmp_path / f"d{extension}"
+    output.write_bytes(b"previous")
+    (tmp_path / "d.json").hardlink_to(output)
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == 0, result.output
+    assert not output.samefile(tmp_path / "d.json")
+    assert json.loads((tmp_path / "d.json").read_text())["n_rows"] == 3
+    assert output.read_bytes() not in (b"", b"previous")
 
 
 # --- Failures keep an existing output ---
