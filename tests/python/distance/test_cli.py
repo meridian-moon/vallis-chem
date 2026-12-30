@@ -774,8 +774,10 @@ def _link_into_one_file(directory, extension, links_to, dangling):
 
 
 def _contents(directory):
-    """Return each name in ``directory`` with its bytes, or what a link names."""
-    return {name: (os.readlink(path) if path.is_symlink() else path.read_bytes())
+    """Return each name in ``directory`` with its bytes, what a link names, or "a FIFO"."""
+    # A FIFO is told by its type alone: opening one waits for a writer.
+    return {name: (os.readlink(path) if path.is_symlink()
+                   else "a FIFO" if path.is_fifo() else path.read_bytes())
             for name in listing(directory) for path in [directory / name]}
 
 
@@ -1301,6 +1303,92 @@ def test_write_resolves_the_path_when_given_no_destinations(tmp_path):
     with pytest.raises(ValueError, match="2 destinations"):
         write(matrix, str(tmp_path / "e.npy"), destinations=[str(tmp_path / "e.npy")])
     assert listing(tmp_path) == ["d.json", "d.npy", "store"]
+
+
+# --- A destination that is not a regular file is never replaced ---
+
+needs_fifo = pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
+each_destination = pytest.mark.parametrize(("extension", "special"), [
+    (".npz", "d.npz"), (".csv", "d.csv"),
+    (".npy", "d.npy"), (".npy", "d.json"), (".bin", "d.bin"), (".bin", "d.json"),
+])
+
+
+def _fifo_among_outputs(directory, extension, special, linked):
+    """Put a FIFO, or a link to one, at one destination and a previous file at the other."""
+    output, _files = _existing_outputs(directory, extension)
+    path = directory / special
+    path.unlink()
+    if linked:
+        path.symlink_to("pipe")
+        path = directory / "pipe"
+    os.mkfifo(path)
+    return output
+
+
+@needs_fifo
+@pytest.mark.parametrize("linked", [False, True], ids=["fifo", "link"])
+@each_destination
+def test_an_output_that_is_a_fifo_exits_2(three, tmp_path, monkeypatch, extension, special,
+                                          linked):
+    output = _fifo_among_outputs(tmp_path, extension, special, linked)
+    before = _contents(tmp_path)
+    assert "a FIFO" in before.values()
+    calls = []
+    _swap_while_computing(monkeypatch, lambda: calls.append(1))
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == 2, result.output
+    assert "is not a regular file" in plain(result.stderr)
+    assert calls == []
+    assert _contents(tmp_path) == before
+    with pytest.raises(ValueError) as refusal:
+        check_output(str(output), [str(three)])
+    assert str(refusal.value) == f"{tmp_path / special} is not a regular file"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs /dev/null")
+@pytest.mark.parametrize(("output", "special"), [("d.csv", "d.csv"), ("d.npy", "d.json")])
+def test_an_output_linked_to_a_device_is_refused(three, tmp_path, output, special):
+    # Only checked, never run: a run as root could replace the device.
+    (tmp_path / special).symlink_to(os.devnull)
+    with pytest.raises(ValueError) as refusal:
+        check_output(str(tmp_path / output), [str(three)])
+    assert str(refusal.value) == f"{tmp_path / special} is not a regular file"
+
+
+@needs_fifo
+@pytest.mark.parametrize("existing", [True, False], ids=["existing", "new"])
+@each_destination
+def test_a_fifo_put_at_an_output_while_computing_is_kept(three, tmp_path, monkeypatch, links,
+                                                         extension, special, existing):
+    output = tmp_path / f"d{extension}"
+    if existing:
+        _existing_outputs(tmp_path, extension)
+    before = {}
+
+    def swap():
+        (tmp_path / special).unlink(missing_ok=True)
+        os.mkfifo(tmp_path / special)
+        before.update(_contents(tmp_path))
+
+    _swap_while_computing(monkeypatch, swap)
+    result = run(three, "-o", output, "--distance", "fingerprint")
+    assert result.exit_code == 1, result.output
+    assert "is not a regular file" in plain(result.stderr)
+    assert before[special] == "a FIFO"
+    assert _contents(tmp_path) == before
+
+
+@needs_fifo
+@pytest.mark.parametrize("linked", [False, True], ids=["fifo", "link"])
+@each_destination
+def test_write_refuses_a_fifo(tmp_path, links, extension, special, linked):
+    matrix = distance.pdist(read_molecules(str(SIDECAR_INPUT)), "fingerprint")
+    output = _fifo_among_outputs(tmp_path, extension, special, linked)
+    before = _contents(tmp_path)
+    with pytest.raises(OSError, match="is not a regular file"):
+        write(matrix, str(output))
+    assert _contents(tmp_path) == before
 
 
 # --- Options ---

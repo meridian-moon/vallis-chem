@@ -158,8 +158,9 @@ difference.
 - The output's extension, its directory and that it is not an input file are
   checked before any molecule is read. A link that was there before the run is
   written through, but an output that links make one file with its sidecar is
-  refused. A link put at the output or its sidecar while the matrix is computed
-  is not followed; a parent directory swapped meanwhile is.
+  refused. So is a named pipe or a device at either, with exit status 1 if it
+  was put there while the matrix is computed. A link put there meanwhile is not
+  followed; a parent directory swapped meanwhile is.
 - An existing output, and its sidecar, are replaced through a temporary file in
   the same directory; oepdist wrote in place. The previous files are kept there
   as `.NAME.<16 hex digits>.bak` until every new one is in place, so a run that

@@ -124,7 +124,8 @@ def check_output(path: str, inputs: Sequence[str]) -> list[str]:
         replaced and not followed. A parent directory swapped meanwhile is
         followed.
     :raises ValueError: If the extension is not one of :data:`FORMATS`, the
-        directory is missing or not writable, a file to write is a directory,
+        directory is missing or not writable, a file to write is a directory
+        or another thing that is not a regular file (a named pipe, a device),
         an existing one may not be written, a file to write is an input, or
         links make the output and its sidecar one file.
     """
@@ -137,6 +138,13 @@ def check_output(path: str, inputs: Sequence[str]) -> list[str]:
     # Resolved once, and the checks are of the resolved names, which write()
     # replaces.
     destinations = [os.path.realpath(target) for target in targets]
+    # Ahead of the directory, so that a link to a device is refused for what it
+    # names and not because /dev is not writable.
+    for target, destination in zip(targets, destinations, strict=True):
+        if os.path.exists(destination) and not (
+            os.path.isfile(destination) or os.path.isdir(destination)
+        ):
+            raise ValueError(f"{target} is not a regular file")
     directory = os.path.dirname(destinations[0])
     if not os.path.isdir(directory):
         raise ValueError(f"{path}: the directory {directory} does not exist")
@@ -258,10 +266,17 @@ def _back_up(entry: _Replacement) -> None:
     A hard link where the directory allows it, so the file keeps its name and
     a rollback restores the same file; a copy with its bytes, permission bits
     and times otherwise.
+
+    :raises OSError: If the destination is neither a regular file nor a link,
+        or cannot be copied.
     """
     status = _status(entry.final)
     if status is None:
         return
+    # Before anything is replaced, and not left to the copy below: a FIFO can be
+    # linked, and would then be replaced as a file is.
+    if not (stat.S_ISREG(status.st_mode) or stat.S_ISLNK(status.st_mode)):
+        raise OSError(f"{entry.final} is not a regular file")
     # The temporary name is random, so nothing else uses the name made from it.
     entry.backup = entry.temporary.removesuffix(".tmp") + ".bak"
     # In a sticky directory a link to another user's file could not be removed.
@@ -274,8 +289,6 @@ def _back_up(entry: _Replacement) -> None:
     if stat.S_ISLNK(status.st_mode):
         os.symlink(os.readlink(entry.final), entry.backup)
         return
-    if not stat.S_ISREG(status.st_mode):
-        raise OSError(f"{entry.final} is not a regular file and cannot be backed up")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     # Private until it is complete, whatever the umask: the original may be.
     descriptor = os.open(entry.backup, flags, 0o600)
@@ -342,9 +355,10 @@ def _write_files(files: Sequence[tuple[str, _Body]]) -> None:
 
     :param files: The destinations, whose last component is not resolved if it
         is a link, each with the function that writes its contents.
-    :raises OSError: If a file cannot be written. If a destination could not
-        be put back either, after an interrupt too, the message names it and
-        any backup kept of it.
+    :raises OSError: If a file cannot be written, or a destination is neither
+        a regular file nor a link. If a destination could not be put back
+        either, after an interrupt too, the message names it and any backup
+        kept of it.
     """
     entries: list[_Replacement] = []
     complete = False
@@ -397,9 +411,10 @@ def write(
     :raises ValueError: If the extension is not one of :data:`FORMATS`,
         ``destinations`` has not one name for each file, or links make the
         output and its sidecar one file.
-    :raises OSError: If a file cannot be written. If a destination could not
-        be put back either, after an interrupt too, the message names it and
-        any backup kept of it.
+    :raises OSError: If a file cannot be written, or a destination is neither
+        a regular file nor a link. If a destination could not be put back
+        either, after an interrupt too, the message names it and any backup
+        kept of it.
     """
     extension = _extension(path)
     bodies: list[_Body]
