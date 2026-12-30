@@ -25,9 +25,6 @@ with warnings.catch_warnings():
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
-# test_cluster_cli.py still runs oecluster's mol_cluster command, which returns
-# with Task 26; it is left out until then.
-collect_ignore = ["cluster/test_cluster_cli.py"]
 
 @pytest.fixture
 def crambin():

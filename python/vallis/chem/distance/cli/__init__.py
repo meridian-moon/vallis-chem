@@ -35,7 +35,7 @@ from vallis.chem.distance.cli.options import (
 from vallis.chem.distance.cli.reading import excluded_molecules, labels_of, read_molecules
 from vallis.chem.distance.cli.writing import check_output, write
 
-__all__ = ["build_matrix", "main", "make_cli"]
+__all__ = ["build_matrix", "failure_of", "main", "make_cli"]
 
 AnyMatrix: TypeAlias = distance.Matrix | CrossMatrix
 ProgressCallback: TypeAlias = Callable[[int, int], None]
@@ -184,6 +184,20 @@ def build_matrix(
     return matrix
 
 
+def failure_of(error: Exception) -> tuple[int, str]:
+    """Return the exit status and the message for an exception a builder raised.
+
+    :param error: What :func:`build_matrix`, or another builder of
+        :func:`make_cli`, raised.
+    :returns: 2 with the exception's own message for an input problem, 1 for a
+        failure while computing.
+    """
+    scoring = getattr(error, "raised_while_scoring", False)
+    if isinstance(error, _INPUT_ERRORS) and not scoring:
+        return 2, str(error)
+    return 1, f"computing the matrix failed: {error}"
+
+
 def make_cli(
     prog_name: str,
     version: str,
@@ -314,12 +328,9 @@ def make_cli(
                     progress=progress,
                 )
         except Exception as error:
-            scoring = getattr(error, "raised_while_scoring", False)
-            if isinstance(error, _INPUT_ERRORS) and not scoring:
-                _report_problem(prog_name, str(error))
-                ctx.exit(2)
-            _report_problem(prog_name, f"computing the matrix failed: {error}")
-            ctx.exit(1)
+            status, message = failure_of(error)
+            _report_problem(prog_name, message)
+            ctx.exit(status)
 
         for message in excluded_molecules(matrix.params, list(zip(inputs, sets, strict=True))):
             _report_problem(prog_name, message)

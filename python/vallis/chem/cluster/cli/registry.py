@@ -10,7 +10,7 @@ import difflib
 import inspect
 import math
 
-from ._parameter_selection import _roster
+from vallis.chem.cluster._parameter_selection import _roster
 
 #: First-parameter names that mean "this entry can consume a distance matrix".
 _MATRIX_KINDS = ("distance_matrix", "items")
@@ -240,7 +240,7 @@ def coerce(algorithm, option, raw, entry):
     # companion test over None defaults turns a new undeclared option into a
     # suite failure rather than a message a user has to decipher.
     raise ValueError(f"{option} has no declared type; declare one in "
-                     f"_cli_registry for {key}")
+                     f"vallis.chem.cluster.cli.registry for {key}")
 
 
 def resolve(algorithm, assignments, registry, *, swept=None, remedy="--set"):
@@ -256,7 +256,7 @@ def resolve(algorithm, assignments, registry, *, swept=None, remedy="--set"):
         refuses ``--set`` in that mode, so a member missing a required
         option was answered "butina requires --set threshold=…" -- advice
         the same command rejects.
-    :returns: Coerced option mapping for :class:`ClusteringSpec`.
+    :returns: Coerced option mapping for :class:`~vallis.chem.cluster.Spec`.
     :raises ValueError: For an unknown, excluded, duplicated or malformed key,
         a bad value, or a missing required option.
     """

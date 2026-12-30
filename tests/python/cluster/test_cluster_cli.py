@@ -1,6 +1,14 @@
-"""The oecluster command line: registry, inputs, commands and output."""
+"""Tests for the mol_cluster command line (vallis.chem.cluster.cli).
+
+The first part ports oecluster's tests/python/test_cli.py: the registry, the
+matrix inputs, the commands and their output. The second part covers what
+mol_cluster adds: molecule files as input, and a safer --output.
+"""
+import csv
+import errno
 import json
 import os
+import stat
 import time
 import traceback
 import warnings
@@ -8,19 +16,21 @@ from pathlib import Path
 
 import click
 import numpy as np
-import oecluster
 import pytest
 import rich_click.rich_click
 from click.testing import CliRunner
-from oecluster import _cli_input, _cli_main, _cli_registry, _cli_render
-from oecluster._cli_main import cli
+from openeye import oechem
 
-# Later steps and tasks append test functions at the END of this file and
-# grow the block above -- never beside the tests, which ruff rejects as E402
-# and reorders under I001. Import only what the step actually uses: an
-# import added ahead of its first use is rejected as F401. Each step below
-# prints the block verbatim at that point. `oecluster` is third-party here
-# (the package lives under `python/`), so it sorts with numpy and pytest.
+import vallis.chem
+from vallis.chem import _distance, cluster, distance
+from vallis.chem.cluster import _input
+from vallis.chem.cluster import cli as cli_main
+from vallis.chem.cluster.cli import cli
+from vallis.chem.cluster.cli import input as cli_input
+from vallis.chem.cluster.cli import registry as cli_registry
+from vallis.chem.cluster.cli import render as cli_render
+from vallis.chem.distance.cli import main as mol_distance
+from vallis.chem.distance.cli.options import parse
 
 # Wider than any message the suite produces, so none wraps: the longest is a
 # collision refusal naming two absolute paths, which nears 450 columns under
@@ -48,7 +58,7 @@ def _plain_unwrapped_rendering(monkeypatch):
 
 
 def _registry():
-    return _cli_registry.build()
+    return cli_registry.build()
 
 
 def test_eligibility_is_derived_from_the_first_parameter():
@@ -152,11 +162,11 @@ def test_spanning_tree_entries_keep_their_set_surface_with_an_items_input():
 
 def test_resolve_coerces_by_the_defaults_type():
     registry = _registry()
-    options = _cli_registry.resolve(
+    options = cli_registry.resolve(
         "butina", ["threshold=0.3", "reordering=true"], registry)
     assert options == {"threshold": 0.3, "reordering": True}
     assert isinstance(options["reordering"], bool)
-    linkage = _cli_registry.resolve(
+    linkage = cli_registry.resolve(
         "agglomerative", ["linkage=ward", "n_clusters=4"], registry)
     assert linkage == {"linkage": "ward", "n_clusters": 4}
 
@@ -166,9 +176,9 @@ def test_whitespace_around_a_value_is_ignored():
     # space into the value: the key is stripped, so the value has to be too,
     # or a bool assignment spelled that way is refused outright.
     registry = _registry()
-    assert _cli_registry.resolve(
+    assert cli_registry.resolve(
         "agglomerative", ["linkage = ward"], registry) == {"linkage": "ward"}
-    assert _cli_registry.resolve(
+    assert cli_registry.resolve(
         "butina", ["threshold=0.3", "reordering = true"],
         registry) == {"threshold": 0.3, "reordering": True}
 
@@ -183,7 +193,7 @@ def test_an_integer_option_refuses_a_non_integral_value(algorithm, assignment):
     # Refused by the command line's own check, which names the option, before
     # the library sees a value.
     with pytest.raises(ValueError, match="must be an integer"):
-        _cli_registry.resolve(algorithm, [assignment], _registry())
+        cli_registry.resolve(algorithm, [assignment], _registry())
 
 
 @pytest.mark.parametrize("assignment, expected", [
@@ -197,7 +207,7 @@ def test_an_integer_option_refuses_a_non_integral_value(algorithm, assignment):
     ("n_iterations=9223372036854775807", 2**63 - 1),
 ])
 def test_an_integer_option_is_preserved_exactly(assignment, expected):
-    options = _cli_registry.resolve(
+    options = cli_registry.resolve(
         "leiden", [assignment, "k=5"], _registry())
     assert options["n_iterations"] == expected
 
@@ -213,8 +223,8 @@ def test_an_integer_option_is_preserved_exactly(assignment, expected):
 ])
 def test_an_out_of_range_integer_option_is_refused(value):
     with pytest.raises(ValueError, match="out of range"):
-        _cli_registry.resolve("leiden", [f"n_iterations={value}", "k=5"],
-                              _registry())
+        cli_registry.resolve("leiden", [f"n_iterations={value}", "k=5"],
+                             _registry())
 
 
 def test_refusing_an_enormous_exponent_is_prompt():
@@ -223,15 +233,15 @@ def test_refusing_an_enormous_exponent_is_prompt():
     # command hung before reading a single file and had to be killed.
     start = time.monotonic()
     with pytest.raises(ValueError, match="out of range"):
-        _cli_registry.resolve("leiden", ["n_iterations=1e999999999", "k=5"],
-                              _registry())
+        cli_registry.resolve("leiden", ["n_iterations=1e999999999", "k=5"],
+                             _registry())
     assert time.monotonic() - start < 1.0
 
 
 def test_the_largest_in_range_integer_is_accepted_exactly():
     # leiden's seed is a uint64 natively, so 2**64-1 is the widest value any
     # of these parameters takes and the bound must not refuse it.
-    options = _cli_registry.resolve(
+    options = cli_registry.resolve(
         "leiden", ["seed=18446744073709551615", "k=5"], _registry())
     assert options["seed"] == 2**64 - 1
 
@@ -242,11 +252,11 @@ def test_an_integer_option_coerces_the_same_way_whatever_its_default():
     # not disagree about what an integer looks like or share none of the
     # range guard.
     registry = _registry()
-    assert _cli_registry.resolve(
+    assert cli_registry.resolve(
         "dbscan", ["eps=0.5", "min_samples=4.0"], registry)["min_samples"] == 4
     with pytest.raises(ValueError, match="out of range"):
-        _cli_registry.resolve("dbscan", ["eps=0.5", "min_samples=1e400"],
-                              registry)
+        cli_registry.resolve("dbscan", ["eps=0.5", "min_samples=1e400"],
+                             registry)
 
 
 @pytest.mark.parametrize("assignment", [
@@ -260,15 +270,15 @@ def test_a_numeric_option_refuses_a_non_numeric_value(assignment):
     # after the matrix has been loaded -- defeating the point of validating
     # before any file is read.
     with pytest.raises(ValueError, match="must be a number"):
-        _cli_registry.resolve("agglomerative", [assignment], _registry())
+        cli_registry.resolve("agglomerative", [assignment], _registry())
 
 
 def test_every_option_defaulting_to_none_declares_a_type():
     # The companion to the override tripwire: an option whose default is
     # None has no type to infer, so a new roster entry with one must declare
     # it here rather than reach a guess.
-    declared = (_cli_registry._INTEGER | _cli_registry._FLOAT
-                | _cli_registry._REQUIRED_TYPES.keys())
+    declared = (cli_registry._INTEGER | cli_registry._FLOAT
+                | cli_registry._REQUIRED_TYPES.keys())
     for name, entry in _registry().items():
         for option, default in entry.optional.items():
             if default is None:
@@ -281,7 +291,7 @@ def test_the_chunk_size_tuning_knob_stays_hidden():
     # cannot go vacuous if the roster drops the parameter instead.
     import inspect
 
-    from oecluster._parameter_selection import _roster
+    from vallis.chem.cluster._parameter_selection import _roster
     carriers = [name for name, fn in _roster().items()
                 if "chunk_size" in inspect.signature(fn).parameters]
     assert carriers, "no roster entry takes chunk_size; this test is vacuous"
@@ -289,8 +299,8 @@ def test_the_chunk_size_tuning_knob_stays_hidden():
     for entry in registry.values():
         assert "chunk_size" not in entry.known()
     with pytest.raises(ValueError, match="no option"):
-        _cli_registry.resolve("butina", ["threshold=0.3", "chunk_size=64"],
-                              registry)
+        cli_registry.resolve("butina", ["threshold=0.3", "chunk_size=64"],
+                             registry)
 
 
 @pytest.mark.parametrize("assignments, needle", [
@@ -302,22 +312,22 @@ def test_the_chunk_size_tuning_knob_stays_hidden():
 ])
 def test_resolve_refuses_bad_assignments(assignments, needle):
     with pytest.raises(ValueError, match=needle):
-        _cli_registry.resolve("butina", assignments, _registry())
+        cli_registry.resolve("butina", assignments, _registry())
 
 
 def test_a_sequence_option_points_at_the_python_api():
     with pytest.raises(ValueError, match="sequence"):
-        _cli_registry.resolve("k_medoids", ["initial_medoids=1,2"], _registry())
+        cli_registry.resolve("k_medoids", ["initial_medoids=1,2"], _registry())
 
 
 def test_the_swept_parameter_satisfies_requiredness():
     # select-parameter supplies threshold per sweep value, so demanding it in
     # --set would reject the command's normal form.
     registry = _registry()
-    assert _cli_registry.resolve("butina", [], registry, swept="threshold") == {}
+    assert cli_registry.resolve("butina", [], registry, swept="threshold") == {}
     with pytest.raises(ValueError, match="swept parameter"):
-        _cli_registry.resolve("butina", ["threshold=0.3"], registry,
-                              swept="threshold")
+        cli_registry.resolve("butina", ["threshold=0.3"], registry,
+                             swept="threshold")
 
 
 @pytest.mark.parametrize("assignment", ["n_clusters=inf", "n_clusters=nan"])
@@ -326,7 +336,7 @@ def test_a_non_finite_integer_option_is_refused(assignment):
     # raises ValueError with an opaque message; neither is a usage error the
     # command layer can translate.
     with pytest.raises(ValueError, match="must be an integer"):
-        _cli_registry.resolve("k_medoids", [assignment], _registry())
+        cli_registry.resolve("k_medoids", [assignment], _registry())
 
 
 @pytest.mark.parametrize("algorithm, assignment", [
@@ -342,17 +352,17 @@ def test_a_non_finite_float_option_is_refused(algorithm, assignment):
     # float("inf") parses happily, so without the guard an infinite
     # threshold reaches the native layer.
     with pytest.raises(ValueError, match="must be finite"):
-        _cli_registry.resolve(algorithm, [assignment], _registry())
+        cli_registry.resolve(algorithm, [assignment], _registry())
 
 
 def test_every_declared_override_names_a_real_parameter():
     # A roster rename must fail the suite rather than leave a stale schema.
     import inspect
 
-    from oecluster._parameter_selection import _roster
+    from vallis.chem.cluster._parameter_selection import _roster
     roster = _roster()
-    declared = (_cli_registry._INTEGER | _cli_registry._CONDITIONALLY_REQUIRED
-                | _cli_registry._SEQUENCE | _cli_registry._REQUIRED_TYPES.keys())
+    declared = (cli_registry._INTEGER | cli_registry._CONDITIONALLY_REQUIRED
+                | cli_registry._SEQUENCE | cli_registry._REQUIRED_TYPES.keys())
     for key in declared:
         algorithm, option = key.split(".", 1)
         assert algorithm in roster, key
@@ -422,7 +432,7 @@ def _npy(tmp_path, **overrides):
 
 
 def test_an_npy_and_its_sidecar_load_with_provenance(tmp_path):
-    matrix = _cli_input.load(_npy(tmp_path), warn=lambda message: None)
+    matrix = cli_input.load(_npy(tmp_path), warn=lambda message: None)
     assert matrix.num_samples == 12
     assert list(matrix.labels)[:2] == ["m0", "m1"]
     assert matrix.comparison_name == "tanimoto"
@@ -436,8 +446,8 @@ def test_bin_and_npy_agree(tmp_path):
     raw = str(tmp_path / "b.bin")
     values.tofile(raw)
     _write_sidecar(raw, 12)
-    first = _cli_input.load(npy, warn=lambda message: None)
-    second = _cli_input.load(raw, warn=lambda message: None)
+    first = cli_input.load(npy, warn=lambda message: None)
+    second = cli_input.load(raw, warn=lambda message: None)
     assert np.allclose(list(first.condensed), list(second.condensed))
 
 
@@ -448,12 +458,12 @@ def test_an_npz_round_trips(tmp_path):
     # loader now stamps the matrix with what it proved, so the same round
     # trip from `_npy(tmp_path)` would warn about nothing -- which is the
     # point of the stamp, and the subject of its own test below.
-    source = _cli_input.load(_npy(tmp_path, params={}),
-                             warn=lambda message: None)
+    source = cli_input.load(_npy(tmp_path, params={}),
+                            warn=lambda message: None)
     out = str(tmp_path / "m.npz")
     source.to_file(out)
     seen = []
-    loaded = _cli_input.load(out, warn=seen.append)
+    loaded = cli_input.load(out, warn=seen.append)
     assert loaded.num_samples == source.num_samples
     # Asserted here because with the callback discarded, deleting the
     # branch left the suite green, and the orientation warning is what
@@ -465,12 +475,12 @@ def test_a_proven_sidecar_survives_the_round_trip(tmp_path):
     # The other half: a sidecar that proves distances is carried into the
     # matrix, so an archive saved from it is proven too and reloads
     # without a warning.
-    source = _cli_input.load(_npy(tmp_path), warn=lambda message: None)
+    source = cli_input.load(_npy(tmp_path), warn=lambda message: None)
     assert source.is_distance is True
     out = str(tmp_path / "p.npz")
     source.to_file(out)
     seen = []
-    assert _cli_input.load(out, warn=seen.append).is_distance is True
+    assert cli_input.load(out, warn=seen.append).is_distance is True
     assert seen == []
 
 
@@ -478,8 +488,8 @@ def test_a_similarity_file_is_refused(tmp_path):
     # The most dangerous input there is: clustering it would invert every
     # result, and nothing in the numbers reveals it.
     path = _npy(tmp_path, params={"similarity": True})
-    with pytest.raises(_cli_input.InputError, match="similarities"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="similarities"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_an_absent_similarity_flag_warns_but_proceeds(tmp_path):
@@ -487,7 +497,7 @@ def test_an_absent_similarity_flag_warns_but_proceeds(tmp_path):
     # matches it rather than being stricter, and warns instead.
     path = _npy(tmp_path, params={})
     seen = []
-    matrix = _cli_input.load(path, warn=seen.append)
+    matrix = cli_input.load(path, warn=seen.append)
     assert matrix.num_samples == 12
     assert "orientation unproven" in seen[0]
 
@@ -499,15 +509,15 @@ def test_an_absent_similarity_flag_warns_but_proceeds(tmp_path):
 ])
 def test_a_bad_sidecar_is_refused(tmp_path, overrides, needle):
     path = _npy(tmp_path, **overrides)
-    with pytest.raises(_cli_input.InputError, match=needle):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match=needle):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_a_missing_sidecar_is_refused(tmp_path):
     path = _npy(tmp_path)
     os.remove(os.path.splitext(path)[0] + ".json")
-    with pytest.raises(_cli_input.InputError, match="sidecar"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="sidecar"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_an_unparseable_sidecar_names_the_likely_cause(tmp_path):
@@ -516,28 +526,28 @@ def test_an_unparseable_sidecar_names_the_likely_cause(tmp_path):
     path = _npy(tmp_path)
     with open(os.path.splitext(path)[0] + ".json", "w", encoding="utf-8") as f:
         f.write('{"mode": "pdist", "row_labels": ["a\nb"]}')
-    with pytest.raises(_cli_input.InputError, match="newline"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="newline"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_a_non_triangular_count_is_refused(tmp_path):
     path = str(tmp_path / "odd.npy")
     np.save(path, np.zeros(5))
     _write_sidecar(path, 12)
-    with pytest.raises(_cli_input.InputError, match="condensed"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="condensed"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_csv_is_refused_with_a_remedy(tmp_path):
     path = tmp_path / "m.csv"
     path.write_text(",a,b\na,0,1\nb,1,0\n", encoding="utf-8")
-    with pytest.raises(_cli_input.InputError, match="re-run oepdist"):
-        _cli_input.load(str(path), warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match=r"write the matrix as \.npz"):
+        cli_input.load(str(path), warn=lambda message: None)
 
 
 def _patched_npz(tmp_path, name, *, drop=(), **patch):
     """A .npz written by the API, rewritten with one field corrupted."""
-    matrix = oecluster.SymmetricDistanceMatrix.from_condensed(
+    matrix = distance.Matrix.from_condensed(
         np.array([0.1, 0.9, 0.2, 0.8, 0.3, 0.7]), labels=["a", "b", "c", "d"])
     good = str(tmp_path / "good.npz")
     matrix.to_file(good)
@@ -557,8 +567,8 @@ def test_malformed_npz_metadata_is_an_input_error(tmp_path):
     # loader was catching, so it escaped the InputError contract and
     # _translate would have reported an unreadable file as a usage error.
     path = _patched_npz(tmp_path, "facts", facts_json=np.array("42"))
-    with pytest.raises(_cli_input.InputError, match="cannot read"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="cannot read"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 @pytest.mark.parametrize("labels, count", [
@@ -570,8 +580,8 @@ def test_an_npz_label_count_mismatch_is_refused(tmp_path, labels, count):
     # directly and does not. A short list silently truncated every per-item
     # output: a four-item matrix with one label wrote one CSV row.
     path = _patched_npz(tmp_path, "labels", labels=np.array(labels))
-    with pytest.raises(_cli_input.InputError, match=f"{count} labels"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match=f"{count} labels"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_a_non_object_params_sidecar_is_refused(tmp_path):
@@ -579,19 +589,19 @@ def test_a_non_object_params_sidecar_is_refused(tmp_path):
     # non-object reaches params.get(...) and raises AttributeError, which
     # the command layer never promised and would not translate.
     path = _npy(tmp_path, params="oops")
-    with pytest.raises(_cli_input.InputError, match="non-object"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="non-object"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_a_cross_distance_npz_is_refused(tmp_path):
     # Build one through the public API so the test pins the real shape.
-    # CrossDistanceMatrix has no from_values: the real API is
+    # CrossMatrix has no from_values: the real API is
     # __init__(matrix, comparison_name, ...) and from_file.
-    cross = oecluster.CrossDistanceMatrix(np.zeros((2, 3)), "precomputed")
+    cross = distance.CrossMatrix(np.zeros((2, 3)), "precomputed")
     out = str(tmp_path / "cross.npz")
     cross.to_file(out)
-    with pytest.raises(_cli_input.InputError, match="symmetric"):
-        _cli_input.load(out, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="symmetric"):
+        cli_input.load(out, warn=lambda message: None)
 
 
 @pytest.mark.parametrize("dtype", [
@@ -608,8 +618,8 @@ def test_a_non_real_numeric_npy_is_refused(tmp_path, dtype):
     path = str(tmp_path / "odd.npy")
     np.save(path, np.zeros(6, dtype=dtype))
     _write_sidecar(path, 4)
-    with pytest.raises(_cli_input.InputError, match="real numbers"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="real numbers"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_a_complex_npy_is_refused_before_any_warning(tmp_path):
@@ -621,8 +631,8 @@ def test_a_complex_npy_is_refused_before_any_warning(tmp_path):
     _write_sidecar(path, 3)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        with pytest.raises(_cli_input.InputError, match="real numbers"):
-            _cli_input.load(path, warn=lambda message: None)
+        with pytest.raises(cli_input.InputError, match="real numbers"):
+            cli_input.load(path, warn=lambda message: None)
 
 
 @pytest.mark.parametrize("name, drop, patch", [
@@ -641,22 +651,22 @@ def test_a_complex_npy_is_refused_before_any_warning(tmp_path):
 def test_a_structurally_broken_npz_is_an_input_error(tmp_path, name, drop,
                                                      patch):
     path = _patched_npz(tmp_path, name, drop=drop, **patch)
-    with pytest.raises(_cli_input.InputError, match="cannot read"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="cannot read"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_an_npz_archive_under_a_npy_name_is_refused(tmp_path):
     # np.load reads the bytes, not the name, and hands back a lazy NpzFile
     # for any zip: the dtype check then read .dtype on an archive object and
     # raised AttributeError. Found by fuzzing the fix, not by review.
-    source = _cli_input.load(_npy(tmp_path), warn=lambda message: None)
+    source = cli_input.load(_npy(tmp_path), warn=lambda message: None)
     real = str(tmp_path / "real.npz")
     source.to_file(real)
     renamed = tmp_path / "renamed.npy"
     renamed.write_bytes(Path(real).read_bytes())
     _write_sidecar(str(renamed), 12)
-    with pytest.raises(_cli_input.InputError, match="archive"):
-        _cli_input.load(str(renamed), warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="archive"):
+        cli_input.load(str(renamed), warn=lambda message: None)
 
 
 @pytest.mark.parametrize("flag", [1, 0, "true", "false", [], {}])
@@ -666,8 +676,8 @@ def test_a_sidecar_similarity_that_is_not_a_boolean_is_refused(tmp_path, flag):
     # distances on the strength of a flag that says the opposite, and
     # without even the unproven-orientation warning. Found by fuzzing.
     path = _npy(tmp_path, params={"similarity": flag})
-    with pytest.raises(_cli_input.InputError, match="neither true nor false"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="neither true nor false"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_a_memory_error_is_not_reported_as_a_bad_file(tmp_path, monkeypatch):
@@ -677,29 +687,29 @@ def test_a_memory_error_is_not_reported_as_a_bad_file(tmp_path, monkeypatch):
     def explode(*args, **kwargs):
         raise MemoryError("Unable to allocate 32.0 GiB")
 
-    monkeypatch.setattr(_cli_input.np, "load", explode)
+    monkeypatch.setattr(cli_input.np, "load", explode)
     with pytest.raises(MemoryError):
-        _cli_input.load(_npy(tmp_path), warn=lambda message: None)
+        cli_input.load(_npy(tmp_path), warn=lambda message: None)
 
 
 def test_a_library_bug_is_blamed_on_the_file_but_stays_diagnosable(
         tmp_path, monkeypatch):
     # The price of the inverted net, pinned rather than wished away:
-    # load_distance_matrix is this project's own parser, so a bug inside it
+    # distance.load is this project's own parser, so a bug inside it
     # is caught by the .npz guard and reported as an unusable file. What the
     # guard must not do is erase it -- the exception's own text is carried
     # into the message verbatim, which is what keeps the misattributed
     # report diagnosable.
-    source = _cli_input.load(_npy(tmp_path), warn=lambda message: None)
+    source = cli_input.load(_npy(tmp_path), warn=lambda message: None)
     out = str(tmp_path / "m.npz")
     source.to_file(out)
 
     def explode(path):
         raise NameError("name 'maht' is not defined")
 
-    monkeypatch.setattr(_cli_input, "load_distance_matrix", explode)
-    with pytest.raises(_cli_input.InputError, match="'maht' is not defined"):
-        _cli_input.load(out, warn=lambda message: None)
+    monkeypatch.setattr(cli_input.distance, "load", explode)
+    with pytest.raises(cli_input.InputError, match="'maht' is not defined"):
+        cli_input.load(out, warn=lambda message: None)
 
 
 def test_the_guards_do_not_wrap_whole_functions(tmp_path, monkeypatch):
@@ -711,9 +721,9 @@ def test_the_guards_do_not_wrap_whole_functions(tmp_path, monkeypatch):
     def explode(count):
         raise NameError("name 'maht' is not defined")
 
-    monkeypatch.setattr(_cli_input, "_items_from_pairs", explode)
+    monkeypatch.setattr(cli_input, "_items_from_pairs", explode)
     with pytest.raises(NameError):
-        _cli_input.load(_npy(tmp_path), warn=lambda message: None)
+        cli_input.load(_npy(tmp_path), warn=lambda message: None)
 
 
 @pytest.mark.parametrize("wrap", [str, Path, os.fsencode])
@@ -722,7 +732,7 @@ def test_any_path_like_argument_is_accepted(tmp_path, wrap):
     # every format check here is a string operation. Bytes cannot arrive
     # from click, but os.fspath passes them through unchanged, so decoding
     # is what keeps the str-only checks below honest.
-    matrix = _cli_input.load(wrap(_npy(tmp_path)), warn=lambda message: None)
+    matrix = cli_input.load(wrap(_npy(tmp_path)), warn=lambda message: None)
     assert matrix.num_samples == 12
 
 
@@ -732,7 +742,7 @@ def test_an_npz_whose_orientation_fact_is_not_a_boolean_warns(tmp_path):
     # library refuses only `is_distance is False`, so a corrupted fact of 0
     # -- falsy, and plainly not a proven distance -- passed the gate, and an
     # equality test against "unknown" meant the CLI did not warn either.
-    matrix = oecluster.SymmetricDistanceMatrix.from_condensed(
+    matrix = distance.Matrix.from_condensed(
         np.array([0.1, 0.9, 0.2, 0.8, 0.3, 0.7]), labels=["a", "b", "c", "d"])
     good = str(tmp_path / "good.npz")
     matrix.to_file(good)
@@ -742,7 +752,7 @@ def test_an_npz_whose_orientation_fact_is_not_a_boolean_warns(tmp_path):
     path = str(tmp_path / "fact.npz")
     np.savez(path, **fields)
     seen = []
-    assert _cli_input.load(path, warn=seen.append).num_samples == 4
+    assert cli_input.load(path, warn=seen.append).num_samples == 4
     assert "orientation unproven" in seen[0]
 
 
@@ -758,8 +768,8 @@ def test_sidecar_row_labels_that_are_not_an_array_are_refused(tmp_path,
     # twelve entries, so every length check passed and the per-item output
     # was labelled with identities the user never wrote.
     path = _npy(tmp_path, row_labels=labels)
-    with pytest.raises(_cli_input.InputError, match="row_labels"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="row_labels"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 @pytest.mark.parametrize("entry", [0, None, ["m3"], 1.5, True])
@@ -770,8 +780,8 @@ def test_a_sidecar_row_label_that_is_not_a_string_is_refused(tmp_path, entry):
     labels = [f"m{i}" for i in range(12)]
     labels[3] = entry
     path = _npy(tmp_path, row_labels=labels)
-    with pytest.raises(_cli_input.InputError, match="row_labels"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="row_labels"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_an_npz_holding_a_negative_distance_is_refused(tmp_path):
@@ -780,13 +790,13 @@ def test_an_npz_holding_a_negative_distance_is_refused(tmp_path):
     # so the file claims a proven distance matrix while holding a negative
     # value. The clustering gate does not cover it either -- it re-scans for
     # non-finite values, not for negatives -- so butina clustered this.
-    matrix = oecluster.SymmetricDistanceMatrix.from_condensed(
+    matrix = distance.Matrix.from_condensed(
         np.array([0.1, 0.9, 0.2, 0.8, 0.3, 0.7]), labels=["a", "b", "c", "d"])
     matrix.condensed[0] = -1.0
     out = str(tmp_path / "neg.npz")
     matrix.to_file(out)
-    with pytest.raises(_cli_input.InputError, match="negative"):
-        _cli_input.load(out, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="negative"):
+        cli_input.load(out, warn=lambda message: None)
 
 
 def test_a_raw_file_holding_a_negative_distance_is_refused(tmp_path):
@@ -797,8 +807,8 @@ def test_a_raw_file_holding_a_negative_distance_is_refused(tmp_path):
     path = str(tmp_path / "neg.npy")
     np.save(path, values)
     _write_sidecar(path, 12)
-    with pytest.raises(_cli_input.InputError, match="negative"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="negative"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 @pytest.mark.parametrize("params", [[], 0, "", False])
@@ -808,8 +818,8 @@ def test_a_falsy_non_object_params_sidecar_is_refused(tmp_path, params):
     # as the producer fault it is -- and then drew the unproven-orientation
     # warning rather than a refusal.
     path = _npy(tmp_path, params=params)
-    with pytest.raises(_cli_input.InputError, match="non-object"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="non-object"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 @pytest.mark.parametrize("suffix", [".NPY", ".BIN"])
@@ -826,7 +836,7 @@ def test_an_uppercase_extension_is_accepted(tmp_path, suffix):
     path = tmp_path / f"d{suffix}"
     path.write_bytes(data)
     _write_sidecar(str(path), 12)
-    matrix = _cli_input.load(str(path), warn=lambda message: None)
+    matrix = cli_input.load(str(path), warn=lambda message: None)
     assert matrix.num_samples == 12
 
 
@@ -836,7 +846,7 @@ def _matrix(tmp_path, n=40):
                         for centre in (0.0, 4.0, 8.0, 12.0)])
     values = np.array([float(np.linalg.norm(points[i] - points[j]))
                        for i in range(n) for j in range(i + 1, n)])
-    matrix = oecluster.SymmetricDistanceMatrix.from_condensed(
+    matrix = distance.Matrix.from_condensed(
         values, labels=[f"m{i}" for i in range(n)])
     path = str(tmp_path / "m.npz")
     matrix.to_file(path)
@@ -936,10 +946,10 @@ def test_a_missing_input_exits_one(tmp_path):
 
 
 def test_nan_and_infinity_encode_distinctly():
-    assert _cli_render.encode(float("nan")) is None
-    assert _cli_render.encode(float("inf")) == "inf"
-    assert _cli_render.encode(float("-inf")) == "-inf"
-    assert _cli_render.encode(0.5) == 0.5
+    assert cli_render.encode(float("nan")) is None
+    assert cli_render.encode(float("inf")) == "inf"
+    assert cli_render.encode(float("-inf")) == "-inf"
+    assert cli_render.encode(0.5) == 0.5
 
 
 def test_an_output_over_the_input_matrix_is_refused(tmp_path):
@@ -964,7 +974,7 @@ def test_an_output_over_the_input_sidecar_is_refused(tmp_path):
 
 
 def test_traceback_keeps_the_underlying_failure_in_the_chain(tmp_path):
-    # _cli_input raises `from None`, which only hides a context it has
+    # cli_input raises `from None`, which only hides a context it has
     # already recorded. --traceback promises the full traceback, and the
     # frames worth having are the failing library call's, not the frame that
     # renamed the failure.
@@ -972,7 +982,7 @@ def test_traceback_keeps_the_underlying_failure_in_the_chain(tmp_path):
     result = _run("cluster", path, "--algorithm", "butina",
                   "--set", "threshold=1.0", "--traceback")
     assert result.exit_code == 1
-    assert isinstance(result.exception, _cli_input.InputError)
+    assert isinstance(result.exception, cli_input.InputError)
     rendered = "".join(traceback.format_exception(result.exception))
     assert "During handling of the above exception" in rendered
 
@@ -1009,7 +1019,7 @@ def test_a_bytes_label_is_decoded_rather_than_repred(tmp_path):
 def test_an_unlabelled_matrix_falls_back_to_indices(tmp_path):
     # _labels_of has to tell "no labels" from a real empty list: an
     # unlabelled matrix reports [], and the id column becomes positions.
-    matrix = oecluster.SymmetricDistanceMatrix.from_condensed(
+    matrix = distance.Matrix.from_condensed(
         np.array([0.1, 0.9, 0.2, 0.8, 0.3, 0.7]))
     path = str(tmp_path / "plain.npz")
     matrix.to_file(path)
@@ -1041,7 +1051,7 @@ def _uppercase_npy(tmp_path):
 
 
 def test_an_uppercase_input_extension_still_protects_the_sidecar(tmp_path):
-    # _cli_input dispatches on the lowercased suffix because `oepdist -o
+    # cli_input dispatches on the lowercased suffix because `oepdist -o
     # out.NPY` writes a real .NPY. Compared case-sensitively here, U.NPY
     # looked like a format that has no sidecar, so the run overwrote the
     # one file that makes the input readable at all.
@@ -1080,7 +1090,7 @@ def test_translate_passes_clicks_own_control_flow_through(error):
     # Exit and Abort both subclass RuntimeError, so the arm that maps a
     # RuntimeError to exit 1 turned ctx.exit(0) into exit 1 with the
     # message "0", and an aborted confirmation into a failed run.
-    @_cli_main._translate
+    @cli_main._translate
     def body():
         raise error
 
@@ -1092,7 +1102,7 @@ def test_write_output_emits_strict_json_for_non_finite_values(tmp_path):
     # Bare NaN and Infinity are a Python extension that strict parsers
     # reject, and consensus and stability produce NaN routinely.
     out = str(tmp_path / "r.json")
-    _cli_render.write_output(out, {"document": {
+    cli_render.write_output(out, {"document": {
         "x": float("nan"), "y": float("inf"),
         "z": [float("-inf"), 0.5], "nested": {"w": float("nan")}}})
     body = Path(out).read_text(encoding="utf-8")
@@ -1118,15 +1128,15 @@ def test_a_bad_output_extension_is_refused_before_any_work(tmp_path):
                                             ("1", True)])
 def test_the_traceback_variable_treats_empty_and_zero_as_off(
         tmp_path, monkeypatch, value, chained):
-    # Any non-empty value was truthy, so OECLUSTER_CLI_TRACEBACK=0 turned
+    # Any non-empty value was truthy, so VALLIS_CLUSTER_CLI_TRACEBACK=0 turned
     # tracebacks on.
-    monkeypatch.setenv("OECLUSTER_CLI_TRACEBACK", value)
+    monkeypatch.setenv("VALLIS_CLUSTER_CLI_TRACEBACK", value)
     path = _patched_npz(tmp_path, "facts", facts_json=np.array("42"))
     result = _run("cluster", path, "--algorithm", "butina",
                   "--set", "threshold=1.0")
     assert result.exit_code == 1
     if chained:
-        assert isinstance(result.exception, _cli_input.InputError)
+        assert isinstance(result.exception, cli_input.InputError)
     else:
         assert result.exception.__class__ is SystemExit
 
@@ -1138,8 +1148,8 @@ def test_an_npz_label_that_is_not_utf8_is_refused(tmp_path):
     # about the same bad title.
     path = _patched_npz(tmp_path, "raw",
                         labels=np.array([b"\xff", b"b", b"c", b"d"]))
-    with pytest.raises(_cli_input.InputError, match="UTF-8"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="UTF-8"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_two_undecodable_byte_labels_are_refused_not_collapsed(tmp_path):
@@ -1160,8 +1170,8 @@ def test_the_renderer_never_collapses_two_byte_labels():
     # The loader refuses undecodable bytes, so this is the second line of
     # defence rather than the first: whatever reaches the renderer, two
     # distinct labels must not leave it as one id.
-    assert _cli_render.text(b"\xff") != _cli_render.text(b"\xfe")
-    assert _cli_render.text(b"a") == "a"
+    assert cli_render.text(b"\xff") != cli_render.text(b"\xfe")
+    assert cli_render.text(b"a") == "a"
 
 
 @pytest.mark.parametrize("threads", ["18446744073709551616", str(2**100)])
@@ -1180,10 +1190,10 @@ def test_an_oversized_thread_count_is_refused_before_the_load(tmp_path,
 def test_the_largest_in_range_thread_count_is_still_accepted(tmp_path):
     # The bound must refuse nothing the native parameter can hold, or it is
     # second-guessing the library rather than guarding the conversion.
-    registry = _cli_registry.build()
-    spec = _cli_main._spec("butina", ["threshold=1.0"], registry,
-                           oecluster._SIZE_T_MAX, False)
-    assert spec.options["num_threads"] == oecluster._SIZE_T_MAX
+    registry = cli_registry.build()
+    spec = cli_main._spec("butina", ["threshold=1.0"], registry,
+                          _input.SIZE_T_MAX, False)
+    assert spec.options["num_threads"] == _input.SIZE_T_MAX
 
 
 def test_an_empty_output_path_is_refused(tmp_path):
@@ -1300,22 +1310,22 @@ def test_a_failed_write_leaves_no_partial_file(tmp_path, name, payload,
     # nothing, which is worse than no file at all.
     out = str(tmp_path / name)
     with pytest.raises(error):
-        _cli_render.write_output(out, payload)
+        cli_render.write_output(out, payload)
     assert not Path(out).exists()
 
 
 def test_check_ids_states_the_rule_it_enforces():
     # Read as the specification: equal labels may share an id, different
     # labels may not.
-    assert _cli_render.check_ids(["a", "a", "b"]) == ["a", "a", "b"]
-    assert _cli_render.check_ids([]) == []
+    assert cli_render.check_ids(["a", "a", "b"]) == ["a", "a", "b"]
+    assert cli_render.check_ids([]) == []
     with pytest.raises(ValueError, match="render"):
-        _cli_render.check_ids([np.array([1.000000001]),
-                               np.array([1.000000002])])
+        cli_render.check_ids([np.array([1.000000001]),
+                              np.array([1.000000002])])
     # Multi-element arrays that really are equal cannot be settled cheaply,
     # and the guard refuses what it cannot settle rather than exporting an
     # id two items might share.
-    assert _cli_render.check_ids([np.array([1.0, 2.0])]) == ["[1. 2.]"]
+    assert cli_render.check_ids([np.array([1.0, 2.0])]) == ["[1. 2.]"]
 
 
 def _nonmetric(tmp_path, n=12):
@@ -1323,7 +1333,7 @@ def _nonmetric(tmp_path, n=12):
     values = np.array([0.1 if i // (n // 2) == j // (n // 2) else 0.2
                        for i in range(n) for j in range(i + 1, n)])
     values[0] = 0.9
-    matrix = oecluster.SymmetricDistanceMatrix.from_condensed(
+    matrix = distance.Matrix.from_condensed(
         values, labels=[f"m{i}" for i in range(n)])
     path = str(tmp_path / "nm.npz")
     matrix.to_file(path)
@@ -1401,7 +1411,7 @@ def test_a_misspelled_swept_option_is_named_before_requiredness(tmp_path):
 def test_a_bad_sweep_value_is_refused_before_the_load(tmp_path, algorithm,
                                                       parameter, values,
                                                       needle):
-    # --values does not pass through _cli_registry.resolve(), so without a
+    # --values does not pass through cli_registry.resolve(), so without a
     # coercion of its own the grid reached the library untyped: a string
     # threshold, an infinity, or a mistyped exponent that int() expands into
     # a billion digits. The input here does not exist, so a refusal that
@@ -1414,7 +1424,7 @@ def test_a_bad_sweep_value_is_refused_before_the_load(tmp_path, algorithm,
 
 
 def test_select_parameter_routes_nonmetric_to_the_scorer_too(tmp_path):
-    # cluster_report runs its own metric gate and select_parameter forwards
+    # report runs its own metric gate and select_parameter forwards
     # report_options to it unchanged, so a flag that reaches only the spec
     # clusters fine and then fails in scoring.
     result = _run("select-parameter", _nonmetric(tmp_path), "--algorithm",
@@ -1440,7 +1450,7 @@ def test_stability_scores_every_cluster(tmp_path):
 
 
 def test_stability_json_exports_reference_labels(tmp_path):
-    # Named explicitly: ClusterStability also has per-resample labels paired
+    # Named explicitly: Stability also has per-resample labels paired
     # with indices, and a bare "labels" would be ambiguous between them.
     out = str(tmp_path / "st.json")
     _run("stability", _matrix(tmp_path), "--algorithm", "butina",
@@ -1814,27 +1824,27 @@ def test_consensus_validation_exits_two(tmp_path, extra, needle):
 def _capture(monkeypatch, name):
     """Record the arguments one library entry point is called with."""
     seen = {}
-    original = getattr(oecluster, name)
+    original = getattr(cluster, name)
 
     def recorder(*args, **kwargs):
         seen.update(kwargs)
         seen["_args"] = args
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(oecluster, name, recorder)
+    monkeypatch.setattr(cluster, name, recorder)
     return seen
 
 
 def _specs_used(monkeypatch):
-    """Record the options of every ClusteringSpec actually run."""
+    """Record the options of every Spec actually run."""
     used = []
-    original = oecluster.ClusteringSpec.run
+    original = cluster.Spec.run
 
     def recorder(self, items, *args, **kwargs):
         used.append(dict(self.options))
         return original(self, items, *args, **kwargs)
 
-    monkeypatch.setattr(oecluster.ClusteringSpec, "run", recorder)
+    monkeypatch.setattr(cluster.Spec, "run", recorder)
     return used
 
 
@@ -1848,9 +1858,9 @@ def test_threads_reaches_the_spec_for_cluster(tmp_path, monkeypatch):
 
 
 def test_threads_reaches_stability_as_well_as_the_spec(tmp_path, monkeypatch):
-    # cluster_stability takes its own num_threads for matrix gathering while
+    # stability takes its own num_threads for matrix gathering while
     # the algorithm's threads live in the spec, so one flag has two targets.
-    seen = _capture(monkeypatch, "cluster_stability")
+    seen = _capture(monkeypatch, "stability")
     result = _run("stability", _matrix(tmp_path), "--algorithm", "butina",
                   "--set", "threshold=1.0", "--resamples", "4",
                   "--threads", "3")
@@ -1873,9 +1883,9 @@ def test_threads_reaches_every_consensus_destination(tmp_path, monkeypatch):
 
 def test_threads_reaches_consensus_bootstrap_destinations(tmp_path,
                                                           monkeypatch):
-    # Bootstrap mode: the kernel, cluster_stability, and the spec.
+    # Bootstrap mode: the kernel, stability, and the spec.
     agreed = _capture(monkeypatch, "consensus")
-    resampled = _capture(monkeypatch, "cluster_stability")
+    resampled = _capture(monkeypatch, "stability")
     result = _run("consensus", _matrix(tmp_path), "--algorithm", "butina",
                   "--set", "threshold=1.0", "--resamples", "4",
                   "--threads", "2")
@@ -1935,7 +1945,7 @@ def test_setting_allow_nonmetric_points_at_the_flag(tmp_path):
 
 
 def test_allow_nonmetric_reaches_the_selection_scorer(tmp_path, monkeypatch):
-    # cluster_report runs its own metric gate and select_parameter forwards
+    # report runs its own metric gate and select_parameter forwards
     # report_options to it unchanged, so the flag needs both destinations.
     seen = _capture(monkeypatch, "select_parameter")
     result = _run("select-parameter", _nonmetric(tmp_path), "--algorithm",
@@ -1968,7 +1978,7 @@ def test_nothing_is_read_before_validation_finishes(tmp_path, monkeypatch):
     def refuse(*args, **kwargs):
         raise AssertionError("the matrix was loaded before validation")
 
-    monkeypatch.setattr("oecluster._cli_main._cli_input.load", refuse)
+    monkeypatch.setattr("vallis.chem.cluster.cli.input.load", refuse)
     sweep = ["--algorithm", "butina", "--parameter", "threshold",
              "--values", "0.5,0.8"]
     resample = ["--algorithm", "butina", "--set", "threshold=1.0"]
@@ -1987,7 +1997,7 @@ def test_nothing_is_read_before_validation_finishes(tmp_path, monkeypatch):
         ["select-parameter", "x.npz", "--algorithm", "butina",
          "--parameter", "nosuch", "--values", "1"],
         ["select-parameter", "x.npz", *sweep, "--criterion", "nosuch"],
-        # A validity index cluster_report does not produce: the library
+        # A validity index report does not produce: the library
         # names the two refusals apart, so both are reached from here.
         ["select-parameter", "x.npz", *sweep, "--criterion",
          "isim_silhouette"],
@@ -2020,7 +2030,7 @@ def test_no_command_will_overwrite_the_input_sidecar(tmp_path, monkeypatch,
     def refuse(*args, **kwargs):
         raise AssertionError("work started before the path check")
 
-    monkeypatch.setattr("oecluster._cli_main._cli_input.load", refuse)
+    monkeypatch.setattr("vallis.chem.cluster.cli.input.load", refuse)
     result = _run(command, str(tmp_path / "d.npy"), *extra,
                   "--output", str(tmp_path / "d.json"))
     assert result.exit_code == 2
@@ -2037,7 +2047,7 @@ def test_consensus_refuses_output_and_mmap_on_one_file(tmp_path, monkeypatch,
     def refuse(*args, **kwargs):
         raise AssertionError("work started before the path check")
 
-    monkeypatch.setattr("oecluster._cli_main._cli_input.load", refuse)
+    monkeypatch.setattr("vallis.chem.cluster.cli.input.load", refuse)
     target = tmp_path / "x.json"
     if alias == "same-string":
         other = str(target)
@@ -2059,7 +2069,7 @@ def test_ids_appear_only_when_the_matrix_is_labelled(tmp_path):
     # An unlabelled matrix reports [] rather than None; treating that as
     # real labels wrote a results file with no rows at all.
     values = np.array([0.1, 0.9, 0.2, 0.8, 0.3, 0.7])
-    bare = oecluster.SymmetricDistanceMatrix.from_condensed(values)
+    bare = distance.Matrix.from_condensed(values)
     path = str(tmp_path / "bare.npz")
     bare.to_file(path)
     out = str(tmp_path / "bare.csv")
@@ -2085,20 +2095,20 @@ def test_translation_hides_the_exception_by_default(tmp_path):
     result = _run("cluster", str(tmp_path / "gone.npz"), "--algorithm",
                   "butina", "--set", "threshold=1.0")
     assert result.exit_code == 1
-    assert not isinstance(result.exception, _cli_input.InputError)
+    assert not isinstance(result.exception, cli_input.InputError)
 
 
 def test_the_traceback_flag_re_raises_the_original_exception(tmp_path):
     result = _run("cluster", str(tmp_path / "gone.npz"), "--algorithm",
                   "butina", "--set", "threshold=1.0", "--traceback")
-    assert isinstance(result.exception, _cli_input.InputError)
+    assert isinstance(result.exception, cli_input.InputError)
 
 
 def test_the_traceback_environment_variable_does_too(tmp_path, monkeypatch):
-    monkeypatch.setenv("OECLUSTER_CLI_TRACEBACK", "1")
+    monkeypatch.setenv("VALLIS_CLUSTER_CLI_TRACEBACK", "1")
     result = _run("cluster", str(tmp_path / "gone.npz"), "--algorithm",
                   "butina", "--set", "threshold=1.0")
-    assert isinstance(result.exception, _cli_input.InputError)
+    assert isinstance(result.exception, cli_input.InputError)
 
 
 def test_consensus_writes_json_matching_the_schema(tmp_path):
@@ -2228,7 +2238,7 @@ def test_a_destination_in_a_missing_directory_is_refused_first(tmp_path,
     def refuse(*args, **kwargs):
         raise AssertionError("work started before the path check")
 
-    monkeypatch.setattr("oecluster._cli_main._cli_input.load", refuse)
+    monkeypatch.setattr("vallis.chem.cluster.cli.input.load", refuse)
     result = _run("consensus", _matrix(tmp_path), "--member",
                   "butina;threshold=1.0", destination,
                   str(tmp_path / "missing" / "x.json"))
@@ -2345,7 +2355,7 @@ def test_a_dangling_symlink_into_a_missing_directory_is_refused(tmp_path,
     def refuse(*args, **kwargs):
         raise AssertionError("work started before the path check")
 
-    monkeypatch.setattr("oecluster._cli_main._cli_input.load", refuse)
+    monkeypatch.setattr("vallis.chem.cluster.cli.input.load", refuse)
     link = tmp_path / "out.json"
     link.symlink_to(tmp_path / "missing" / "x.json")
     result = _run("consensus", _matrix(tmp_path), "--member",
@@ -2457,8 +2467,8 @@ def test_a_proven_similarity_npz_is_refused_by_the_loader(tmp_path):
 
 
 def test_the_npz_similarity_refusal_is_an_input_error(tmp_path):
-    with pytest.raises(_cli_input.InputError, match="is_distance false"):
-        _cli_input.load(_similarity_npz(tmp_path), warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="is_distance false"):
+        cli_input.load(_similarity_npz(tmp_path), warn=lambda message: None)
 
 
 @pytest.mark.parametrize("fact, spelled", [
@@ -2472,7 +2482,7 @@ def test_the_npz_similarity_refusal_is_an_input_error(tmp_path):
 def test_orientation_has_one_spelling_for_every_fact(fact, spelled):
     # facts_json is arbitrary JSON, so anything that is not one of the two
     # booleans is unproven -- the same rule the loader warns by.
-    assert _cli_render.orientation(fact) == spelled
+    assert cli_render.orientation(fact) == spelled
 
 
 def test_a_proven_distance_records_orientation_lowercase(tmp_path):
@@ -2564,7 +2574,7 @@ def test_an_unanticipated_exception_is_still_not_a_traceback(tmp_path,
     def explode(*args, **kwargs):
         raise KeyError("unanticipated")
 
-    monkeypatch.setattr(_cli_main, "_spec", explode)
+    monkeypatch.setattr(cli_main, "_spec", explode)
     result = _run("cluster", _matrix(tmp_path), "--algorithm", "butina",
                   "--set", "threshold=1.0")
     assert result.exit_code == 1
@@ -2579,7 +2589,7 @@ def test_traceback_still_re_raises_an_unanticipated_exception(tmp_path,
     def explode(*args, **kwargs):
         raise KeyError("unanticipated")
 
-    monkeypatch.setattr(_cli_main, "_spec", explode)
+    monkeypatch.setattr(cli_main, "_spec", explode)
     result = _run("cluster", _matrix(tmp_path), "--algorithm", "butina",
                   "--set", "threshold=1.0", "--traceback")
     assert isinstance(result.exception, KeyError)
@@ -2596,8 +2606,8 @@ def test_an_npy_that_is_not_one_dimensional_is_refused(tmp_path, shape):
     path = str(tmp_path / "cross.npy")
     np.save(path, np.full(shape, 0.5))
     _write_sidecar(path, 4 if shape else 2, row_labels=[])
-    with pytest.raises(_cli_input.InputError, match=r"shape"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match=r"shape"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_the_refused_shape_is_named(tmp_path):
@@ -2605,8 +2615,8 @@ def test_the_refused_shape_is_named(tmp_path):
     path = str(tmp_path / "cross.npy")
     np.save(path, np.full((2, 3), 0.5))
     _write_sidecar(path, 4, row_labels=[])
-    with pytest.raises(_cli_input.InputError, match=r"\(2, 3\)"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match=r"\(2, 3\)"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_a_sidecar_only_refusal_precedes_the_payload_read(tmp_path,
@@ -2619,14 +2629,14 @@ def test_a_sidecar_only_refusal_precedes_the_payload_read(tmp_path,
     def refuse(*args, **kwargs):
         raise AssertionError("the payload was read before the refusal")
 
-    monkeypatch.setattr(_cli_input, "_values", refuse)
+    monkeypatch.setattr(cli_input, "_values", refuse)
     for params in ({"similarity": True}, {"similarity": "true"}, 0):
         path = _npy(tmp_path, params=params)
-        with pytest.raises(_cli_input.InputError):
-            _cli_input.load(path, warn=lambda message: None)
+        with pytest.raises(cli_input.InputError):
+            cli_input.load(path, warn=lambda message: None)
     path = _npy(tmp_path, row_labels="abc")
-    with pytest.raises(_cli_input.InputError, match="array of strings"):
-        _cli_input.load(path, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="array of strings"):
+        cli_input.load(path, warn=lambda message: None)
 
 
 def test_an_unproven_orientation_still_warns_only_after_the_read(tmp_path):
@@ -2638,8 +2648,8 @@ def test_an_unproven_orientation_still_warns_only_after_the_read(tmp_path):
     np.save(path, np.zeros(5))
     _write_sidecar(path, 12, params={})
     seen = []
-    with pytest.raises(_cli_input.InputError, match="condensed"):
-        _cli_input.load(path, warn=seen.append)
+    with pytest.raises(cli_input.InputError, match="condensed"):
+        cli_input.load(path, warn=seen.append)
     assert seen == []
 
 
@@ -2738,7 +2748,7 @@ def test_a_refusal_reads_whole_at_every_path_length(tmp_path):
     # not others: v5.18.0's wheels failed on Windows alone because its
     # temporary paths happened to land in that window. Walking one full line
     # of lengths makes the test fail on every platform, not only the unlucky.
-    matrix = oecluster.SymmetricDistanceMatrix.from_condensed(
+    matrix = distance.Matrix.from_condensed(
         np.array([0.1, 0.9, 0.2, 0.8, 0.3, 0.7]))
     source = str(tmp_path / "m.npz")
     matrix.to_file(source)
@@ -2760,15 +2770,13 @@ def test_a_zero_byte_bin_from_a_one_item_pdist_reads_back_as_one_item(
     # pdist(output=) over one item leaves a 0-byte file. Zero values fit both
     # zero items and one, and the loader settles on one, so a sidecar that
     # says one is what lets the file load.
-    from openeye import oechem
-
     mol = oechem.OEGraphMol()
     oechem.OESmilesToMol(mol, "c1ccccc1")
     raw = str(tmp_path / "one.bin")
-    oecluster.pdist([mol], "fingerprint", output=raw)
+    distance.pdist([mol], "fingerprint", output=raw)
     assert os.path.getsize(raw) == 0
     _write_sidecar(raw, 1)
-    loaded = _cli_input.load(raw, warn=lambda message: None)
+    loaded = cli_input.load(raw, warn=lambda message: None)
     assert loaded.num_samples == 1
     assert list(loaded.labels) == ["m0"]
 
@@ -2785,7 +2793,7 @@ def test_a_zero_byte_bin_whose_sidecar_says_zero_reads_back_as_zero_items(
     # and one, and a sidecar saying exactly the integer 0 settles it.
     raw = _zero_byte_bin(tmp_path)
     _write_sidecar(raw, 0)
-    loaded = _cli_input.load(raw, warn=lambda message: None)
+    loaded = cli_input.load(raw, warn=lambda message: None)
     assert loaded.num_samples == 0
 
 
@@ -2794,7 +2802,7 @@ def test_a_zero_byte_bin_whose_sidecar_says_true_still_reads_as_one_item(
     # Today's quirk, kept: 1 == True, so n_rows: true matches one item.
     raw = _zero_byte_bin(tmp_path)
     _write_sidecar(raw, True)
-    loaded = _cli_input.load(raw, warn=lambda message: None)
+    loaded = cli_input.load(raw, warn=lambda message: None)
     assert loaded.num_samples == 1
 
 
@@ -2802,5 +2810,618 @@ def test_a_zero_byte_bin_whose_sidecar_says_false_is_still_refused(tmp_path):
     # Only an int 0 is new; False == 0 must not slip through it.
     raw = _zero_byte_bin(tmp_path)
     _write_sidecar(raw, False)
-    with pytest.raises(_cli_input.InputError, match="describe 1 items"):
-        _cli_input.load(raw, warn=lambda message: None)
+    with pytest.raises(cli_input.InputError, match="describe 1 items"):
+        cli_input.load(raw, warn=lambda message: None)
+
+
+# --- What mol_cluster adds to oecluster's command: molecules as input ---
+
+DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "cluster"
+MOLECULES = DATA_DIR / "molecules.smi"
+FINGERPRINT = ("--distance", "fingerprint")
+BUTINA = ("--algorithm", "butina", "--set", "threshold=0.6")
+# The arguments of each command that takes an input, on 40 molecules.
+WORKING = {
+    "cluster": BUTINA,
+    "select-parameter": ("--algorithm", "butina", "--parameter", "threshold",
+                         "--values", "0.5,0.6,0.7"),
+    "stability": (*BUTINA, "--resamples", "6"),
+    "consensus": (*BUTINA, "--resamples", "6"),
+}
+each_command = pytest.mark.parametrize("command", list(WORKING))
+
+
+def _molecules(tmp_path, count=40):
+    path = tmp_path / "m.smi"
+    lines = MOLECULES.read_text(encoding="utf-8").splitlines()[:count]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def _computed(path, *options):
+    """Write the matrix of a molecule file with mol_distance, beside it."""
+    output = path.with_suffix(".npz")
+    result = CliRunner().invoke(mol_distance, [
+        str(path), "-o", str(output), "--quiet",
+        *(options or FINGERPRINT)])
+    assert result.exit_code == 0, result.output
+    return output
+
+
+def _rows(path):
+    with open(path, newline="", encoding="utf-8") as handle:
+        return list(csv.reader(handle))
+
+
+def _listing(directory):
+    return sorted(os.listdir(directory))
+
+
+def _refuse_load(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("the input was read before the refusal")
+
+    monkeypatch.setattr(cli_input, "load", refuse)
+
+
+def test_molecules_and_matrix_give_the_same_labels(tmp_path):
+    source = _molecules(tmp_path)
+    matrix = _computed(source)
+    from_matrix, from_molecules = tmp_path / "a.csv", tmp_path / "b.csv"
+    assert _run("cluster", str(matrix), *BUTINA, "--output",
+                str(from_matrix)).exit_code == 0
+    result = _run("cluster", str(source), *FINGERPRINT, *BUTINA, "--output",
+                  str(from_molecules))
+    assert result.exit_code == 0, result.output
+    assert from_molecules.read_bytes() == from_matrix.read_bytes()
+    assert len(_rows(from_matrix)) == 41
+
+
+@pytest.mark.parametrize("command", ["select-parameter", "stability",
+                                     "consensus"])
+def test_every_command_takes_molecules(tmp_path, command):
+    source = _molecules(tmp_path)
+    matrix = _computed(source)
+    expected = _run(command, str(matrix), *WORKING[command])
+    result = _run(command, str(source), *FINGERPRINT, *WORKING[command])
+    assert expected.exit_code == 0, expected.output
+    assert result.exit_code == 0, result.output
+    # The panel names the input; the two paths have one length.
+    assert result.stdout == expected.stdout.replace(str(matrix), str(source))
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("command", list(WORKING))
+def test_the_json_documents_of_molecules_and_matrix_agree(tmp_path, command):
+    source = _molecules(tmp_path)
+    matrix = _computed(source)
+    documents = []
+    for path, options in ((matrix, ()), (source, FINGERPRINT)):
+        output = tmp_path / f"{path.suffix[1:]}.json"
+        result = _run(command, str(path), *options, *WORKING[command],
+                      "--quiet", "--output", str(output))
+        assert result.exit_code == 0, result.output
+        document = json.loads(output.read_text(encoding="utf-8"))
+        assert document["input"].pop("path") == str(path)
+        documents.append(document)
+    assert documents[0] == documents[1]
+
+
+def test_the_distance_options_reach_the_matrix(tmp_path):
+    options = ("--distance", "fingerprint", "--metric", "manhattan",
+               "--distance-option", "storage=count", "--distance-option",
+               "num_bits=512")
+    source = _molecules(tmp_path)
+    matrix = _computed(source, *options)
+    spec = parse("fingerprint", "manhattan",
+                 ["storage=count", "num_bits=512"], False)
+    loaded = cli_input.load(str(source), spec, threads=2)
+    saved = distance.load(str(matrix))
+    np.testing.assert_array_equal(loaded.condensed, saved.condensed)
+    assert loaded.labels == saved.labels
+    assert loaded.facts == saved.facts
+
+
+@each_command
+def test_molecules_without_distance_are_refused(tmp_path, command):
+    result = _run(command, str(_molecules(tmp_path)), *WORKING[command])
+    assert result.exit_code == 2
+    assert "--distance" in result.stderr
+    assert result.stdout == ""
+
+
+@each_command
+def test_csv_matrix_is_refused(tmp_path, command):
+    path = tmp_path / "m.csv"
+    path.write_text(",a,b\na,0,1\nb,1,0\n", encoding="utf-8")
+    result = _run(command, str(path), *WORKING[command])
+    assert result.exit_code == 2
+    assert ("write the matrix as .npz, or add --distance NAME if this file "
+            "holds molecules") in result.stderr
+
+
+def test_csv_of_molecules_with_distance_works(tmp_path):
+    path = tmp_path / "m.csv"
+    path.write_text("SMILES,TITLE\nc1ccccc1,benzene\nc1ccc(O)cc1,phenol\n"
+                    "CCCCCCCC,octane\n", encoding="utf-8")
+    output = tmp_path / "r.csv"
+    result = _run("cluster", str(path), *FINGERPRINT, *BUTINA, "--output",
+                  str(output))
+    assert result.exit_code == 0, result.output
+    assert [row[0] for row in _rows(output)] == ["id", "benzene", "phenol",
+                                                 "octane"]
+
+
+@each_command
+@pytest.mark.parametrize("options", [
+    ("--metric", "tanimoto"), ("--distance-option", "num_bits=1024"),
+    ("--similarity",)])
+def test_metric_without_distance_is_a_usage_error(tmp_path, monkeypatch,
+                                                  command, options):
+    _refuse_load(monkeypatch)
+    result = _run(command, _matrix(tmp_path), *options, *WORKING[command])
+    assert result.exit_code == 2
+    assert "--distance NAME" in result.stderr
+
+
+@each_command
+def test_similarities_are_refused_before_any_molecule_is_read(
+        tmp_path, monkeypatch, command):
+    # Every algorithm refuses a matrix of similarities; the option says so
+    # before the molecules have been read and compared.
+    _refuse_load(monkeypatch)
+    result = _run(command, str(_molecules(tmp_path)), *FINGERPRINT,
+                  "--similarity", *WORKING[command])
+    assert result.exit_code == 2
+    assert "clustering needs distances" in result.stderr
+
+
+def test_a_bad_distance_option_is_refused_before_any_molecule_is_read(
+        tmp_path, monkeypatch):
+    _refuse_load(monkeypatch)
+    result = _run("cluster", str(_molecules(tmp_path)), *FINGERPRINT,
+                  "--distance-option", "nosuch=1", *BUTINA)
+    assert result.exit_code == 2
+    assert "nosuch" in result.stderr
+
+
+def test_repeated_and_empty_titles_keep_their_rows(tmp_path):
+    source = tmp_path / "m.smi"
+    source.write_text("c1ccccc1 A\nc1ccc(O)cc1\nCCCCCCCC A\n",
+                      encoding="utf-8")
+    matrix = _computed(source)
+    for path, options in ((source, FINGERPRINT), (matrix, ())):
+        output = tmp_path / "r.csv"
+        result = _run("cluster", str(path), *options, *BUTINA, "--output",
+                      str(output))
+        assert result.exit_code == 0, result.output
+        assert [row[0] for row in _rows(output)[1:]] == ["A", "mol_1", "A"]
+
+
+def test_a_title_that_is_not_utf8_is_escaped(tmp_path):
+    source = tmp_path / "m.smi"
+    source.write_bytes(b"CCO \xb5-ethanol\nCCN b\n")
+    output = tmp_path / "r.csv"
+    result = _run("cluster", str(source), *FINGERPRINT, *BUTINA, "--output",
+                  str(output))
+    assert result.exit_code == 0, result.output
+    assert [row[0] for row in _rows(output)[1:]] == ["\\udcb5-ethanol", "b"]
+
+
+def _ions(tmp_path):
+    """Six molecules of which the descriptor distance leaves out 2 and 3."""
+    path = tmp_path / "ions.smi"
+    path.write_text("CCO a\nCCN b\n[Na+] na\n[U]\nCCCC\nO=C(O)C d\n",
+                    encoding="utf-8")
+    return path
+
+
+DESCRIPTOR = ("--distance", "descriptor", "--quiet")
+TWO_MEDOIDS = ("--algorithm", "k_medoids", "--set", "n_clusters=2")
+
+
+@pytest.mark.parametrize("command, extra", [
+    ("cluster", TWO_MEDOIDS),
+    ("select-parameter", ("--algorithm", "k_medoids", "--parameter",
+                          "n_clusters", "--values", "2,3")),
+    ("stability", (*TWO_MEDOIDS, "--resamples", "3", "--fraction", "0.8")),
+    ("consensus", ("--member", "k_medoids;n_clusters=2")),
+])
+def test_excluded_molecules_are_reported_by_every_command(tmp_path, command,
+                                                          extra):
+    path = _ions(tmp_path)
+    result = _run(command, str(path), *DESCRIPTOR, *extra)
+    assert result.exit_code == 0, result.output
+    assert result.stderr.splitlines() == [
+        f"mol_cluster: {path}: molecule {index}, counting from 0 ({label}), "
+        "is excluded from the matrix: missing-descriptor"
+        for index, label in ((2, "na"), (3, "mol_3"))]
+
+
+@pytest.mark.parametrize("command, extra", [
+    ("cluster", TWO_MEDOIDS),
+    ("consensus", ("--member", "k_medoids;n_clusters=2")),
+])
+def test_an_excluded_molecule_keeps_its_row(tmp_path, command, extra):
+    source = _ions(tmp_path)
+    matrix = _computed(source, "--distance", "descriptor")
+    kept, kept_document = tmp_path / "kept.csv", tmp_path / "kept.json"
+    for output in (kept, kept_document):
+        assert _run(command, str(matrix), *extra, "--quiet", "--output",
+                    str(output)).exit_code == 0
+    table, document_path = tmp_path / "r.csv", tmp_path / "r.json"
+    for output in (table, document_path):
+        result = _run(command, str(source), *DESCRIPTOR, *extra, "--output",
+                      str(output))
+        assert result.exit_code == 0, result.output
+    rows = _rows(table)[1:]
+    assert [row[0] for row in rows] == ["a", "b", "na", "mol_3", "mol_4", "d"]
+    # -1, as the Python functions label an item in their ``excluded``.
+    assert [rows[2][1], rows[3][1]] == ["-1", "-1"]
+    assert [row for row in rows if row[0] not in ("na", "mol_3")] \
+        == _rows(kept)[1:]
+
+    document = json.loads(document_path.read_text(encoding="utf-8"))
+    assert document["input"]["num_items"] == 6
+    assert document["input"]["excluded"] == [[2, "missing-descriptor"],
+                                             [3, "missing-descriptor"]]
+    outcome = document["result"]
+    assert outcome["ids"] == [row[0] for row in rows]
+    assert outcome["labels"] == [int(row[1]) for row in rows]
+    # An excluded molecule was not clustered, so it is not noise.
+    assert outcome["num_noise"] == 0
+    if command == "consensus":
+        support = outcome["item_consensus"]
+        assert support[2:4] == [None, None]
+        assert support[:2] + support[4:] == json.loads(
+            kept_document.read_text(encoding="utf-8"))["result"][
+                "item_consensus"]
+
+
+def test_an_excluded_molecule_keeps_its_place_among_the_reference_labels(
+        tmp_path):
+    output = tmp_path / "r.json"
+    result = _run("stability", str(_ions(tmp_path)), *DESCRIPTOR,
+                  *TWO_MEDOIDS, "--resamples", "3", "--fraction", "0.8",
+                  "--output", str(output))
+    assert result.exit_code == 0, result.output
+    labels = json.loads(output.read_text(encoding="utf-8"))["result"][
+        "reference_labels"]
+    assert len(labels) == 6
+    assert labels[2:4] == [-1, -1]
+    assert min(labels[:2] + labels[4:]) >= 0
+
+
+def test_a_matrix_that_lost_molecules_has_a_row_for_each_of_its_items(
+        tmp_path):
+    # The archive names the excluded molecules by position only, so a matrix
+    # gives the rows oecluster gave: its own.
+    matrix = _computed(_ions(tmp_path), "--distance", "descriptor")
+    output = tmp_path / "r.csv"
+    result = _run("cluster", str(matrix), *TWO_MEDOIDS, "--output",
+                  str(output))
+    assert result.exit_code == 0, result.output
+    assert [row[0] for row in _rows(output)[1:]] == ["a", "b", "mol_4", "d"]
+
+
+def test_every_conformer_rmsd_compares_has_a_row(tmp_path):
+    stream = oechem.oemolistream(str(DATA_DIR / "conformers.sdf"))
+    records = [oechem.OEMol(mol) for mol in stream.GetOEMols()][:3]
+    both = oechem.OEMol(records[0])
+    both.NewConf(records[1].GetActive())
+    both.SetTitle("both")
+    records[2].SetTitle("alone")
+    path = tmp_path / "confs.oeb"
+    out = oechem.oemolostream(str(path))
+    for mol in (both, records[2]):
+        oechem.OEWriteMolecule(out, mol)
+    out.close()
+    output = tmp_path / "r.csv"
+    result = _run("cluster", str(path), "--distance", "rmsd", *TWO_MEDOIDS,
+                  "--output", str(output))
+    assert result.exit_code == 0, result.output
+    assert [row[0] for row in _rows(output)[1:]] == ["both:conf0",
+                                                     "both:conf1", "alone"]
+
+
+def _sdf_with_a_bad_record(tmp_path):
+    records = []
+    for smiles, title in (("CCO", "a"), ("CCN", "b"), ("CCC", "c")):
+        mol = oechem.OEGraphMol()
+        oechem.OESmilesToMol(mol, smiles)
+        mol.SetTitle(title)
+        records.append(oechem.OEWriteMolToBytes(".sdf", mol).decode())
+    lines = records[1].splitlines()
+    lines[3] = "garbage"
+    records[1] = "\n".join(lines) + "\n"
+    path = tmp_path / "m.sdf"
+    path.write_text("".join(records), encoding="utf-8")
+    return path
+
+
+@each_command
+def test_an_unread_record_is_reported_by_every_command(tmp_path, command):
+    path = _sdf_with_a_bad_record(tmp_path)
+    result = _run(command, str(path), *FINGERPRINT, "--quiet",
+                  *WORKING[command])
+    assert result.exit_code == 0, result.output
+    assert (f"mol_cluster: {path}: record 1, counting from 0 (b), was not "
+            "read and is left out") in result.stderr.splitlines()
+
+
+@pytest.mark.parametrize("content", [None, ""], ids=["missing", "empty"])
+def test_an_unusable_molecule_file_exits_two(tmp_path, content):
+    path = tmp_path / "m.smi"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+    result = _run("cluster", str(path), *FINGERPRINT, *BUTINA)
+    assert result.exit_code == 2
+    assert str(path) in result.stderr
+    assert result.exception.__class__ is SystemExit
+
+
+def test_molecules_the_comparison_refuses_exit_two(tmp_path):
+    result = _run("cluster", str(_molecules(tmp_path)), "--distance", "rocs",
+                  *BUTINA)
+    assert result.exit_code == 2
+    assert "needs 3D coordinates" in result.stderr
+
+
+@pytest.mark.parametrize("error", [distance.ComparisonError, ValueError,
+                                   TypeError])
+def test_a_failure_while_scoring_exits_one_whatever_its_type(
+        tmp_path, monkeypatch, error):
+    def fail(*args):
+        raise error("injected")
+
+    monkeypatch.setattr(_distance, "_pdist", fail)
+    result = _run("cluster", str(_molecules(tmp_path)), *FINGERPRINT, *BUTINA)
+    assert result.exit_code == 1
+    assert "computing the matrix failed: injected" in result.stderr
+    chained = _run("cluster", str(_molecules(tmp_path)), *FINGERPRINT,
+                   *BUTINA, "--traceback")
+    rendered = "".join(traceback.format_exception(chained.exception))
+    assert "in fail" in rendered
+
+
+def test_negative_computed_distances_are_refused(tmp_path, monkeypatch):
+    # A .npz holding one is refused, so the matrix behind it must be too.
+    def negative(*args, **kwargs):
+        matrix = distance.Matrix.from_condensed(np.array([0.1, 0.2, 0.3]))
+        matrix.condensed[0] = -1.0
+        return matrix
+
+    monkeypatch.setattr(cli_input, "build_matrix", negative)
+    result = _run("cluster", str(_molecules(tmp_path, 3)), *FINGERPRINT,
+                  *BUTINA)
+    assert result.exit_code == 1
+    assert "negative" in result.stderr
+
+
+@each_command
+def test_threads_reach_the_distance_computation(tmp_path, monkeypatch,
+                                                command):
+    seen = []
+    build = cli_input.build_matrix
+
+    def recorder(*args, **kwargs):
+        seen.append(kwargs["num_threads"])
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(cli_input, "build_matrix", recorder)
+    result = _run(command, str(_molecules(tmp_path)), *FINGERPRINT,
+                  *WORKING[command], "--threads", "2")
+    assert result.exit_code == 0, result.output
+    assert seen == [2]
+
+
+def test_help_describes_the_two_inputs_and_the_way_out_for_large_sets():
+    for args in (["--help"], *([command, "--help"] for command in WORKING)):
+        result = _run(*args)
+        assert result.exit_code == 0
+        text = " ".join(result.output.replace("\u2502", " ").split())
+        assert "--distance" in text, args
+        assert "too large for a matrix in memory" in text, args
+        assert "Python functions" in text, args
+    # mol_cluster has no --describe of its own.
+    assert "mol_distance --describe NAME" in text
+
+
+def test_the_version_is_vallis_chems():
+    result = _run("--version")
+    assert result.output == f"mol_cluster, version {vallis.chem.__version__}\n"
+
+
+# --- --output is checked before the run and replaced whole ---
+
+def _previous(tmp_path, name="r.csv"):
+    path = tmp_path / name
+    path.write_text("previous", encoding="utf-8")
+    return path
+
+
+@each_command
+def test_a_failed_run_keeps_the_previous_output(tmp_path, monkeypatch,
+                                                command):
+    def fail(self, items, **overrides):
+        raise RuntimeError("injected")
+
+    source = _molecules(tmp_path)
+    output = _previous(tmp_path)
+    monkeypatch.setattr(cluster.Spec, "run", fail)
+    result = _run(command, str(source), *FINGERPRINT, *WORKING[command],
+                  "--output", str(output))
+    assert result.exit_code == 1
+    assert "injected" in result.stderr
+    assert output.read_text(encoding="utf-8") == "previous"
+    assert _listing(tmp_path) == ["m.smi", "r.csv"]
+
+
+@pytest.mark.parametrize("done", [False, True], ids=["before", "after"])
+@pytest.mark.parametrize("existing", [True, False], ids=["existing", "new"])
+@pytest.mark.parametrize("error", [OSError(errno.EIO, "injected"),
+                                   KeyboardInterrupt()],
+                         ids=["error", "interrupt"])
+@pytest.mark.parametrize("name", ["r.csv", "r.json"])
+def test_a_failed_or_interrupted_write_keeps_the_previous_output(
+        tmp_path, monkeypatch, name, error, existing, done):
+    source = _matrix(tmp_path)
+    output = tmp_path / name
+    if existing:
+        _previous(tmp_path, name)
+    real = os.replace
+    calls = []
+
+    def replace(first, second):
+        calls.append(second)
+        if len(calls) > 1:
+            return real(first, second)
+        if done:
+            real(first, second)
+        raise error
+
+    monkeypatch.setattr(os, "replace", replace)
+    result = _run("cluster", source, *BUTINA, "--output", str(output))
+    assert result.exit_code == 1
+    assert calls
+    if existing:
+        assert output.read_text(encoding="utf-8") == "previous"
+    assert _listing(tmp_path) == sorted(["m.npz", *([name] if existing
+                                                    else [])])
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX permission bits")
+def test_an_existing_output_is_replaced_and_keeps_its_mode(tmp_path):
+    output = _previous(tmp_path)
+    output.chmod(0o640)
+    before = output.stat().st_ino
+    result = _run("cluster", _matrix(tmp_path), *BUTINA, "--output",
+                  str(output))
+    assert result.exit_code == 0, result.output
+    assert output.read_text(encoding="utf-8").startswith("id,label")
+    assert stat.S_IMODE(output.stat().st_mode) == 0o640
+    assert output.stat().st_ino != before
+    assert _listing(tmp_path) == ["m.npz", "r.csv"]
+
+
+def test_a_link_put_at_the_output_during_the_run_is_not_followed(
+        tmp_path, monkeypatch):
+    source = _molecules(tmp_path)
+    content = source.read_bytes()
+    output = tmp_path / "r.csv"
+    run = cluster.Spec.run
+
+    def swap(self, items, **overrides):
+        output.symlink_to(source)
+        return run(self, items, **overrides)
+
+    monkeypatch.setattr(cluster.Spec, "run", swap)
+    result = _run("cluster", str(source), *FINGERPRINT, *BUTINA, "--output",
+                  str(output))
+    assert result.exit_code == 0, result.output
+    assert source.read_bytes() == content
+    assert not output.is_symlink()
+    assert len(_rows(output)) == 41
+
+
+def _unwritable_output(tmp_path, kind):
+    """Make an --output of the given kind and return it with its message."""
+    if kind == "directory":
+        path = tmp_path / "r.csv"
+        path.mkdir()
+        return path, f"{path} is a directory"
+    if kind == "read-only file":
+        path = _previous(tmp_path)
+        path.chmod(0o444)
+        return path, f"{path} exists and may not be written"
+    if kind == "read-only directory":
+        locked = tmp_path / "locked"
+        locked.mkdir()
+        locked.chmod(0o555)
+        path = locked / "r.csv"
+        return path, (f"{path}: the directory {os.path.realpath(locked)} is "
+                      "not writable")
+    if kind == "device":
+        path = tmp_path / "r.csv"
+        path.symlink_to("/dev/null")
+        return path, f"{path} is not a regular file"
+    path = tmp_path / "r.csv"
+    os.mkfifo(path)
+    return path, f"{path} is not a regular file"
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
+                    reason="needs POSIX permissions that bind the user")
+@pytest.mark.parametrize("kind", ["directory", "read-only file",
+                                  "read-only directory", "device", "fifo"])
+@each_command
+def test_an_output_that_cannot_be_replaced_is_refused_first(
+        tmp_path, monkeypatch, command, kind):
+    _refuse_load(monkeypatch)
+    source = str(_molecules(tmp_path))
+    output, message = _unwritable_output(tmp_path, kind)
+    before = _listing(tmp_path)
+    try:
+        result = _run(command, source, *FINGERPRINT, *WORKING[command],
+                      "--output", str(output))
+    finally:
+        if kind == "read-only directory":
+            output.parent.chmod(0o755)
+    assert result.exit_code == 2
+    assert message in result.stderr
+    assert _listing(tmp_path) == before
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
+                    reason="needs POSIX permissions that bind the user")
+@pytest.mark.parametrize("kind", ["directory", "read-only file",
+                                  "read-only directory", "device", "fifo"])
+def test_an_mmap_destination_that_cannot_be_written_is_refused_first(
+        tmp_path, monkeypatch, kind):
+    # It fails only once every member has clustered otherwise.
+    _refuse_load(monkeypatch)
+    mapped, message = _unwritable_output(tmp_path, kind)
+    try:
+        result = _run("consensus", str(tmp_path / "m.npz"), "--member",
+                      "butina;threshold=1.0", "--mmap", str(mapped))
+    finally:
+        if kind == "read-only directory":
+            mapped.parent.chmod(0o755)
+    assert result.exit_code == 2
+    assert message in result.stderr
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
+                    reason="needs POSIX permissions that bind the user")
+def test_an_mmap_file_in_a_read_only_directory_is_written_in_place(tmp_path):
+    source = _matrix(tmp_path)
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    mapped = locked / "c.bin"
+    mapped.write_bytes(b"")
+    locked.chmod(0o555)
+    try:
+        result = _run("consensus", source, "--member", "butina;threshold=1.0",
+                      "--mmap", str(mapped))
+    finally:
+        locked.chmod(0o755)
+    assert result.exit_code == 0, result.output
+    assert mapped.stat().st_size == 40 * 39 // 2 * 8
+
+
+@pytest.mark.parametrize("alias", ["same", "relative", "link"])
+def test_an_output_over_the_molecule_file_is_refused(tmp_path, monkeypatch,
+                                                     alias):
+    _refuse_load(monkeypatch)
+    source = tmp_path / "m.csv"
+    source.write_text("SMILES,TITLE\nCCO,a\nCCN,b\n", encoding="utf-8")
+    output = {"same": str(source),
+              "relative": os.path.join(str(tmp_path), ".", "m.csv"),
+              "link": str(tmp_path / "link.csv")}[alias]
+    if alias == "link":
+        os.symlink(source, output)
+    result = _run("cluster", str(source), *FINGERPRINT, *BUTINA, "--output",
+                  output)
+    assert result.exit_code == 2
+    assert "is the input file; choose different files" in result.stderr
+    assert source.read_text(encoding="utf-8").startswith("SMILES")

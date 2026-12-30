@@ -1,9 +1,10 @@
-"""The ``oecluster`` command line.
+"""``mol_cluster``, the clustering command line.
 
-Commands are flat and self-contained: each takes a distance matrix and does a
-whole job. The algorithm and its options arrive as ``--algorithm NAME`` plus
-repeatable ``--set key=value``, validated against the registry before any file
-is read.
+Commands are flat and self-contained: each takes a distance matrix, or with
+``--distance`` a molecule file, and does a whole job. The algorithm and its
+options arrive as ``--algorithm NAME`` plus repeatable ``--set key=value``,
+validated against the registry before any file is read. ``from vallis.chem
+import cluster`` never imports this package.
 """
 import contextlib
 import functools
@@ -11,39 +12,61 @@ import os
 
 import rich_click as click
 
-import oecluster
+import vallis.chem
 
-from . import (
-    _SIZE_T_MAX,
-    ClusteringSpec,
-    __version__,
-    _cli_input,
-    _cli_registry,
-    _cli_render,
-    _parameter_selection,
+# Under another name, because one command here is called cluster.
+from vallis.chem import cluster as clustering
+from vallis.chem.cluster import _parameter_selection
+from vallis.chem.cluster._input import SIZE_T_MAX
+from vallis.chem.cluster._stability import _fraction_value, _seed_value, _thread_count
+from vallis.chem.cluster.cli import input as cli_input
+from vallis.chem.cluster.cli import registry as cli_registry
+from vallis.chem.cluster.cli import render as cli_render
+from vallis.chem.distance import _comparisons
+from vallis.chem.distance.cli.options import distance_options, parse
+from vallis.chem.distance.cli.writing import (
+    refuse_special_file,
+    refuse_unwritable_directory,
+    refuse_unwritable_file,
 )
-from ._stability import _fraction_value, _seed_value, _thread_count
+
+_INPUT_HELP = (
+    "INPUT is a distance matrix: a .npz, .npy or .bin file, as mol_distance writes them. "
+    "With --distance NAME it is a molecule file instead, whatever its extension; its matrix "
+    "is computed in memory with mol_distance's options and then clustered.\n\n"
+    "A set too large for a matrix in memory is a case for the Python functions of "
+    "vallis.chem.cluster that cluster without one, from a comparison or from fingerprints."
+)
 
 
-@click.group()
-@click.version_option(__version__, prog_name="oecluster")
+@click.group(
+    name=cli_input.PROG_NAME,
+    help="Cluster a distance matrix, or the molecules of a file.\n\n"
+    f"{_INPUT_HELP}\n\n"
+    "A molecule that is left out is reported on standard error, with --quiet too: one the "
+    "distance excludes, and an SDF record that could not be read. An excluded molecule keeps "
+    "its row in --output, with the label -1.\n\n"
+    "Exit status 2 means a usage problem or molecules that cannot be used, and 1 a matrix "
+    "file that cannot be used or a failure while computing or writing.",
+)
+@click.version_option(vallis.chem.__version__, prog_name=cli_input.PROG_NAME)
 def cli():
-    """Cluster a precomputed distance matrix."""
+    pass
 
 
 @cli.command()
 @click.argument("name", required=False)
 def algorithms(name):
     """List the clustering algorithms, or show one algorithm's options."""
-    registry = _cli_registry.build()
-    out = _cli_render.console()
+    registry = cli_registry.build()
+    out = cli_render.console()
     if name is None:
         rows = []
         for key in sorted(registry):
             entry = registry[key]
             rows.append((key, entry.kind,
                          "yes" if entry.eligible else "no", entry.summary))
-        out.print(_cli_render.table(
+        out.print(cli_render.table(
             ("algorithm", "input", "usable", "summary"), rows))
         return
     if name not in registry:
@@ -54,36 +77,37 @@ def algorithms(name):
         # why it cannot be used, not that it does not exist.
         out.print(f"{name} takes {entry.kind}, not a distance matrix")
         return
-    rows = [(option, _cli_registry.option_type(name, option, entry),
+    rows = [(option, cli_registry.option_type(name, option, entry),
              "required", "")
             for option in sorted(entry.required)]
-    rows += [(option, _cli_registry.option_type(name, option, entry),
+    rows += [(option, cli_registry.option_type(name, option, entry),
               "optional", repr(entry.optional[option]))
              for option in sorted(entry.optional)]
-    out.print(_cli_render.table(("option", "type", "required", "default"),
-                                rows, title=name))
+    out.print(cli_render.table(("option", "type", "required", "default"),
+                               rows, title=name))
 
 
 def _translate(function):
     """Turn library exceptions into CLI exits instead of tracebacks.
 
     Validation errors are the user's invocation, so they exit 2 as Click's own
-    parse errors do; everything else is a failure of the run and exits 1.
+    parse errors do. An unusable input carries its own exit status, and
+    everything else is a failure of the run and exits 1.
     """
     @functools.wraps(function)
     def wrapper(*args, **kwargs):
         # --traceback is consumed here, so command bodies never see it.
         # The variable is read against an off-list rather than for truth:
-        # every non-empty value is truthy, so OECLUSTER_CLI_TRACEBACK=0
+        # every non-empty value is truthy, so VALLIS_CLUSTER_CLI_TRACEBACK=0
         # turned tracebacks on.
         show = (kwargs.pop("traceback", False)
-                or os.environ.get("OECLUSTER_CLI_TRACEBACK", "")
+                or os.environ.get("VALLIS_CLUSTER_CLI_TRACEBACK", "")
                 not in ("", "0"))
         if show:
             try:
                 return function(*args, **kwargs)
             except Exception as error:
-                # _cli_input raises `from None` throughout, which does not
+                # cli_input raises `from None` throughout, which does not
                 # drop the original exception -- it only hides the context
                 # already recorded on this one. The flag is not knowable at
                 # those raise sites, so the suppression is lifted here
@@ -95,6 +119,10 @@ def _translate(function):
             return function(*args, **kwargs)
         except (TypeError, ValueError) as error:
             raise click.UsageError(str(error)) from None
+        except cli_input.InputError as error:
+            failure = click.ClickException(str(error))
+            failure.exit_code = error.exit_code
+            raise failure from None
         except (click.exceptions.Exit, click.Abort, click.ClickException):
             # Click's own control flow and its own already-carried errors.
             # Exit and Abort subclass RuntimeError, so the arm below would
@@ -103,7 +131,7 @@ def _translate(function):
             # already names its exit code, which the catch-all at the end
             # would flatten to 1.
             raise
-        except (_cli_input.InputError, RuntimeError, OSError) as error:
+        except (RuntimeError, OSError) as error:
             raise click.ClickException(str(error)) from None
         except MemoryError as error:
             raise click.ClickException(
@@ -123,8 +151,43 @@ def _translate(function):
     return wrapper
 
 
+def _reads_input(function):
+    """Turn the distance options into the command's ``molecules`` argument.
+
+    It is the checked ``DistanceSpec`` for a molecule file, or None for a
+    matrix. Everything the options alone can settle is refused here, before
+    the command starts.
+    """
+    @functools.wraps(function)
+    def wrapper(*args, distance, metric, distance_option, similarity, **kwargs):
+        if distance is None:
+            if metric is not None or distance_option or similarity:
+                raise click.UsageError(
+                    "--metric, --distance-option and --similarity say how to "
+                    "compare the molecules of a file; add --distance NAME, or "
+                    "drop them if INPUT is a matrix")
+            return function(*args, molecules=None, **kwargs)
+        if similarity:
+            # No algorithm takes similarities, so this saves computing them
+            # only to be refused by each one's own gate.
+            raise click.UsageError(
+                "--similarity gives similarities, and clustering needs "
+                "distances; drop it")
+        spec = parse(distance, metric, distance_option, similarity)
+        return function(*args, molecules=spec, **kwargs)
+    return wrapper
+
+
 def _common(function):
-    """Attach the options every working command shares."""
+    """Attach the input argument and the options every working command shares."""
+    function = distance_options(_comparisons.supported_comparisons(), helps={
+        "distance": "Read INPUT as molecules and compute this distance "
+                    "between them.",
+        "distance_option": "Set one of the distance's options. Repeatable. "
+                           "mol_distance --describe NAME lists them with "
+                           "their types and defaults.",
+        "similarity": "Refused: clustering needs distances.",
+    })(function)
     function = click.option("--quiet", is_flag=True,
                             help="Suppress the terminal summary.")(function)
     function = click.option("--output", default=None, metavar="PATH",
@@ -135,7 +198,7 @@ def _common(function):
                             help="Worker threads; 0 auto-detects.")(function)
     function = click.option("--traceback", is_flag=True,
                             help="Show the full traceback on failure.")(function)
-    return function
+    return click.argument("matrix", metavar="INPUT")(function)
 
 
 def _entry(algorithm, registry):
@@ -149,14 +212,14 @@ def _entry(algorithm, registry):
     ``threshold``, so the wrong message was not even consistent.
 
     :param algorithm: Roster name as the user spelled it.
-    :param registry: Mapping from :func:`_cli_registry.build`.
-    :returns: The :class:`_cli_registry.Entry` for ``algorithm``.
+    :param registry: Mapping from :func:`cli_registry.build`.
+    :returns: The :class:`cli_registry.Entry` for ``algorithm``.
     :raises ValueError: For an unknown name, or one whose input is not a
         distance matrix.
     """
     if algorithm not in registry:
         raise ValueError(
-            f"unknown algorithm {algorithm!r}; run 'oecluster algorithms'")
+            f"unknown algorithm {algorithm!r}; run 'mol_cluster algorithms'")
     entry = registry[algorithm]
     if not entry.eligible:
         raise ValueError(
@@ -166,17 +229,17 @@ def _entry(algorithm, registry):
 
 def _spec(algorithm, assignments, registry, threads, nonmetric, *, swept=None,
           remedy="--set"):
-    """Validate an algorithm and its options into a ClusteringSpec.
+    """Validate an algorithm and its options into a Spec.
 
     :param remedy: The syntax this caller accepts options in, forwarded to
-        :func:`_cli_registry.resolve` so its advice is followable; a
+        :func:`cli_registry.resolve` so its advice is followable; a
         ``consensus`` member is not configured with ``--set``.
     :raises ValueError: For an unknown or ineligible algorithm, or any option
         the registry refuses.
     """
     entry = _entry(algorithm, registry)
-    options = _cli_registry.resolve(algorithm, assignments, registry,
-                                    swept=swept, remedy=remedy)
+    options = cli_registry.resolve(algorithm, assignments, registry,
+                                   swept=swept, remedy=remedy)
     threads = _thread_count(threads)
     # _thread_count bounds below but not above, and only some entry points
     # bound it themselves (k_medoids does, butina does not), so an oversized
@@ -185,12 +248,12 @@ def _spec(algorithm, assignments, registry, threads, nonmetric, *, swept=None,
     # the library's own, so it refuses nothing the parameter can hold. The
     # --set options need no equivalent: the registry caps their magnitude
     # and the library range-checks each one with a message naming it.
-    if threads > _SIZE_T_MAX:
+    if threads > SIZE_T_MAX:
         raise ValueError(f"--threads exceeds size_t maximum, got {threads}")
     options["num_threads"] = threads
     if nonmetric and entry.accepts_nonmetric:
         options["allow_nonmetric"] = True
-    return ClusteringSpec(algorithm, **options)
+    return clustering.Spec(algorithm, **options)
 
 
 def _check_criterion(criterion):
@@ -200,49 +263,35 @@ def _check_criterion(criterion):
     :func:`_scorer_for` has been handed the loaded input -- so a misspelled
     index cost a whole file read, against the rule that nothing is read
     before validation finishes. The scorer is knowable without the file:
-    :func:`_cli_input.load` returns a ``SymmetricDistanceMatrix`` and
-    nothing else, so ``cluster_report`` is the only scorer this command can
+    :func:`cli_input.load` returns a ``Matrix`` and
+    nothing else, so ``report`` is the only scorer this command can
     reach. The library's own checker is then called rather than its list of
     indices restated here, which is what keeps the two from drifting.
 
     The one refusal that genuinely needs the file -- sparse storage, which
-    ``cluster_report`` cannot score -- stays in the library, where the
+    ``report`` cannot score -- stays in the library, where the
     storage can be seen.
 
     :param criterion: The ``--criterion`` value, or None for the default.
     :raises TypeError: As the library's own check does.
     :raises ValueError: For a criterion that is not a validity index, or
-        that ``cluster_report`` does not produce.
+        that ``report`` does not produce.
     """
     scorer = _parameter_selection._Scorer(
-        "cluster_report", oecluster.cluster_report, oecluster.ClusterReport,
-        True)
+        "report", clustering.report, clustering.Report, True)
     # A throwaway mapping: _resolve_criterion merges the stage flag the
     # criterion needs into whatever it is handed, and the real call makes
     # its own copy from the command's report_options.
     _parameter_selection._resolve_criterion(criterion, scorer, {})
 
 
-def _labels_of(matrix):
-    """:returns: The matrix's own labels as text, or None when it has none.
-
-    An unlabelled matrix reports ``[]`` rather than ``None``, so testing for
-    None would treat "no labels" as a real empty list.
-
-    :func:`_cli_render.check_ids` both renders the labels and refuses a
-    rendering that two distinct labels would share. ``_cli_input`` calls it
-    too, which is what makes the refusal cheap; calling it again here is
-    what makes it airtight, because the function that produces the exported
-    ids is then the function that checks them and no third party can
-    introduce a collision in between.
-    """
-    labels = list(matrix.labels) if matrix.labels is not None else []
-    return _cli_render.check_ids(labels) or None
-
-
-def _ids(matrix):
-    """:returns: Labels for the CSV id column, or indices when there are none."""
-    return _labels_of(matrix) or list(range(matrix.num_samples))
+def _described_input(path, loaded, items):
+    """:returns: The ``input`` section of a results document."""
+    return {"path": path, "num_items": items.count,
+            "orientation": cli_render.orientation(loaded.is_distance),
+            # Conditional, so a run that lost no molecule writes the document
+            # a matrix gives.
+            **({"excluded": items.excluded} if items.excluded else {})}
 
 
 def _same_file(first, second):
@@ -299,7 +348,28 @@ def _reserve(targets):
     return created
 
 
-def _check_destinations(matrix, output, *destinations):
+def _refuse_unusable(path, target, *, replaced):
+    """Refuse a destination that could not be written once the run is over.
+
+    :param path: The destination as the user typed it.
+    :param target: The same with its links resolved.
+    :param replaced: True for ``--output``, which is written to a new file in
+        the directory and renamed. ``--mmap`` writes an existing file in
+        place, which needs nothing of the directory.
+    :raises ValueError: If the target is not a file or may not be written, or
+        its directory is missing or not writable.
+    """
+    refuse_special_file(path, target)
+    parent = os.path.dirname(target)
+    if not os.path.isdir(parent):
+        raise ValueError(f"cannot write {path}: {parent} is not an "
+                         "existing directory")
+    if replaced or not os.path.exists(target):
+        refuse_unwritable_directory(path, parent)
+    refuse_unwritable_file(path, target)
+
+
+def _check_destinations(matrix, output, mmap=None, *, molecules=False):
     """Refuse a destination that would clobber the input or another output.
 
     With input ``d.npy`` the obvious ``--output d.json`` truncates exactly
@@ -317,24 +387,28 @@ def _check_destinations(matrix, output, *destinations):
         Its extension is checked against the writer's own list as well, so
         a destination the writer could not write is refused before the run
         rather than after it.
-    :param destinations: Further destinations, such as ``--mmap``. They are
-        checked for collisions only: nothing writes them through
-        :func:`_cli_render.write_output`, so they carry no extension
+    :param mmap: The ``--mmap`` path, or None. Nothing writes it through
+        :func:`cli_render.write_output`, so it carries no extension
         contract.
+    :param molecules: True if the input is a molecule file, which has no
+        sidecar.
+    :returns: ``output`` and ``mmap`` with their links resolved, each None if
+        it was not supplied. Write to these: a link put at one of the paths
+        during the run is then not followed.
     :raises ValueError: If a destination is empty, is the input or its
-        sidecar, if two destinations name one file, if a destination's
-        parent is not an existing directory, or if ``output`` has an
-        extension :func:`_cli_render.write_output` cannot write.
+        sidecar, if two destinations name one file, if a destination could
+        not be written, or if ``output`` has an extension
+        :func:`cli_render.write_output` cannot write.
     """
-    protected = [(matrix, "the input matrix")]
+    protected = [(matrix, "the input file" if molecules else "the input matrix")]
     stem, extension = os.path.splitext(matrix)
-    # Lowercased to match _cli_input, which dispatches on the lowercased
-    # suffix because `oepdist -o out.NPY` writes a real .NPY. Compared
+    # Lowercased to match cli_input, which dispatches on the lowercased
+    # suffix because `mol_distance -o out.NPY` writes a real .NPY. Compared
     # case-sensitively, U.NPY looked like a format that has no sidecar, so
     # the run overwrote the one file that makes the input readable.
-    if extension.lower() in (".npy", ".bin"):
+    if not molecules and extension.lower() in (".npy", ".bin"):
         protected.append((stem + ".json", "the input sidecar"))
-    paths = [item for item in (output, *destinations) if item is not None]
+    paths = [item for item in (output, mmap) if item is not None]
     for path in paths:
         if not path:
             raise ValueError(
@@ -351,7 +425,7 @@ def _check_destinations(matrix, output, *destinations):
     created = _reserve(targets)
     try:
         seen = []
-        for path, target in zip(paths, targets):
+        for path, target in zip(paths, targets, strict=True):
             for other, what in protected:
                 if _same_file(target, other):
                     raise ValueError(f"{path} is {what}; "
@@ -361,23 +435,6 @@ def _check_destinations(matrix, output, *destinations):
                     raise ValueError(f"{path} and {name} are the same "
                                      "file; choose different files")
             seen.append((path, target))
-        # After the collisions, for the same reason the extension check is:
-        # a destination that is both a collision and unwritable is reported
-        # as the collision, which is the message naming the file at risk.
-        # The directory is checked at all because `open` only fails where
-        # the file is written -- for consensus that is after every member
-        # has clustered and the co-association matrix has been built.
-        for path, target in seen:
-            parent = os.path.dirname(target)
-            if not os.path.isdir(parent):
-                raise ValueError(f"cannot write {path}: {parent} is not an "
-                                 "existing directory")
-        # Last, so a destination that is both unwritable and a collision is
-        # reported as the collision: the message naming the file at risk.
-        # The user's own path, not the target: write_output dispatches on
-        # the path it is handed, so that is the extension that governs.
-        if output is not None:
-            _cli_render.check_output(output)
     finally:
         for target in created:
             # By target, not by the path the user typed: unlinking the
@@ -388,31 +445,45 @@ def _check_destinations(matrix, output, *destinations):
             # succeeded and found nothing.
             with contextlib.suppress(OSError):
                 os.unlink(target)
+    # After the collisions, so a destination that is both a collision and
+    # unwritable is reported as the collision, which is the message naming
+    # the file at risk. Checked at all because a write only fails once the
+    # run is over -- for consensus that is after every member has clustered
+    # and the co-association matrix has been built. The placeholders are gone
+    # by now, so what is asked is the state the user left.
+    resolved = dict(seen)
+    for path in resolved:
+        _refuse_unusable(path, resolved[path], replaced=path == output)
+    # The user's own path, not the target: write_output dispatches on the
+    # path it is handed, so that is the extension that governs.
+    if output is not None:
+        cli_render.check_output(output)
+    return resolved.get(output), resolved.get(mmap)
 
 
-@cli.command()
-@click.argument("matrix")
+@cli.command(help=f"Run one clustering algorithm.\n\n{_INPUT_HELP}")
 @click.option("--algorithm", required=True, help="Roster name.")
 @click.option("--set", "assignments", multiple=True, metavar="KEY=VALUE",
               help="Algorithm option; repeatable.")
 @_common
 @_translate
-def cluster(matrix, algorithm, assignments, threads, allow_nonmetric, output,
+@_reads_input
+def cluster(matrix, molecules, algorithm, assignments, threads, allow_nonmetric, output,
             quiet):
-    """Run one clustering algorithm over a distance matrix."""
-    _check_destinations(matrix, output)
-    registry = _cli_registry.build()
+    target, _ = _check_destinations(matrix, output, molecules=molecules is not None)
+    registry = cli_registry.build()
     spec = _spec(algorithm, assignments, registry, threads, allow_nonmetric)
-    loaded = _cli_input.load(matrix)
+    loaded = cli_input.load(matrix, molecules, threads=threads)
+    items = cli_input.Items(loaded)
     result = spec.run(loaded)
     labels = [int(value) for value in result.labels]
     noise = sum(1 for value in labels if value < 0)
     described = {"algorithm": algorithm, "options": dict(spec.options)}
     if not quiet:
-        out = _cli_render.console()
-        out.print(_cli_render.panel("cluster", described, matrix,
-                                    loaded.num_samples))
-        out.print(_cli_render.table(
+        out = cli_render.console()
+        out.print(cli_render.panel("cluster", described, matrix,
+                                   items.count))
+        out.print(cli_render.table(
             ("cluster", "size"),
             [(index, len(members))
              for index, members in enumerate(result.clusters)]))
@@ -420,29 +491,27 @@ def cluster(matrix, algorithm, assignments, threads, allow_nonmetric, output,
         out.print(f"clusters={result.num_clusters} noise={noise} "
                   f"({fraction:.1%})")
     if output is not None:
-        ids = _ids(loaded)
-        named = _labels_of(loaded)
-        _cli_render.write_output(output, {
+        assigned = items.spread_labels(labels)
+        cli_render.write_output(output, {
             "header": ["id", "label"],
-            "rows": list(zip(ids, labels)),
+            "rows": list(zip(items.ids(), assigned, strict=True)),
             "document": {
-                "schema_version": _cli_render.SCHEMA_VERSION,
+                "schema_version": cli_render.SCHEMA_VERSION,
                 "command": "cluster",
-                "input": {"path": matrix, "num_items": loaded.num_samples,
-                          "orientation": _cli_render.orientation(
-                              loaded.is_distance)},
+                "input": _described_input(matrix, loaded, items),
                 "spec": described,
-                "result": {"labels": labels,
+                "result": {"labels": assigned,
                            # Conditional per the spec: present only when the
                            # matrix carried labels of its own.
-                           **({"ids": named} if named else {}),
+                           **({"ids": items.labels} if items.labels else {}),
                            "num_clusters": result.num_clusters,
                            "num_noise": noise},
-            }})
+            }}, destination=target)
 
 
-@cli.command("select-parameter")
-@click.argument("matrix")
+@cli.command("select-parameter",
+             help="Sweep one option over several values and pick a winner."
+                  f"\n\n{_INPUT_HELP}")
 @click.option("--algorithm", required=True, help="Roster name.")
 @click.option("--parameter", required=True, help="Option to sweep.")
 @click.option("--values", required=True,
@@ -459,12 +528,12 @@ def cluster(matrix, algorithm, assignments, threads, allow_nonmetric, output,
               help="Reject a value that yields more clusters than this.")
 @_common
 @_translate
-def select_parameter(matrix, algorithm, parameter, values, assignments,
+@_reads_input
+def select_parameter(matrix, molecules, algorithm, parameter, values, assignments,
                      criterion, max_noise_fraction, min_clusters,
                      max_clusters, threads, allow_nonmetric, output, quiet):
-    """Sweep one option over several values and pick a winner."""
-    _check_destinations(matrix, output)
-    registry = _cli_registry.build()
+    target, _ = _check_destinations(matrix, output, molecules=molecules is not None)
+    registry = cli_registry.build()
     entry = _entry(algorithm, registry)
     # Check the swept name BEFORE building the spec. Reversing these reports
     # "butina requires --set threshold=…" for a misspelled --parameter,
@@ -490,10 +559,10 @@ def select_parameter(matrix, algorithm, parameter, values, assignments,
                 f"--values field {position} of {len(fields)} is empty; "
                 "remove the comma or fill the gap")
     # Coerced through the same function --set uses: the grid does not pass
-    # through _cli_registry.resolve(), so without this it reached the
+    # through cli_registry.resolve(), so without this it reached the
     # library as untyped text -- a string threshold, an infinity, or a
     # mistyped exponent int() expands into a billion digits.
-    swept = [_cli_registry.coerce(algorithm, parameter, field, entry)
+    swept = [cli_registry.coerce(algorithm, parameter, field, entry)
              for field in fields]
     # Last before the read, and before it on purpose. select_parameter
     # checks all four itself, but it cannot be called until the matrix is
@@ -503,22 +572,23 @@ def select_parameter(matrix, algorithm, parameter, values, assignments,
     _parameter_selection._validate_bounds(max_noise_fraction, min_clusters,
                                           max_clusters)
     _check_criterion(criterion)
-    loaded = _cli_input.load(matrix)
-    # cluster_report runs its own metric gate, and select_parameter forwards
+    loaded = cli_input.load(matrix, molecules, threads=threads)
+    items = cli_input.Items(loaded)
+    # report runs its own metric gate, and select_parameter forwards
     # report_options to it unchanged -- so the flag has to reach both places
     # or clustering succeeds and scoring then fails.
     report_options = {"allow_nonmetric": True} if allow_nonmetric else None
-    selection = oecluster.select_parameter(
+    selection = clustering.select_parameter(
         spec, loaded, parameter, swept, criterion=criterion,
         max_noise_fraction=max_noise_fraction, min_clusters=min_clusters,
         max_clusters=max_clusters, report_options=report_options)
     rows = selection.to_table()
     described = {"algorithm": algorithm, "options": dict(spec.options)}
     if not quiet:
-        out = _cli_render.console()
-        out.print(_cli_render.panel("select-parameter", described, matrix,
-                                    loaded.num_samples))
-        out.print(_cli_render.table(selection.columns, rows))
+        out = cli_render.console()
+        out.print(cli_render.panel("select-parameter", described, matrix,
+                                   items.count))
+        out.print(cli_render.table(selection.columns, rows))
         # winner is legitimately None when every row was ineligible or
         # unscorable; that is a valid outcome, not a crash. The two are
         # named apart because they call for opposite responses: loosen the
@@ -538,7 +608,7 @@ def select_parameter(matrix, algorithm, parameter, values, assignments,
                       f"clusters={won.num_clusters} noise={noise} "
                       f"({fraction:.1%})")
     if output is not None:
-        _cli_render.write_output(output, {
+        cli_render.write_output(output, {
             "header": ["winner", *selection.columns],
             # Left as a boolean for write_output to spell. Spelling it here
             # instead is how this column and the `eligible` column beside
@@ -546,11 +616,9 @@ def select_parameter(matrix, algorithm, parameter, values, assignments,
             "rows": [[index == selection.winner_index, *row]
                      for index, row in enumerate(rows)],
             "document": {
-                "schema_version": _cli_render.SCHEMA_VERSION,
+                "schema_version": cli_render.SCHEMA_VERSION,
                 "command": "select-parameter",
-                "input": {"path": matrix, "num_items": loaded.num_samples,
-                          "orientation": _cli_render.orientation(
-                              loaded.is_distance)},
+                "input": _described_input(matrix, loaded, items),
                 "spec": described,
                 "result": {
                     "columns": list(selection.columns),
@@ -559,11 +627,10 @@ def select_parameter(matrix, algorithm, parameter, values, assignments,
                     # it by forgetting to.
                     "rows": [list(row) for row in rows],
                     "winner_index": selection.winner_index},
-            }})
+            }}, destination=target)
 
 
-@cli.command()
-@click.argument("matrix")
+@cli.command(help=f"Score how well each cluster survives resampling.\n\n{_INPUT_HELP}")
 @click.option("--algorithm", required=True, help="Roster name.")
 @click.option("--set", "assignments", multiple=True, metavar="KEY=VALUE",
               help="Algorithm option; repeatable.")
@@ -578,10 +645,10 @@ def select_parameter(matrix, algorithm, parameter, values, assignments,
               help="How noise points count towards mean_agreement.")
 @_common
 @_translate
-def stability(matrix, algorithm, assignments, resamples, fraction, seed,
+@_reads_input
+def stability(matrix, molecules, algorithm, assignments, resamples, fraction, seed,
               noise, threads, allow_nonmetric, output, quiet):
-    """Score how well each cluster survives resampling."""
-    _check_destinations(matrix, output)
+    target, _ = _check_destinations(matrix, output, molecules=molecules is not None)
     # Before the load, as consensus checks the same option. The library
     # refuses this too, but only after the matrix has been read -- so the
     # unproven-orientation warning was printed for a run that could never
@@ -596,15 +663,16 @@ def stability(matrix, algorithm, assignments, resamples, fraction, seed,
     # what moves the refusal in front of the read.
     _fraction_value(fraction)
     _seed_value(seed)
-    registry = _cli_registry.build()
+    registry = cli_registry.build()
     spec = _spec(algorithm, assignments, registry, threads, allow_nonmetric)
-    loaded = _cli_input.load(matrix)
-    out = _cli_render.console()
+    loaded = cli_input.load(matrix, molecules, threads=threads)
+    items = cli_input.Items(loaded)
+    out = cli_render.console()
     # keep_partitions=False: this command exports only the reference
     # partition, so retaining every resample is pure memory cost. The
     # consensus command passes True, because it consenses them.
     with out.status(f"running {resamples} resamples"):
-        scored = oecluster.cluster_stability(
+        scored = clustering.stability(
             spec, loaded, resamples=resamples, fraction=fraction, seed=seed,
             noise=noise, keep_partitions=False,
             num_threads=_thread_count(threads))
@@ -612,9 +680,9 @@ def stability(matrix, algorithm, assignments, resamples, fraction, seed,
     reference = [int(value) for value in scored.reference.labels]
     described = {"algorithm": algorithm, "options": dict(spec.options)}
     if not quiet:
-        out.print(_cli_render.panel("stability", described, matrix,
-                                    loaded.num_samples))
-        out.print(_cli_render.table(scored.columns, rows))
+        out.print(cli_render.panel("stability", described, matrix,
+                                   items.count))
+        out.print(cli_render.table(scored.columns, rows))
         noise_count = sum(1 for value in reference if value < 0)
         noise_fraction = (noise_count / loaded.num_samples
                           if loaded.num_samples else 0.0)
@@ -626,7 +694,7 @@ def stability(matrix, algorithm, assignments, resamples, fraction, seed,
                   f"mean_jaccard={scored.mean_jaccard:.4f} "
                   f"mean_agreement={scored.mean_agreement:.4f}")
     if output is not None:
-        _cli_render.write_output(output, {
+        cli_render.write_output(output, {
             # The CSV is the per-cluster table and nothing else, so
             # mean_agreement and the noise mode are JSON-only. That is the
             # convention already: consensus keeps its own mean_agreement out
@@ -636,17 +704,15 @@ def stability(matrix, algorithm, assignments, resamples, fraction, seed,
             "header": list(scored.columns),
             "rows": rows,
             "document": {
-                "schema_version": _cli_render.SCHEMA_VERSION,
+                "schema_version": cli_render.SCHEMA_VERSION,
                 "command": "stability",
-                "input": {"path": matrix, "num_items": loaded.num_samples,
-                          "orientation": _cli_render.orientation(
-                              loaded.is_distance)},
+                "input": _described_input(matrix, loaded, items),
                 "spec": described,
                 "result": {
                     "columns": list(scored.columns),
                     # Left to write_output's own walk, as its contract says.
                     "rows": [list(row) for row in rows],
-                    "reference_labels": reference,
+                    "reference_labels": items.spread_labels(reference),
                     # mean_agreement is the only number --noise governs --
                     # the Jaccard matching never treats noise as a cluster
                     # -- so without it here the flag changed nothing a
@@ -657,11 +723,11 @@ def stability(matrix, algorithm, assignments, resamples, fraction, seed,
                     # compared across runs that chose differently.
                     "mean_agreement": scored.mean_agreement,
                     "noise": noise},
-            }})
+            }}, destination=target)
 
 
 def _member(text, registry, threads, nonmetric):
-    """Parse one ``--member 'name;k=v;...'`` into a ClusteringSpec.
+    """Parse one ``--member 'name;k=v;...'`` into a Spec.
 
     The grammar is deliberately minimal: no roster option takes a value
     containing ``;`` or ``=``, so inventing an escape syntax for a case that
@@ -669,10 +735,10 @@ def _member(text, registry, threads, nonmetric):
     refused with that reason.
 
     :param text: One ``--member`` argument as the user spelled it.
-    :param registry: Mapping from :func:`_cli_registry.build`.
+    :param registry: Mapping from :func:`cli_registry.build`.
     :param threads: The ``--threads`` value, routed into the member's spec.
     :param nonmetric: Whether ``--allow-nonmetric`` was given.
-    :returns: The member's :class:`ClusteringSpec`.
+    :returns: The member's :class:`~vallis.chem.cluster.Spec`.
     :raises ValueError: For a malformed member or any option the registry
         refuses.
     """
@@ -701,8 +767,7 @@ def _member(text, registry, threads, nonmetric):
                  remedy=f"--member '{name};…'")
 
 
-@cli.command()
-@click.argument("matrix")
+@cli.command(help=f"Combine an ensemble of partitions into one.\n\n{_INPUT_HELP}")
 @click.option("--algorithm", default=None, help="Roster name, bootstrap mode.")
 @click.option("--set", "assignments", multiple=True, metavar="KEY=VALUE",
               help="Algorithm option for bootstrap mode; repeatable.")
@@ -719,9 +784,9 @@ def _member(text, registry, threads, nonmetric):
               help="Keep the co-association matrix on disk, for large N.")
 @_common
 @_translate
-def consensus(matrix, algorithm, assignments, resamples, members, threshold,
+@_reads_input
+def consensus(matrix, molecules, algorithm, assignments, resamples, members, threshold,
               noise, mmap, threads, allow_nonmetric, output, quiet):
-    """Combine an ensemble of partitions into one."""
     bootstrap = algorithm is not None or resamples is not None
     if bootstrap and members:
         raise ValueError(
@@ -737,14 +802,14 @@ def consensus(matrix, algorithm, assignments, resamples, members, threshold,
     # at the input overwrites the matrix while it is mapped. --mmap is a
     # collision only: nothing writes it through write_output, so the
     # .csv/.json contract applies to --output alone.
-    _check_destinations(matrix, output, mmap)
+    target, mapped = _check_destinations(matrix, output, mmap, molecules=molecules is not None)
 
     if threshold is not None and not 0.0 <= threshold <= 1.0:
         raise ValueError(f"--threshold must lie in [0, 1], got {threshold}")
 
     # Everything above and below this line runs before the matrix is read:
     # an invalid member or threshold must not cost a resampling run first.
-    registry = _cli_registry.build()
+    registry = cli_registry.build()
     if bootstrap:
         if algorithm is None or resamples is None:
             raise ValueError(
@@ -770,60 +835,58 @@ def consensus(matrix, algorithm, assignments, resamples, members, threshold,
     # Every member runs over this one loaded matrix. Building a member's
     # input any other way would bypass the loader's label-collision refusal,
     # which _labels_of would then raise as a usage error at export time.
-    loaded = _cli_input.load(matrix)
-    out = _cli_render.console()
+    loaded = cli_input.load(matrix, molecules, threads=threads)
+    items = cli_input.Items(loaded)
+    out = cli_render.console()
     if specs is None:
         with out.status(f"running {resamples} resamples"):
-            ensemble = oecluster.cluster_stability(
+            ensemble = clustering.stability(
                 spec, loaded, resamples=resamples, keep_partitions=True,
                 num_threads=_thread_count(threads))
     else:
         with out.status(f"running {len(specs)} members"):
             ensemble = [item.run(loaded) for item in specs]
 
-    agreed = oecluster.consensus(
+    agreed = clustering.consensus(
         ensemble,
         num_items=None if bootstrap else loaded.num_samples,
         threshold=threshold, noise=noise,
-        num_threads=_thread_count(threads), output=mmap)
+        num_threads=_thread_count(threads), output=mapped)
     rows = agreed.to_table()
     labels = [int(value) for value in agreed.labels]
     # Named apart from the `noise` mode it would otherwise shadow: the mode
     # is still needed below, as the unit mean_agreement is reported in.
     noise_count = sum(1 for value in labels if value < 0)
     if not quiet:
-        out.print(_cli_render.panel("consensus", described, matrix,
-                                    loaded.num_samples))
-        out.print(_cli_render.table(agreed.columns, rows))
+        out.print(cli_render.panel("consensus", described, matrix,
+                                   items.count))
+        out.print(cli_render.table(agreed.columns, rows))
         fraction = (noise_count / loaded.num_samples
                     if loaded.num_samples else 0.0)
         out.print(f"clusters={agreed.num_clusters} noise={noise_count} "
                   f"({fraction:.1%}) partitions={agreed.num_partitions} "
                   f"mean_agreement={agreed.mean_agreement:.4f}")
     if output is not None:
-        ids = _ids(loaded)
-        named = _labels_of(loaded)
-        _cli_render.write_output(output, {
+        assigned = items.spread_labels(labels)
+        cli_render.write_output(output, {
             # One row per item, so the scalars below are JSON-only, exactly
             # as stability keeps its own out of a per-cluster table.
             "header": ["id", "label"],
-            "rows": list(zip(ids, labels)),
+            "rows": list(zip(items.ids(), assigned, strict=True)),
             "document": {
-                "schema_version": _cli_render.SCHEMA_VERSION,
+                "schema_version": cli_render.SCHEMA_VERSION,
                 "command": "consensus",
-                "input": {"path": matrix, "num_items": loaded.num_samples,
-                          "orientation": _cli_render.orientation(
-                              loaded.is_distance)},
+                "input": _described_input(matrix, loaded, items),
                 "spec": described,
                 "result": {
-                    "labels": labels,
-                    **({"ids": named} if named else {}),
+                    "labels": assigned,
+                    **({"ids": items.labels} if items.labels else {}),
                     "num_clusters": agreed.num_clusters,
                     "num_noise": noise_count,
                     "num_partitions": agreed.num_partitions,
                     "unobserved_pairs": agreed.unobserved_pairs,
-                    "threshold": _cli_render.encode(agreed.threshold),
-                    "mean_agreement": _cli_render.encode(agreed.mean_agreement),
+                    "threshold": cli_render.encode(agreed.threshold),
+                    "mean_agreement": cli_render.encode(agreed.mean_agreement),
                     # The mode travels beside the statistic because it is
                     # its unit: --noise governs the agreement call behind
                     # mean_agreement and nothing else, so the same
@@ -832,17 +895,17 @@ def consensus(matrix, algorithm, assignments, resamples, members, threshold,
                     # differently. stability records the pair on the same
                     # terms.
                     "noise": noise,
-                    "agreement": [_cli_render.encode(v)
+                    "agreement": [cli_render.encode(v)
                                   for v in agreed.agreement],
-                    "item_consensus": [_cli_render.encode(float(v))
-                                       for v in agreed.item_consensus],
+                    # A molecule left out was in no partition, so it has none.
+                    "item_consensus": items.spread(
+                        [cli_render.encode(float(v)) for v in agreed.item_consensus],
+                        [None] * len(items.excluded)),
                     "records": [{"label": r.label, "size": r.size,
                                  "cluster_consensus":
-                                     _cli_render.encode(r.cluster_consensus)}
+                                     cli_render.encode(r.cluster_consensus)}
                                 for r in agreed.records]},
-            }})
+            }}, destination=target)
 
 
-def main():
-    """Console-script entry point."""
-    cli()
+main = cli

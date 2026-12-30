@@ -1,29 +1,54 @@
-"""Load a distance matrix for the command line.
+"""Load the input of a ``mol_cluster`` command: a distance matrix or molecules.
 
-Two paths, deliberately different. A ``.npz`` was written by the Python API
-and already carries its facts, so it is used as loaded; rebuilding it would
-discard the orientation evidence the gate depends on. The raw formats carry
-nothing, so they are reconstructed from their JSON sidecar.
+:func:`load` returns a ``Matrix`` either way. Whether the input is a matrix or
+a molecule file is settled by ``--distance`` alone, never by the extension: a
+``.csv`` can hold molecules or a table ``mol_distance`` wrote.
+
+A matrix has two paths, deliberately different. A ``.npz`` already carries its
+facts, so it is used as loaded; rebuilding it would discard the orientation
+evidence the gate depends on. The raw formats carry nothing, so they are
+reconstructed from their JSON sidecar.
+
+A molecule file is read and compared as ``mol_distance`` does it, with the same
+reports of the molecules left out. :class:`Items` then gives those a row in
+the results.
 """
+import functools
 import json
 import math
 import os
 import sys
-from typing import NoReturn
+from collections.abc import Callable, Sequence
+from typing import Any, NoReturn
 
 import numpy as np
 
-from . import (
-    SparseStorage,
-    SymmetricDistanceMatrix,
-    _cli_render,
-    _sparse_columns,
-    load_distance_matrix,
-)
+from vallis.chem import distance
+from vallis.chem.cluster.cli import render as cli_render
+from vallis.chem.distance import _facts, _matrix
+from vallis.chem.distance.cli import _report_problem, build_matrix, failure_of
+from vallis.chem.distance.cli.options import DistanceSpec
+from vallis.chem.distance.cli.reading import excluded_molecules, labels_of, read_molecules
+
+PROG_NAME = "mol_cluster"
+
+# Beside pdist's ``excluded_items``, which names the molecules by position
+# only. Only a matrix computed here has it, so only one of those gives an
+# excluded molecule a row.
+_EXCLUDED_LABELS = "excluded_labels"
 
 
 class InputError(Exception):
-    """A distance-matrix file that cannot be used, with the reason."""
+    """An input that cannot be used, with the reason.
+
+    :ivar exit_code: 1 for a matrix file, as oecluster exited, and for a
+        failure while computing a matrix; 2 for a molecule file, as
+        ``mol_distance`` exits, and for an input the options do not fit.
+    """
+
+    def __init__(self, message: str, exit_code: int = 1) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
 
 
 def _unreadable(path, error) -> NoReturn:
@@ -46,6 +71,20 @@ def _unreadable(path, error) -> NoReturn:
         f"cannot read {os.path.basename(path)}: {error}") from None
 
 
+def _holds_negative(matrix):
+    """:returns: True if any stored distance is below zero."""
+    if isinstance(matrix.storage, distance.SparseStorage):
+        # The stored entries, not ``condensed``: that property answers the
+        # question by densifying a sparse matrix into n(n-1)/2 floats, and
+        # the omitted pairs it invents are zeros that cannot be negative.
+        values = _matrix._sparse_columns(matrix.storage)[2]
+    else:
+        values = matrix.condensed
+    # ``min`` propagates NaN and ``nan < 0`` is False, so a non-finite value
+    # cannot switch this check off; refusing those is the gate's job.
+    return bool(values.size and float(values.min()) < 0.0)
+
+
 def _refuse_negative(matrix, path):
     """Refuse a matrix holding a negative distance.
 
@@ -61,44 +100,49 @@ def _refuse_negative(matrix, path):
     :param path: The file it came from, named in the message.
     :raises InputError: If any stored distance is below zero.
     """
-    if isinstance(matrix.storage, SparseStorage):
-        # The stored entries, not ``condensed``: that property answers the
-        # question by densifying a sparse matrix into n(n-1)/2 floats, and
-        # the omitted pairs it invents are zeros that cannot be negative.
-        values = _sparse_columns(matrix.storage)[2]
-    else:
-        values = matrix.condensed
-    # ``min`` propagates NaN and ``nan < 0`` is False, so a non-finite value
-    # cannot switch this check off; refusing those is the gate's job.
-    if values.size and float(values.min()) < 0.0:
+    if _holds_negative(matrix):
         raise InputError(
             f"{os.path.basename(path)} holds negative values, so it is not "
             "a distance matrix; a distance cannot be below zero")
 
 
-def _refuse_colliding_labels(matrix, path):
+def _saved_labels(path):
+    """Read a ``.npz`` archive's labels as they were saved.
+
+    A loaded ``Matrix`` holds only text, made with ``str``: bytes read
+    ``b'a'`` there, and two arrays can read alike. So what the checks below
+    compare has to come from the archive.
+
+    :param path: The archive.
+    :returns: The labels, empty when it has none.
+    """
+    with np.load(path, allow_pickle=False) as archive:
+        return list(archive["labels"]) if "labels" in archive else []
+
+
+def _refuse_colliding_labels(labels, path):
     """Refuse labels the id column could not tell apart.
 
     Delegated to the renderer rather than reimplemented, so what is checked
-    here is literally what will be exported: :func:`_cli_render.check_ids`
+    here is literally what will be exported: :func:`cli_render.check_ids`
     is the one function that turns a label into an id, and the command
     layer calls it again on the way out. Checking it here is what makes the
     refusal cheap -- it lands before the clustering rather than after it.
 
-    :param matrix: The loaded matrix.
-    :param path: The file it came from, named in the message.
+    :param labels: The labels, as the file holds them.
+    :param path: The file they came from, named in the message.
+    :returns: The labels as text.
     :raises InputError: If two distinct labels render as one id, or if an
         id cannot be encoded as UTF-8. Both are facts about this file, so
         they arrive as an unusable input like every other.
     """
-    labels = matrix.labels if matrix.labels is not None else []
     try:
-        _cli_render.check_ids(labels)
+        return cli_render.check_ids(labels)
     except ValueError as error:
         raise InputError(f"{os.path.basename(path)}: {error}") from None
 
 
-def _refuse_unrenderable_labels(matrix, path):
+def _refuse_unrenderable_labels(labels, path):
     """Refuse labels that have no distinct text form.
 
     A ``.npz`` restores whatever labels the Python API was handed, and numpy
@@ -111,11 +155,10 @@ def _refuse_unrenderable_labels(matrix, path):
     for the same reason; refusing here is what keeps the two paths from
     disagreeing about the same bad title.
 
-    :param matrix: The loaded matrix.
-    :param path: The file it came from, named in the message.
+    :param labels: The labels, as the file holds them.
+    :param path: The file they came from, named in the message.
     :raises InputError: If a bytes label is not valid UTF-8.
     """
-    labels = matrix.labels if matrix.labels is not None else []
     for index, label in enumerate(labels):
         if not isinstance(label, bytes):
             continue
@@ -137,7 +180,8 @@ def _label_list(labels, sidecar):
     With a matching entry count both pass every length check and the labels
     reach the output as identities the user never wrote. A non-string entry
     is refused rather than coerced for the same reason: ``str(None)`` is an
-    invented identity, and oepdist writes every title as a JSON string.
+    invented identity, and oepdist and ``mol_distance`` write every title as
+    a JSON string.
 
     :param labels: The raw ``row_labels`` value, or None if absent.
     :param sidecar: Sidecar path, named in the message.
@@ -189,8 +233,9 @@ def _sidecar_orientation(params):
     similarity = params.get("similarity")
     if similarity is True:
         raise InputError(
-            "this file holds similarities, not distances; re-run oepdist "
-            "without --sim, or convert it with the Python API")
+            "this file holds similarities, not distances; re-run "
+            "mol_distance without --similarity, or convert it with the "
+            "Python API")
     if similarity is False:
         return True
     if similarity is None:
@@ -218,8 +263,8 @@ def _read_sidecar(path, raw_path):
             f"{os.path.basename(path)} is not valid UTF-8; a molecule title "
             "with non-UTF-8 bytes is the usual cause") from None
     except json.JSONDecodeError as error:
-        # oepdist's JsonEscape handles only quotes and backslashes, so a
-        # molecule title with a newline produces an unparseable sidecar.
+        # oepdist escaped only quotes and backslashes, so a molecule title
+        # with a newline gave an unparseable sidecar.
         raise InputError(
             f"{os.path.basename(path)} is not valid JSON ({error.msg}); a "
             "molecule title containing a newline is the usual cause") from None
@@ -267,10 +312,10 @@ def _values(path, suffix):
             f"{os.path.basename(path)} holds {array.dtype} values; a "
             "distance matrix must hold real numbers")
     # Checked before the ravel, which is where the rank is lost. oepdist
-    # writes a pdist array as 1-D and a cdist array as 2-D
-    # (tools/OutputWriter.cpp:160-185), and it writes the data file before
-    # its sidecar -- so an interrupted run leaves a 2-D cdist file beside
-    # the previous run's pdist sidecar. Flattened, a 2x3 cdist is six
+    # wrote a pdist array as 1-D and a cdist array as 2-D, as mol_distance
+    # does, and it wrote the data file before its sidecar -- so an
+    # interrupted run left a 2-D cdist file beside the previous run's pdist
+    # sidecar. Flattened, a 2x3 cdist is six
     # values, which is exactly the pair count of four items: every length
     # check below then agrees and the cross-distances cluster as four
     # items. A .bin cannot be caught this way and does not reach here with
@@ -280,7 +325,7 @@ def _values(path, suffix):
         raise InputError(
             f"{os.path.basename(path)} holds an array of shape "
             f"{array.shape}, not a one-dimensional condensed array; "
-            "oepdist writes a cross-distance matrix as 2-D, so this file "
+            "mol_distance writes a cross-distance matrix as 2-D, so this file "
             "and its pdist sidecar are from different runs")
     # Left outside the guard above: on an array already known to be
     # real-numeric the only failure left is MemoryError, which must reach
@@ -288,14 +333,115 @@ def _values(path, suffix):
     return np.asarray(array, dtype=np.float64).ravel()
 
 
-def load(path, *, warn=None):
-    """Load ``path`` as a symmetric distance matrix.
+class Items:
+    """The items of an input, one row each in the results, in input order.
 
-    :param path: Input file, ``.npz``, ``.npy`` or ``.bin``.
-    :param warn: Callable taking one message, used for unproven orientation.
-    :returns: A :class:`SymmetricDistanceMatrix`.
-    :raises InputError: For any file that cannot be used, with the reason.
+    They are the matrix's own items, except for molecules a distance left out:
+    those are in the input but not in the matrix, and have a row all the same.
+
+    :ivar count: The number of items.
+    :ivar labels: Their labels as text, or None when the matrix has none.
+    :ivar excluded: ``[position, reason]`` for each molecule left out.
     """
+
+    def __init__(self, matrix: Any) -> None:
+        """
+        :param matrix: What :func:`load` returned.
+        :raises ValueError: If two distinct labels would read as one id.
+        """
+        # check_ids runs on the way out too: the function that makes the ids
+        # is then the one that checks them.
+        labels = cli_render.check_ids(list(matrix.labels))
+        titles = matrix.params.get(_EXCLUDED_LABELS, [])
+        self.excluded = [list(entry) for entry in matrix.params["excluded_items"]] if titles else []
+        self.count = matrix.num_samples + len(self.excluded)
+        self.labels = self.spread(labels, titles) if labels or titles else None
+
+    def ids(self) -> list[Any]:
+        """:returns: The labels, or the positions when there are none."""
+        return self.labels or list(range(self.count))
+
+    def spread(self, values: Sequence[Any], excluded: Sequence[Any]) -> list[Any]:
+        """Put per-item values of the matrix at their positions in the input.
+
+        :param values: One value per item of the matrix.
+        :param excluded: One value per molecule left out.
+        :returns: One value per item of the input.
+        """
+        rows = list(values)
+        # In ascending order of position, so each insertion lands in place.
+        for (position, _reason), value in zip(self.excluded, excluded, strict=True):
+            rows.insert(position, value)
+        return rows
+
+    def spread_labels(self, labels: Sequence[int]) -> list[int]:
+        """Give every item its cluster label.
+
+        A molecule left out gets -1, the label the clustering functions give
+        an item they list in ``excluded``.
+
+        :param labels: One cluster label per item of the matrix.
+        :returns: One cluster label per item of the input.
+        """
+        return self.spread(labels, [-1] * len(self.excluded))
+
+
+def _load_molecules(path: str, spec: DistanceSpec, threads: int,
+                    report: Callable[[str], None]) -> Any:
+    """Read a molecule file and compute its matrix, as ``mol_distance`` does.
+
+    :param path: The molecule file.
+    :param spec: The distance and its options.
+    :param threads: Threads for the computation, 0 to choose.
+    :param report: Called with one line for each molecule or record left out.
+    :returns: The ``Matrix``.
+    :raises InputError: If the molecules cannot be read or compared, or the
+        computation fails.
+    """
+    try:
+        molecules = read_molecules(path, report)
+    except (ValueError, OSError, RuntimeError) as error:
+        raise InputError(f"{path}: {error}", exit_code=2) from None
+    try:
+        matrix = build_matrix(molecules, None, spec, num_threads=threads,
+                              cutoff=0.0, progress=None)
+    except Exception as error:
+        status, message = failure_of(error)
+        raise InputError(message, exit_code=status) from None
+    for message in excluded_molecules(matrix.params, [(path, molecules)]):
+        report(message)
+    excluded = matrix.params.get("excluded_items")
+    if excluded:
+        titles = labels_of(molecules)
+        matrix.params[_EXCLUDED_LABELS] = [titles[index] for index, _reason in excluded]
+    if _holds_negative(matrix):
+        raise InputError(
+            f"{path}: the {spec.name} comparison gave negative values, so "
+            "they are not distances; a distance cannot be below zero")
+    return matrix
+
+
+def load(path, spec: DistanceSpec | None = None, *, threads: int = 0,
+         warn: Callable[[str], None] | None = None) -> Any:
+    """Load a distance matrix, or compute the one of a molecule file.
+
+    Repeated labels are kept from either kind of input. A matrix file is
+    refused when two different labels in it would read as one id; a molecule's
+    label is its title, or ``mol_<index>``, which is text already.
+
+    :param path: A ``.npz``, ``.npy`` or ``.bin`` matrix; with ``spec``, a
+        molecule file :mod:`vallis.chem.io` reads, whatever its extension.
+    :param spec: The distance to compute between molecules, or None for a
+        matrix.
+    :param threads: Threads for that computation, 0 to choose.
+    :param warn: Callable taking one message: an unproven orientation, or a
+        molecule or record left out. Prints to standard error by default.
+    :returns: A :class:`~vallis.chem.distance.Matrix`.
+    :raises InputError: For any input that cannot be used, with the reason.
+    """
+    if spec is not None:
+        return _load_molecules(os.fsdecode(path), spec, threads,
+                               warn or functools.partial(_report_problem, PROG_NAME))
     warn = warn or (lambda message: print(message, file=sys.stderr))
     # click hands back a pathlib.Path when the argument is declared with
     # click.Path(path_type=Path), and every format check below is a string
@@ -305,31 +451,41 @@ def load(path, *, warn=None):
     path = os.fsdecode(path)
     if not os.path.isfile(path):
         raise InputError(f"no such file: {path}")
-    # Lowercased once and dispatched on throughout: oepdist lowercases the
-    # extension before choosing a writer (tools/OutputWriter.cpp:19-24), so
-    # `-o out.NPY` writes a real .NPY that a case-sensitive check refuses as
-    # an unsupported format.
+    # Lowercased once and dispatched on throughout: mol_distance, as oepdist
+    # did, lowercases the extension before choosing a writer, so `-o out.NPY`
+    # writes a real .NPY that a case-sensitive check refuses as an
+    # unsupported format.
     suffix = os.path.splitext(path)[1].lower()
     if suffix == ".csv":
+        # The table holds 8 significant digits and no provenance.
         raise InputError(
-            "csv is not accepted: oepdist writes titles unquoted and values "
-            "at 8 significant digits, and records no provenance; re-run "
-            "oepdist with a .npy output, or save a .npz from Python")
+            f"{path}: a .csv matrix is not accepted; write the matrix as "
+            ".npz, or add --distance NAME if this file holds molecules",
+            exit_code=2)
     if suffix == ".npz":
         try:
-            matrix = load_distance_matrix(path)
+            saved = _saved_labels(path)
         except MemoryError:
             raise
         except Exception as error:  # noqa: BLE001
             _unreadable(path, error)
-        if not isinstance(matrix, SymmetricDistanceMatrix):
+        # Ahead of the matrix, which cannot hold a label that is not UTF-8.
+        _refuse_unrenderable_labels(saved, path)
+        labels = _refuse_colliding_labels(saved, path)
+        try:
+            matrix = distance.load(path)
+        except MemoryError:
+            raise
+        except Exception as error:  # noqa: BLE001
+            _unreadable(path, error)
+        if not isinstance(matrix, distance.Matrix):
             raise InputError(
                 "this is a cross-distance matrix; clustering needs a "
                 "symmetric one")
         # Unguarded: these three read state the call above already built,
         # and 34 corrupted archives produced none that loads and then fails
         # a read. A guard with no reachable catch is surface, not safety.
-        labelled, items = len(matrix.labels), matrix.num_samples
+        labelled, items = len(labels), matrix.num_samples
         orientation = matrix.is_distance
         # from_condensed enforces this, but the .npz path restores state
         # directly and does not. A short list would silently truncate every
@@ -359,12 +515,14 @@ def load(path, *, warn=None):
         if orientation is not True:
             warn(f"{os.path.basename(path)}: orientation unproven, treating "
                  "values as distances")
-        _refuse_unrenderable_labels(matrix, path)
-        _refuse_colliding_labels(matrix, path)
         _refuse_negative(matrix, path)
+        matrix.labels[:] = labels
         return matrix
     if suffix not in (".npy", ".bin"):
-        raise InputError(f"unsupported input format: {path}")
+        raise InputError(
+            f"unsupported input format: {path}; a matrix is .npz, .npy or "
+            ".bin, and a file that holds molecules needs --distance NAME",
+            exit_code=2)
 
     sidecar = _read_sidecar(_sidecar_path(path), path)
     if not isinstance(sidecar, dict):
@@ -395,6 +553,10 @@ def load(path, *, warn=None):
             "'params' field")
     proven = _sidecar_orientation(params)
     labels = _label_list(sidecar.get("row_labels"), _sidecar_path(path))
+    # _label_list proves the labels are strings, not that they can be written.
+    # A JSON "\udcff" escape decodes to a lone surrogate, which is a perfectly
+    # ordinary str until something tries to encode it.
+    _refuse_colliding_labels(labels or [], path)
     values = _values(path, suffix)
     items = _items_from_pairs(values.size)
     # Zero values fit both zero items and one. _items_from_pairs answers one,
@@ -423,7 +585,7 @@ def load(path, *, warn=None):
     # InputError like every other unusable input rather than as a bare
     # ValueError that the caller would map to a usage error.
     try:
-        matrix = SymmetricDistanceMatrix.from_condensed(
+        matrix = distance.Matrix.from_condensed(
             values, labels=labels,
             comparison_name=sidecar.get("comparison") or "precomputed",
             params=params or None)
@@ -444,11 +606,6 @@ def load(path, *, warn=None):
     # makes the orientation the document reports the orientation the
     # loader decided.
     if proven:
-        matrix._facts["is_distance"] = True
-    # Run on this path too: _label_list proves the labels are strings, not
-    # that they can be written. A JSON "\udcff" escape decodes to a lone
-    # surrogate, which is a perfectly ordinary str until the writer tries
-    # to encode it.
-    _refuse_colliding_labels(matrix, path)
+        matrix._set_facts(_facts.facts_to_native({**matrix.facts, "is_distance": True}))
     _refuse_negative(matrix, path)
     return matrix

@@ -49,7 +49,15 @@ import numpy as np
 from vallis.chem import distance
 from vallis.chem.distance import _files
 
-__all__ = ["FORMATS", "check_output", "sidecar_path", "write"]
+__all__ = [
+    "FORMATS",
+    "check_output",
+    "refuse_special_file",
+    "refuse_unwritable_directory",
+    "refuse_unwritable_file",
+    "sidecar_path",
+    "write",
+]
 
 FORMATS = (".npz", ".npy", ".bin", ".csv")
 
@@ -112,6 +120,48 @@ def _refuse_one_file(path: str, destinations: Sequence[str]) -> None:
         raise ValueError(f"{path} and its sidecar {sidecar_path(path)} are the same file")
 
 
+def refuse_special_file(name: str, destination: str) -> None:
+    """Refuse a destination that is there but is neither a file nor a directory.
+
+    Call it ahead of :func:`refuse_unwritable_directory`, so that a link to a
+    device is refused for what it names and not because /dev is not writable.
+
+    :param name: The path as given, for the message.
+    :param destination: The path with its links resolved.
+    :raises ValueError: For a named pipe, a device or a socket.
+    """
+    if os.path.exists(destination) and not (
+        os.path.isfile(destination) or os.path.isdir(destination)
+    ):
+        raise ValueError(f"{name} is not a regular file")
+
+
+def refuse_unwritable_directory(name: str, directory: str) -> None:
+    """Refuse a directory in which no file can be created and renamed.
+
+    :param name: The output path as given, for the message.
+    :param directory: The directory of its resolved destination.
+    :raises ValueError: If the directory is not writable.
+    """
+    if not os.access(directory, os.W_OK | os.X_OK):
+        raise ValueError(f"{name}: the directory {directory} is not writable")
+
+
+def refuse_unwritable_file(name: str, destination: str) -> None:
+    """Refuse a destination that is a directory or a file that may not be written.
+
+    :param name: The path as given, for the message.
+    :param destination: The path with its links resolved.
+    :raises ValueError: For a directory or a read-only file.
+    """
+    if os.path.isdir(destination):
+        raise ValueError(f"{name} is a directory")
+    # A replace would go through, but a file made read-only to keep it is
+    # refused, as Matrix.to_file refuses it.
+    if os.path.exists(destination) and not os.access(destination, os.W_OK):
+        raise ValueError(f"{name} exists and may not be written")
+
+
 def check_output(path: str, inputs: Sequence[str]) -> list[str]:
     """Refuse an output that could not be written, before anything is computed.
 
@@ -138,26 +188,14 @@ def check_output(path: str, inputs: Sequence[str]) -> list[str]:
     # Resolved once, and the checks are of the resolved names, which write()
     # replaces.
     destinations = [os.path.realpath(target) for target in targets]
-    # Ahead of the directory, so that a link to a device is refused for what it
-    # names and not because /dev is not writable.
     for target, destination in zip(targets, destinations, strict=True):
-        if os.path.exists(destination) and not (
-            os.path.isfile(destination) or os.path.isdir(destination)
-        ):
-            raise ValueError(f"{target} is not a regular file")
+        refuse_special_file(target, destination)
     directory = os.path.dirname(destinations[0])
     if not os.path.isdir(directory):
         raise ValueError(f"{path}: the directory {directory} does not exist")
-    # The files are created in the directory and then renamed there.
-    if not os.access(directory, os.W_OK | os.X_OK):
-        raise ValueError(f"{path}: the directory {directory} is not writable")
+    refuse_unwritable_directory(path, directory)
     for target, destination in zip(targets, destinations, strict=True):
-        if os.path.isdir(destination):
-            raise ValueError(f"{target} is a directory")
-        # A replace would go through, but a file made read-only to keep it is
-        # refused, as Matrix.to_file refuses it.
-        if os.path.exists(destination) and not os.access(destination, os.W_OK):
-            raise ValueError(f"{target} exists and may not be written")
+        refuse_unwritable_file(target, destination)
         for source in inputs:
             if _same_file(destination, source):
                 raise ValueError(f"{target} is the input file {source}")

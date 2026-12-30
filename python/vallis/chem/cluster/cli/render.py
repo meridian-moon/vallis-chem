@@ -14,6 +14,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from vallis.chem.distance.cli.writing import _write_files
+
 SCHEMA_VERSION = 1
 
 #: Extensions :func:`write_output` can write. Public so the command layer can
@@ -30,7 +32,7 @@ def console():
 def table(columns, rows, *, title=None):
     """Build a table from a ``columns``/``to_table()`` pair.
 
-    `ParameterSelection`, `ClusterStability` and `ConsensusResult` all expose
+    `ParameterSelection`, `Stability` and `ConsensusResult` all expose
     that pair, so one renderer serves three commands.
 
     :param columns: Column names.
@@ -50,12 +52,12 @@ def text(value):
     A ``.npz`` restores whatever labels the Python API was handed, so a label
     is not necessarily a string: numpy brings a bytes label back as
     ``np.bytes_``, and ``str`` on that writes ``b'x'`` -- an identity the user
-    never wrote. The sidecar path refuses non-strings because oepdist always
-    writes titles as JSON strings; the ``.npz`` path accepts them because they
+    never wrote. The sidecar path refuses non-strings because its writers always
+    write titles as JSON strings; the ``.npz`` path accepts them because they
     are the user's own API input, so the rendering happens here instead.
 
     Undecodable bytes cannot reach here from a loaded matrix, because
-    ``_cli_input`` refuses them outright. The fallback is
+    the ``input`` module refuses them outright. The fallback is
     ``backslashreplace`` rather than ``replace`` so that if one ever did,
     two labels would still not collapse onto a single id: ``replace`` maps
     every undecodable byte onto the same character, which is the exact
@@ -179,7 +181,7 @@ def orientation(is_distance):
     the loader: ``facts_json`` is arbitrary JSON, so a corrupted fact of 0
     is unproven rather than false.
 
-    :param is_distance: ``SymmetricDistanceMatrix.is_distance``.
+    :param is_distance: ``Matrix.is_distance``.
     :returns: ``"true"``, ``"false"`` or ``"unknown"``.
     """
     if is_distance is True:
@@ -255,7 +257,7 @@ def _csv_cell(value):
     return "" if value is None else value
 
 
-def write_output(path, payload):
+def write_output(path, payload, *, destination=None):
     """Write results as CSV or JSON, chosen by the extension.
 
     The document is run through :func:`encode` here rather than at each call
@@ -265,18 +267,21 @@ def write_output(path, payload):
     behind that: a value the walk somehow did not reach fails the write
     loudly instead of becoming a file no strict parser will load.
 
-    The file is rendered and encoded in full before it is opened, so a
-    failure part way through leaves no file rather than a truncated one: a
-    header-only CSV on disk reads as a run that succeeded and found
-    nothing, which is worse than no file at all. The bytes are written
-    through a binary handle because a text handle encodes during the write,
-    which is on the far side of the open.
+    The file is rendered and encoded in full before anything is written, and
+    then replaces the destination as ``mol_distance`` replaces its files: a
+    write that fails or is interrupted leaves the previous file, or none. A
+    header-only CSV on disk reads as a run that succeeded and found nothing,
+    which is worse than no file at all.
 
     :param path: Destination; must end in ``.csv`` or ``.json``.
     :param payload: Mapping with ``header`` and ``rows`` for CSV and
         ``document`` for JSON.
+    :param destination: The file to replace, resolved before the run, so that
+        a link put at ``path`` since then is not followed. By default the
+        links at ``path`` are resolved now.
     :raises ValueError: For any other extension, or for a non-finite value
         :func:`_encoded` did not reach.
+    :raises OSError: If the file cannot be written.
     """
     check_output(path)
     if os.path.splitext(path)[1].lower() == ".csv":
@@ -290,5 +295,4 @@ def write_output(path, payload):
         body = json.dumps(_encoded(payload["document"]), indent=2,
                           allow_nan=False) + "\n"
     data = body.encode("utf-8")
-    with open(path, "wb") as handle:
-        handle.write(data)
+    _write_files([(destination or os.path.realpath(path), lambda handle: handle.write(data))])

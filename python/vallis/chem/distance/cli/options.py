@@ -366,7 +366,18 @@ def _fingerprint_params(spec: DistanceSpec) -> dict[str, Any]:
     return params
 
 
-def distance_options(names: Sequence[str]) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+_HELP = {
+    "distance": "The distance to compute.",
+    "metric": "The distance's metric, for fingerprint and descriptor.",
+    "distance_option": "Set one of the distance's options. Repeatable. "
+    "--describe NAME lists them with their types and defaults.",
+    "similarity": "Write similarities instead of distances.",
+}
+
+
+def distance_options(
+    names: Sequence[str], *, helps: Mapping[str, str] | None = None
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Add ``--distance``, ``--metric``, ``--distance-option`` and ``--similarity``.
 
     The command receives them as ``distance`` (None when not given),
@@ -374,31 +385,33 @@ def distance_options(names: Sequence[str]) -> Callable[[Callable[..., Any]], Cal
     ``similarity``, ready for :func:`parse`.
 
     :param names: The distance names ``--distance`` accepts.
+    :param helps: Help texts by the parameter names above, for a command the
+        ones here do not fit.
     :returns: A decorator for a click command.
     """
+    texts = {**_HELP, **(helps or {})}
 
     def decorate(function: Callable[..., Any]) -> Callable[..., Any]:
         function = click.option(
             "--similarity",
             is_flag=True,
-            help="Write similarities instead of distances.",
+            help=texts["similarity"],
         )(function)
         function = click.option(
             "--distance-option",
             "distance_option",
             multiple=True,
             metavar="KEY=VALUE",
-            help="Set one of the distance's options. Repeatable. "
-            "--describe NAME lists them with their types and defaults.",
+            help=texts["distance_option"],
         )(function)
         function = click.option(
             "--metric",
-            help="The distance's metric, for fingerprint and descriptor.",
+            help=texts["metric"],
         )(function)
         function = click.option(
             "--distance",
             type=click.Choice(list(names), case_sensitive=False),
-            help="The distance to compute.",
+            help=texts["distance"],
         )(function)
         return function
 

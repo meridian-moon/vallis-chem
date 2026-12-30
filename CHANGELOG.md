@@ -192,6 +192,35 @@ difference.
   any pair, naming its position, its title and its input. The coordinates
   decide, not the file's header: a molecule whose z values are all 0 is refused.
 
+### `mol_cluster`, in place of `oecluster`
+
+- `mol_cluster` has oecluster's commands (`algorithms`, `cluster`,
+  `select-parameter`, `stability` and `consensus`) and options. For a matrix
+  it prints and writes what oecluster did, except as listed here.
+  `VALLIS_CLUSTER_CLI_TRACEBACK` replaces `OECLUSTER_CLI_TRACEBACK`.
+- New: with `--distance NAME` the input is a molecule file, whatever its
+  extension, and `--metric` and `--distance-option` are those of
+  `mol_distance`. The matrix is computed in memory. Repeated and empty titles
+  are kept (an empty one is `mol_<index>`), and molecules and records left out
+  are reported on standard error, as `mol_distance` does.
+- A molecule that `descriptor` excludes keeps its row in `--output`, with the
+  label -1; a `.json` output also lists it, with the reason, under `excluded`
+  in `input`. It is not counted as noise. A matrix file holds no such rows,
+  since `mol_distance` leaves the molecule out of it.
+- `--metric`, `--distance-option` or `--similarity` without `--distance` is
+  refused, and so is `--similarity` with it: clustering needs distances.
+- A `.csv` file or an unknown extension without `--distance` exits 2 and names
+  `--distance`; oecluster exited 1. Molecules that cannot be read or compared
+  exit 2 as well. A matrix file that cannot be used still exits 1.
+- `--output` is replaced through a temporary file, as `mol_distance` does it,
+  so a run that fails or is interrupted leaves the previous file; oecluster
+  wrote in place. An `--output` or `--mmap` that is a directory, a read-only
+  file, a named pipe or a device, or whose directory is not writable, is
+  refused before the input is read. An existing `--mmap` file is still written
+  in place and needs no writable directory.
+- `distance.load` reads an `is_distance`, `zero_self` or `triangle` fact that
+  is not a boolean as `"unknown"`, so such a file clusters with a warning.
+
 ## 0.9.0
 
 vallis-chem 0.9.0 adds the superposition of two sets of points to `geometry`, and

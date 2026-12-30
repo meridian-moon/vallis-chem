@@ -112,7 +112,7 @@ _LOAD_CORRECTABLE_INTEGRITY = ("complete", "unknown")
 
 def _corrected_facts(facts, has_nonfinite):
     """
-    Correct a loaded ``data_integrity`` stamp that the loaded values contradict.
+    Correct loaded facts that prove nothing or that the loaded values contradict.
 
     :param facts: Facts dictionary read from the file, or None.
     :param has_nonfinite: Zero-argument callable answering whether the loaded
@@ -123,6 +123,11 @@ def _corrected_facts(facts, has_nonfinite):
     merged = _facts.default_facts()
     if facts:
         merged.update(facts)
+    # The facts are JSON of any shape. A capability that is neither boolean is
+    # no evidence either way, as oecluster read it, so 0 is not a refusal.
+    for key in ('is_distance', 'zero_self', 'triangle'):
+        if merged[key] is not True and merged[key] is not False:
+            merged[key] = "unknown"
     if (merged['data_integrity'] in _LOAD_CORRECTABLE_INTEGRITY
             and has_nonfinite()):
         merged['data_integrity'] = "nan_present"

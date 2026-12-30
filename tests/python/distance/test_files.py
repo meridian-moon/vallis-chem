@@ -336,3 +336,20 @@ def test_a_save_through_a_symlink_replaces_its_target(tmp_path):
     distance.load(str(DATA / "matrix_5_30_0.npz")).to_file(str(link))
     assert link.is_symlink()
     assert distance.load(str(target)).labels == _titles(20)
+
+
+@pytest.mark.parametrize("name", ["matrix_5_30_0.npz", "matrix_5_30_0_cross.npz"])
+@pytest.mark.parametrize("value", [0, 1, "no", None, []])
+def test_a_capability_fact_that_is_not_a_boolean_loads_as_unknown(
+        tmp_path, name, value):
+    """It is no evidence either way, so 0 is not read as a similarity."""
+    with np.load(DATA / name, allow_pickle=False) as archive:
+        members = dict(archive)
+    facts = json.loads(str(members["facts_json"]))
+    keys = ("is_distance", "zero_self", "triangle")
+    members["facts_json"] = np.array(
+        json.dumps({**facts, **dict.fromkeys(keys, value)}))
+    path = tmp_path / "edited.npz"
+    np.savez_compressed(path, **members)
+    loaded = distance.load(str(path)).facts
+    assert loaded == {**facts, **dict.fromkeys(keys, "unknown")}
