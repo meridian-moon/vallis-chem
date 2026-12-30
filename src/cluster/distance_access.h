@@ -6,6 +6,7 @@
 #ifndef VALLIS_CLUSTER_SRC_DISTANCE_ACCESS_H
 #define VALLIS_CLUSTER_SRC_DISTANCE_ACCESS_H
 
+#include <cassert>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -29,12 +30,18 @@ inline std::size_t condensed_index(std::size_t n, std::size_t i, std::size_t j) 
 
 // d(i, j) from the condensed matrix of n items, 0 on the diagonal. The matrix
 // paths call it once per pair, so it has no check of its own, for the reason
-// above.
+// above, and it forms the offset by fewer steps than
+// pair_to_condensed_unchecked, which must hold for every n whose pair count
+// fits size_t. Here the matrix is in memory, 8 bytes per pair, so twice the
+// pair count fits too, and the product below is never more than that.
 inline double dense_distance(const double* data, std::size_t n, std::size_t i, std::size_t j) {
+    assert(i < n && j < n);
     if (i == j) {
         return 0.0;
     }
-    return data[distance::detail::pair_to_condensed_unchecked(i, j, n)];
+    const std::size_t lo = i < j ? i : j;
+    const std::size_t hi = i < j ? j : i;
+    return data[lo * (2 * n - lo - 1) / 2 + (hi - lo - 1)];
 }
 
 /**

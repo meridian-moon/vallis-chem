@@ -13,6 +13,7 @@ add_executable(vallis_chem_cluster_tests
     test_comparison_repeatability.cpp
     test_consensus.cpp
     test_dbscan_clustering.cpp
+    test_distance_access.cpp
     test_exact_median.cpp
     test_hdbscan_clustering.cpp
     test_isim_kernels.cpp
