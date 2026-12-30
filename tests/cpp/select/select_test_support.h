@@ -13,6 +13,36 @@
 
 using namespace vallis::chem::select;
 
+/// A molecule with residue ALA 1, of the atoms N and CA, in each of the chains.
+inline OEChem::OEGraphMol chains_molecule(const std::vector<std::string>& chains) {
+    OEChem::OEGraphMol mol;
+    for (const std::string& chain : chains) {
+        OEChem::OEResidue residue;
+        residue.SetName("ALA");
+        residue.SetResidueNumber(1);
+        residue.SetExtChainID(chain.c_str());
+        for (const char* name : {"N", "CA"}) {
+            OEChem::OEAtomBase* atom = mol.NewAtom(*name == 'N' ? 7 : 6);
+            atom->SetName(name);
+            OEChem::OEAtomSetResidue(atom, residue);
+        }
+    }
+    return mol;
+}
+
+/// The atoms a selection takes, each as "chain/name".
+inline std::vector<std::string> selected_atoms(OEChem::OEMolBase& mol, const std::string& text) {
+    const Select selection(mol, text);
+    std::vector<std::string> atoms;
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+        if (selection(*atom)) {
+            const OEChem::OEResidue& residue = OEChem::OEAtomGetResidue(&*atom);
+            atoms.push_back(std::string(residue.GetExtChainID()) + "/" + atom->GetName());
+        }
+    }
+    return atoms;
+}
+
 class SelectionTest : public ::testing::Test {
 protected:
     void SetUp() override {

@@ -36,6 +36,25 @@ Selecting atoms
 A predicate costs one Python call per atom. Use :func:`~vallis.chem.select.select`
 or :func:`~vallis.chem.select.count` when you need only the result.
 
+Chain ids
+---------
+
+``chain``, ``bychain``, ``byres`` and the chain field of ``//chain/resi/name``
+compare a chain's whole id, ``OEResidue::GetExtChainID()`` without the spaces
+around it, so ``chain A`` does not take the atoms of a chain ``AA`` or ``A-2``.
+An id that is a letter or digit followed by letters, digits, ``_`` and ``-`` is
+written as it is; any other goes in double quotes, and ``chain ""`` takes the
+atoms without a chain id:
+
+.. code-block:: python
+
+   select.count(mol, "chain A-2")      # a copy made by io.expand_assembly
+   select.count(mol, 'chain "my id"')
+   select.select(mol, "//A-2/42/CA")
+
+``alt`` still takes one letter. An id that contains a double quote cannot be
+written.
+
 Residues and atom-bond sets
 ---------------------------
 

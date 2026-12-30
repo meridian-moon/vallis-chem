@@ -1,5 +1,6 @@
-#include "vallis/chem/health/detail/sasa.h"
+#include "vallis/chem/geometry/sasa.h"
 
+#include "vallis/chem/geometry/detail/sasa.h"
 #include "vallis/chem/geometry/neighbor_grid.h"
 
 #include <algorithm>
@@ -7,12 +8,17 @@
 #include <limits>
 #include <numbers>
 #include <set>
+#include <stdexcept>
+#include <string>
 
-namespace vallis::chem::health::geometry {
+namespace vallis::chem::geometry {
 
 namespace {
 
 constexpr double PI = std::numbers::pi;
+
+// Far more than any area needs; a larger count is a mistake that would only exhaust memory.
+constexpr std::size_t MAX_POINT_COUNT = 1000000;
 
 bool is_blank(char code) { return code == ' ' || code == '\0'; }
 
@@ -37,12 +43,12 @@ double exposed_area(const SasaSphere& target, double expanded,
         bool covered = false;
         if (last != std::numeric_limits<std::size_t>::max()) {
             const SasaSphere& shield = spheres[last];
-            covered = sphere_covers(shield.center, shield.radius + probe_radius, point);
+            covered = detail::sphere_covers(shield.center, shield.radius + probe_radius, point);
         }
         if (!covered) {
             for (const std::size_t j : shields) {
                 const SasaSphere& shield = spheres[j];
-                if (sphere_covers(shield.center, shield.radius + probe_radius, point)) {
+                if (detail::sphere_covers(shield.center, shield.radius + probe_radius, point)) {
                     covered = true;
                     last = j;
                     break;
@@ -60,6 +66,8 @@ double exposed_area(const SasaSphere& target, double expanded,
 
 } // namespace
 
+namespace detail {
+
 std::array<double, 3> spiral_point(std::size_t k, std::size_t n) {
     const double z = 1.0 - (2.0 * static_cast<double>(k) + 1.0) / static_cast<double>(n);
     const double r = std::sqrt(1.0 - z * z);
@@ -75,14 +83,38 @@ bool sphere_covers(const std::array<double, 3>& center, double radius,
     return dx * dx + dy * dy + dz * dz < radius * radius;
 }
 
+} // namespace detail
+
 std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& spheres,
                                              const std::vector<std::size_t>& targets,
                                              double probe_radius, std::size_t point_count) {
+    if (!std::isfinite(probe_radius) || probe_radius < 0.0) {
+        throw std::invalid_argument(
+            "solvent_accessible_areas needs a finite probe radius that is not negative");
+    }
+    if (point_count == 0 || point_count > MAX_POINT_COUNT) {
+        throw std::invalid_argument("solvent_accessible_areas needs 1 to " +
+                                    std::to_string(MAX_POINT_COUNT) + " points per sphere");
+    }
+    for (std::size_t i = 0; i < spheres.size(); ++i) {
+        // Its square would give a plausible area.
+        if (std::isfinite(spheres[i].radius) && spheres[i].radius < 0.0) {
+            throw std::invalid_argument(
+                "solvent_accessible_areas got a negative radius for sphere " + std::to_string(i));
+        }
+    }
+    for (const std::size_t target : targets) {
+        if (target >= spheres.size()) {
+            throw std::invalid_argument("solvent_accessible_areas has no sphere for target " +
+                                        std::to_string(target));
+        }
+    }
+
     std::vector<double> areas(targets.size(), std::numeric_limits<double>::quiet_NaN());
 
     std::vector<std::array<double, 3>> unit_points(point_count);
     for (std::size_t k = 0; k < point_count; ++k) {
-        unit_points[k] = spiral_point(k, point_count);
+        unit_points[k] = detail::spiral_point(k, point_count);
     }
 
     // Centers of spheres that can shield.
@@ -100,9 +132,13 @@ std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& sphe
     if (max_expanded <= 0.0) {
         max_expanded = 1.0;
     }
+    if (!std::isfinite(4.0 * PI * max_expanded * max_expanded)) {
+        throw std::invalid_argument(
+            "solvent_accessible_areas got a radius that is too large to compute with");
+    }
     // Two expanded spheres overlap only when their centers are closer than
     // the sum of their radii, at most the largest expanded diameter.
-    const chem::geometry::NeighborGrid grid(centers, 2.0 * max_expanded);
+    const NeighborGrid grid(centers, 2.0 * max_expanded);
 
     for (std::size_t t = 0; t < targets.size(); ++t) {
         const std::size_t i = targets[t];
@@ -164,4 +200,4 @@ std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& sphe
     return areas;
 }
 
-} // namespace vallis::chem::health::geometry
+} // namespace vallis::chem::geometry

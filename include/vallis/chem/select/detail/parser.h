@@ -12,7 +12,8 @@
  * - `name <pattern>` - Atom name (supports wildcards * and ?)
  * - `resn <pattern>` - Residue name (supports wildcards)
  * - `resi <number>` - Residue number (supports ranges like 1-10, comparisons like >50)
- * - `chain <id>` - Chain identifier (single character)
+ * - `chain <id>` - Whole chain identifier: a letter or digit followed by letters,
+ *   digits, `_` and `-`, or any text without a double quote in double quotes
  * - `elem <symbol>` - Element symbol (e.g., C, Fe)
  * - `index <number>` - Atom index (supports ranges and comparisons)
  *
@@ -58,7 +59,8 @@
  * - `none` - No atoms
  *
  * @subsection macro Hierarchical Macro Syntax
- * - `//chain/resi/name` - Hierarchical selection (empty components are wildcards)
+ * - `//chain/resi/name` - Hierarchical selection (empty components are wildcards;
+ *   the chain is written as for `chain`, and `""` is a blank chain)
  *
  * @subsection multivalue Multi-Value Syntax
  * - `name CA+CB+N` - Multiple values joined with +

@@ -216,6 +216,23 @@ std::vector<std::string> compnd_chain_ids(const std::string& value) {
     return chains;
 }
 
+std::string chain_list(const std::vector<std::string>& chains, const std::string& separator) {
+    std::string out;
+    for (std::size_t i = 0; i < chains.size(); ++i) {
+        if (i > 0) out += separator;
+        out += chains[i].empty() ? BLANK_CHAIN_NAME : chains[i];
+    }
+    return out;
+}
+
+void null_to_blank(std::vector<std::string>& chains) {
+    for (std::string& chain : chains) {
+        if (chain == BLANK_CHAIN_NAME) chain.clear();
+    }
+}
+
+bool fits_chain_column(const std::string& chain) { return chain.size() <= 1; }
+
 std::string pdb_free_text(const Metadata& meta, const std::string& text) {
     return meta.pdb_text_upper ? upper(text) : text;
 }

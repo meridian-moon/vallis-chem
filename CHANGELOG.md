@@ -230,6 +230,100 @@ difference.
 - `distance.load` reads an `is_distance`, `zero_self` or `triangle` fact that
   is not a boolean as `"unknown"`, so such a file clusters with a warning.
 
+## 0.10.0
+
+vallis-chem 0.10.0 adds solvent-accessible areas of spheres to `geometry`, and to
+`io` the renaming and removal of chains with the header records that name them,
+the biological assemblies of a header and the molecules they describe, and
+symmetry mates. Two changes can break callers, both listed under Changed:
+selections name a chain by its whole id, so `chain A` no longer takes the atoms
+of a chain `AA`, and the internal header `health/detail/sasa.h` is gone.
+
+### Added
+
+- `geometry::solvent_accessible_areas`
+  (`vallis.chem.geometry.solvent_accessible_areas`) gives the Shrake-Rupley areas
+  of spheres that a solvent probe can touch, in which spheres of different
+  alternate locations never cover each other. In Python it takes centers and
+  radii and returns a numpy array.
+- `io::rename_chains` and `io::remove_chains` (`vallis.chem.io`) rename and
+  remove chains of a molecule, in its atoms and in every header record that names
+  one: SEQRES, DBREF, SEQADV, MODRES, HET, HELIX, SHEET, SSBOND, LINK, CISPEP,
+  SITE, REMARK 350, 465 and 470, the entities, and the mmCIF items beside them.
+  Several names apply at once, so two chains can be swapped. A new name must not
+  be empty or have a comma, a colon, a semicolon, a quotation mark, white space
+  or a control character. An attached annotation set stops a renaming unless
+  `attached` says to clear or rewrite it. A molecule read from a PDB file gets an
+  MMCIF block when a chain gets a name longer than one character, because PDB
+  records cannot hold it.
+- `io::structure::rename_chains` and `io::structure::remove_chains` (C++) do the
+  same for a `Structure`. Their header lists what keeps the old names, such as
+  text, label ids and mmCIF categories that the library does not model.
+- `annotation::rename_chains` (`vallis.chem.annotation.rename_chains`) returns a
+  copy of an annotation set with the chains of its keys renamed.
+- `io::list_assemblies` and `io::expand_assembly` (`vallis.chem.io`) list the
+  biological assemblies of REMARK 350 and of mmCIF, operator products such as
+  `(X0)(1-60)` included, and build one as a new molecule. Copies of a chain are
+  named `A-2`, `A-3` as in wwPDB's assembly files, or with one character each
+  (`CopyNames::SHORT`, `names="short"`) for PDB and Maestro files. A copy keeps
+  the bonds, charges, residue data, occupancies and B-factors of its source, its
+  anisotropic B-factors rotated, and the header of the result repeats each record
+  that names chains for every copy. The crystal cell, links to symmetry mates and
+  the assemblies are left out. In Python `expand_assembly` returns an `Expansion`
+  of the molecule and its `ChainCopy` list. Both raise `ValueError`
+  (`std::invalid_argument`), before the operations are spelled out, for a file in
+  which an operator expression has a range of more integers than the file defines
+  operators or gives more than 100000 operations.
+- `io::symmetry_mates` (`vallis.chem.io.symmetry_mates`) adds to a copy of a
+  molecule every whole chain of its crystal that has an atom within a distance of
+  it, named and built as `expand_assembly` builds copies; `ChainCopy.operation` is
+  the triplet with the cell translation, such as `-y+1,x-y,z`. A copy that lies on
+  its own chain, every atom within 0.2 angstroms of its source, is left out, so
+  an ion on a symmetry axis that is a chain of its own has no copy; the atoms on
+  an axis of a larger chain are copied, and the copies lie on them. The C++-only
+  `io::crystal_symmetry` reads the cell, the space group (by gemmi's tables, R
+  groups by their angles) and the frame of SCALE, with `grid::UnitCell` and
+  `grid::SymOp`, and `io::symmetry_images` finds every image of an atom within a
+  distance of given centers, for any distance and wherever the molecule lies.
+  Both refuse a search beyond a fixed size (100000 operations with cell
+  translations; for mates, 10000 copies of chains; `symmetry_images` returns at
+  most 1000000 images), which only a cell far smaller than the distance or the
+  molecule reaches. The search visits each operation and translation once and
+  keeps each image once, however many centers it is near.
+
+### Changed
+
+- Selections name a chain by its whole id. `chain`, `bychain`, `byres` and the
+  chain field of `//chain/resi/name` compare `OEResidue::GetExtChainID()`,
+  trimmed, where they compared its first character. So `chain A` no longer takes
+  the atoms of a chain `AA`, and `byres` and `bychain` no longer join two chains
+  whose ids start alike. A chain id is a letter or digit followed by letters,
+  digits, `_` and `-`, such as `chain A-2` and `chain 1`, or any text in double
+  quotes; `chain ""` takes the atoms without a chain id. `alt` still takes one
+  letter.
+- The PDB data pairs of a molecule, and `io::structure::to_pdb_records`, leave out
+  the records of a chain whose id is longer than one character. They had its first
+  character, which could be the id of another chain. `io::structure::write_header`
+  gives a molecule with such a chain an MMCIF block, which has the records, when it
+  has pairs only. `io::structure::from_oemol` still reads molecules that earlier
+  versions stored with the cut ids, and keeps the block's records of such a chain
+  when the pairs were edited, where it dropped them or gave them to another chain.
+- `NULL` in the chain lists of COMPND and REMARK 350, as old PDB files call a chain
+  without an id, is read as the blank chain when an atom or a record has one. The
+  SEQRES records of that chain then belong to its entity.
+- The internal header `health/detail/sasa.h` is gone. `SasaSphere`,
+  `SASA_POINT_COUNT` and `solvent_accessible_areas` are now public in
+  `vallis/chem/geometry/sasa.h` and the namespace `vallis::chem::geometry`. The
+  areas are the same, but a target that is not the index of a sphere, a
+  `point_count` of 0 or above 1,000,000, a probe radius that is negative or not
+  finite, and a radius that is negative or too large to compute with now throw
+  `std::invalid_argument`.
+
+### Fixed
+
+- The README listed the operator aliases `!`, `&`, `|` and `^` for selections,
+  which the selection language has never had. They are gone from the list.
+
 ## 0.9.0
 
 vallis-chem 0.9.0 adds the superposition of two sets of points to `geometry`, and

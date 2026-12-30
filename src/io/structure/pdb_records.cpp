@@ -13,6 +13,8 @@
 
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
+#include "residue_edit.h"
+#include "structure_chains.h"
 
 namespace vallis::chem::io::structure {
 
@@ -617,16 +619,42 @@ std::vector<std::string> logical_pdb_records(const std::vector<PdbRecord>& in) {
     return out;
 }
 
+namespace {
+
+/// The mapped records of each family, in source order.
+using Families = std::array<std::vector<PdbRecord>, static_cast<std::size_t>(Family::COUNT)>;
+
+/// The chains of the atoms of \p s and the records that name residues, without the entities of
+/// \p s: what says whether there is a blank chain.
+Structure chains_of_records(const Families& families, const Structure& s) {
+    Structure out;
+    for (const Model& m : s.models) {
+        Model& chains = out.models.emplace_back();
+        for (const Chain& c : m.chains) chains.chains.push_back({c.auth_id, {}});
+    }
+    read_seq(families[static_cast<std::size_t>(Family::SEQ)], out);
+    read_het(families[static_cast<std::size_t>(Family::HET)], out);
+    read_annotations(families[static_cast<std::size_t>(Family::ANNOTATIONS)], out);
+    read_remarks(families[static_cast<std::size_t>(Family::REMARKS)], out);
+    return out;
+}
+
+} // namespace
+
 std::vector<PdbRecord> to_pdb_records(const Structure& s) {
+    return to_pdb_records(s, LongChainIds::LEAVE_OUT);
+}
+
+std::vector<PdbRecord> to_pdb_records(const Structure& s, LongChainIds ids) {
     std::vector<PdbRecord> out;
     write_free_text(s, out);
     write_crystal(s, out);
     write_compnd_source(s, out);
-    write_seq(s, out);
-    write_het(s, out);
+    write_seq(s, out, ids);
+    write_het(s, out, ids);
     write_remark2(s, out);
-    write_remarks(s, out);
-    write_annotations(s, out);
+    write_remarks(s, out, ids);
+    write_annotations(s, out, ids);
     const auto by_rank = [](const PdbRecord& a, const PdbRecord& b) {
         return pdb_record_rank(a) < pdb_record_rank(b);
     };
@@ -651,9 +679,21 @@ std::vector<PdbRecord> to_pdb_records(const Structure& s) {
     });
     // An edited non-wwPDB HEADER was regenerated above; its source line is stale.
     const std::size_t stale_header = stale_header_index(s);
+    // A HET record cut to the first character of its chain stays out, as the derived ones do.
+    std::map<std::string, std::vector<std::string>> cut_chains;
+    if (ids == LongChainIds::LEAVE_OUT &&
+        std::any_of(s.extra_pdb_records.begin(), s.extra_pdb_records.end(),
+                    [](const PdbRecord& r) { return het_record_residue(r).has_value(); })) {
+        cut_chains = chain_names(s).cut;
+    }
+    const auto is_cut = [&cut_chains](const PdbRecord& r) {
+        if (cut_chains.empty()) return false;
+        const std::optional<ResidueId> residue = het_record_residue(r);
+        return residue && cut_chains.count(residue->chain) != 0;
+    };
     std::map<int, std::size_t> earliest;
     for (std::size_t i : order) {
-        if (i == stale_header) continue;
+        if (i == stale_header || is_cut(s.extra_pdb_records[i])) continue;
         const PdbRecord& r = s.extra_pdb_records[i];
         const auto range = std::equal_range(out.begin(), out.end(), r, by_rank);
         const auto size = static_cast<std::size_t>(range.second - range.first);
@@ -678,7 +718,7 @@ void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s,
     s.extra_pdb_positions.clear();
     // The records are verbatim PDB text, so the PDB view must not re-case it.
     s.meta.pdb_text_upper = false;
-    std::array<std::vector<PdbRecord>, static_cast<std::size_t>(Family::COUNT)> families;
+    Families families;
     for (const PdbRecord& r : records) {
         if (is_regenerated(r)) continue;
         const Family family = family_of(r);
@@ -693,10 +733,22 @@ void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s,
     read_remark2(families[static_cast<std::size_t>(Family::REMARK2)], s);
     // COMPND first: SEQRES assigns chains to the entities its CHAIN lists define.
     read_compnd_source(families[static_cast<std::size_t>(Family::COMPND_SOURCE)], s);
+    // They can call a blank chain NULL, and SEQRES does not, so that is settled first.
+    if (std::any_of(s.entities.begin(), s.entities.end(), [](const Entity& e) {
+            return std::find(e.strand_ids.begin(), e.strand_ids.end(), BLANK_CHAIN_NAME) !=
+                   e.strand_ids.end();
+        })) {
+        Structure others = chains_of_records(families, s);
+        others.entities.insert(others.entities.begin(), s.entities.begin(), s.entities.end());
+        read_blank_chains(others);
+        for (std::size_t i = 0; i < s.entities.size(); ++i)
+            s.entities[i].strand_ids = std::move(others.entities[i].strand_ids);
+    }
     read_seq(families[static_cast<std::size_t>(Family::SEQ)], s, hints);
     read_het(families[static_cast<std::size_t>(Family::HET)], s);
     read_annotations(families[static_cast<std::size_t>(Family::ANNOTATIONS)], s);
     read_remarks(families[static_cast<std::size_t>(Family::REMARKS)], s);
+    read_blank_chains(s);
     s.extra_pdb_positions = rank_positions(records, s.extra_pdb_records);
     // Recorded only where it changes the title, so a file with a MOLECULE
     // (every wwPDB file) carries no private mmCIF item for it.

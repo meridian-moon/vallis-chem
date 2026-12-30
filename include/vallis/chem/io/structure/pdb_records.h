@@ -28,6 +28,13 @@ using PdbRecord = std::pair<std::string, std::string>;
 /// Structure::extra_pdb_records are merged into this order; a passthrough
 /// record with a known Structure::extra_pdb_positions entry goes back to
 /// that position among the records of its rank, any other follows them.
+///
+/// A record has one column for a chain id. A longer id cut to it would read as that of another
+/// chain, so the records that name such a chain are left out: SEQRES, DBREF, SEQADV, MODRES, HET,
+/// REMARK 465 and 470, a HELIX, SSBOND, LINK or CISPEP with it at either end, and a whole SITE or
+/// SHEET with a residue of it. A HET record of Structure::extra_pdb_records is left out when a
+/// longer id starts with its character and no chain has just that id. COMPND and REMARK 350 list
+/// ids of any length. They call a blank one NULL.
 std::vector<PdbRecord> to_pdb_records(const Structure& s);
 
 /// \brief Parse mapped record families into \p s; every other record (except

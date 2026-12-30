@@ -3,6 +3,7 @@
 
 #include <oechem.h>
 #include <vallis/chem/select.h>
+#include <vallis/chem/select/detail/predicates/atom_property_predicates.h>
 
 #include <set>
 #include <string>
@@ -114,6 +115,97 @@ TEST_F(AtomPropertyTest, ChainPredicateNoMatch) {
     }
     // No atoms are in chain B
     EXPECT_EQ(count, 0);
+}
+
+TEST(ChainSelection, WholeId) {
+    OEChem::OEGraphMol mol = chains_molecule({"A", "AA", "A-2", "1", "a", "B_x"});
+    for (const std::string chain : {"A", "AA", "A-2", "1", "a", "B_x"}) {
+        const std::vector<std::string> expected = {chain + "/N", chain + "/CA"};
+        EXPECT_EQ(selected_atoms(mol, "chain " + chain), expected);
+        EXPECT_EQ(selected_atoms(mol, "chain \"" + chain + "\""), expected);
+    }
+    EXPECT_TRUE(selected_atoms(mol, "chain A-3").empty());
+}
+
+TEST(ChainSelection, KeywordsAfterAnId) {
+    OEChem::OEGraphMol mol = chains_molecule({"A", "A-2", "and"});
+    const std::vector<std::string> only_ca = {"A-2/CA"};
+    EXPECT_EQ(selected_atoms(mol, "chain A-2 and name CA"), only_ca);
+    EXPECT_EQ(selected_atoms(mol, "(chain A-2) and name CA"), only_ca);
+    EXPECT_EQ(selected_atoms(mol, "chain \"A-2\" and name CA"), only_ca);
+    EXPECT_EQ(selected_atoms(mol, "not (chain A or chain and)"),
+              (std::vector<std::string>{"A-2/N", "A-2/CA"}));
+    EXPECT_EQ(selected_atoms(mol, "chain and and name CA"), (std::vector<std::string>{"and/CA"}));
+}
+
+TEST(ChainSelection, IdsThatNeedQuotes) {
+    OEChem::OEGraphMol mol = chains_molecule({"A", "A B", "-2", "A/1"});
+    for (const std::string chain : {"A B", "-2", "A/1"}) {
+        EXPECT_EQ(selected_atoms(mol, "chain \"" + chain + "\""),
+                  (std::vector<std::string>{chain + "/N", chain + "/CA"}));
+        EXPECT_THROW(Selection::Parse("chain " + chain), SelectionError);
+    }
+    EXPECT_THROW(Selection::Parse("chain \"A"), SelectionError);
+    EXPECT_THROW(Selection::Parse("chain \"A\"B\""), SelectionError);
+}
+
+TEST(ChainSelection, CanonicalTextParsesBack) {
+    const std::vector<std::string> chains = {"A", "A-2", "1", "A B", "-2", "", "\xc3\xa9"};
+    OEChem::OEGraphMol mol = chains_molecule(chains);
+    for (const std::string& chain : chains) {
+        const std::string canonical = Selection::Parse("chain \"" + chain + "\"").ToCanonical();
+        EXPECT_EQ(selected_atoms(mol, canonical),
+                  (std::vector<std::string>{chain + "/N", chain + "/CA"}))
+            << canonical;
+    }
+    EXPECT_EQ(Selection::Parse("chain \"A-2\"").ToCanonical(), "chain A-2");
+    EXPECT_EQ(Selection::Parse("chain \" A \"").ToCanonical(), "chain A");
+    EXPECT_EQ(Selection::Parse("chain \"A B\"").ToCanonical(), "chain \"A B\"");
+    EXPECT_EQ(Selection::Parse("chain \" \"").ToCanonical(), "chain \"\"");
+}
+
+// No selection text can name such an id, but its canonical text must stay the
+// same from call to call and differ from that of any other id.
+TEST(ChainSelection, CanonicalTextOfAnIdWithAQuotationMark) {
+    const detail::ChainPredicate predicate("A\"B");
+    EXPECT_EQ(predicate.ToCanonical(), "chain \"A\"B\"");
+    EXPECT_NE(predicate.ToCanonical(), detail::ChainPredicate("AB").ToCanonical());
+}
+
+TEST(ChainSelection, BlankChain) {
+    OEChem::OEGraphMol mol = chains_molecule({"A", "", " "});
+    OEChem::OEAtomBase* without_residue = mol.NewAtom(8);
+    without_residue->SetName("O");
+    const std::vector<std::string> blank = {"/N", "/CA", " /N", " /CA", " /O"};
+    EXPECT_EQ(selected_atoms(mol, "chain \"\""), blank);
+    EXPECT_EQ(selected_atoms(mol, "chain \" \""), blank);
+}
+
+TEST(ChainSelection, IdsAreTrimmed) {
+    OEChem::OEGraphMol mol = chains_molecule({" A ", "B"});
+    const std::vector<std::string> expected = {" A /N", " A /CA"};
+    EXPECT_EQ(selected_atoms(mol, "chain A"), expected);
+    EXPECT_EQ(selected_atoms(mol, "chain \" A\""), expected);
+}
+
+// OEResidue keeps a one-character and an extended id. SetChainID sets both, so
+// a molecule built with it alone can be selected by chain.
+TEST(ChainSelection, OneCharacterIdSetByHand) {
+    OEChem::OEGraphMol mol = chains_molecule({"A-2"});
+    OEChem::OEAtomBase* atom = mol.NewAtom(6);
+    atom->SetName("CA");
+    OEChem::OEResidue residue;
+    residue.SetChainID('A');
+    EXPECT_EQ(std::string(residue.GetExtChainID()), "A");
+    OEChem::OEAtomSetResidue(atom, residue);
+    EXPECT_EQ(selected_atoms(mol, "chain A"), (std::vector<std::string>{"A/CA"}));
+}
+
+TEST(ChainSelection, AltStaysOneCharacter) {
+    EXPECT_NO_THROW(Selection::Parse("alt A"));
+    for (const std::string text : {"alt AB", "alt A-2", "alt 1", "alt \"A\""}) {
+        EXPECT_THROW(Selection::Parse(text), SelectionError) << text;
+    }
 }
 
 TEST_F(AtomPropertyTest, SelectorSetFromSelectionString) {

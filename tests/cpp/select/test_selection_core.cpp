@@ -457,6 +457,24 @@ TEST_F(MacroSyntaxTest, MacroWithLogical) {
     EXPECT_EQ(count, static_cast<int>(mol_.NumAtoms()));
 }
 
+TEST(ChainSelection, SlashForm) {
+    OEChem::OEGraphMol mol = chains_molecule({"A", "AA", "A-2", "1", "A B", ""});
+    EXPECT_EQ(selected_atoms(mol, "//A-2/1/CA"), (std::vector<std::string>{"A-2/CA"}));
+    EXPECT_EQ(selected_atoms(mol, "//A/1/CA"), (std::vector<std::string>{"A/CA"}));
+    EXPECT_EQ(selected_atoms(mol, "//1/1/CA"), (std::vector<std::string>{"1/CA"}));
+    EXPECT_EQ(selected_atoms(mol, "//AA//"), (std::vector<std::string>{"AA/N", "AA/CA"}));
+    EXPECT_EQ(selected_atoms(mol, "//\"A B\"/1/CA"), (std::vector<std::string>{"A B/CA"}));
+}
+
+TEST(ChainSelection, SlashFormTellsABlankChainFromAnOmittedOne) {
+    OEChem::OEGraphMol mol = chains_molecule({"A", ""});
+    EXPECT_EQ(selected_atoms(mol, "//\"\"/1/CA"), (std::vector<std::string>{"/CA"}));
+    EXPECT_EQ(selected_atoms(mol, "///1/CA"), (std::vector<std::string>{"A/CA", "/CA"}));
+    // An omitted chain after a named one is still any chain.
+    EXPECT_EQ(selected_atoms(mol, "//A/1/N or ///1/CA"),
+              (std::vector<std::string>{"A/N", "A/CA", "/CA"}));
+}
+
 TEST_F(SelectionTest, IndexPredicateExact) {
     Select sel(mol_, "index 0");
 

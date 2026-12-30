@@ -7,7 +7,8 @@ loads.
 :func:`renumber_residues` returns a copy of a set for a molecule whose residues
 were renumbered, from a :class:`vallis.chem.hierarchy.ResidueRenumbering`. It
 raises :class:`ValueError` when an annotation or a sequence map would no longer
-point at the same residues.
+point at the same residues. :func:`rename_chains` does the same for chains with new
+ids, from a dict of the new ids by the old ones.
 """
 
 from typing import Any
@@ -180,6 +181,7 @@ from vallis.chem._annotation import (
     mirror_to_atoms,
     prosite_to_regex,
     read_json,
+    rename_chains,
     renumber_residues,
     residue_key_of,
     resolve,
@@ -401,6 +403,7 @@ __all__ = [
     "prosite_to_regex",
     "read_json",
     "register_kind_class",
+    "rename_chains",
     "renumber_residues",
     "residue_key_of",
     "residue_order",

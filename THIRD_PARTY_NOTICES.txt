@@ -1,7 +1,9 @@
 vallis-chem includes compiled code from the following third-party projects.
 vallis-chem's own source code is licensed under the MIT License (see LICENSE).
 
-gemmi v0.7.5 (CIF tokenizer headers: gemmi/cif.hpp and the headers it includes)
+gemmi v0.7.5 (CIF tokenizer headers: gemmi/cif.hpp and the headers it includes;
+  space-group tables: src/symmetry.cpp and gemmi/symmetry.hpp, compiled into
+  io's crystal symmetry)
   License: Mozilla Public License 2.0 (LICENSES/gemmi-MPL-2.0.txt)
   Source:  https://github.com/project-gemmi/gemmi (tag v0.7.5)
   The MPL-2.0-covered source code is available unmodified at the URL above.

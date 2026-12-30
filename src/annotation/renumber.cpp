@@ -1,8 +1,12 @@
 #include "vallis/chem/annotation/renumber.h"
 
+#include "../detail/chain_names.h"
 #include "kinds/kind_support.h"
 
+#include <functional>
+#include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -204,6 +208,53 @@ SequenceMap renumbered(const SequenceMap& map, const KeyMover& mover) {
             std::move(residues)};
 }
 
+/// Applies ``f`` to the chain of every key of the target in the component.
+void for_each_chain(Target& target, const std::string& component,
+                    const std::function<void(std::string&)>& f) {
+    const auto visit = [&](ResidueKey& key) {
+        if (key.component == component) {
+            f(key.chain);
+        }
+    };
+    const auto visit_atoms = [&](std::vector<AtomKey>& atoms) {
+        for (AtomKey& atom : atoms) {
+            visit(atom.residue);
+        }
+    };
+    switch (target.form) {
+        case TargetForm::ATOM:
+            visit(target.atom.residue);
+            break;
+        case TargetForm::RESIDUE:
+            visit(target.residue);
+            break;
+        case TargetForm::RESIDUE_RANGE:
+            if (target.component == component) {
+                f(target.chain);
+            }
+            break;
+        case TargetForm::REFERENCE_RANGE:
+            // An empty chain is not the blank one here: the range is then of the reference only.
+            if (target.component == component && !target.chain.empty()) {
+                f(target.chain);
+            }
+            break;
+        case TargetForm::FRAGMENT:
+            visit_atoms(target.atoms);
+            for (ResidueKey& residue : target.residues) {
+                visit(residue);
+            }
+            break;
+        case TargetForm::INTERACTION:
+            visit_atoms(target.begin_atoms);
+            visit_atoms(target.end_atoms);
+            break;
+        case TargetForm::COMPONENT:
+        case TargetForm::POINT:
+            break;
+    }
+}
+
 } // namespace
 
 AnnotationSet renumber_residues(const AnnotationSet& set, const ResidueRenumbering& renumbering,
@@ -220,6 +271,63 @@ AnnotationSet renumber_residues(const AnnotationSet& set, const ResidueRenumberi
     std::vector<SequenceMap> maps = set.SequenceMaps();
     for (SequenceMap& map : maps) {
         map = renumbered(map, mover);
+    }
+    return detail::AnnotationSetAccess::CopyWith(set, std::move(annotations), std::move(maps));
+}
+
+AnnotationSet rename_chains(const AnnotationSet& set,
+                            const std::map<std::string, std::string>& names,
+                            const std::string& component) {
+    std::set<std::string> known;
+    for (const Annotation& annotation : detail::AnnotationSetAccess::Annotations(set)) {
+        for (Target target : annotation.GetTargets()) {
+            for_each_chain(target, component,
+                           [&known](std::string& chain) { known.insert(chain); });
+        }
+    }
+    std::vector<SequenceMap> maps = set.SequenceMaps();
+    for (const SequenceMap& map : maps) {
+        if (map.GetComponent() == component) {
+            known.insert(map.GetChain());
+        }
+    }
+    const std::map<std::string, std::string> changed =
+        chem::detail::changed_chain_names(names, known, "annotation: rename_chains");
+    if (changed.empty()) {
+        return set;
+    }
+    const auto rename = [&changed](std::string& chain) {
+        if (const auto name = changed.find(chain); name != changed.end()) {
+            chain = name->second;
+        }
+    };
+
+    std::vector<Annotation> annotations;
+    annotations.reserve(set.Size());
+    for (const Annotation& annotation : detail::AnnotationSetAccess::Annotations(set)) {
+        Annotation copy = annotation;
+        copy.ClearTargets();
+        for (Target target : annotation.GetTargets()) {
+            for_each_chain(target, component, rename);
+            copy.AddTarget(std::move(target));
+        }
+        annotations.push_back(std::move(copy));
+    }
+    for (SequenceMap& map : maps) {
+        if (map.GetComponent() != component) {
+            continue;
+        }
+        std::string chain = map.GetChain();
+        rename(chain);
+        std::vector<ConstructResidue> residues = map.GetResidues();
+        for (ConstructResidue& residue : residues) {
+            // The key of a residue that was not observed is empty.
+            if (residue.observed) {
+                rename(residue.key.chain);
+            }
+        }
+        map = SequenceMap(map.GetReferenceId(), std::move(chain), map.GetComponent(), map.GetRuns(),
+                          std::move(residues));
     }
     return detail::AnnotationSetAccess::CopyWith(set, std::move(annotations), std::move(maps));
 }

@@ -232,12 +232,23 @@ def _point(point, name="center"):
     return array.tolist()
 
 
-def _weight_list(weights):
-    message = "weights must be a sequence of numbers"
-    array = _real_array(weights, message)
+def _number_list(values, name):
+    message = f"{name} must be a sequence of numbers"
+    array = _real_array(values, message)
     if array.ndim != 1:
         raise ValueError(message)
     return array.tolist()
+
+
+def _number(value, name):
+    message = f"{name} must be a number"
+    array = _real_array(value, message)
+    if array.ndim != 0:
+        raise ValueError(message)
+    try:
+        return float(array.item())
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError(message) from error
 %}
 
 %pythonprepend vallis::chem::geometry::NeighborGrid::NeighborGrid %{
@@ -340,6 +351,201 @@ def superpose_points(reference, mobile, weights=None):
     return _superpose_points(
         _point_list(reference, "reference"),
         _point_list(mobile, "mobile"),
-        [] if weights is None else _weight_list(weights),
+        [] if weights is None else _number_list(weights, "weights"),
     )
+%}
+
+// ============================================================================
+// Solvent-accessible areas
+// ============================================================================
+%fragment("VallisGeometrySpheres", "header", fragment="VallisGeometryPoints") %{
+#include "vallis/chem/geometry/sasa.h"
+
+#include <vector>
+
+// Fills spheres from a list of (center, radius, code) tuples, where code is a
+// string of one ASCII character. On failure returns false with ValueError set.
+static bool vallis_as_spheres(PyObject* object,
+                              std::vector<vallis::chem::geometry::SasaSphere>& spheres) {
+    const Py_ssize_t size = PyList_Check(object) ? PyList_Size(object) : -1;
+    if (size < 0) {
+        PyErr_SetString(PyExc_ValueError, "spheres must be a list");
+        return false;
+    }
+    spheres.resize(static_cast<std::size_t>(size));
+    for (Py_ssize_t i = 0; i < size; ++i) {
+        vallis::chem::geometry::SasaSphere& sphere = spheres[static_cast<std::size_t>(i)];
+        PyObject* center = nullptr;
+        PyObject* radius = nullptr;
+        int code = 0;
+        if (!PyArg_ParseTuple(PyList_GetItem(object, i), "OOC", &center, &radius, &code)) {
+            PyErr_Clear();
+            PyErr_SetString(PyExc_ValueError, "a sphere must be a center, a radius and a code");
+            return false;
+        }
+        if (!vallis_as_point(center, sphere.center)) {
+            PyErr_Clear();
+            PyErr_SetString(PyExc_ValueError, "centers must hold three numbers each");
+            return false;
+        }
+        sphere.radius = PyFloat_AsDouble(radius);
+        if (PyErr_Occurred()) {
+            PyErr_Clear();
+            PyErr_SetString(PyExc_ValueError, "radii must be a sequence of numbers");
+            return false;
+        }
+        sphere.alternate_location = static_cast<char>(code);
+    }
+    return true;
+}
+%}
+
+%typemap(in, fragment="VallisGeometrySpheres")
+    const std::vector<vallis::chem::geometry::SasaSphere>& spheres
+    (std::vector<vallis::chem::geometry::SasaSphere> items) {
+    if (!vallis_as_spheres($input, items)) {
+        SWIG_fail;
+    }
+    $1 = &items;
+}
+
+%typemap(in) const std::vector<std::size_t>& targets (std::vector<std::size_t> items) {
+    const Py_ssize_t size = PyList_Check($input) ? PyList_Size($input) : -1;
+    for (Py_ssize_t i = 0; i < size; ++i) {
+        items.push_back(PyLong_AsSize_t(PyList_GetItem($input, i)));
+        if (PyErr_Occurred()) {
+            break;
+        }
+    }
+    if (size < 0 || PyErr_Occurred()) {
+        PyErr_Clear();
+        SWIG_exception_fail(SWIG_ValueError, "targets must be a sequence of indices");
+    }
+    $1 = &items;
+}
+
+// No overload needs these; they keep SWIG's own checks from registering the
+// vector types, as for the weights above.
+%typemap(typecheck, precedence=SWIG_TYPECHECK_DOUBLE_ARRAY)
+    const std::vector<vallis::chem::geometry::SasaSphere>& spheres,
+    const std::vector<std::size_t>& targets {
+    $1 = PyList_Check($input) ? 1 : 0;
+}
+
+%typemap(out) std::vector<double> solvent_accessible_areas {
+    const std::vector<double>& areas = $1;
+    $result = PyList_New(static_cast<Py_ssize_t>(areas.size()));
+    if ($result == nullptr) {
+        SWIG_fail;
+    }
+    for (std::size_t i = 0; i < areas.size(); ++i) {
+        PyObject* area = PyFloat_FromDouble(areas[i]);
+        if (area == nullptr) {
+            Py_DECREF($result);
+            SWIG_fail;
+        }
+        PyList_SetItem($result, static_cast<Py_ssize_t>(i), area);
+    }
+}
+
+// Python passes centers, radii and codes instead of spheres, through the
+// function below.
+%ignore vallis::chem::geometry::SasaSphere;
+%ignore vallis::chem::geometry::SASA_POINT_COUNT;
+%rename(_solvent_accessible_areas) vallis::chem::geometry::solvent_accessible_areas;
+%feature("compactdefaultargs") vallis::chem::geometry::solvent_accessible_areas;
+
+%include "vallis/chem/geometry/sasa.h"
+
+// Named for this one function; an interface that %imports this one keeps its own.
+%clear const std::vector<std::size_t>& targets;
+%clear std::vector<double> solvent_accessible_areas;
+
+%pythoncode %{
+def _whole_numbers(values, ndim, message):
+    import numpy
+
+    try:
+        array = numpy.asarray(values)
+    except (TypeError, ValueError) as error:
+        raise ValueError(message) from error
+    if array.ndim != ndim:
+        raise ValueError(message)
+    # An empty list has no integer type. Kinds i and u leave out bool, so a mask
+    # is not read as the indices 0 and 1.
+    if array.size and (array.dtype.kind not in "iu" or (array < 0).any()):
+        raise ValueError(message)
+    return array.tolist()
+
+
+def _code_list(codes):
+    message = "alternate_locations must be a sequence of single ASCII characters or empty strings"
+    try:
+        codes = list(codes)
+    except TypeError as error:
+        raise ValueError(message) from error
+    if not all(isinstance(code, str) and len(code) <= 1 and code.isascii() for code in codes):
+        raise ValueError(message)
+    return [code or " " for code in codes]
+
+
+def solvent_accessible_areas(
+    centers,
+    radii,
+    probe_radius=1.4,
+    alternate_locations=None,
+    targets=None,
+    point_count=960,
+):
+    """Return the solvent-accessible areas of spheres (Shrake-Rupley).
+
+    The probe radius is added to every radius. Each sphere measured carries
+    ``point_count`` points spread evenly over it, and its area is the share of
+    them that no other sphere covers. Areas are in square angstroms for lengths
+    in angstroms.
+
+    Two spheres with different alternate location codes never cover each other,
+    and one without a code takes part with every code. A sphere without a code
+    is measured once with each code of the spheres that overlap it, and gets
+    the largest of these areas.
+
+    A sphere whose center or radius is not finite covers nothing, and its area
+    is NaN.
+
+    :param centers: A sequence of 3-sequences or an ``(n, 3)`` array.
+    :param radii: One radius for each center, without the probe.
+    :param probe_radius: The radius of the solvent, 0 or more.
+    :param alternate_locations: One character for each center, a space or an
+        empty string for none; ``None`` when no sphere has a code.
+    :param targets: The indices of the spheres to measure; ``None`` for all. All
+        spheres cover others, measured or not.
+    :param point_count: The number of points on each sphere, at least 1.
+    :returns: A float64 array with one area for each target, in their order.
+    :raises ValueError: If the centers are not an ``(n, 3)`` array of numbers,
+        the radii or codes differ from them in number, a code is longer than one
+        character or not ASCII, a target is not the index of a sphere, there are
+        no points or more than 1,000,000, the probe radius is negative or not
+        finite, or a radius is negative or too large to compute with.
+    """
+    import numpy
+
+    centers = _point_list(centers, "centers")
+    radii = _number_list(radii, "radii")
+    if len(radii) != len(centers):
+        raise ValueError("radii must hold one number for each center")
+    if alternate_locations is None:
+        codes = [" "] * len(centers)
+    else:
+        codes = _code_list(alternate_locations)
+    if len(codes) != len(centers):
+        raise ValueError("alternate_locations must hold one code for each center")
+    if targets is None:
+        targets = range(len(centers))
+    areas = _solvent_accessible_areas(
+        list(zip(centers, radii, codes)),
+        _whole_numbers(targets, 1, "targets must be a sequence of indices, none negative"),
+        _number(probe_radius, "probe_radius"),
+        _whole_numbers(point_count, 0, "point_count must be a whole number, at least 1"),
+    )
+    return numpy.array(areas, dtype=numpy.float64)
 %}
