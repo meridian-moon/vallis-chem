@@ -48,6 +48,7 @@ struct ROCSOptions {
  * color term needs modifies the molecule, so the comparison must not work on
  * objects the caller still owns. Comparison output depends on score_type and
  * mode:
+ *
  *   - COMBO_NORM: ``1.0 - TanimotoCombo/2.0`` (range [0,1])
  *   - COMBO: ``2.0 - TanimotoCombo`` (range [0,2])
  *   - SHAPE: ``1.0 - ShapeTanimoto`` (range [0,1])
