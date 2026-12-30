@@ -1018,12 +1018,13 @@ def test_arrow_headers_are_gone():
 
 
 def test_operator_key_keeps_argument_namespaces():
+    types = frozenset({"a::Batch", "b::Batch", "fingerprint::CountBatch"})
     # Same operator namespace, argument types from different namespaces.
-    assert _operator_key("operator==(a::Batch, a::Batch)", scope="ns") != _operator_key(
-        "operator==(b::Batch, b::Batch)", scope="ns"
+    assert _operator_key("ns::operator==(a::Batch, a::Batch)", types) != _operator_key(
+        "ns::operator==(b::Batch, b::Batch)", types
     )
-    assert _operator_key("fingerprint::operator==(CountBatch, CountBatch)") == _operator_key(
-        "operator==(fingerprint::CountBatch, fingerprint::CountBatch)", scope="fingerprint"
+    assert _operator_key("fingerprint::operator==(CountBatch, CountBatch)", types) == _operator_key(
+        "operator==(fingerprint::CountBatch, fingerprint::CountBatch)", types
     )
 
 
