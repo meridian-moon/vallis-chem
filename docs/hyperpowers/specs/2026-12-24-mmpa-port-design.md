@@ -655,3 +655,13 @@ oemmpa repository; publishing waits for vallis-chem 0.7.0 to be installable.
   Rejected: writing 0.11.0 now and resolving the conflicts at finish, which
   leaves the documentation and wheel tasks working on stale files and the
   final review looking at code never tested on top of main.
+- **mmpa follows main's container rule and keeps iteration fast with its own
+  `__iter__`.** The user chose this on 2026-12-30. Main defines
+  `SWIG_NO_EXPORT_ITERATOR_METHODS` in every `.i` file, because a SWIG
+  iterator points into the vector's buffer and an append or resize leaves it
+  dangling. Adopting the define alone doubled Python iteration of mmpa lists
+  (30,476 pairs: 28.7 ms to 55.3 ms), against the performance rule. So every
+  mmpa list also gets an `__iter__` that copies the elements out in one C++
+  call and holds no C++ iterator, and is no slower than the SWIG iterator was.
+  Rejected: the define alone, which breaks the performance rule; keeping
+  mmpa's iterators, which keeps the dangling-iterator bug main fixed.
