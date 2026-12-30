@@ -1886,17 +1886,17 @@ vallis-chem	AlignToReference.MproChainMapsInsideThePolyprotein	chem	AlignToRefer
 vallis-chem	AlignToReference.ShortHighIdentityFragmentFailsOnCoverage	chem	AlignToReference.ShortHighIdentityFragmentFailsOnCoverage	2	
 vallis-chem	AlignToReference.UnknownReferenceThrows	chem	AlignToReference.UnknownReferenceThrows	2	
 vallis-chem	AlignToReference.WrongReferenceFailsOnIdentity	chem	AlignToReference.WrongReferenceFailsOnIdentity	2	
-vallis-chem	Aligner.AffineGapScoreIsOpenPlusExtend	chem	Aligner.AffineGapScoreIsOpenPlusExtend	2	
-vallis-chem	Aligner.ConstructGapTiesPreferReferenceGapPredecessor	chem	Aligner.ConstructGapTiesPreferReferenceGapPredecessor	2	
-vallis-chem	Aligner.ConstructInsideALongReferenceCostsNoEndGaps	chem	Aligner.ConstructInsideALongReferenceCostsNoEndGaps	2	
-vallis-chem	Aligner.EmptyConstructIsOneReferenceRun	chem	Aligner.EmptyConstructIsOneReferenceRun	2	
-vallis-chem	Aligner.GlobalModeChargesReferenceEndGaps	chem	Aligner.GlobalModeChargesReferenceEndGaps	2	
-vallis-chem	Aligner.IdenticalSequencesGiveOneMatchRun	chem	Aligner.IdenticalSequencesGiveOneMatchRun	2	
-vallis-chem	Aligner.InternalDeletionAndInsertion	chem	Aligner.InternalDeletionAndInsertion	2	
-vallis-chem	Aligner.MatrixIsSymmetric	chem	Aligner.MatrixIsSymmetric	2	
-vallis-chem	Aligner.MproChainInsideP0DTD1	chem	Aligner.MproChainInsideP0DTD1	2	
-vallis-chem	Aligner.TiesBreakDeterministically	chem	Aligner.TiesBreakDeterministically	2	
-vallis-chem	Aligner.UnknownLettersScoreAsX	chem	Aligner.UnknownLettersScoreAsX	2	
+vallis-chem	Aligner.AffineGapScoreIsOpenPlusExtend	chem	Align.AffineGapScoreIsOpenPlusExtend	2	renamed on main by 0609f9e, which moved the aligner's tests to tests/cpp/sequence/test_align.cpp
+vallis-chem	Aligner.ConstructGapTiesPreferReferenceGapPredecessor	chem	Align.GapTiesPreferAnAOnlyPredecessor	2	renamed on main by 0609f9e, which moved the aligner's tests to tests/cpp/sequence/test_align.cpp
+vallis-chem	Aligner.ConstructInsideALongReferenceCostsNoEndGaps	chem	Align.FragmentInsideALongSequenceCostsNoEndGaps	2	renamed on main by 0609f9e, which moved the aligner's tests to tests/cpp/sequence/test_align.cpp
+vallis-chem	Aligner.EmptyConstructIsOneReferenceRun	chem	AlignSequences.EmptyConstructIsOneReferenceRun	2	renamed on main by 0609f9e, which moved this case to tests/cpp/annotation/test_align.cpp
+vallis-chem	Aligner.GlobalModeChargesReferenceEndGaps	chem	Align.UnsetEndGapsCostAsInternalGaps	2	renamed on main by 0609f9e, which moved the aligner's tests to tests/cpp/sequence/test_align.cpp
+vallis-chem	Aligner.IdenticalSequencesGiveOneMatchRun	chem	Align.IdenticalSequencesGiveOneMatchRun	2	renamed on main by 0609f9e, which moved the aligner's tests to tests/cpp/sequence/test_align.cpp
+vallis-chem	Aligner.InternalDeletionAndInsertion	chem	Align.InternalDeletionAndInsertion	2	renamed on main by 0609f9e, which moved the aligner's tests to tests/cpp/sequence/test_align.cpp
+vallis-chem	Aligner.MatrixIsSymmetric	chem	Matrices.MatrixIsSymmetric	2	renamed on main by 0609f9e, which moved this case to tests/cpp/sequence/test_matrices.cpp
+vallis-chem	Aligner.MproChainInsideP0DTD1	chem	Align.MproChainInsideP0DTD1	2	renamed on main by 0609f9e, which moved the aligner's tests to tests/cpp/sequence/test_align.cpp
+vallis-chem	Aligner.TiesBreakDeterministically	chem	Align.TiesBreakDeterministically	2	renamed on main by 0609f9e, which moved the aligner's tests to tests/cpp/sequence/test_align.cpp
+vallis-chem	Aligner.UnknownLettersScoreAsX	chem	Align.UnknownLettersScoreAsX	2	renamed on main by 0609f9e, which moved the aligner's tests to tests/cpp/sequence/test_align.cpp
 vallis-chem	AllenMatcher.DuplicateNamedAtomsAreNotEligible	chem	AllenMatcher.DuplicateNamedAtomsAreNotEligible	2	
 vallis-chem	AllenMatcher.EligibleBondCountsOnFixtures	chem	AllenMatcher.EligibleBondCountsOnFixtures	2	
 vallis-chem	AllenMatcher.FixtureMatchCountsWithTheCuratedTable	chem	AllenMatcher.FixtureMatchCountsWithTheCuratedTable	2	
@@ -2897,9 +2897,9 @@ vallis-chem	Header.CispepBecomesCisPeptide	chem	Header.CispepBecomesCisPeptide	2
 vallis-chem	Header.DisulfidesBecomeConnections	chem	Header.DisulfidesBecomeConnections	2	
 vallis-chem	Header.EntityMapsResolveMissingLoopsToReferenceRanges	chem	Header.EntityMapsResolveMissingLoopsToReferenceRanges	2	
 vallis-chem	Header.EveryAddedAnnotationValidatesAndRoundTripsJson	chem	Header.EveryAddedAnnotationValidatesAndRoundTripsJson	2	
-vallis-chem	Header.HeaderlessMoleculeAddsNothing	chem	Header.HeaderlessMoleculeAddsNothing	2	
+vallis-chem	Header.HeaderlessMoleculeAddsNothing	chem	Header.HeaderlessMoleculeReturnsEarly	2	renamed on main by f61d1e3, which rewrote the repeated-header tests
 vallis-chem	Header.HelicesAndSheetStrandsBecomeRegions	chem	Header.HelicesAndSheetStrandsBecomeRegions	2	
-vallis-chem	Header.IdenticalGapsOfSeveralModelsAreNotRepeated	chem	Header.IdenticalGapsOfSeveralModelsAreNotRepeated	2	
+vallis-chem	Header.IdenticalGapsOfSeveralModelsAreNotRepeated	chem	Header.RepeatedGapsOfLaterModelsAreNotDuplicated	2	renamed on main by f61d1e3, which rewrote the repeated-header tests; repeats of a later model now add nothing
 vallis-chem	Header.IncompleteMissingRecordsUseTheRecords	chem	Header.IncompleteMissingRecordsUseTheRecords	2	
 vallis-chem	Header.MetalLinksBecomeMetalCoordination	chem	Header.MetalLinksBecomeMetalCoordination	2	
 vallis-chem	Header.MissingAtomsBecomeAtomsAnnotations	chem	Header.MissingAtomsBecomeAtomsAnnotations	2	
@@ -2957,7 +2957,7 @@ vallis-chem	InterpolationFarFace.BilinearlyBlendsOnAFarFace	chem	InterpolationFa
 vallis-chem	InterpolationFarFace.LinearlyBlendsOnAFarEdge	chem	InterpolationFarFace.LinearlyBlendsOnAFarEdge	2	
 vallis-chem	InterpolationFarFace.ReturnsTheCornerNodeAtTheFarCorner	chem	InterpolationFarFace.ReturnsTheCornerNodeAtTheFarCorner	2	
 vallis-chem	InterpolationTiming.DISABLED_OpenEyeVersusMaptitudeOn1d26	chem	InterpolationTiming.DISABLED_OpenEyeVersusMaptitudeOn1d26	2	
-vallis-chem	Json.AFreshFileGetsTheDefaultModeUnderTheUmask	chem	Json.AFreshFileGetsTheDefaultModeUnderTheUmask	2	
+vallis-chem	Json.AFreshFileGetsTheDefaultModeUnderTheUmask	chem	Json.FreshFileModeFollowsTheUmask	2	renamed on main by f103d79, which rewrote the annotation JSON permission tests
 vallis-chem	Json.AnnotationKeyOrderAndTargetShapes	chem	Json.AnnotationKeyOrderAndTargetShapes	2	
 vallis-chem	Json.DeeplyNestedListIsRejectedWithItsPath	chem	Json.DeeplyNestedListIsRejectedWithItsPath	2	
 vallis-chem	Json.DuplicateIdIsRejected	chem	Json.DuplicateIdIsRejected	2	
@@ -2990,10 +2990,10 @@ vallis-chem	Json.SequenceMapReaderErrorsNameTheirPaths	chem	Json.SequenceMapRead
 vallis-chem	Json.SequenceMapsAreLeftOutWithTheirOptionOrTheirReferences	chem	Json.SequenceMapsAreLeftOutWithTheirOptionOrTheirReferences	2	
 vallis-chem	Json.SequenceMapsRoundTripAndRecompute	chem	Json.SequenceMapsRoundTripAndRecompute	2	
 vallis-chem	Json.SpecialRealsUseTheTaggedForm	chem	Json.SpecialRealsUseTheTaggedForm	2	
-vallis-chem	Json.TheTemporaryFileIsOwnerOnlyEvenWithAnOpenUmask	chem	Json.TheTemporaryFileIsOwnerOnlyEvenWithAnOpenUmask	2	
+vallis-chem	Json.TheTemporaryFileIsOwnerOnlyEvenWithAnOpenUmask	chem	Json.TheTemporaryFileIsOwnerOnlyWhileItIsWritten	2	renamed on main by f103d79, which rewrote the annotation JSON permission tests
 vallis-chem	Json.UnknownKeysAreIgnored	chem	Json.UnknownKeysAreIgnored	2	
 vallis-chem	Json.WriteAndReadFile	chem	Json.WriteAndReadFile	2	
-vallis-chem	Json.WriteKeepsTheExistingFilePermissionsAndHonoursTheUmaskForANewFile	chem	Json.WriteKeepsTheExistingFilePermissionsAndHonoursTheUmaskForANewFile	2	
+vallis-chem	Json.WriteKeepsTheExistingFilePermissionsAndHonoursTheUmaskForANewFile	chem	Json.WriteKeepsTheExistingFilePermissions,Json.FreshFileModeFollowsTheUmask	2	renamed on main by f103d79, which rewrote the annotation JSON permission tests, splitting this one into its existing-file and fresh-file halves
 vallis-chem	Json.WriteReplacesAnExistingFileAndLeavesNoTemporary	chem	Json.WriteReplacesAnExistingFileAndLeavesNoTemporary	2	
 vallis-chem	Json.WriteToAMissingDirectoryThrowsAndLeavesNothingBehind	chem	Json.WriteToAMissingDirectoryThrowsAndLeavesNothingBehind	2	
 vallis-chem	Json.WriterRejectsNestingTheReaderWouldReject	chem	Json.WriterRejectsNestingTheReaderWouldReject	2	
@@ -5171,9 +5171,9 @@ vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_from_arrow_
 vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_mutating_after_export_does_not_change_the_export[count]	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_mutating_after_export_does_not_change_the_export[count]	2	
 vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_mutating_after_export_does_not_change_the_export[dense]	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_mutating_after_export_does_not_change_the_export[dense]	2	
 vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_mutating_after_export_does_not_change_the_export[sparse]	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_mutating_after_export_does_not_change_the_export[sparse]	2	
-vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_batch_stream_directly[count]	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_batch_stream_directly[count]	2	
-vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_batch_stream_directly[dense]	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_batch_stream_directly[dense]	2	
-vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_batch_stream_directly[sparse]	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_batch_stream_directly[sparse]	2	
+vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_batch_stream_directly[count]	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_sparse_and_count_batch_streams[count]	2	renamed on main by 8ff9eab, which split the polars test into a dense test and a sparse and count test
+vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_batch_stream_directly[dense]	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_dense_batch_stream	2	renamed on main by 8ff9eab, which split the polars test into a dense test and a sparse and count test
+vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_batch_stream_directly[sparse]	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_polars_consumes_the_sparse_and_count_batch_streams[sparse]	2	renamed on main by 8ff9eab, which split the polars test into a dense test and a sparse and count test
 vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_requested_schema_with_the_same_fields_is_accepted	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_requested_schema_with_the_same_fields_is_accepted	2	
 vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_round_trip_through_a_file[.arrow-count]	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_round_trip_through_a_file[.arrow-count]	2	
 vallis-chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_round_trip_through_a_file[.arrow-dense]	chem	tests/python/fingerprint/test_fingerprint_arrow.py::test_round_trip_through_a_file[.arrow-dense]	2	
@@ -6397,7 +6397,7 @@ vallis-chem	tests/python/health/test_view.py::TestEntryNames::test_repeated_name
 vallis-chem	tests/python/health/test_view.py::TestEntryNames::test_title_is_made_safe	chem	tests/python/health/test_view.py::TestEntryNames::test_title_is_made_safe	2	
 vallis-chem	tests/python/health/test_view.py::TestEntryNames::test_two_entries_on_one_viewer	chem	tests/python/health/test_view.py::TestEntryNames::test_two_entries_on_one_viewer	2	
 vallis-chem	tests/python/health/test_view.py::TestShow3d::test_alternate_location_mismatch_is_not_drawn	chem	tests/python/health/test_view.py::TestShow3d::test_alternate_location_mismatch_is_not_drawn	2	
-vallis-chem	tests/python/health/test_view.py::TestShow3d::test_alternate_locations	chem	tests/python/health/test_view.py::TestShow3d::test_alternate_locations	2	
+vallis-chem	tests/python/health/test_view.py::TestShow3d::test_alternate_locations	chem	tests/python/health/test_view.py::TestShow3d::test_alternate_locations[locations0],tests/python/health/test_view.py::TestShow3d::test_alternate_locations[locations1]	2	renamed on main by 1efab7a, which parametrized it over two sets of alternate locations
 vallis-chem	tests/python/health/test_view.py::TestShow3d::test_colors_distances_and_zoom_on_crambin	chem	tests/python/health/test_view.py::TestShow3d::test_colors_distances_and_zoom_on_crambin	2	
 vallis-chem	tests/python/health/test_view.py::TestShow3d::test_duplicate_atom_names_get_their_own_serials	chem	tests/python/health/test_view.py::TestShow3d::test_duplicate_atom_names_get_their_own_serials	2	
 vallis-chem	tests/python/health/test_view.py::TestShow3d::test_extended_chain_ids	chem	tests/python/health/test_view.py::TestShow3d::test_extended_chain_ids	2	
@@ -6729,7 +6729,7 @@ vallis-chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_
 vallis-chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_set_from_parsed_selection	chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_set_from_parsed_selection	2	
 vallis-chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_set_from_select	chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_set_from_select	2	
 vallis-chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_set_internal_bond	chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_set_internal_bond	2	
-vallis-chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_set_none_is_empty	chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_set_none_is_empty	2	
+vallis-chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_set_none_is_empty	removed		2	removed on main by 8692394, which made None a TypeError in every select entry point, so the empty-set behaviour this test pinned is gone
 vallis-chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_set_residue_excludes_inter_residue_bond	chem	tests/python/select/test_select.py::TestAtomBondSet::test_atom_bond_set_residue_excludes_inter_residue_bond	2	
 vallis-chem	tests/python/select/test_select.py::TestCount::test_count_all	chem	tests/python/select/test_select.py::TestCount::test_count_all	2	
 vallis-chem	tests/python/select/test_select.py::TestCount::test_count_elem	chem	tests/python/select/test_select.py::TestCount::test_count_elem	2	
@@ -6976,11 +6976,11 @@ vallis-chem	tests/python/test_check_wheel.py::test_manifest_requires_desalt_file
 vallis-chem	tests/python/test_check_wheel.py::test_manifest_requires_desalt_files[desalt/__init__.py-desalt/__init__.py]	chem	tests/python/test_check_wheel.py::test_manifest_requires_desalt_files[desalt/__init__.py-desalt/__init__.py]	2	
 vallis-chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[_grid.py-_grid.py]	chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[_grid.py-_grid.py]	2	
 vallis-chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[_grid_ext.abi3.so-_grid_ext.*]	chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[_grid_ext.abi3.so-_grid_ext.*]	2	
-vallis-chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[_sdk/include/vallis/chem/grid/detail/map_io_helpers.h-_sdk/include/vallis/chem/grid/detail/map_io_helpers.h]	chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[_sdk/include/vallis/chem/grid/detail/map_io_helpers.h-_sdk/include/vallis/chem/grid/detail/map_io_helpers.h]	2	
+vallis-chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[_sdk/include/vallis/chem/grid/detail/map_io_helpers.h-_sdk/include/vallis/chem/grid/detail/map_io_helpers.h]	removed		2	removed on main by ca7b217, which withholds grid/detail/map_io_helpers.h from the SDK, so the wheel no longer requires it
 vallis-chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[_sdk/include/vallis/chem/grid/map_io.h-_sdk/include/vallis/chem/grid/map_io.h]	chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[_sdk/include/vallis/chem/grid/map_io.h-_sdk/include/vallis/chem/grid/map_io.h]	2	
 vallis-chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[_sdk/swig/grid.i-_sdk/swig/grid.i]	chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[_sdk/swig/grid.i-_sdk/swig/grid.i]	2	
 vallis-chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[grid/__init__.py-grid/__init__.py]	chem	tests/python/test_check_wheel.py::test_manifest_requires_grid_files[grid/__init__.py-grid/__init__.py]	2	
-vallis-chem	tests/python/test_check_wheel.py::test_manifest_requires_select_extension	chem	tests/python/test_check_wheel.py::test_manifest_requires_select_extension	2	
+vallis-chem	tests/python/test_check_wheel.py::test_manifest_requires_select_extension	chem	tests/python/test_check_wheel.py::test_manifest_requires_the_select_extension_binary	2	renamed on main by dd96722
 vallis-chem	tests/python/test_check_wheel.py::test_missing_entry_point_is_reported	chem	tests/python/test_check_wheel.py::test_missing_entry_point_is_reported	2	
 vallis-chem	tests/python/test_check_wheel.py::test_missing_library_is_reported	chem	tests/python/test_check_wheel.py::test_missing_library_is_reported[libvallis_chem.dylib],tests/python/test_check_wheel.py::test_missing_library_is_reported[libvallis_chem_mmpa_store.dylib]	4	rewritten: parametrized over the two libraries once the wheel ships libvallis_chem_mmpa_store
 vallis-chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[_sdk/include/vallis/chem/io/read.h]	chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[_sdk/include/vallis/chem/io/read.h]	2	
