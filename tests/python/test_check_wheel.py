@@ -52,7 +52,12 @@ COMPLETE = [
 ]  # fmt: skip
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"
 WIN = "vallis_chem-0.1.0-cp311-abi3-win_amd64.whl"
-ENTRY_POINTS = "[console_scripts]\nmol_doctor = vallis.chem.health.cli:main\n"
+SCRIPTS = [
+    "mol_doctor = vallis.chem.health.cli:main",
+    "mol_distance = vallis.chem.distance.cli:main",
+    "mol_cluster = vallis.chem.cluster.cli:main",
+]
+ENTRY_POINTS = "\n".join(["[console_scripts]", *SCRIPTS]) + "\n"
 
 
 def make(tmp_path: Path, name: str, files: list[str], entry_points: str = ENTRY_POINTS) -> Path:
@@ -239,7 +244,15 @@ def test_platform_tag():
 
 def test_missing_entry_point_is_reported(tmp_path):
     assert check.check_manifest(make(tmp_path, MAC, COMPLETE, entry_points="")) == [
-        "entry-point: mol_doctor = vallis.chem.health.cli:main not declared"
+        f"entry-point: {script} not declared" for script in SCRIPTS
+    ]
+
+
+@pytest.mark.parametrize("missing", SCRIPTS)
+def test_each_entry_point_is_required(tmp_path, missing):
+    text = ENTRY_POINTS.replace(f"{missing}\n", "")
+    assert check.check_manifest(make(tmp_path, MAC, COMPLETE, entry_points=text)) == [
+        f"entry-point: {missing} not declared"
     ]
 
 
