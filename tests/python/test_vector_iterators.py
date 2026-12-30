@@ -9,6 +9,7 @@ import importlib
 import pkgutil
 
 import pytest
+from _vector_constructors import has_size_constructor
 
 import vallis.chem
 from vallis.chem import _grid, _select
@@ -66,8 +67,23 @@ def test_vector_wrappers_are_collected():
 @pytest.mark.parametrize("cls", list(_vector_cases()))
 def test_no_extension_vector_exports_iterator_methods(cls):
     assert [method for method in ITERATOR_METHODS if hasattr(cls, method)] == []
-    # Iteration must fall back to __getitem__ now that __iter__ is gone.
-    assert len(list(cls(2))) == 2
+    # Iteration must work without SWIG's iterator: through __getitem__, or the
+    # copying __iter__ of _mmpa's vectors. A vector of an element type without
+    # a default constructor has no cls(2) (%std_nodefconst_type), so it is
+    # iterated empty; the next test keeps a class that has cls(2) from taking
+    # that branch.
+    if has_size_constructor(cls):
+        assert len(list(cls(2))) == 2
+    else:
+        assert list(cls()) == []
+
+
+def test_only_vectors_without_a_size_constructor_skip_it():
+    without = [param for param in _vector_cases() if not has_size_constructor(param.values[0])]
+    for param in without:
+        with pytest.raises(TypeError):
+            param.values[0](2)
+    assert "_mmpa.SeriesMemberVector" in {param.id for param in without}
 
 
 def test_set_wrappers_are_collected():

@@ -14,6 +14,7 @@ import pkgutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -268,15 +269,24 @@ _READ_CONTAINERS = """
 import importlib
 import sys
 
-modules = [importlib.import_module(f"vallis.chem.{name}") for name in sys.argv[1:]]
+sys.path.insert(0, sys.argv[1])
+from _vector_constructors import has_size_constructor
+
+modules = [importlib.import_module(f"vallis.chem.{name}") for name in sys.argv[2:]]
 for module in modules:
     for name, cls in sorted(vars(module).items()):
         if not isinstance(cls, type) or not name.endswith(("Vector", "Array")):
             continue
         label = f"{module.__name__}.{name}"
         try:
-            container = cls(2) if name.endswith("Vector") else cls()
-            assert len([container[i] for i in range(len(container))]) == len(container) > 0
+            # A vector of an element type without a default constructor has no
+            # cls(2); test_vector_iterators checks that such a class rejects it.
+            # Built empty, it still shows that the class's type description works.
+            if name.endswith("Vector") and not has_size_constructor(cls):
+                assert len(cls()) == 0
+            else:
+                container = cls(2) if name.endswith("Vector") else cls()
+                assert len([container[i] for i in range(len(container))]) == len(container) > 0
         except Exception as error:
             sys.exit(f"{label}: {type(error).__name__}: {error}")
         print(label)
@@ -285,7 +295,9 @@ for module in modules:
 
 def _read_containers(modules):
     return subprocess.run(
-        [sys.executable, "-c", _READ_CONTAINERS, *modules], capture_output=True, text=True
+        [sys.executable, "-c", _READ_CONTAINERS, str(Path(__file__).parent), *modules],
+        capture_output=True,
+        text=True,
     )
 
 
