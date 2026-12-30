@@ -2,8 +2,8 @@
 
 ## vallis-chem against oecluster 5.30.0
 
-Every case is within the limit of 5% slower. The slowest is `hdbscan-comparison`,
-at 1.031 times oecluster's time. `k_medoids-matrix` was 5.6% slower at first and
+Every case is within the limit of 5% slower. The slowest is `pdist-rmsd`, at
+1.019 times oecluster's time. `k_medoids-matrix` was 5.6% slower at first and
 was fixed (see below); the table is from the build with the fix.
 
 Each library ran in its own process with 8 threads and the same inputs. After one
@@ -24,11 +24,11 @@ floating-point values agree within a relative 1e-12, and ROCS scores within 1e-6
 | `butina-comparison` | 10,000 | 0.684 | 0.656 | 0.959 | 7 | 23.7 |
 | `dbscan-matrix` | 25,000 | 0.282 | 0.280 | 0.994 | 7 | 22.4 |
 | `dbscan-comparison` | 10,000 | 0.684 | 0.657 | 0.961 | 7 | 22.4 |
-| `hdbscan-matrix` | 8,000 | 0.258 | 0.256 | 0.992 | 21 | 7.9 |
-| `hdbscan-comparison` | 5,000 | 0.292 | 0.302 | 1.031 | 21 | 8.0 |
-| `agglomerative-matrix` | 8,000 | 0.205 | 0.197 | 0.960 | 21 | 8.8 |
-| `agglomerative-comparison` | 5,000 | 0.205 | 0.202 | 0.987 | 21 | 8.7 |
-| `agglomerative-average-matrix` | 5,000 | 0.257 | 0.242 | 0.943 | 21 | 9.0 |
+| `hdbscan-matrix` | 8,000 | 0.183 | 0.181 | 0.989 | 101 | 4.9 |
+| `hdbscan-comparison` | 5,000 | 0.205 | 0.198 | 0.965 | 101 | 7.5 |
+| `agglomerative-matrix` | 8,000 | 0.178 | 0.171 | 0.961 | 101 | 9.9 |
+| `agglomerative-comparison` | 5,000 | 0.164 | 0.150 | 0.915 | 101 | 7.9 |
+| `agglomerative-average-matrix` | 5,000 | 0.194 | 0.188 | 0.973 | 101 | 7.8 |
 | `k_medoids-matrix` | 2,500 | 0.385 | 0.379 | 0.985 | 21 | 7.3 |
 | `k_medoids-comparison` | 1,000 | 1.652 | 1.634 | 0.989 | 7 | 20.6 |
 | `sphere_exclusion-matrix` | 28,000 | 0.221 | 0.207 | 0.939 | 7 | 19.4 |
@@ -44,14 +44,36 @@ floating-point values agree within a relative 1e-12, and ROCS scores within 1e-6
 
 Cases measured more than once:
 
-- Another session was running tests on the machine at the time of the first pass
-  over the final build. In six cases, the HDBSCAN and agglomerative ones and
-  `k_medoids-matrix`, the slowest call of a library took 1.5 to 4.3 times as long
-  as its fastest. `agglomerative-average-matrix` came out at 1.138. All six were
-  measured again with 21 calls and gave 0.945 to 0.992.
-- The load was still uneven, so the five HDBSCAN and agglomerative cases were
-  measured once more with 21 calls. The table has this last measurement, 0.943 to
-  1.031. Their slowest call still took 1.2 to 2.0 times as long as their fastest.
+- In the first pass over the final build, the five HDBSCAN and agglomerative
+  cases and `k_medoids-matrix` started at a load average of 21.8 to 22.5. In
+  each of them the slowest call of one library took 1.5 to 4.3 times as long as
+  its fastest.
+- `agglomerative-average-matrix` gave 1.138 in that pass, which the protocol
+  counts as a miss. It was not profiled. It was measured again because its calls
+  spread by more than a factor of 2.
+- Repeat 1 (21 calls, all six cases) gave 0.945 to 0.992. The slowest call of a
+  library took up to 8.4 times as long as its fastest.
+- Repeat 2 (21 calls, the five cases) gave 0.943 to 1.031, with a largest spread
+  of 2.0 times. `hdbscan-comparison` came out at 1.031 and could not be told
+  from 1.05.
+- The last measurement used 101 calls for the five cases. The number of calls,
+  and that its result would stand, were decided before it ran. The table has
+  this result. The slowest call still took up to 4.5 times as long as the
+  fastest.
+
+95% bootstrap ranges of the ratio of medians in the last measurement (the two
+libraries' calls resampled in pairs, 2000 times, seed 20261230):
+
+| Case | Ratio | 95% range |
+|---|---:|---:|
+| `hdbscan-matrix` | 0.989 | 0.985 to 0.996 |
+| `hdbscan-comparison` | 0.965 | 0.955 to 0.975 |
+| `agglomerative-matrix` | 0.961 | 0.944 to 0.970 |
+| `agglomerative-comparison` | 0.915 | 0.911 to 0.921 |
+| `agglomerative-average-matrix` | 0.973 | 0.967 to 0.976 |
+
+The `k_medoids-matrix` row is from repeat 1. In that run the slowest call took
+1.45 times as long as the fastest for oecluster and 2.99 times for vallis-chem.
 
 ### `k_medoids-matrix`: 5.6% slower, fixed
 
@@ -66,23 +88,29 @@ A matrix in memory cannot have enough items for a shorter formula to overflow, s
 `dense_distance` now uses one. It reads the same values. The case then took 0.985
 times oecluster's time (21 calls).
 
-The access path alone, every ordered pair of a matrix read in a loop on one
-thread, as `knn_graph`, sphere exclusion and the core distances do (median of 21
-calls, alternating; the range covers several runs):
+The access path alone was timed by two throwaway programs, which are not in the
+repository. Each reads every ordered pair of a matrix in a loop on one thread, as
+`knn_graph`, sphere exclusion and the core distances do, and takes the median of
+21 alternating timings. The values are vallis-chem's time over oecluster's. There
+is one run before the fix. After it, program A ran three times and program B
+once.
 
-| Items | Before the fix | After the fix |
-|---:|---:|---:|
-| 2,500 | 1.05 to 1.08 | 0.96 to 0.98 |
-| 12,000 | 1.07 to 1.15 | 0.98 to 0.99 |
+| Program | Items | Before the fix | After the fix |
+|---|---:|---:|---:|
+| A | 2,500 | 1.054 | 0.964 to 0.977 |
+| A | 12,000 | 1.119 | 0.981 to 0.991 |
+| B | 2,000 | not recorded | 0.960 |
+| B | 12,000 | not recorded | 0.980 |
 
 ### Environment and command
 
-Apple M3 Max, 14 cores, 36 GB, macOS 26.7.3, with a constant background load of
-about 3.7 cores. Python 3.12.16, NumPy 2.5.5, OpenEye Toolkits 2026.1.0.
-oecluster 5.30.0 (commit 186b2e2) with oefp 0.3.0, and vallis-chem 0.10.0 with
-this branch's `distance` and `cluster` as a wheel from `scripts/build_python.py`,
-all built with `CMAKE_BUILD_TYPE=Release` (`-O3 -DNDEBUG`). Measured on
-2026-12-30, 10:12 to 10:35. The inputs are those of the baseline below.
+Apple M3 Max, 14 cores, 36 GB, macOS 26.7.3. Before the work started, at 09:22,
+`uptime` showed load averages of 3.68, 3.67 and 3.77. Python 3.12.16, NumPy
+2.5.5, OpenEye Toolkits 2026.1.0. oecluster 5.30.0 (commit 186b2e2) with oefp
+0.3.0, and vallis-chem 0.10.0 with this branch's `distance` and `cluster` as a
+wheel from `scripts/build_python.py`, all built with `CMAKE_BUILD_TYPE=Release` (`-O3 -DNDEBUG`). Measured on
+2026-12-30, 10:12 to 10:35, and the 101-call cases from 11:19 to 11:22. The
+inputs are those of the baseline below.
 
 ```bash
 <vallis-env>/bin/python benchmarks/cluster/bench_against_oecluster.py \
@@ -90,7 +118,8 @@ all built with `CMAKE_BUILD_TYPE=Release` (`-O3 -DNDEBUG`). Measured on
   --sdf <path to the 100k SDF> 2>/dev/null
 ```
 
-`--case` picks cases and `--runs 21` sets the number of calls for the repeats.
+`--case` picks cases and `--runs` sets the number of calls: 21 for the repeats,
+101 for the last measurement.
 
 ## oecluster 5.30.0 baseline
 
