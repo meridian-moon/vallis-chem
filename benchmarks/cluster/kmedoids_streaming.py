@@ -133,7 +133,7 @@ def provenance(n_items: int, num_threads: int) -> dict[str, Any]:
 def sweep_comparisons(n_items: int) -> int:
     """Return the comparisons in one pass over every pair.
 
-    Mirrors ``sweep_comparisons()`` in ``src/clustering/KMedoidsBudget.h``: a
+    Mirrors ``sweep_comparisons()`` in ``src/cluster/k_medoids_budget.h``: a
     candidate's scan reads its whole row and nothing is retained between
     candidates, so each unordered pair is read twice and the diagonal is free.
     """
@@ -143,7 +143,7 @@ def sweep_comparisons(n_items: int) -> int:
 def unavoidable_comparisons(n_items: int, n_clusters: int, init: str) -> int:
     """Return the comparisons a run must make whatever the swap loop does.
 
-    Mirrors ``unavoidable_comparisons()`` in ``KMedoidsBudget.h``, which is
+    Mirrors ``unavoidable_comparisons()`` in ``k_medoids_budget.h``, which is
     what the native layer prices a streamed call against before it scores a
     single pair. The harness recomputes it so a cell that the budget would
     refuse is caught in the parent, by name, rather than surfacing as a failed

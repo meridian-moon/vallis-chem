@@ -121,9 +121,11 @@ difference.
   `Representative`, `RepresentativeMetrics` and the score and diversity
   results pickle and deep-copy. The result classes rebuild from their
   constructor arguments; `KNNGraph` does not pickle, and `ConsensusResult`
-  pickles when its matrix is `None`. Classes that had `__slots__` now list
-  their fields in `_FIELDS`, and `PartitionAgreement`, `Representative` and
-  `RepresentativeMetrics` no longer refuse an unknown attribute.
+  pickles when its matrix is `None`. `RepresentativeMetrics` and the SAR
+  and diversity results list their fields in `_FIELDS`. The SAR and
+  diversity results still refuse an unknown attribute, as their `__slots__`
+  did; `PartitionAgreement`, `Representative` and `RepresentativeMetrics` no
+  longer do.
 - `report`, `isim_report`, `partition_agreement` and `scaffold_agreement` read
   a result's labels as Python holds them, so an edited label counts and a
   hand-built or unpickled result works.
