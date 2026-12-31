@@ -1763,8 +1763,9 @@ descriptor::Batch again = descriptor::Batch::FromArrow(io::read_table("descripto
 `ligand around 5` into predicate trees and evaluates them against OpenEye
 molecules. A selection can be used as an OpenEye atom predicate, anywhere OEChem
 accepts one, or turned into atom indices, residue selectors and atom-bond sets.
-It was ported from oeselect 1.4.1; the language is unchanged, except that a chain
-is named by its whole id (see [Chain ids](#chain-ids)).
+It was ported from oeselect 1.4.1; the language is unchanged, except that `xor`
+combines its operands, where oeselect kept only the last one, and that a chain is
+named by its whole id (see [Chain ids](#chain-ids)).
 
 ### Python
 

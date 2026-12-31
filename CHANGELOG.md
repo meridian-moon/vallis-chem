@@ -45,13 +45,16 @@ the 4 ROCS cases within 1e-6. The comparison found no difference.
 | C++ `DistanceMatrix` | `distance::Matrix` |
 | `load_distance_matrix` | `distance.load` |
 | `take(matrix, indices)`, `take(batch, indices)` | `distance.Matrix.take`, `fingerprint.Batch.take` |
-| `SuperposeComparison`, `"superpose"`, `"sitehopper"` | vallis-bio's `vallis.bio.compare.SuperposeComparison`; `pdist` refuses the names with `ValueError` |
+| `SuperposeComparison`, `"superpose"`, `"sitehopper"` | vallis-bio's `vallis.bio.compare.SuperposeComparison`; the names are refused with a `ValueError` that says how to pass it: built to `pdist`, as a class to `cdist`, and built in place of the items to the functions of `cluster` |
 | `ClusteringResult`, `ClusteringSpec` | `cluster.Result`, `cluster.Spec` |
 | `cluster_report`, `ClusterReport`, `ClusterRecord` | `cluster.report`, `cluster.Report`, `cluster.Record` |
 | `ClusterReportRequested`, `ClusterReportComparison` | `cluster.ReportRequested`, `cluster.ReportComparison` |
 | `ClusterRepresentative` | `cluster.Representative` |
 | `cluster_stability`, `ClusterStability`, `ClusterStabilityRecord` | `cluster.stability`, `cluster.Stability`, `cluster.StabilityRecord` |
 | `__version__`, `OECLUSTER_VERSION_*` | vallis-chem's |
+| Python `Get`, `Set`, `Finalize`, `NumPairs`, `NumSamples` of the storage classes, `Cutoff` of `SparseStorage` | `get`, `set`, `finalize`, `num_pairs`, `num_samples`, `cutoff` |
+| Python `Compare`, `Size`, `ComparisonName`, `Facts`, `IsRepeatable` of the comparisons | `compare`, `size`, `comparison_name`, `facts`, `is_repeatable` |
+| Python `Columns`, `DroppedColumns`, `DroppedReasons`, `Variances`, `InverseCovariance` of `DescriptorComparison` | `columns`, `dropped_columns`, `dropped_reasons`, `variances`, `inverse_covariance` |
 | option `numbits` | `num_bits` |
 | `fp_type="topological_torsions"` | `"topological_torsion"` |
 | `fp_type="topological_atom_pair"` | refused; `"atom_pair"` is the same generator |
@@ -62,12 +65,12 @@ the 4 ROCS cases within 1e-6. The comparison found no difference.
 | C++ `cluster_representative`, `ClusterLabel`, `ClusterThreshold`, `ClusterReportOptions` | `cluster::representative`, `cluster::Label`, `cluster::Threshold`, `cluster::ReportOptions` |
 | C++ `take_fingerprints` | `fingerprint::Batch::Take` |
 | C++ `resolve_openeye_fingerprint_options` | `fingerprint::OpenEyeGenerator` |
-| C++ options `oe_numbits`, `oe_min_distance`, `oe_max_distance` | `openeye_num_bits`, `openeye_min_distance`, `openeye_max_distance` |
+| `oe_numbits`, `oe_min_distance`, `oe_max_distance` of `FingerprintOptions` | `openeye_num_bits`, `openeye_min_distance`, `openeye_max_distance` |
 | C++ `SuperposeMethod`, `SuperposeOptions` | vallis-bio's `compare::SuperposeComparisonMethod`, `compare::SuperposeComparisonOptions` |
 | C++ `SuperposeScoreType` | vallis-bio's `compare::SuperposeScoreType` |
 | C++ `ThreadPool`, and the functions and class of `PoolMode.h` | internal |
 
-The other public names are unchanged. In addition:
+The other public names, and the methods in Python, are unchanged. In addition:
 
 - C++ methods are PascalCase and enumerators CAPITAL_SNAKE_CASE
   (`AgglomerativeLinkageMethod::SINGLE`, `CirclesMethod::SEQUENTIAL`; in Python
