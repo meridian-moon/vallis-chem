@@ -3,8 +3,9 @@ Quickstart
 
 Short examples of the modules most programs start with. The other modules have
 examples on their own pages, :doc:`/python/grid`, :doc:`/python/desalt`,
-:doc:`/python/geometry` and :doc:`/python/hierarchy`. The file paths are relative
-to the root of a vallis-chem checkout, which holds the test data.
+:doc:`/python/geometry`, :doc:`/python/hierarchy` and :doc:`/python/mmpa`. The
+file paths are relative to the root of a vallis-chem checkout, which holds the
+test data.
 
 Read and write molecules
 ------------------------

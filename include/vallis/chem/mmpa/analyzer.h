@@ -313,8 +313,10 @@ public:
     /// \throws std::invalid_argument When options.Validate() refuses the options.
     /// \throws AnalysisStateError If Analyze() has not succeeded since the last mutation.
     /// \throws InvalidMoleculeError When the source cannot be read.
-    /// \throws InvalidQueryError, RingPerceptionError For an unsupported
-    ///     transform when options.skip_unsupported is false.
+    /// \throws InvalidQueryError For an unsupported transform when
+    ///     options.skip_unsupported is false.
+    /// \throws RingPerceptionError For an unsupported transform when
+    ///     options.skip_unsupported is false.
     std::vector<GeneratedProduct> Generate(const std::string& source,
                                            const GenerateOptions& options = {}) const;
 

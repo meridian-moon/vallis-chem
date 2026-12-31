@@ -105,7 +105,7 @@ public:
     ///
     /// The recorded count when a producer supplied one, otherwise the count of
     /// the source variable SMILES, taken on demand by count_variable_heavy_atoms.
-    /// The synthesized [*:1][H] pseudo-fragment counts 0, which is its true
+    /// The synthesized ``[*:1][H]`` pseudo-fragment counts 0, which is its true
     /// size, not a missing value. A variable SMILES that does not parse also
     /// reports 0: an accessor on the query path does not throw.
     ///

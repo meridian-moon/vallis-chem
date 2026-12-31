@@ -21,5 +21,6 @@ tables with other libraries.
    desalt
    geometry
    hierarchy
+   mmpa
    build
    tables

@@ -91,8 +91,12 @@ EXCLUDE_SYMBOLS     += OEBio OEChem OESystem
 # warn_private_type reports one that is missing here.
 EXCLUDE_SYMBOLS     += *::Storage *::SourcePlan *::ExtEntry *::AnnotationAtoms
 EXCLUDE_SYMBOLS     += *::DescriptorColumnBlock
+EXCLUDE_SYMBOLS     += *::AnalysisCache *::BulkIdCounter *::TransformQuery::Entry
+EXCLUDE_SYMBOLS     += *::ExperimentalUncertainty::Entry
 # Function attributes, which the Sphinx C++ parser does not know.
 PREDEFINED          += VALLIS_IO_HOT= VALLIS_IO_FLATTEN=
+# The store library's export attribute, which Doxygen otherwise takes for a function.
+PREDEFINED          += VALLIS_MMPA_STORE_EXPORT=
 # Gives the std::hash specializations a scope to belong to.
 BUILTIN_STL_SUPPORT  = YES
 # Every include of a header runs the filter again, one at a time by default.
@@ -105,7 +109,7 @@ QUIET                = YES
 
 PYTHON_MODULES = [
     "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
-    "desalt", "geometry", "hierarchy",
+    "desalt", "geometry", "hierarchy", "mmpa",
 ]  # fmt: skip
 
 # autodoc reads the built package, and without it every Python page would be empty.
@@ -180,7 +184,53 @@ OVERLOADED_CONSTRUCTORS = {
     "fingerprint.MappedSparseCountFingerprint": ["()", "(fingerprint, mapping, /)"],
     "descriptor.RowBuilder": ["(schema, available_prerequisites=PREREQUISITE_ALL, /)"],
     "descriptor.SourceEntry": ["(source, /)", "(source, selection, /)"],
+    "mmpa.DatabaseSummary": [
+        "()",
+        "(num_compounds, num_rules, num_pairs, num_rule_environments, "
+        "num_rule_environment_statistics, /)",
+        "(num_compounds, num_rules, num_pairs, num_rule_environments, "
+        "num_rule_environment_statistics, num_series, num_series_members, series_source, /)",
+        "(num_compounds, num_rules, num_pairs, num_rule_environments, "
+        "num_rule_environment_statistics, num_series, num_series_members, "
+        "num_series_variant_members, series_source, /)",
+    ],
+    "mmpa.MatchedPair": [
+        "()",
+        "(source_molecule_id, target_molecule_id, source_external_id, target_external_id, "
+        "source_smiles, target_smiles, constant_smiles, source_variable_smiles, "
+        "target_variable_smiles, cut_count, heavy_atom_delta, heavy_bond_delta, /)",
+    ],
+    "mmpa.Transform": ["()", "(transform_smiles, /)"],
+    # Series has no default constructor, so its list has no (size) form.
+    "mmpa.SeriesList": ["()", "(other, /)", "(size, value, /)"],
+    "mmpa.GeneratedProduct": [
+        "()",
+        "(smiles, transform_smiles, evidence_count, /)",
+        "(smiles, transform_smiles, evidence_count, statistics, known_product_ids, /)",
+        "(smiles, transform_smiles, evidence_count, statistics, known_product_ids, aggregation, /)",
+    ],
+    "mmpa.QueryEnvironment": [
+        "()",
+        "(constant_smiles, variable_smiles, cut_count, radius, smarts, pseudo_smiles, "
+        "parent_smarts, /)",
+    ],
+    "mmpa.RuleEnvironmentStatistics": [
+        "()",
+        "(rule_environment_id, property_name, from_smiles, to_smiles, radius, smarts, "
+        "pseudo_smiles, parent_smarts, statistics, environment_smirks, /)",
+    ],
 }
+# The other mmpa lists have the four constructors of std::vector.
+OVERLOADED_CONSTRUCTORS.update(
+    {
+        f"mmpa.{name}": ["()", "(other, /)", "(size, /)", "(size, value, /)"]
+        for name in (
+            "GeneratedProductList", "MatchedPairList", "QueryEnvironmentList",
+            "QueryEnvironmentMatchList", "RuleEnvironmentStatisticsList", "TransformList",
+            "TransformStatisticsList",
+        )
+    }
+)  # fmt: skip
 VARIADIC = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
 
 # -- HTML output ---------------------------------------------------------------

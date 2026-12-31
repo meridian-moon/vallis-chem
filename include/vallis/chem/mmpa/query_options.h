@@ -56,7 +56,7 @@ public:
     /// The default is ``DEFAULT_MAX_VARIABLE_HEAVIES`` (10, MMPDB's index
     /// default); -1 means no limit.
     ///
-    /// Bounds |V| for each side of a pair, matching MMPDB's
+    /// Bounds ``|V|`` for each side of a pair, matching MMPDB's
     /// ``--max-variable-heavies``. A pair is kept only when both the source and
     /// target variable fragments satisfy the bound.
     ///
@@ -66,7 +66,7 @@ public:
     int GetMinVariableHeavies() const;
     /// \brief Set the minimum variable-fragment heavy-atom count.
     ///
-    /// Bounds |V| for each side of a pair, matching MMPDB's
+    /// Bounds ``|V|`` for each side of a pair, matching MMPDB's
     /// ``--min-variable-heavies``.
     ///
     /// Setters do not check one bound against another. A minimum above the
@@ -80,7 +80,7 @@ public:
     double GetMaxVariableRatio() const;
     /// \brief Set the maximum variable-fragment heavy-atom ratio.
     ///
-    /// The ratio is |V| / (whole-molecule heavy atoms) for each side, matching
+    /// The ratio is ``|V|`` / (whole-molecule heavy atoms) for each side, matching
     /// MMPDB's ``--max-variable-ratio``. A pair is kept only when both sides
     /// satisfy the bound. The ratio lies in [0, 1].
     ///
@@ -91,7 +91,7 @@ public:
     double GetMinVariableRatio() const;
     /// \brief Set the minimum variable-fragment heavy-atom ratio.
     ///
-    /// The ratio is |V| / (whole-molecule heavy atoms) for each side, matching
+    /// The ratio is ``|V|`` / (whole-molecule heavy atoms) for each side, matching
     /// MMPDB's ``--min-variable-ratio``.
     ///
     /// \param value Non-negative limit, or -1 for no limit.
@@ -111,7 +111,7 @@ public:
     /// and target variable fragments are allowed. A zero-heavy molecule under an
     /// active ratio bound is rejected (no comparable variable region).
     ///
-    /// \param variable_heavy_atoms |V|, the variable fragment's heavy-atom count.
+    /// \param variable_heavy_atoms ``|V|``, the variable fragment's heavy-atom count.
     /// \param molecule_heavy_atoms The whole (cleaned) molecule's heavy-atom
     ///        count, used as the ratio denominator.
     /// \returns ``true`` when the fragment satisfies every active bound.

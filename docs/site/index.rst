@@ -5,7 +5,7 @@ vallis-chem is a C++ library with Python bindings, built on the
 `OpenEye Toolkits <https://www.eyesopen.com/>`_. Molecules created with
 ``openeye.oechem`` in Python pass to C++ without serialization.
 
-It has eleven modules, each a subpackage of ``vallis.chem`` in Python and a
+It has twelve modules, each a subpackage of ``vallis.chem`` in Python and a
 namespace of ``vallis::chem`` in C++:
 
 io
@@ -54,6 +54,11 @@ geometry
 hierarchy
    Groups a molecule's atoms into residues, looks residues up, and finds those
    near given atoms.
+
+mmpa
+   Finds matched molecular pairs, summarizes and predicts the property changes
+   of each transform, finds and ranks matched molecular series, and saves
+   analyses to a DuckDB file.
 
 :doc:`python/index` has a page for each module, with examples and its public
 classes and functions. :doc:`cpp-api/index` covers the C++ library. The
