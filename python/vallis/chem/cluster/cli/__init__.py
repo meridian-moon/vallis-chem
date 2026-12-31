@@ -50,7 +50,8 @@ _INPUT_HELP = (
     f"{_INPUT_HELP}\n\n"
     "A molecule that is left out is reported on standard error, with --quiet too: one the "
     "distance excludes, and an SDF record that could not be read. An excluded molecule keeps "
-    "its row in --output, with the label -1.\n\n"
+    "its row in --output, with the label -1. An .oeb or .oez file with a damaged record is "
+    "refused.\n\n"
     "Exit status 2 means a usage problem or molecules that cannot be used, and 1 a matrix "
     "file that cannot be used or a failure while computing or writing.",
 )

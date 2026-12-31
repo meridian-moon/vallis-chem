@@ -232,6 +232,10 @@ The other public names, and the methods in Python, are unchanged. In addition:
 - A molecule left out of the matrix is reported on standard error, with
   `--quiet` too: one that `descriptor` excludes for a missing value, and an SDF
   record that OEChem could not read, some of which it drops without a warning.
+- An `.oeb` or `.oez` file, gzipped or not, from which fewer molecules can be read
+  than it has records is refused with exit status 2, and so is one that cannot be
+  decompressed: OEChem can end at a damaged record as at the end of the file.
+  oepdist wrote the matrix of the molecules before it.
 - `rocs` and `rmsd` refuse a molecule without 3D coordinates before scoring
   any pair, naming its position, its title and its input. The coordinates
   decide, not the file's header: a molecule whose z values are all 0 is refused.
@@ -245,7 +249,8 @@ The other public names, and the methods in Python, are unchanged. In addition:
   extension, and `--metric` and `--distance-option` are those of
   `mol_distance`. The matrix is computed in memory. Repeated and empty titles
   are kept (an empty one is `mol_<index>`), and molecules and records left out
-  are reported on standard error, as `mol_distance` does.
+  are reported on standard error, and a damaged `.oeb` or `.oez` file is refused,
+  as `mol_distance` does.
 - A `.npy` or `.bin` matrix whose sidecar records a cutoff is refused with exit
   status 1, because the pairs above the cutoff are 0 in it, like identical
   molecules; oecluster clusters such a file. A `.npz` keeps the cutoff.

@@ -3201,6 +3201,46 @@ def test_an_unread_record_is_reported_by_every_command(tmp_path, command):
             "read and is left out") in result.stderr.splitlines()
 
 
+def _binary_file(tmp_path, *, cut=0):
+    """Forty molecules of two conformers in an OEB file that lacks its last bytes."""
+    path = tmp_path / "m.oeb"
+    stream = oechem.oemolostream(str(path))
+    for line in _molecules(tmp_path).read_text(encoding="utf-8").splitlines():
+        mol = oechem.OEMol()
+        assert oechem.OESmilesToMol(mol, line)
+        mol.NewConf(mol.GetActive())
+        assert mol.NumConfs() == 2
+        oechem.OEWriteConstMolecule(stream, mol)
+    stream.close()
+    if cut:
+        path.write_bytes(path.read_bytes()[:-cut])
+    return path
+
+
+@pytest.mark.parametrize("quiet", [(), ("--quiet",)], ids=["", "quiet"])
+@each_command
+def test_a_binary_file_cut_within_a_record_is_refused_by_every_command(
+        tmp_path, command, quiet):
+    path = _binary_file(tmp_path, cut=20)
+    output = tmp_path / "out.json"
+    before = _listing(tmp_path)
+    result = _run(command, str(path), *FINGERPRINT, *quiet,
+                  *WORKING[command], "--output", str(output))
+    assert result.exit_code == 2, result.output
+    assert (f"{path} is damaged: 39 molecules were read of its 40 records"
+            in result.stderr)
+    assert _listing(tmp_path) == before
+
+
+def test_a_sound_multi_conformer_file_is_clustered_whole(tmp_path):
+    output = tmp_path / "out.csv"
+    result = _run("cluster", str(_binary_file(tmp_path)), *FINGERPRINT,
+                  *BUTINA, "--quiet", "--output", str(output))
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    assert len(_rows(output)) == 1 + 40
+
+
 @pytest.mark.parametrize("content", [None, ""], ids=["missing", "empty"])
 def test_an_unusable_molecule_file_exits_two(tmp_path, content):
     path = tmp_path / "m.smi"

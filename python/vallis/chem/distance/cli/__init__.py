@@ -61,7 +61,7 @@ _COMMAND_HELP = (
     "--similarity too.\n\n"
     "A molecule that is left out is reported on standard error, with --quiet too: one "
     "the distance excludes, and an SDF record that could not be read. Molecules and "
-    "records count from 0.\n\n"
+    "records count from 0. An .oeb or .oez file with a damaged record is refused.\n\n"
     "Exit status 0 means the matrix was written, 2 a usage or input problem, and 1 a "
     "failure while computing or writing."
 )

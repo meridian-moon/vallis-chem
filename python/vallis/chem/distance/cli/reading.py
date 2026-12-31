@@ -30,8 +30,15 @@ def read_molecules(path: str, report: Callable[[str], None] = _to_stderr) -> lis
     A record OEChem cannot read is skipped and reading goes on. OEChem warns
     about most of them on standard error, but drops some SDF records without a
     word, so for SDF every skipped record is also passed to ``report``, as
-    :func:`unread_records` describes it. For another format, OEChem's warnings
-    are all there is.
+    :func:`unread_records` describes it. For another text format, OEChem's
+    warnings are all there is.
+
+    An OEB or OEZ file, gzipped or not, is refused when it holds more records
+    than molecules were read, or cannot be decompressed: reading can end at a
+    damaged record as at the end of the file, so an unknown number of molecules
+    would be missing. A pipe is not checked, because it cannot be read twice.
+    Nor is damage noticed that hides the lost records from the count too, such
+    as a file cut exactly between two records.
 
     Each molecule's title becomes its label: a title that is not valid UTF-8 is
     escaped, so that every output format can hold it, and an untitled molecule
@@ -42,11 +49,13 @@ def read_molecules(path: str, report: Callable[[str], None] = _to_stderr) -> lis
     :param report: Called with one line for each skipped record of an SDF
         file; prints it to standard error by default.
     :returns: The molecules, in file order.
-    :raises ValueError: If the file holds no readable molecule.
+    :raises ValueError: If the file holds no readable molecule, or is an OEB or
+        OEZ file with a damaged record.
     :raises vallis.chem.io.Error: If the file cannot be opened or its format
         is not known.
     """
     molecules = list(io.read(path))
+    _refuse_lost_molecules(path, len(molecules))
     for message in unread_records(path, [mol.GetTitle() for mol in molecules]):
         report(message)
     if not molecules:
@@ -105,6 +114,85 @@ def excluded_molecules(
     return lines
 
 
+def _open_records(path: str, file_format: int) -> Any:
+    """Open a file's records without parsing them.
+
+    :param path: A regular file, gzipped if its name ends in ``.gz``.
+    :param file_format: The OEChem format of its contents.
+    :returns: The ``OEMolDatabase``.
+    :raises ValueError: If the file cannot be decompressed or its records not
+        be told apart.
+    """
+    problem = f"{path}: its records could not be counted, so some may be missing"
+    # Opened as a stream: given a name, OEMolDatabase believes an index file
+    # beside the molecule file, even one left from older contents.
+    if path.lower().endswith(".gz"):
+        try:
+            with gzip.open(path) as handle:
+                stream = oechem.oeisstream(handle.read())
+        except (OSError, EOFError, zlib.error) as error:
+            raise ValueError(f"{problem}: {error}") from None
+    else:
+        stream = oechem.oeifstream(path)
+    database = oechem.OEMolDatabase()
+    if not database.Open(stream, file_format):
+        raise ValueError(problem)
+    return database
+
+
+def _refuse_lost_molecules(path: str, num_read: int) -> None:
+    """Refuse a binary molecule file from which molecules were lost.
+
+    :param path: The file, already read to its end. One of another format, or
+        one that is not a regular file, is not checked.
+    :param num_read: How many molecules were read from it.
+    :raises ValueError: If the file holds more records than that, or they
+        cannot be counted.
+    """
+    file_format = oechem.OEGetFileType(oechem.OEGetFileExtension(path))
+    if file_format not in (oechem.OEFormat_OEB, oechem.OEFormat_OEZ) or not os.path.isfile(path):
+        return
+    database = _open_records(path, file_format)
+    count = database.NumMols()
+    if num_read >= count or num_read + _num_empty_molecules(database, file_format) >= count:
+        return
+    raise ValueError(
+        f"{path} is damaged: {num_read} molecules were read of its {count} records, because "
+        "reading stopped at a damaged record or left it out"
+    )
+
+
+def _num_empty_molecules(database: Any, file_format: int) -> int:
+    """Count the records of molecules without atoms, which reading leaves out of a sound file.
+
+    OEChem parses such a record no better than a damaged one, so only the exact
+    bytes that OEChem writes for a molecule with that title and nothing else count.
+    """
+    empty = 0
+    for record in range(database.NumMols()):
+        if database.GetMolecule(oechem.OEGraphMol(), record):
+            continue
+        title = database.GetTitle(record)
+        # A title that is not valid UTF-8 cannot be set again.
+        if _encodable(title) != title:
+            continue
+        written = (_record_of(mol_type, title, file_format)
+                   for mol_type in (oechem.OEGraphMol, oechem.OEMol))
+        empty += database.GetMoleculeString(record) in written
+    return empty
+
+
+def _record_of(mol_type: Callable[[], Any], title: str, file_format: int) -> bytes:
+    """Return the bytes of a molecule that has a title and no atoms."""
+    mol = mol_type()
+    mol.SetTitle(title)
+    stream = oechem.oemolostream()
+    stream.SetFormat(file_format)
+    stream.openstring()
+    oechem.OEWriteConstMolecule(stream, mol)
+    return bytes(stream.GetString())
+
+
 def unread_records(path: str, titles: Sequence[str]) -> list[str]:
     """Describe the records of an SDF file that reading skipped, one line for each.
 
@@ -130,19 +218,10 @@ def unread_records(path: str, titles: Sequence[str]) -> list[str]:
     # A pipe cannot be read a second time.
     if oechem.OEGetFileType(extension) != oechem.OEFormat_SDF or not os.path.isfile(path):
         return []
-    # Opened as a stream: given a name, OEMolDatabase believes an index file
-    # beside the molecule file, even one left from older contents.
-    if path.lower().endswith(".gz"):
-        try:
-            with gzip.open(path) as handle:
-                stream = oechem.oeisstream(handle.read())
-        except (OSError, EOFError, zlib.error) as error:
-            return [f"{path}: its records could not be counted, so some may be missing: {error}"]
-    else:
-        stream = oechem.oeifstream(path)
-    database = oechem.OEMolDatabase()
-    if not database.Open(stream, oechem.OEFormat_SDF):
-        return [f"{path}: its records could not be counted, so some may be missing"]
+    try:
+        database = _open_records(path, oechem.OEFormat_SDF)
+    except ValueError as error:
+        return [str(error)]
 
     def is_blank(record: int) -> bool:
         text = database.GetMoleculeString(record)

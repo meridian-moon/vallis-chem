@@ -633,6 +633,112 @@ def test_a_stale_index_file_does_not_make_up_unread_records(tmp_path):
     assert lines == []
 
 
+def _write_binary(path, *mols):
+    """Write a binary molecule file, gzipped if its name says so."""
+    stream = oechem.oemolostream()
+    assert stream.open(str(path))
+    for mol in mols:
+        oechem.OEWriteConstMolecule(stream, mol)
+    stream.close()
+    return path
+
+
+def _conformer_mols(count=4, confs=3):
+    """Molecules with several conformers each; their coordinates are made up."""
+    mols = []
+    for number in range(count):
+        mol = oechem.OEMol()
+        assert oechem.OESmilesToMol(mol, "C" * (number + 6))
+        mol.SetTitle(f"mol {number}")
+        coords = np.arange(3.0 * mol.GetMaxAtomIdx()) ** 1.5
+        mol.SetDimension(3)
+        for conformer in range(confs):
+            mol.NewConf(oechem.OEFloatArray(list(coords + conformer)))
+        mol.DeleteConf(next(iter(mol.GetConfs())))
+        assert mol.NumConfs() == confs
+        mols.append(mol)
+    return mols
+
+
+def _cut_in_the_third_record(path, mols):
+    """Cut a binary file, or the contents of a gzipped one, in its third record."""
+    packed = path.suffix == ".gz"
+    whole = path.with_name("whole" + path.name.removesuffix(".gz")[path.name.index("."):])
+    content = _write_binary(whole, *mols).read_bytes()
+    first = len(_write_binary(whole, *mols[:2]).read_bytes())
+    whole.unlink()
+    content = content[:(first + len(content)) // 2 - (len(content) - first) // 4]
+    path.write_bytes(gzip.compress(content) if packed else content)
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+@pytest.mark.parametrize("extension", [".oeb", ".oeb.gz", ".oez", ".OEB"])
+def test_a_binary_file_cut_within_a_record_is_refused(tmp_path, extension, quiet):
+    path = tmp_path / f"cut{extension}"
+    _cut_in_the_third_record(path, _conformer_mols())
+    result = run(path, "-o", tmp_path / "d.npy", "--distance", "fingerprint",
+                 *(["--quiet"] if quiet else []))
+    assert result.exit_code == 2, result.output
+    assert re.search(
+        rf"mol_distance: {re.escape(str(path))}: .* is damaged: 2 molecules were read of its 3 "
+        "records, because reading stopped at a damaged record", result.stderr)
+    assert listing(tmp_path) == [path.name]
+
+
+def test_a_damaged_second_input_is_refused(three, tmp_path):
+    path = tmp_path / "cut.oeb"
+    _cut_in_the_third_record(path, _conformer_mols())
+    result = run(three, path, "-o", tmp_path / "d.npz", "--distance", "fingerprint")
+    assert result.exit_code == 2, result.output
+    assert f"{path} is damaged" in result.stderr
+    assert not (tmp_path / "d.npz").exists()
+
+
+def test_a_binary_file_overwritten_in_a_record_is_refused(tmp_path):
+    path = _write_binary(tmp_path / "hit.oeb", *_conformer_mols(8))
+    content = path.read_bytes()
+    middle = content.index(b"mol 3")
+    path.write_bytes(content[:middle] + b"\xff" * 64 + content[middle + 64:])
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", "fingerprint")
+    assert result.exit_code == 2, result.output
+    assert f"{path} is damaged" in result.stderr
+
+
+@pytest.mark.parametrize("extension", [".oeb.gz", ".oez.gz"])
+def test_a_binary_gzip_file_that_ends_early_is_refused(tmp_path, extension):
+    path = _write_binary(tmp_path / f"short{extension}", *_conformer_mols(40))
+    data = path.read_bytes()
+    path.write_bytes(data[:-6])
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", "fingerprint")
+    assert result.exit_code == 2, result.output
+    assert f"{path}: its records could not be counted, so some may be missing" in result.stderr
+    assert not (tmp_path / "d.npz").exists()
+
+
+@pytest.mark.parametrize("extension", [".oeb", ".oeb.gz", ".oez", ".oez.gz"])
+def test_a_sound_multi_conformer_file_is_read_whole(tmp_path, capfd, extension):
+    mols = _conformer_mols()
+    path = _write_binary(tmp_path / f"sound{extension}", *mols)
+    assert [mol.NumConfs() for mol in read_molecules(str(path))] == [3] * 4
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", "fingerprint", "--quiet")
+    assert result.exit_code == 0, result.output
+    assert distance.load(str(tmp_path / "d.npz")).labels == [mol.GetTitle() for mol in mols]
+    assert (result.stderr, capfd.readouterr().err) == ("", "")
+
+
+@pytest.mark.parametrize("mol_type", [oechem.OEGraphMol, oechem.OEMol])
+@pytest.mark.parametrize("extension", [".oeb", ".oez"])
+def test_molecules_without_atoms_do_not_make_a_binary_file_damaged(tmp_path, extension,
+                                                                   mol_type):
+    # Reading leaves them out, as OEChem does. All are of one type, because
+    # OEChem reads a file that mixes the two without end.
+    titled = mol_type()
+    titled.SetTitle("no atoms")
+    first, second = map(mol_type, _conformer_mols(2))
+    path = _write_binary(tmp_path / f"empties{extension}", first, mol_type(), titled, second)
+    assert [mol.GetTitle() for mol in read_molecules(str(path))] == ["mol 0", "mol 1"]
+
+
 @pytest.mark.parametrize("quiet", [False, True])
 def test_excluded_molecules_are_reported(tmp_path, quiet):
     path = tmp_path / "ions.smi"
