@@ -1291,7 +1291,9 @@ dm = distance.pdist(mols, comparison)
 ```
 
 `cdist` builds its comparison over both sets, so it takes a name or a class, not
-a built object. The proteins' `SuperposeComparison` is in vallis-bio.
+a built object. Proteins are compared by vallis-bio's
+`vallis.bio.compare.SuperposeComparison`, which `pdist` takes built and `cdist` as
+a class.
 
 Descriptors are standardized by the variances of the molecules given. To compare
 several sets on one scale, compute the variances once and pass them on:
@@ -2939,10 +2941,13 @@ error.
 The exit status is 0 when the matrix was written, 2 for a usage or input problem and
 1 for a failure while computing or writing.
 
+For protein structures vallis-bio has the command `structure_distance`, with the
+same options and formats.
+
 ### mol_cluster
 
-`mol_cluster` clusters a `.npz`, `.npy` or `.bin` matrix that `mol_distance` wrote,
-or with `--distance` the molecules of a file:
+`mol_cluster` clusters a `.npz`, `.npy` or `.bin` matrix that `mol_distance` or
+vallis-bio's `structure_distance` wrote, or with `--distance` the molecules of a file:
 
 ```bash
 mol_cluster algorithms           # the algorithms and which of them the command runs
