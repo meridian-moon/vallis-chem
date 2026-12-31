@@ -1,12 +1,17 @@
 """Ctrl-C stops a clustering or scoring run that computes its distances in C++.
 
-Every case runs in a child interpreter (see ``_interrupts``) on molecules whose
+Every case that sends a signal runs in a child interpreter (see ``_interrupts``) on molecules whose
 pairs would keep it busy for minutes. ``tests/cpp/cluster/test_interruption.cpp``
 checks every function that takes a comparison, and those that read a matrix.
 """
 
+import threading
+
 import pytest
-from _interrupts import interrupt, needs_sigint
+from _interrupts import interrupt, needs_sigint, raises_a_signal_once
+from openeye import oechem
+
+from vallis.chem import cluster, distance
 
 pytestmark = needs_sigint
 
@@ -72,3 +77,37 @@ def test_ctrl_c_ends_mol_cluster_and_leaves_no_file(tmp_path, existing):
     assert ended.stdout == ""
     assert "Aborted" in ended.stderr
     assert {path.name: path.read_bytes() for path in directory.iterdir()} == before
+
+
+@pytest.mark.parametrize(("module", "name"), [(oechem, "OEGetMemPoolMode"),
+                                              (threading, "main_thread")],
+                         ids=["pool-mode", "main-thread"])
+@pytest.mark.parametrize("error", [KeyboardInterrupt("ctrl-c"), TimeoutError("too slow")],
+                         ids=lambda error: type(error).__name__)
+def test_a_handler_that_raises_while_the_wrapper_reads_the_state_stops_the_call(
+        monkeypatch, module, name, error):
+    matrix = distance.Matrix.from_condensed([0.1, 0.8, 0.9])
+
+    def run():
+        # The native code refuses member 99, so another exception shows that
+        # it was not entered.
+        cluster.representative((0, 1, 99), matrix)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, name, raises_a_signal_once(getattr(module, name), error))
+        with pytest.raises(type(error)) as raised:
+            run()
+    assert raised.value is error
+    with pytest.raises(RuntimeError, match="Cluster member index"):
+        run()
+    assert cluster.butina(matrix, threshold=0.5).num_clusters == 2
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, TimeoutError])
+def test_butina_raises_what_a_handler_raised_during_a_read(monkeypatch, error):
+    matrix = distance.Matrix.from_condensed([0.1, 0.8, 0.9])
+    with monkeypatch.context() as patch:
+        patch.setattr(threading, "main_thread",
+                      raises_a_signal_once(threading.main_thread, error()))
+        with pytest.raises(error):
+            cluster.butina(matrix, threshold=0.5)

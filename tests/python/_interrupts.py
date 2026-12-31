@@ -70,6 +70,33 @@ class Interrupted(NamedTuple):
     elapsed: float
 
 
+def raises_a_signal_once(function, error):
+    """Wrap a function so that its first call runs a signal handler that raises.
+
+    The handler runs inside the call, as that of a signal does which arrives
+    while the function runs.
+
+    :param function: The function; later calls only call it.
+    :param error: The exception that the handler raises.
+    :returns: The wrapped function.
+    """
+    def handler(signum, frame):
+        raise error
+
+    pending = [handler]
+
+    def wrapped():
+        if pending:
+            previous = signal.signal(signal.SIGINT, pending.pop())
+            try:
+                signal.raise_signal(signal.SIGINT)
+            finally:
+                signal.signal(signal.SIGINT, previous)
+        return function()
+
+    return wrapped
+
+
 def child_environment():
     """Return the environment of a child, without what makes rich draw."""
     return {key: value for key, value in os.environ.items()

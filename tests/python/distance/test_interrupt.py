@@ -1,8 +1,9 @@
 """Ctrl-C stops a distance run that is under way in C++.
 
-Every case runs in a child interpreter (see ``_interrupts``), on input that
-would keep it busy for minutes. The chunks are far larger than the default, so
-a run that looked for the signal only between chunks would fail too.
+Every case that sends a signal runs in a child interpreter (see
+``_interrupts``), on input that would keep it busy for minutes. The chunks are
+far larger than the default, so a run that looked for the signal only between
+chunks would fail too.
 """
 
 import json
@@ -16,7 +17,17 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from _interrupts import BOUND, PRELUDE, child_environment, interrupt, needs_sigint
+from _interrupts import (
+    BOUND,
+    PRELUDE,
+    child_environment,
+    interrupt,
+    needs_sigint,
+    raises_a_signal_once,
+)
+from openeye import oechem
+
+from vallis.chem import distance
 
 pytestmark = needs_sigint
 
@@ -225,6 +236,71 @@ def test_ctrl_c_during_a_call_from_a_progress_callback(workers, call):
     ended = interrupt(_NESTED, workers, call)
     assert ended.stdout == "interrupted\n", ended.stderr[-4000:]
     assert ended.elapsed < 10.0
+
+
+# --- A signal while the wrapper reads the application's state ---
+
+# The two Python functions that every wrapped call reads before its native work.
+_READS = {"pool-mode": (oechem, "OEGetMemPoolMode"), "main-thread": (threading, "main_thread")}
+
+
+def _raise(error):
+    raise error
+
+
+@pytest.fixture
+def scored():
+    """A comparison of three molecules, and the calls that its pdist makes."""
+    mols = []
+    for smiles in ("CCO", "CCN", "c1ccccc1"):
+        mol = oechem.OEGraphMol()
+        assert oechem.OESmilesToMol(mol, smiles)
+        mols.append(mol)
+    comparison = distance.FingerprintComparison(mols, metric="tanimoto")
+    calls = []
+
+    def run():
+        return distance.pdist(mols, comparison, progress=lambda *args: calls.append(args))
+
+    return run, calls
+
+
+@pytest.mark.parametrize("read", _READS)
+@pytest.mark.parametrize("error", [KeyboardInterrupt("ctrl-c"), SystemExit(3),
+                                   TimeoutError("too slow")],
+                         ids=lambda error: type(error).__name__)
+def test_a_handler_that_raises_during_a_read_stops_the_call(monkeypatch, scored, read, error):
+    run, calls = scored
+    module, name = _READS[read]
+    with monkeypatch.context() as patch:
+        patch.setattr(module, name, raises_a_signal_once(getattr(module, name), error))
+        with pytest.raises(type(error)) as raised:
+            run()
+    assert raised.value is error
+    assert calls == []
+    assert run().num_samples == 3
+
+
+@pytest.mark.parametrize("read", _READS)
+def test_a_read_that_always_fails_falls_back(monkeypatch, scored, read):
+    run, calls = scored
+    expected = run().condensed.tolist()
+    calls.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(*_READS[read], lambda: _raise(RuntimeError("broken")))
+        assert run().condensed.tolist() == expected
+    assert calls
+
+
+@pytest.mark.parametrize("read", _READS)
+def test_a_keyboard_interrupt_during_the_second_read_stops_the_call(monkeypatch, scored, read):
+    run, calls = scored
+    errors = [RuntimeError("broken"), KeyboardInterrupt()]
+    with monkeypatch.context() as patch:
+        patch.setattr(*_READS[read], lambda: _raise(errors.pop(0)))
+        with pytest.raises(KeyboardInterrupt):
+            run()
+    assert calls == []
 
 
 # --- mol_distance ---

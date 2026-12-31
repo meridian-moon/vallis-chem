@@ -31,61 +31,6 @@
 
 namespace {
 
-// The memory-pool mode the application set through OpenEye's Python layer,
-// read while the wrapper still holds the GIL. Looked up in sys.modules rather
-// than imported: importing vallis.chem.distance does not import
-// openeye.oechem, and an application that never loaded it cannot have set a
-// mode through it, so the native mode stands. A failed read answers 0, an
-// unsafe mode: a call wrongly kept serial is slow, while one wrongly run in
-// parallel crashes. A result that is not a plain int within unsigned int's
-// range also answers 0. Only a cleanly missing module answers "no value".
-std::optional<unsigned int> vallis_caller_pool_mode() {
-    PyObject* modules = PyImport_GetModuleDict();  // borrowed
-    if (modules == nullptr) {
-        PyErr_Clear();
-        return 0u;
-    }
-    PyObject* key = PyUnicode_FromString("openeye.oechem");
-    if (key == nullptr) {
-        PyErr_Clear();
-        return 0u;
-    }
-    // PyDict_GetItemWithError tells a missing key (no error set) from a failed
-    // lookup (error set); only the first means "never loaded".
-    PyObject* oechem = PyDict_GetItemWithError(modules, key);  // borrowed
-    Py_DECREF(key);
-    if (oechem == nullptr) {
-        if (PyErr_Occurred()) {
-            PyErr_Clear();
-            return 0u;
-        }
-        return std::nullopt;
-    }
-    PyObject* value = PyObject_CallMethod(oechem, "OEGetMemPoolMode", nullptr);
-    if (value == nullptr) {
-        PyErr_Clear();
-        return 0u;
-    }
-    // Exact, because bool is an int subclass and True would read as 1, which
-    // is Mutexed and thread-safe.
-    if (!PyLong_CheckExact(value)) {
-        Py_DECREF(value);
-        return 0u;
-    }
-    const unsigned long mode = PyLong_AsUnsignedLong(value);
-    Py_DECREF(value);
-    if (PyErr_Occurred()) {
-        PyErr_Clear();
-        return 0u;
-    }
-    // unsigned long is wider than unsigned int on LP64, where the cast below
-    // would turn 2**32 + 1 into 1.
-    if (mode > (std::numeric_limits<unsigned int>::max)()) {
-        return 0u;
-    }
-    return static_cast<unsigned int>(mode);
-}
-
 // A Python exception raised by a progress callback or a signal handler, carried
 // through the C++ run as a C++ exception. The thread pool stops the other
 // workers at the first exception, joins them and rethrows it on the calling
@@ -174,25 +119,101 @@ void vallis_check_signals() {
     }
 }
 
+// Runs a read of the application's state that calls Python functions, holding
+// the GIL. `read` returns false with a Python exception set when one raised.
+//
+// A signal's handler can run inside such a function and raise there, and its
+// exception has to reach the caller: a Ctrl-C would be lost otherwise. One that
+// is not an Exception (KeyboardInterrupt, SystemExit) is thrown at once. For any
+// other the read is repeated: a handler's exception does not come back, so the
+// first one is thrown when the second read succeeds. When that fails as well, the
+// function itself is broken; the result is then false, with no exception set.
+template <typename Read>
+bool vallis_read_python_state(const Read& read) {
+    if (read()) {
+        return true;
+    }
+    if (!PyErr_ExceptionMatches(PyExc_Exception)) {
+        throw VallisPendingPythonError();
+    }
+    const VallisPendingPythonError first;
+    if (read()) {
+        throw first;
+    }
+    if (!PyErr_ExceptionMatches(PyExc_Exception)) {
+        throw VallisPendingPythonError();
+    }
+    PyErr_Clear();
+    return false;
+}
+
+// The memory-pool mode the application set through OpenEye's Python layer,
+// read while the wrapper still holds the GIL. Looked up in sys.modules rather
+// than imported: importing vallis.chem.distance does not import
+// openeye.oechem, and an application that never loaded it cannot have set a
+// mode through it, so the native mode stands. A failed read answers 0, an
+// unsafe mode: a call wrongly kept serial is slow, while one wrongly run in
+// parallel crashes. A result that is not a plain int within unsigned int's
+// range also answers 0. Only a cleanly missing module answers "no value".
+// Throws what a signal handler raised during the read.
+std::optional<unsigned int> vallis_caller_pool_mode() {
+    std::optional<unsigned int> mode;
+    const bool answered = vallis_read_python_state([&mode] {
+        mode.reset();
+        PyObject* modules = PyImport_GetModuleDict();  // borrowed
+        PyObject* key = modules != nullptr ? PyUnicode_FromString("openeye.oechem") : nullptr;
+        if (key == nullptr) {
+            return false;
+        }
+        // PyDict_GetItemWithError tells a missing key (no error set) from a failed
+        // lookup (error set); only the first means "never loaded".
+        PyObject* oechem = PyDict_GetItemWithError(modules, key);  // borrowed
+        Py_DECREF(key);
+        if (oechem == nullptr) {
+            return PyErr_Occurred() == nullptr;
+        }
+        PyObject* value = PyObject_CallMethod(oechem, "OEGetMemPoolMode", nullptr);
+        if (value == nullptr) {
+            return false;
+        }
+        mode = 0u;
+        // Exact, because bool is an int subclass and True would read as 1, which
+        // is Mutexed and thread-safe.
+        if (PyLong_CheckExact(value)) {
+            const unsigned long number = PyLong_AsUnsignedLong(value);
+            // unsigned long is wider than unsigned int on LP64, where the cast
+            // below would turn 2**32 + 1 into 1.
+            if (PyErr_Occurred()) {
+                PyErr_Clear();
+            } else if (number <= (std::numeric_limits<unsigned int>::max)()) {
+                mode = static_cast<unsigned int>(number);
+            }
+        }
+        Py_DECREF(value);
+        return true;
+    });
+    return answered ? mode : 0u;
+}
+
 // Whether this thread, which must hold the GIL, is Python's main thread, the
 // only one that runs signal handlers. A failed read answers no, because with a
 // checkpoint a call on another thread can crash the process when the interpreter
-// exits. That loses a signal whose handler raises during the read itself.
+// exits. Throws what a signal handler raised during the read.
 bool vallis_on_main_thread() {
-    PyObject* threading = PyImport_ImportModule("threading");
-    PyObject* main_thread =
-        threading != nullptr ? PyObject_CallMethod(threading, "main_thread", nullptr) : nullptr;
-    PyObject* ident =
-        main_thread != nullptr ? PyObject_GetAttrString(main_thread, "ident") : nullptr;
-    const unsigned long main_ident = ident != nullptr ? PyLong_AsUnsignedLong(ident) : 0;
-    Py_XDECREF(ident);
-    Py_XDECREF(main_thread);
-    Py_XDECREF(threading);
-    if (PyErr_Occurred()) {
-        PyErr_Clear();
-        return false;
-    }
-    return main_ident == PyThread_get_thread_ident();
+    unsigned long main_ident = 0;
+    const bool answered = vallis_read_python_state([&main_ident] {
+        PyObject* threading = PyImport_ImportModule("threading");
+        PyObject* main_thread =
+            threading != nullptr ? PyObject_CallMethod(threading, "main_thread", nullptr) : nullptr;
+        PyObject* ident =
+            main_thread != nullptr ? PyObject_GetAttrString(main_thread, "ident") : nullptr;
+        main_ident = ident != nullptr ? PyLong_AsUnsignedLong(ident) : 0;
+        Py_XDECREF(ident);
+        Py_XDECREF(main_thread);
+        Py_XDECREF(threading);
+        return PyErr_Occurred() == nullptr;
+    });
+    return answered && main_ident == PyThread_get_thread_ident();
 }
 
 // Builds the std::function for a callable. The shared_ptr's deleter drops the
@@ -294,6 +315,9 @@ void vallis_distance_set_error() {
 // workers still read that thread's stack. Such a call has a scope all the same,
 // an empty one, which hides the stop flag of an outer run whose callback made it.
 //
+// Both reads run Python code, in which a signal's handler can raise. The wrapper
+// then raises that exception before any native work and with the GIL still held.
+//
 // The braces keep the initialized locals out of the scope that SWIG's earlier
 // `goto fail` jumps cross. The GIL is taken back through the one guarded line
 // in each catch and after the try, before any Python object is touched; the
@@ -301,13 +325,21 @@ void vallis_distance_set_error() {
 %define VALLIS_POOL_SCOPED_CALL(function)
 %exception function {
     {
-        const std::optional<unsigned int> _vallis_python_mode = vallis_caller_pool_mode();
+        std::optional<unsigned int> _vallis_python_mode;
+        bool _vallis_main_thread = false;
+        try {
+            _vallis_python_mode = vallis_caller_pool_mode();
+            _vallis_main_thread = vallis_on_main_thread();
+        } catch (...) {
+            vallis_distance_set_error();
+            SWIG_fail;
+        }
         const bool _vallis_keep_gil = !vallis::chem::distance::detail::pool_is_thread_safe(
             vallis::chem::distance::detail::resolve_pool_mode(_vallis_python_mode));
         vallis::chem::distance::detail::CallerPoolModeScope _vallis_pool_scope(
             _vallis_python_mode, _vallis_keep_gil);
         const vallis::chem::detail::CheckpointScope _vallis_checkpoint(
-            vallis_on_main_thread() ? &vallis_check_signals : nullptr);
+            _vallis_main_thread ? &vallis_check_signals : nullptr);
         PyThreadState* _vallis_saved = _vallis_keep_gil ? nullptr : PyEval_SaveThread();
         try {
             $action
