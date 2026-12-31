@@ -955,6 +955,43 @@ def test_cli_list_reports_a_missing_database(tmp_path):
     assert not missing.exists()
 
 
+def test_cli_build_names_a_missing_smiles_file(tmp_path):
+    missing = tmp_path / "absent.smi"
+    database = tmp_path / "analysis.mmpa.duckdb"
+
+    result = _run_cli("build", "--smiles", str(missing), "--output", str(database), check=False)
+
+    # FileNotFoundError's first argument is the errno, which alone printed "error: 2".
+    assert result.returncode == 2
+    assert str(missing) in result.stderr
+    assert not result.stderr.rstrip().endswith("error: 2")
+    assert not database.exists()
+
+
+def test_cli_build_reports_an_undecodable_property_file(tmp_path):
+    properties = tmp_path / "latin1.csv"
+    properties.write_bytes(b"id,pIC50\n\xff\xfe,1\n")
+    database = tmp_path / "analysis.mmpa.duckdb"
+
+    result = _run_cli(
+        "build",
+        "--smiles",
+        str(DATA_DIR / "mmpa_smiles.smi"),
+        "--properties",
+        str(properties),
+        "--property",
+        "pIC50",
+        "--output",
+        str(database),
+        check=False,
+    )
+
+    # UnicodeDecodeError is a ValueError whose first argument is the codec name.
+    assert result.returncode == 2
+    assert "can't decode byte 0xff" in result.stderr
+    assert not result.stderr.rstrip().endswith("error: utf-8")
+
+
 def test_cli_build_refuses_to_overwrite_without_force(tmp_path):
     database = _build_cli_store(tmp_path)
 
@@ -1132,7 +1169,8 @@ def test_cli_build_force_preserves_existing_store_when_rebuild_fails(tmp_path):
     list_result = _run_cli("list", str(database), "--recount")
 
     assert result.returncode == 2
-    assert "missing property column: missing" in result.stderr
+    # The KeyError's message without the quotes its str() adds.
+    assert "mol_mmpa: error: missing property column: missing\n" in result.stderr
     assert _tsv_rows(list_result.stdout) == EXPECTED_PERSISTED_SUMMARY
     assert not list(tmp_path.glob("*.tmp*"))
 

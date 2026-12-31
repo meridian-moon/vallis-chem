@@ -54,9 +54,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return int(args.func(args))
     except _USAGE_ERRORS as exc:
-        # KeyError's str() quotes its message, so the message is taken from
-        # its arguments.
-        message = exc.args[0] if exc.args else exc
+        # KeyError's str() quotes its message, so its message is taken from its
+        # arguments. Only KeyError: the first argument of an OSError is the
+        # errno, and that of a UnicodeDecodeError the codec name.
+        message = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
         parser.exit(2, f"{PROG}: error: {message}\n")
     except Exception as exc:
         # Unexpected failures (internal bugs, I/O errors, a corrupt store) exit
