@@ -28,7 +28,7 @@ and Python name of oemmpa 6.0.0.
   `libvallis_chem_mmpa_store`, which links `libvallis_chem`. It holds DuckDB
   1.5.4, built from source as a static library with its symbols hidden, so the
   `duckdb` Python package of any version can be loaded in the same process.
-  Code that does not use the store does not load DuckDB.
+  C++ code that links only `vallis_chem` does not load DuckDB.
 - Stores keep oemmpa's `dataset.oemmpa_schema_version` column, so a store
   written by oemmpa 6.0.0 opens in vallis-chem and one written by vallis-chem
   opens in oemmpa 6.0.0.
