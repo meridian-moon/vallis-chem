@@ -1,5 +1,9 @@
 """Classify OEMMPA/MMPDB rule-environment count divergences."""
 
+import pytest
+
+pytest.importorskip("rdkit")
+
 from mmpdb_surplus_classifier import (  # type: ignore[import-not-found]
     build_phase10c_surplus_report,
 )

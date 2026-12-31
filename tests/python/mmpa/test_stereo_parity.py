@@ -78,6 +78,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+
+pytest.importorskip("rdkit")
+
 from mmpdb_surplus_classifier import _canonical_smiles  # type: ignore[import-not-found]
 from openeye import oechem
 from rdkit import Chem, RDLogger
