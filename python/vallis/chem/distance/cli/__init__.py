@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, TypeAlias
 
 import rich_click as click
@@ -51,6 +51,20 @@ _NEEDS_3D = ("rocs", "rmsd")
 
 # Refused here, before any molecule is read, in the words pdist would use.
 _SIMILARITY_CUTOFF_REFUSAL = distance._SIMILARITY_CUTOFF_REFUSAL
+
+_COMMAND_HELP = (
+    "Compute the distance matrix of the molecules in INPUT, or between INPUT and "
+    "INPUT2, and write it to OUTPUT.\n\n"
+    "The extension of OUTPUT picks the format: .npz keeps the labels, the parameters "
+    "and the facts; .npy and .bin hold the bare array with a .json sidecar beside it; "
+    ".csv holds the labelled table, which for one INPUT has 0 on its diagonal, with "
+    "--similarity too.\n\n"
+    "A molecule that is left out is reported on standard error, with --quiet too: one "
+    "the distance excludes, and an SDF record that could not be read. Molecules and "
+    "records count from 0.\n\n"
+    "Exit status 0 means the matrix was written, 2 a usage or input problem, and 1 a "
+    "failure while computing or writing."
+)
 
 
 def _report_problem(prog_name: str, message: str) -> None:
@@ -204,6 +218,8 @@ def make_cli(
     names: Sequence[str],
     read: Callable[[str], list[Any]],
     build: Builder,
+    *,
+    helps: Mapping[str, str] | None = None,
 ) -> click.Command:
     """Build a distance command over the given distances.
 
@@ -225,6 +241,9 @@ def make_cli(
         ``cdist`` raised it while scoring pairs; that, and any other
         exception, is a failure while computing. The items ``pdist`` or
         ``cdist`` recorded as excluded are reported on standard error.
+    :param helps: Help texts for a command that ``mol_distance``'s do not fit:
+        ``command`` for the text above the options, and those that
+        :func:`vallis.chem.distance.cli.options.distance_options` takes.
     :returns: The click command.
     """
 
@@ -236,17 +255,7 @@ def make_cli(
 
     @click.command(
         name=prog_name,
-        help="Compute the distance matrix of the molecules in INPUT, or between INPUT and "
-        "INPUT2, and write it to OUTPUT.\n\n"
-        "The extension of OUTPUT picks the format: .npz keeps the labels, the parameters "
-        "and the facts; .npy and .bin hold the bare array with a .json sidecar beside it; "
-        ".csv holds the labelled table, which for one INPUT has 0 on its diagonal, with "
-        "--similarity too.\n\n"
-        "A molecule that is left out is reported on standard error, with --quiet too: one "
-        "the distance excludes, and an SDF record that could not be read. Molecules and "
-        "records count from 0.\n\n"
-        "Exit status 0 means the matrix was written, 2 a usage or input problem, and 1 a "
-        "failure while computing or writing.",
+        help=(helps or {}).get("command", _COMMAND_HELP),
     )
     @click.version_option(version, prog_name=prog_name)
     @click.option(
@@ -268,7 +277,7 @@ def make_cli(
         required=True,
         help="The matrix file: .npz, .npy, .bin or .csv.",
     )
-    @distance_options(names)
+    @distance_options(names, helps=helps)
     @click.option(
         "--threads",
         type=click.IntRange(min=0),

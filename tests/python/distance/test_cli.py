@@ -22,7 +22,7 @@ from click.testing import CliRunner
 from openeye import oechem
 
 from vallis.chem import _distance, distance
-from vallis.chem.distance.cli import main
+from vallis.chem.distance.cli import build_matrix, main, make_cli
 from vallis.chem.distance.cli.options import describe, parse
 from vallis.chem.distance.cli.reading import labels_of, read_molecules
 from vallis.chem.distance.cli.writing import check_output, write
@@ -1585,6 +1585,19 @@ def test_the_similarity_csv_has_a_zero_diagonal_and_help_says_so(three, tmp_path
         rows = list(csv.reader(handle))[1:]
     assert [row[index + 1] for index, row in enumerate(rows)] == ["0", "0", "0"]
     assert "has 0 on its diagonal, with --similarity too" in plain(run("--help").output)
+
+
+def test_another_command_can_word_its_own_help():
+    command = make_cli("other", "1.0", ["rmsd"], read_molecules, build_matrix, helps={
+        "command": "Compare structures.",
+        "metric": "Refused here.",
+    })
+    text = plain(CliRunner().invoke(command, ["--help"]).output)
+    assert "Compare structures." in text
+    assert "Refused here." in text
+    assert "SDF" not in text
+    # What is not given keeps the text of mol_distance.
+    assert "Write similarities instead of distances." in text
 
 
 def test_the_installed_molecules_give_a_500_item_matrix(tmp_path):
