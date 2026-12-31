@@ -13,6 +13,7 @@ import subprocess
 import sys
 import textwrap
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from _interrupts import BOUND, PRELUDE, child_environment, interrupt, needs_sigint
@@ -123,6 +124,107 @@ def test_a_handler_exception_other_than_keyboard_interrupt_is_raised_unchanged()
             print(type(error).__name__, error)
     """)
     assert ended.stdout == "Stop from the handler\n", ended.stderr[-4000:]
+
+
+# --- Runs on another thread ---
+
+# The run is still under way when the interpreter finalizes. Until the process
+# ends, a thread that asks for the GIL is ended, and with it the stack that the
+# workers read. Lingering keeps that window open well past one checkpoint.
+_LINGER = """
+    import threading
+    import time
+
+    from vallis.chem import distance
+
+    class Linger:
+        def __del__(self, sleep=time.sleep):
+            sleep(0.3)
+
+    # Not a global of this script: the other thread keeps those alive.
+    sys.linger = Linger()
+    mols = molecules(int(sys.argv[1]))
+
+    def run():
+        distance.pdist(mols, "mcs", search_mode="exhaustive", num_threads=4)
+"""
+
+_ENDS_NORMALLY = _LINGER + """
+    threading.Thread(target=run, daemon=True).start()
+    started()
+    time.sleep(0.3)
+"""
+
+_ENDS_BY_CTRL_C = _LINGER + """
+    thread = threading.Thread(target=run)
+    thread.start()
+    started()
+    thread.join()
+"""
+
+
+# From Python 3.13 on, an interrupted join() no longer lets the interpreter
+# finalize under an ordinary thread, so that run is short enough to wait for.
+@pytest.mark.parametrize(("script", "count", "signals", "status"),
+                         [(_ENDS_NORMALLY, 300, 0, 0),
+                          (_ENDS_BY_CTRL_C, 50, 1, -signal.SIGINT)],
+                         ids=["daemon-thread", "ctrl-c-during-join"])
+def test_the_interpreter_can_exit_during_a_run_on_another_thread(script, count, signals, status):
+    # A read of freed memory need not crash, hence the repetitions.
+    with ThreadPoolExecutor(4) as pool:
+        ended = list(pool.map(lambda _: interrupt(script, count, signals=signals), range(4)))
+    assert [child.returncode for child in ended] == [status] * len(ended), ended
+
+
+# --- Calls from a progress callback ---
+
+_NESTED = """
+    import time
+
+    from vallis.chem import distance, fingerprint, similarity
+
+    workers, call = int(sys.argv[1]), sys.argv[2]
+    mols = molecules(1200)
+    batch = fingerprint.Batch.from_molecules(molecules(8000), fingerprint.MorganGenerator())
+    calls = []
+
+    def similarities():
+        # Each call outlasts the interval of the outer run's checkpoint, and has
+        # one worker, because threads of its own would not see the outer run.
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end:
+            similarity.pdist(batch, similarity.Metric.tanimoto(), num_threads=1)
+
+    def distances():
+        distance.pdist(mols, "mcs", search_mode="exhaustive", num_threads=2)
+
+    def progress(completed, total):
+        calls.append(completed)
+        if len(calls) > 1:
+            return
+        started()
+        try:
+            {"similarity": similarities, "distance": distances}[call]()
+        except Exception as error:
+            print("inside:", type(error).__name__, error)
+            raise
+
+    try:
+        distance.pdist(mols, "mcs", search_mode="exhaustive", num_threads=workers,
+                       chunk_size=1, progress=progress)
+    except KeyboardInterrupt:
+        print("interrupted")
+"""
+
+
+# A distance run nested in a worker's callback is not on the main thread, so it
+# would run to its end; only the main thread's is stopped.
+@pytest.mark.parametrize(("workers", "call"),
+                         [(1, "similarity"), (4, "similarity"), (1, "distance")])
+def test_ctrl_c_during_a_call_from_a_progress_callback(workers, call):
+    ended = interrupt(_NESTED, workers, call)
+    assert ended.stdout == "interrupted\n", ended.stderr[-4000:]
+    assert ended.elapsed < 10.0
 
 
 # --- mol_distance ---

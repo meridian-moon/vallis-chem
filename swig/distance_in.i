@@ -135,9 +135,14 @@ private:
 // progress getter can recognise it with std::function::target and hand back
 // the Python callable it holds. It takes the GIL for each call, on whichever
 // thread calls it; an exception the callable raises stops the run.
+//
+// The callable runs outside the run's checkpoint and stop flag. A call it makes
+// that has no scope of its own, such as one to vallis.chem.similarity, would
+// otherwise be stopped by them, with a C++ exception its wrapper does not know.
 struct VallisProgressCallback {
     std::shared_ptr<PyObject> callable;
     void operator()(std::size_t completed, std::size_t total) const {
+        const vallis::chem::detail::CheckpointScope no_checkpoint(nullptr);
         const PyGILState_STATE state = PyGILState_Ensure();
         PyObject* result = PyObject_CallFunction(callable.get(), "nn",
                                                  static_cast<Py_ssize_t>(completed),
@@ -155,9 +160,8 @@ struct VallisProgressCallback {
 // Runs the handlers of the signals that have arrived, KeyboardInterrupt's for
 // Ctrl-C included, and stops the run when one raises. This is the checkpoint of
 // a wrapped call, which calls it about every 50 ms on the thread that made the
-// call. It takes the GIL, which that thread may or may not hold. Python runs
-// signal handlers only on its main thread, so a call made on another thread is
-// not interrupted.
+// call. It takes the GIL, which that thread may or may not hold, so it is only
+// for a call made on Python's main thread (vallis_on_main_thread).
 void vallis_check_signals() {
     const PyGILState_STATE state = PyGILState_Ensure();
     std::optional<VallisPendingPythonError> raised;
@@ -168,6 +172,27 @@ void vallis_check_signals() {
     if (raised) {
         throw *raised;
     }
+}
+
+// Whether this thread, which must hold the GIL, is Python's main thread, the
+// only one that runs signal handlers. A failed read answers no: without its
+// checkpoint a call on the main thread only answers Ctrl-C late, while with one
+// a call on another thread can crash the process when the interpreter exits.
+bool vallis_on_main_thread() {
+    PyObject* threading = PyImport_ImportModule("threading");
+    PyObject* main_thread =
+        threading != nullptr ? PyObject_CallMethod(threading, "main_thread", nullptr) : nullptr;
+    PyObject* ident =
+        main_thread != nullptr ? PyObject_GetAttrString(main_thread, "ident") : nullptr;
+    const unsigned long main_ident = ident != nullptr ? PyLong_AsUnsignedLong(ident) : 0;
+    Py_XDECREF(ident);
+    Py_XDECREF(main_thread);
+    Py_XDECREF(threading);
+    if (PyErr_Occurred()) {
+        PyErr_Clear();
+        return false;
+    }
+    return main_ident == PyThread_get_thread_ident();
 }
 
 // Builds the std::function for a callable. The shared_ptr's deleter drops the
@@ -251,17 +276,23 @@ void vallis_distance_set_error() {
 // counts follow the application's mode. When that mode is thread-safe the GIL
 // is released for the call; a progress callback then runs on whichever worker
 // finished a chunk and takes the GIL for its call. When it is not, the call
-// keeps the GIL, except while a progress callback runs Python code, which keeps
-// every other thread out of Python and out of this library, so two calls never
-// run their native work at once; the scope tells the C++ side that a callback
-// can then run only on this thread. It does not stop native code another
-// thread is already running without the GIL, an OpenEye call included: an
-// application that sets such a mode must keep its own OpenEye work off other
-// threads meanwhile.
+// keeps the GIL, which keeps every other thread out of Python and out of this
+// library, so two calls never run their native work at once. Python code that
+// the call runs, in a progress callback or in a signal handler run by the
+// checkpoint, can give the GIL up; another thread may then start a call, while
+// this one's native work waits for that code to return. The scope tells the C++
+// side that a callback can then run only on this thread. It does not stop native
+// code another thread is already running without the GIL, an OpenEye call
+// included: an application that sets such a mode must keep its own OpenEye work
+// off other threads meanwhile.
 //
-// For the call the thread has vallis_check_signals as its checkpoint, so Ctrl-C
-// stops a long computation with the GIL released or kept: the run joins its
-// workers and the wrapper raises what the signal handler raised.
+// For a call on Python's main thread, vallis_check_signals is the checkpoint, so
+// Ctrl-C stops a long computation with the GIL released or kept: the run joins
+// its workers and the wrapper raises what the signal handler raised. A call on
+// another thread has none: no handler would run there, and Python can end a
+// thread that asks for the GIL while the interpreter finalizes, although the
+// workers still read that thread's stack. Such a call has a scope all the same,
+// an empty one, which hides the stop flag of an outer run whose callback made it.
 //
 // The braces keep the initialized locals out of the scope that SWIG's earlier
 // `goto fail` jumps cross. The GIL is taken back through the one guarded line
@@ -275,8 +306,9 @@ void vallis_distance_set_error() {
             vallis::chem::distance::detail::resolve_pool_mode(_vallis_python_mode));
         vallis::chem::distance::detail::CallerPoolModeScope _vallis_pool_scope(
             _vallis_python_mode, _vallis_keep_gil);
+        const vallis::chem::detail::CheckpointScope _vallis_checkpoint(
+            vallis_on_main_thread() ? &vallis_check_signals : nullptr);
         PyThreadState* _vallis_saved = _vallis_keep_gil ? nullptr : PyEval_SaveThread();
-        const vallis::chem::detail::CheckpointScope _vallis_checkpoint(&vallis_check_signals);
         try {
             $action
         } catch (...) {
