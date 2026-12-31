@@ -677,3 +677,12 @@ oemmpa repository; publishing waits for vallis-chem 0.7.0 to be installable.
   notebook preview read by index, which leaves every early exit copying the
   whole list; keeping the one-call copy, which breaks the performance rule
   for partial reads.
+- **mmpa gets a page on main's documentation site.** The user chose this on
+  2026-12-30, during Task 31. Main added a Sphinx site (`docs/site`) after this
+  spec was written, and its README's "Adding a module" asks every module for a
+  page there. mmpa follows that rule: `docs/site/python/mmpa.rst`, `mmpa` in
+  `PYTHON_MODULES` in `docs/site/conf.py`, and its entries in
+  `docs/site/index.rst` and `docs/site/python/index.rst`. The out-of-scope
+  line about oemmpa's own Sphinx pages still holds: they are not ported, and
+  the README section stays. Rejected: the README alone with a BACKLOG entry,
+  which leaves mmpa the only module without a site page.
