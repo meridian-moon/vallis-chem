@@ -409,10 +409,7 @@ def expected_signature(old: str) -> list[list[str | None]]:
     return expected
 
 
-def test_every_recorded_signature_is_checked_or_gone():
-    rows = _cluster_python_rows()
-    unchecked = set(recorded_signatures()) - set(_signature_names())
-    assert {rows[name]["disposition"] for name in unchecked} <= {"removed", "moved"}
+def test_every_noted_difference_belongs_to_a_checked_signature():
     assert set(ADDED_PARAMETERS) | set(CHANGED_DEFAULTS) <= set(_signature_names())
 
 

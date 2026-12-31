@@ -1230,7 +1230,7 @@ TEST_F(DescriptorComparisonTest, CDistCutoffOnTheBulkKernelMatchesTheGenericPath
         std::size_t cut_count = 0;
         std::size_t kept_count = 0;
         for (std::size_t k = 0; k < pairs; ++k) {
-            EXPECT_NEAR(bulk_out[k], generic_out[k], 1e-12 * std::max(1.0, uncut[k])) << k;
+            EXPECT_DOUBLE_EQ(bulk_out[k], generic_out[k]) << k;
             if (uncut[k] > cut.cutoff) {
                 EXPECT_EQ(bulk_out[k], 0.0) << k;
                 EXPECT_EQ(generic_out[k], 0.0) << k;

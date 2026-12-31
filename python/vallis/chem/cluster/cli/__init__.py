@@ -35,7 +35,8 @@ from vallis.chem.distance.cli.writing import (
 )
 
 _INPUT_HELP = (
-    "INPUT is a distance matrix: a .npz, .npy or .bin file, as mol_distance writes them. "
+    "INPUT is a distance matrix: a .npz, .npy or .bin file, as mol_distance and vallis-bio's "
+    "structure_distance write them. "
     "With --distance NAME it is a molecule file instead, whatever its extension; its matrix "
     "is computed in memory with mol_distance's options and then clustered.\n\n"
     "A set too large for a matrix in memory is a case for the Python functions of "

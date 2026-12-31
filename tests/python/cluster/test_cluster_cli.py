@@ -521,6 +521,20 @@ def test_a_bad_sidecar_is_refused(tmp_path, overrides, needle):
         cli_input.load(path, warn=lambda message: None)
 
 
+@pytest.mark.parametrize("cutoff", [0, 0.0, None])
+def test_a_sidecar_cutoff_that_cuts_nothing_is_no_cutoff(tmp_path, cutoff):
+    path = _npy(tmp_path, cutoff=cutoff)
+    matrix = cli_input.load(path, warn=lambda message: None)
+    assert matrix.num_samples == 12
+
+
+@pytest.mark.parametrize("cutoff", [0.7, False, "0"])
+def test_any_other_sidecar_cutoff_is_refused(tmp_path, cutoff):
+    path = _npy(tmp_path, cutoff=cutoff)
+    with pytest.raises(cli_input.InputError, match="written with a cutoff of"):
+        cli_input.load(path, warn=lambda message: None)
+
+
 def test_a_missing_sidecar_is_refused(tmp_path):
     path = _npy(tmp_path)
     os.remove(os.path.splitext(path)[0] + ".json")

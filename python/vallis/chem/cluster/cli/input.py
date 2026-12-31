@@ -324,8 +324,8 @@ def _values(path, suffix):
         raise InputError(
             f"{os.path.basename(path)} holds an array of shape "
             f"{array.shape}, not a one-dimensional condensed array; "
-            "mol_distance writes a cross-distance matrix as 2-D, so this file "
-            "and its pdist sidecar are from different runs")
+            "a cross-distance matrix is written as 2-D, so this file and its "
+            "pdist sidecar are from different runs")
     # Left outside the guard above: on an array already known to be
     # real-numeric the only failure left is MemoryError, which must reach
     # the caller as itself.
@@ -552,9 +552,11 @@ def load(path, spec: DistanceSpec | None = None, *, threads: int = 0,
             "'params' field")
     proven = _sidecar_orientation(params)
     # oepdist recorded none and needs none: for one input it ignored
-    # --cutoff and wrote every distance.
+    # --cutoff and wrote every distance. A 0 is another program's way to say
+    # that there was none: to --cutoff and pdist it means no cutoff, and the
+    # commands leave it out of the sidecar.
     cutoff = sidecar.get("cutoff")
-    if cutoff is not None:
+    if cutoff is not None and (type(cutoff) not in (int, float) or cutoff != 0):
         raise InputError(
             f"{os.path.basename(path)} was written with a cutoff of "
             f"{cutoff}, so a pair above it reads as 0, like two identical "

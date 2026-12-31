@@ -626,7 +626,7 @@ def test_an_absurd_num_threads_gives_the_single_threaded_answer():
 
 
 def _mols():
-    """Six molecules, copied from tests/python/test_metric_gate.py:30.
+    """Six molecules, copied from tests/python/cluster/test_metric_gate.py.
 
     Fingerprints need no coordinates, so these come straight from SMILES as
     OEGraphMol rather than through Omega.
@@ -731,7 +731,7 @@ def test_a_similarity_matrix_is_refused():
 
 
 # A tier-1 refusal require_comparable keeps and never waives, poked the way
-# tests/python/test_metric_gate.py:24 pokes it.
+# tests/python/cluster/test_metric_gate.py pokes it.
 def test_a_matrix_holding_non_finite_entries_is_refused():
     import math
 
@@ -747,7 +747,8 @@ def test_a_matrix_holding_non_finite_entries_is_refused():
 # The other tier-1 refusal, and the one PAM depends on most directly: BUILD
 # and every swap evaluation assume an item's distance to itself is the smallest
 # it can be, so a nonzero diagonal would let a medoid lose its own cluster.
-# Stamped through _restamped, after tests/python/test_metric_gate.py:22.
+# Stamped through _restamped, as tests/python/cluster/test_metric_gate.py
+# stamps it.
 def test_a_non_zero_self_distance_matrix_is_refused():
     from vallis.chem import cluster
 
@@ -759,8 +760,8 @@ def test_a_non_zero_self_distance_matrix_is_refused():
 
 # The one refusal require_comparable keeps beyond the tier-1 checks, and the
 # one that matters most here: PAM adds incomparable distances together rather
-# than merely ranking them. Stamped through _restamped, after
-# tests/python/test_metric_gate.py:1413.
+# than merely ranking them. Stamped through _restamped, as
+# tests/python/cluster/test_metric_gate.py stamps it.
 def test_a_subset_scored_matrix_is_refused():
     from vallis.chem import cluster
 
