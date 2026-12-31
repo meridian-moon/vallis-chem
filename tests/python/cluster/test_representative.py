@@ -195,3 +195,61 @@ def test_metrics_without_optional_inputs_use_nan_or_infinity():
     assert math.isinf(ranked[0].metrics.nearest_external_distance)
     assert ranked[0].metrics.silhouette_like_score == pytest.approx(1.0)
     assert math.isnan(ranked[0].metrics.scaffold_purity)
+
+
+_CALLS = {
+    "representative": lambda dm: cluster.representative((0, 1, 2), dm),
+    "rank_representatives": lambda dm: cluster.rank_representatives((0, 1, 2), dm),
+    "select_representatives": lambda dm: cluster.select_representatives((0, 1, 2), dm, k=2),
+}
+
+
+@pytest.mark.parametrize("name", _CALLS)
+@pytest.mark.parametrize(
+    ("facts", "value", "message"),
+    [
+        ({"is_distance": False}, 0.1, "requires distances, but this matrix holds a similarity"),
+        ({"zero_self": False}, 0.1, "requires a zero self-distance"),
+        ({}, math.nan, "requires a complete distance matrix"),
+        ({}, math.inf, "requires a complete distance matrix"),
+        ({"data_integrity": "subset_scored"}, 0.1, "ranks and thresholds distances"),
+    ],
+    ids=["similarity", "nonzero-self", "nan", "infinity", "subset-scored"],
+)
+def test_unsuitable_distances_are_refused(name, facts, value, message):
+    """A matrix whose values cannot be ranked as distances is refused by name."""
+    from vallis.chem.distance import Matrix
+
+    dm = _dense_distance_matrix({(0, 1): value, (0, 2): 0.2, (1, 2): 0.3}, 3)
+    dm = Matrix(dm.storage, "test", dm.labels, {}, facts={**dm.facts, **facts})
+
+    with pytest.raises(ValueError, match=rf"\b{name} {message}"):
+        _CALLS[name](dm)
+
+
+@pytest.mark.parametrize("name", _CALLS)
+def test_a_matrix_computed_as_similarities_is_refused(name):
+    """The facts that pdist records are enough for the refusal."""
+    from openeye import oechem
+
+    from vallis.chem import distance
+
+    mols = []
+    for smiles in ("CCO", "CCCO", "c1ccccc1"):
+        mol = oechem.OEGraphMol()
+        assert oechem.OESmilesToMol(mol, smiles)
+        mols.append(mol)
+
+    with pytest.raises(ValueError, match="holds a similarity"):
+        _CALLS[name](distance.pdist(mols, "fingerprint", similarity=True))
+
+
+@pytest.mark.parametrize("name", _CALLS)
+def test_a_triangle_violation_is_accepted(name):
+    """Representatives only rank distances, so they need no metric."""
+    from vallis.chem.distance import Matrix
+
+    dm = _dense_distance_matrix({(0, 1): 0.1, (0, 2): 0.9, (1, 2): 0.2}, 3)
+    dm = Matrix(dm.storage, "test", dm.labels, {}, facts={**dm.facts, "triangle": False})
+
+    _CALLS[name](dm)

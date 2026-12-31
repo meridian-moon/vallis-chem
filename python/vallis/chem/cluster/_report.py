@@ -104,8 +104,9 @@ def _optional_string_vector(values, name, distance_matrix):
     return converted
 
 
-def _representative_options(distance_matrix, *, method, threshold, selection="score", alpha=1.0,
-                            beta=1.0, gamma=1.0, liability_penalties=None, priority_scores=None,
+def _representative_options(distance_matrix, function_name, *, method, threshold,
+                            selection="score", alpha=1.0, beta=1.0, gamma=1.0,
+                            liability_penalties=None, priority_scores=None,
                             scaffold_labels=None):
     if not isinstance(distance_matrix, Matrix):
         raise TypeError("representative functions expect a Matrix")
@@ -136,6 +137,9 @@ def _representative_options(distance_matrix, *, method, threshold, selection="sc
         priority_scores, "priority_scores", distance_matrix)
     options.scaffold_labels = _optional_string_vector(
         scaffold_labels, "scaffold_labels", distance_matrix)
+
+    # Last, because it reads every distance.
+    _facts.require_comparable(distance_matrix, function_name)
     return options
 
 
@@ -166,13 +170,15 @@ def representative(cluster, distance_matrix, *, method="medoid", threshold=None,
     :returns: Selected member index.
     :raises TypeError: If distance_matrix is not a Matrix, or a ``cluster``
         member is not an integer.
-    :raises ValueError: If cluster, method, threshold, or metadata is invalid.
+    :raises ValueError: If cluster, method, threshold, or metadata is invalid,
+        or if the matrix holds similarities, self-distances that are not zero,
+        non-finite values, or distances scored on a subset of features.
     """
     members = _cluster_members(cluster, "representative")
     options = _representative_options(
-        distance_matrix, method=method, threshold=threshold, alpha=alpha, beta=beta,
-        gamma=gamma, liability_penalties=liability_penalties, priority_scores=priority_scores,
-        scaffold_labels=scaffold_labels)
+        distance_matrix, "representative", method=method, threshold=threshold,
+        alpha=alpha, beta=beta, gamma=gamma, liability_penalties=liability_penalties,
+        priority_scores=priority_scores, scaffold_labels=scaffold_labels)
     return int(_cluster.representative(members, distance_matrix.storage, options))
 
 
@@ -198,13 +204,15 @@ def rank_representatives(cluster, distance_matrix, *, method="medoid", threshold
     :returns: Tuple of :class:`Representative` objects sorted by score.
     :raises TypeError: If distance_matrix is not a Matrix, or a ``cluster``
         member is not an integer.
-    :raises ValueError: If cluster, method, threshold, or metadata is invalid.
+    :raises ValueError: If cluster, method, threshold, or metadata is invalid,
+        or if the matrix holds similarities, self-distances that are not zero,
+        non-finite values, or distances scored on a subset of features.
     """
     members = _cluster_members(cluster, "rank_representatives")
     options = _representative_options(
-        distance_matrix, method=method, threshold=threshold, alpha=alpha, beta=beta,
-        gamma=gamma, liability_penalties=liability_penalties, priority_scores=priority_scores,
-        scaffold_labels=scaffold_labels)
+        distance_matrix, "rank_representatives", method=method, threshold=threshold,
+        alpha=alpha, beta=beta, gamma=gamma, liability_penalties=liability_penalties,
+        priority_scores=priority_scores, scaffold_labels=scaffold_labels)
     return _adopted_representatives(
         _cluster.rank_representatives(members, distance_matrix.storage, options))
 
@@ -235,7 +243,8 @@ def select_representatives(cluster, distance_matrix, *, k, method="medoid", sele
     :raises TypeError: If distance_matrix is not a Matrix, or a ``cluster``
         member or ``k`` is not an integer.
     :raises ValueError: If cluster, k, method, selection, threshold, or metadata
-        is invalid.
+        is invalid, or if the matrix holds similarities, self-distances that are
+        not zero, non-finite values, or distances scored on a subset of features.
     """
     # operator.index refuses None and a float or str, which int() would truncate or parse.
     k_int = operator.index(k)
@@ -244,9 +253,10 @@ def select_representatives(cluster, distance_matrix, *, k, method="medoid", sele
 
     members = _cluster_members(cluster, "select_representatives")
     options = _representative_options(
-        distance_matrix, method=method, threshold=threshold, selection=selection, alpha=alpha,
-        beta=beta, gamma=gamma, liability_penalties=liability_penalties,
-        priority_scores=priority_scores, scaffold_labels=scaffold_labels)
+        distance_matrix, "select_representatives", method=method, threshold=threshold,
+        selection=selection, alpha=alpha, beta=beta, gamma=gamma,
+        liability_penalties=liability_penalties, priority_scores=priority_scores,
+        scaffold_labels=scaffold_labels)
     return _adopted_representatives(
         _cluster.select_representatives(members, distance_matrix.storage, k_int, options))
 

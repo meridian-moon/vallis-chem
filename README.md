@@ -1507,9 +1507,7 @@ scaffolds = cluster.murcko(mols)
 
 ROCS needs a matrix in most algorithms: compute it with `pdist` first.
 
-The functions that take distances refuse similarities, except `representative`,
-`rank_representatives` and `select_representatives`: these do not check, and pick the
-wrong members from a matrix of similarities. `butina`, `dbscan`,
+The functions that take distances refuse similarities. `butina`, `dbscan`,
 `hdbscan`, `agglomerative` and `report` also refuse distances known to break the
 triangle inequality, such as Dice; `allow_nonmetric=True` runs them anyway. A
 matrix with a `cutoff` works with `butina`, `dbscan` and the neighbour graphs up to

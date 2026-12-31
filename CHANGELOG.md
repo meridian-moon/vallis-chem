@@ -146,6 +146,11 @@ The other public names, and the methods in Python, are unchanged. In addition:
 - `fingerprint.Batch.take` accepts a repeated index and raises `IndexError` for one
   out of range; oecluster's `take` raised `ValueError` and refused repeats. A seed
   draws the same resampling subsets as before.
+- `representative`, `rank_representatives` and `select_representatives` refuse a
+  matrix of similarities, one of a measure with a non-zero self-distance, one with
+  non-finite values and one scored with `missing="ignore"` (`ValueError`), as
+  `k_medoids` and `maxmin_select` do. oecluster accepted them, and from
+  similarities it picked the wrong member.
 - `Matrix.squareform` no longer needs SciPy; `Matrix.sparse` still does.
 - A progress callback that raises stops the run and the exception reaches the
   caller; oecluster swallowed it.
