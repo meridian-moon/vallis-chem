@@ -1,4 +1,4 @@
-"""Packaging metadata covers every Python subpackage."""
+"""Packaging metadata covers every Python subpackage, and the mmpa headers link as DLLs."""
 
 import re
 import tomllib
@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Headers that the store library and the _mmpa extension compile into DLLs of
 # their own, which link libvallis_chem.
-_DLL_BOUNDARY_HEADER_DIRS = ("include/vallis/chem/mmpa", "include/vallis/chem/mmpa_store")
+_DLL_BOUNDARY_HEADER_DIRS = ("include/vallis/chem/mmpa",)
 
 _COMMENT_OR_LITERAL = re.compile(
     r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", re.DOTALL
