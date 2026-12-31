@@ -233,9 +233,8 @@ def _sidecar_orientation(params):
     similarity = params.get("similarity")
     if similarity is True:
         raise InputError(
-            "this file holds similarities, not distances; re-run "
-            "mol_distance without --similarity, or convert it with the "
-            "Python API")
+            "this file holds similarities, not distances; compute it again "
+            "without --similarity, or convert it with the Python API")
     if similarity is False:
         return True
     if similarity is None:

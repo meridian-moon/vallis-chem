@@ -492,8 +492,12 @@ def test_a_similarity_file_is_refused(tmp_path):
     # The most dangerous input there is: clustering it would invert every
     # result, and nothing in the numbers reveals it.
     path = _npy(tmp_path, params={"similarity": True})
-    with pytest.raises(cli_input.InputError, match="similarities"):
+    with pytest.raises(cli_input.InputError, match="similarities") as refusal:
         cli_input.load(path, warn=lambda message: None)
+    # The file can come from vallis-bio's structure_distance too, so the
+    # remedy names no command.
+    assert "compute it again without --similarity" in str(refusal.value)
+    assert "mol_distance" not in str(refusal.value)
 
 
 def test_an_absent_similarity_flag_warns_but_proceeds(tmp_path):
