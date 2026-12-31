@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
+
 namespace vallis::chem::cluster::detail {
 
 namespace {
@@ -241,7 +243,9 @@ void leiden_local_move(const LeidenLevel& level, std::vector<uint32_t>& communit
     std::size_t count = n;
     WeightAccumulator weight_to(n);
 
+    chem::detail::InterruptionPoint interruption;
     while (count > 0) {
+        interruption.Check();
         const uint32_t v = queue[head];
         head = (head + 1) % n;
         --count;
@@ -370,6 +374,7 @@ std::vector<uint32_t> leiden_refine(const LeidenLevel& level,
     std::vector<uint32_t> order;
     std::vector<uint32_t> candidates;
     std::vector<double> gains;
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t c = 0; c < n; ++c) {
         if (start[c] == start[c + 1]) {
             continue;
@@ -380,6 +385,7 @@ std::vector<uint32_t> leiden_refine(const LeidenLevel& level,
         const double c_strength = community_strength[c];
         const double c_size = community_size[c];
         for (const uint32_t v : order) {
+            interruption.Check();
             const uint32_t own = refined[v];
             if (set_count[own] != 1) {
                 continue;
@@ -508,7 +514,9 @@ LeidenAggregate leiden_aggregate(const LeidenLevel& level, const std::vector<uin
     };
 
     next.offsets.assign(count + 1, 0);
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t a = 0; a < count; ++a) {
+        interruption.Check();
         sum_cross(a, true);
         next.offsets[a + 1] += weight_to.Touched().size();
         for (const uint32_t b : weight_to.Touched()) {
@@ -522,6 +530,7 @@ LeidenAggregate leiden_aggregate(const LeidenLevel& level, const std::vector<uin
     next.weights.resize(next.offsets[count]);
     std::vector<std::size_t> cursor(next.offsets.begin(), next.offsets.end() - 1);
     for (std::size_t a = 0; a < count; ++a) {
+        interruption.Check();
         sum_cross(a, false);
         for (const uint32_t b : weight_to.Touched()) {
             const double weight = weight_to.Get(b);

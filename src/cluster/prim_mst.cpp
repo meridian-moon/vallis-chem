@@ -16,6 +16,7 @@
 #include <thread>
 #include <utility>
 
+#include "../detail/interruption.h"
 #include "distance_access.h"
 #include "step_team.h"
 #include "threshold_graph.h"
@@ -55,7 +56,9 @@ double checked_distance(double distance, bool non_negative, const std::string& c
     return distance == 0.0 ? 0.0 : distance;
 }
 
-// read(participant, current, candidate) returns a checked distance.
+// read(interruption, participant, current, candidate) returns a checked
+// distance. A read that can be slow checks the interruption point first; the
+// step loop's own check covers one that cannot.
 template <typename Read>
 std::vector<HDBSCANMSTEdge> prim_kernel(std::size_t n, const PrimWeights& weights,
                                         std::size_t participants, std::size_t cutoff,
@@ -66,37 +69,46 @@ std::vector<HDBSCANMSTEdge> prim_kernel(std::size_t n, const PrimWeights& weight
     }
     mst.reserve(n - 1);
 
-    const bool mutual = !weights.core.empty();
-    const double* core = mutual ? weights.core.data() : nullptr;
+    // Null without core distances; the weight is the plain distance then.
+    const double* const core = weights.core.empty() ? nullptr : weights.core.data();
     std::vector<double> reach(n, INFINITE_REACH);
     std::vector<std::size_t> source(n, 0);
     std::vector<std::size_t> remaining(n - 1);
     std::iota(remaining.begin(), remaining.end(), std::size_t{1});
     std::size_t current = 0;
 
-    auto scan = [&](std::size_t participant, std::size_t begin, std::size_t end,
-                    BestCandidate& best) {
+    // The interruption point is the caller's, because a new one looks at the
+    // clock for its first items and most scans are short. What the loop reads
+    // is taken out of the captures first: every distance is an opaque call,
+    // after which the compiler would load each captured variable again.
+    auto scan = [&](chem::detail::InterruptionPoint& interruption, std::size_t participant,
+                    std::size_t begin, std::size_t end, BestCandidate& best) {
+        const std::size_t* const candidates = remaining.data();
+        double* const reaches = reach.data();
+        const double* const cores = core;
+        const std::size_t from = current;
+        const bool prune = weights.prune;
         for (std::size_t position = begin; position < end; ++position) {
-            const std::size_t candidate = remaining[position];
-            double& candidate_reach = reach[candidate];
+            const std::size_t candidate = candidates[position];
+            double& candidate_reach = reaches[candidate];
             // The weight is at least max(core_current, core_candidate), and
             // candidate_reach >= core_candidate always holds once set, so in
             // either case the strict-< update below could not fire.
-            const bool pruned = weights.prune && (core[current] >= candidate_reach ||
-                                                  core[candidate] == candidate_reach);
+            const bool pruned =
+                prune && (cores[from] >= candidate_reach || cores[candidate] == candidate_reach);
             if (!pruned) {
-                const double distance = read(participant, current, candidate);
+                const double distance = read(interruption, participant, from, candidate);
                 double weight = distance;
-                if (mutual) {
+                if (cores != nullptr) {
                     const double quotient = distance / weights.alpha;
                     if (!std::isfinite(quotient)) {
                         throw alpha_overflow_error(caller, weights.alpha);
                     }
-                    weight = std::max({core[current], core[candidate], quotient});
+                    weight = std::max({cores[from], cores[candidate], quotient});
                 }
                 if (weight < candidate_reach) {
                     candidate_reach = weight;
-                    source[candidate] = current;
+                    source[candidate] = from;
                 }
             }
             if (precedes(candidate_reach, candidate, best)) {
@@ -124,23 +136,27 @@ std::vector<HDBSCANMSTEdge> prim_kernel(std::size_t n, const PrimWeights& weight
         team = std::make_unique<StepTeam>(participants);
         step_body = [&](std::size_t participant) {
             BestCandidate local;
+            chem::detail::InterruptionPoint interruption;
             while (!team->Failed()) {
                 const std::size_t begin =
                     next_position.fetch_add(shape.unit, std::memory_order_relaxed);
                 if (begin >= shape.size) {
                     break;
                 }
-                scan(participant, begin, std::min(begin + shape.unit, shape.size), local);
+                scan(interruption, participant, begin, std::min(begin + shape.unit, shape.size),
+                     local);
             }
             published[participant] = local;
         };
     }
 
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t step = 0; step + 1 < n; ++step) {
+        interruption.Check();
         const std::size_t remaining_count = remaining.size();
         BestCandidate best;
         if (participants == 1 || remaining_count < cutoff) {
-            scan(0, 0, remaining_count, best);
+            scan(interruption, 0, 0, remaining_count, best);
         } else {
             shape.size = remaining_count;
             shape.unit = work_unit(remaining_count, participants);
@@ -179,7 +195,7 @@ std::vector<HDBSCANMSTEdge> prim_mst(const distance::StorageBackend& storage,
     const std::size_t n = storage.NumSamples();
     const double* data = storage.Data();
     const bool non_negative = !weights.core.empty();
-    auto read = [&](std::size_t, std::size_t a, std::size_t b) {
+    auto read = [&](chem::detail::InterruptionPoint&, std::size_t, std::size_t a, std::size_t b) {
         return checked_distance(dense_distance(data, n, a, b), non_negative, options.caller, a, b);
     };
     const std::size_t participants =
@@ -203,7 +219,9 @@ std::vector<HDBSCANMSTEdge> prim_mst(distance::Comparison& comparison, const Pri
         clones.push_back(comparison.Clone());
     }
     const bool non_negative = !weights.core.empty();
-    auto read = [&](std::size_t participant, std::size_t a, std::size_t b) {
+    auto read = [&](chem::detail::InterruptionPoint& interruption, std::size_t participant,
+                    std::size_t a, std::size_t b) {
+        interruption.Check();
         return checked_distance(clones[participant]->Compare(std::min(a, b), std::max(a, b)),
                                 non_negative, options.caller, a, b);
     };

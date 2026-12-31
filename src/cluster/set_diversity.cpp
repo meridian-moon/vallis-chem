@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "../distance/compare_unordered.h"
 #include "chunked_comparisons.h"
 #include "distance_access.h"
@@ -144,7 +145,9 @@ public:
     // body(i, j, entry), rows ascending and j ascending within a row.
     template <typename Body>
     void Run(Body&& body) {
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t i = 0; i < n_; ++i) {
+            interruption.Check();
             for (std::size_t j = i + 1; j < n_; ++j) {
                 body(i, j, transform_(i, j, detail::dense_distance(data_, n_, i, j)));
             }
@@ -171,8 +174,10 @@ public:
     template <typename Body>
     void Run(Body&& body) {
         work_.Run(n_, [&](distance::Comparison& local, std::size_t begin, std::size_t end) {
+            chem::detail::InterruptionPoint interruption;
             for (std::size_t i = begin; i < end; ++i) {
                 for (std::size_t j = i + 1; j < n_; ++j) {
+                    interruption.Check();
                     body(i, j, transform_(i, j, distance::detail::compare_unordered(local, i, j)));
                 }
             }

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <stdexcept>
 
+#include "../detail/interruption.h"
 #include "../detail/thread_pool.h"
 
 namespace vallis::chem::cluster::detail {
@@ -344,7 +345,9 @@ BitBirchTree::BitBirchTree(const BitBirchOptions& options) : options_(options) {
 
 void BitBirchTree::Fit(const fingerprint::Batch& fingerprints) {
     EnsureInitialized(fingerprints.SizeBits(), fingerprints.WordsPerFingerprint());
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t row = 0; row < fingerprints.Size(); ++row) {
+        interruption.Check();
         std::unique_ptr<BitBirchSubcluster> subcluster = MakeSubclusterFromRow(fingerprints, row);
         const bool split =
             root_->InsertSubcluster(std::move(subcluster), options_, nullptr, nodes_);
@@ -356,7 +359,9 @@ void BitBirchTree::Fit(const fingerprint::Batch& fingerprints) {
 void BitBirchTree::Fit(const fingerprint::Batch& fingerprints, const std::size_t begin,
                        const std::size_t end) {
     EnsureInitialized(fingerprints.SizeBits(), fingerprints.WordsPerFingerprint());
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t row = begin; row < end; ++row) {
+        interruption.Check();
         std::unique_ptr<BitBirchSubcluster> subcluster = MakeSubclusterForMember(fingerprints, row);
         const bool split =
             root_->InsertSubcluster(std::move(subcluster), options_, nullptr, nodes_);
@@ -371,7 +376,9 @@ void BitBirchTree::FitSubclusters(std::vector<std::unique_ptr<BitBirchSubcluster
     }
     EnsureInitialized(subclusters.front()->linear_sum.size(),
                       subclusters.front()->centroid_words.size());
+    chem::detail::InterruptionPoint interruption;
     for (auto& subcluster : subclusters) {
+        interruption.Check();
         const bool split =
             root_->InsertSubcluster(std::move(subcluster), options_, nullptr, nodes_);
         SplitRootIfNeeded(split);
@@ -480,13 +487,17 @@ void BitBirchTree::ReassignTopClusters(const fingerprint::Batch& fingerprints,
     if (selected_members.size() >= 256 && (num_threads == 0 || num_threads > 1)) {
         chem::detail::ParallelFor(0, selected_members.size(), 256, num_threads,
                                   [&](const std::size_t begin, const std::size_t end) {
+                                      chem::detail::InterruptionPoint interruption;
                                       for (std::size_t index = begin; index < end; ++index) {
+                                          interruption.Check();
                                           assigned_centroids[index] =
                                               assign_member(selected_members[index]);
                                       }
                                   });
     } else {
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t index = 0; index < selected_members.size(); ++index) {
+            interruption.Check();
             assigned_centroids[index] = assign_member(selected_members[index]);
         }
     }
@@ -754,7 +765,9 @@ void BitBirchTree::SubtractFromAncestors(BitBirchSubcluster* parent,
 }
 
 void BitBirchTree::ReinsertMembers(const fingerprint::Batch& fingerprints, const Cluster& members) {
+    chem::detail::InterruptionPoint interruption;
     for (const std::size_t member : members) {
+        interruption.Check();
         std::unique_ptr<BitBirchSubcluster> subcluster =
             MakeSubclusterForMember(fingerprints, member);
         const bool split =

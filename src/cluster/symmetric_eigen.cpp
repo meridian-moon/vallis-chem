@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "../detail/interruption.h"
+
 namespace vallis::chem::cluster::detail {
 
 std::size_t dense_kernel_elements(std::size_t n) {
@@ -39,6 +41,8 @@ void tridiagonalize(std::vector<double>& z, std::size_t n, std::vector<double>& 
     const auto at = [&](std::size_t row, std::size_t column) -> double& {
         return z[row * n + column];
     };
+    // Inside the outer loop, one step of which is quadratic in n.
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t i = n - 1; i > 0; --i) {
         const std::size_t l = i - 1;
         double h = 0.0;
@@ -61,6 +65,7 @@ void tridiagonalize(std::vector<double>& z, std::size_t n, std::vector<double>& 
                 at(i, l) = f - g;
                 f = 0.0;
                 for (std::size_t j = 0; j < i; ++j) {
+                    interruption.Check();
                     g = 0.0;
                     for (std::size_t k = 0; k <= j; ++k) {
                         g += at(j, k) * at(i, k);
@@ -73,6 +78,7 @@ void tridiagonalize(std::vector<double>& z, std::size_t n, std::vector<double>& 
                 }
                 const double hh = f / (h + h);
                 for (std::size_t j = 0; j < i; ++j) {
+                    interruption.Check();
                     f = at(i, j);
                     g = e[j] - hh * f;
                     e[j] = g;
@@ -101,7 +107,9 @@ void tridiagonal_ql(std::vector<double>& d, std::vector<double>& e, unsigned max
     for (std::ptrdiff_t k = 0; k < n; ++k) {
         norm = std::max(norm, std::fabs(d[k]) + std::fabs(e[k]));
     }
+    chem::detail::InterruptionPoint interruption;
     for (std::ptrdiff_t l = 0; l < n; ++l) {
+        interruption.Check();
         unsigned iterations = 0;
         std::ptrdiff_t m = l;
         do {

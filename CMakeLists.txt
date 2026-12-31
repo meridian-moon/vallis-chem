@@ -414,12 +414,14 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     src/fingerprint/sparse_batch.cpp
     src/fingerprint/topological_torsion.cpp
     # Row identity, the build pipeline and the Arrow C data interface export serve
-    # every batch type, fingerprint and descriptor alike, and are listed here, with
-    # their first user. The export includes no Arrow headers, so it builds here and
-    # not in vallis_chem_arrow_objects.
+    # every batch type, fingerprint and descriptor alike, and the checkpoint serves
+    # every module that uses the thread pool; they are listed here, with their first
+    # user. The export includes no Arrow headers, so it builds here and not in
+    # vallis_chem_arrow_objects.
     src/detail/arrow_export.cpp
     src/detail/build_pipeline.cpp
     src/detail/chain_names.cpp
+    src/detail/checkpoint.cpp
     src/detail/identity.cpp
     src/detail/record_producer.cpp
 )

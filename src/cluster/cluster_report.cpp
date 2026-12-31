@@ -13,6 +13,7 @@
 #include <string>
 #include <utility>
 
+#include "../detail/interruption.h"
 #include "cluster_metrics.h"
 #include "cluster_report_tuned.h"
 #include "distance_access.h"
@@ -86,7 +87,9 @@ void for_each_distance(Source& source, Plan plan, Visit&& visit) {
     Plan walk = plan;
     auto reader = source.Open(std::move(plan));
     detail::ReportRow row{};
+    chem::detail::InterruptionPoint interruption;
     while (walk.Next(row)) {
+        interruption.Check();
         for (std::size_t t = 0; t < row.count; ++t) {
             visit(reader.Next(row.anchor, row.targets[t]));
         }
@@ -215,6 +218,7 @@ Report report_engine(const Result& result, const char* noun, Source& source,
         }
 
         // ---- Intra pass: once per cluster. ----
+        chem::detail::InterruptionPoint interruption;
         const bool pair_rank = options.compute_pair_rank_indices;
         const bool records = options.compute_per_cluster_records;
         const bool minimax = options.representative_method == RepresentativeMethod::MINIMAX;
@@ -278,6 +282,7 @@ Report report_engine(const Result& result, const char* noun, Source& source,
 
             double diameter = 0.0;
             for (std::size_t i = 0; i < cluster.size(); ++i) {
+                interruption.Check();
                 for (std::size_t j = i + 1; j < cluster.size(); ++j) {
                     const double distance = intra_reader.Next(cluster[i], cluster[j]);
                     if (pair_rank) {
@@ -381,6 +386,7 @@ Report report_engine(const Result& result, const char* noun, Source& source,
         auto member_reader = source.Open(
             detail::MemberRows(members, representatives, shared ? nullptr : &true_medoids));
         for (std::size_t k = 0; k < cluster_count; ++k) {
+            interruption.Check();
             const Cluster& cluster = members[k];
             const std::size_t representative = representatives[k];
 
@@ -487,6 +493,7 @@ Report report_engine(const Result& result, const char* noun, Source& source,
                 double pair_total = 0.0;
                 std::size_t pair_violations = 0;
                 for (const std::size_t i : members[a]) {
+                    interruption.Check();
                     for (const std::size_t j : members[b]) {
                         const double distance = cross_reader.Next(i, j);
                         between_moments.Add(distance);
@@ -577,6 +584,7 @@ Report report_engine(const Result& result, const char* noun, Source& source,
             nearest_representative_distance.reserve(representatives.size());
             auto reader = source.Open(detail::PeerRows(representatives));
             for (std::size_t i = 0; i < representatives.size(); ++i) {
+                interruption.Check();
                 double smallest = std::numeric_limits<double>::infinity();
                 for (std::size_t j = 0; j < representatives.size(); ++j) {
                     // The self entry is read to keep the reader in step with
@@ -608,6 +616,7 @@ Report report_engine(const Result& result, const char* noun, Source& source,
             !options.coverage_thresholds.empty()) {
             auto reader = source.Open(detail::AllPointsRows(report.num_samples, representatives));
             for (std::size_t point = 0; point < report.num_samples; ++point) {
+                interruption.Check();
                 for (const std::size_t representative : representatives) {
                     nearest_representative[point] =
                         std::min(nearest_representative[point], reader.Next(point, representative));
@@ -717,6 +726,7 @@ Report report_engine(const Result& result, const char* noun, Source& source,
             nearest_medoid_distance.reserve(cluster_count);
             auto medoid_reader = source.Open(detail::PeerRows(true_medoids));
             for (std::size_t a = 0; a < cluster_count; ++a) {
+                interruption.Check();
                 double worst_ratio = 0.0;
                 double nearest = std::numeric_limits<double>::infinity();
                 for (std::size_t b = 0; b < cluster_count; ++b) {

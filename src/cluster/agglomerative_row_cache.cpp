@@ -16,6 +16,7 @@
 #include <thread>
 #include <utility>
 
+#include "../detail/interruption.h"
 #include "../detail/thread_pool.h"
 #include "step_team.h"
 #include "threshold_graph.h"
@@ -175,7 +176,9 @@ void copy_input(const distance::StorageBackend& storage, std::vector<double>& wo
     const std::size_t chunk = std::min(options.chunk_size, n);
     chem::detail::ParallelFor(0, n, chunk, options.num_threads,
                               [&](std::size_t begin, std::size_t end) {
+                                  chem::detail::InterruptionPoint interruption;
                                   for (std::size_t i = begin; i < end; ++i) {
+                                      interruption.Check();
                                       if (i + 1 >= n) {
                                           continue;
                                       }
@@ -196,7 +199,9 @@ void copy_input(const distance::StorageBackend& storage, std::vector<double>& wo
 void initial_row_minima(std::size_t n, const std::vector<double>& work, std::vector<RowBest>& best,
                         std::size_t chunk, std::size_t num_threads, const SlotIndex& index) {
     chem::detail::ParallelFor(0, n, chunk, num_threads, [&](std::size_t begin, std::size_t end) {
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t x = begin; x < end; ++x) {
+            interruption.Check();
             double row_distance = INFINITE_DISTANCE;
             std::size_t row_partner = NO_SLOT;
             for (std::size_t y = 0; y < x; ++y) {
@@ -359,7 +364,9 @@ LinkageTree agglomerative_row_cache(const distance::StorageBackend& storage,
         team = std::make_unique<StepTeam>(participants);
         step_body = [&](std::size_t participant) {
             StepResult local;
+            chem::detail::InterruptionPoint interruption;
             while (!team->Failed()) {
+                interruption.Check();
                 const std::size_t begin =
                     next_position.fetch_add(shape.unit, std::memory_order_relaxed);
                 if (begin >= shape.size) {
@@ -371,8 +378,10 @@ LinkageTree agglomerative_row_cache(const distance::StorageBackend& storage,
         };
     }
 
+    chem::detail::InterruptionPoint interruption;
     std::size_t next_node = n;
     while (live.size() > 1 && tree.distances.size() < options.target_merges) {
+        interruption.Check();
         // Snapshot both children before anything is mutated: the update of the
         // kept row weighs by the sizes they had, and the kept slot is about to
         // take a new id and the combined size.
@@ -420,7 +429,14 @@ LinkageTree agglomerative_row_cache(const distance::StorageBackend& storage,
         const std::size_t range = live_size - 1;
         StepResult combined;
         if (participants == 1 || !team || range < cutoff) {
-            step(0, range, combined);
+            // A step that rescans every row takes seconds on tens of thousands
+            // of items. In blocks, because a check in the step's own loop slows
+            // it by a sixth.
+            constexpr std::size_t ROWS_PER_CHECK = 1024;
+            for (std::size_t block = 0; block < range; block += ROWS_PER_CHECK) {
+                interruption.Check();
+                step(block, std::min(block + ROWS_PER_CHECK, range), combined);
+            }
         } else {
             shape.size = range;
             shape.unit = work_unit(range, participants);

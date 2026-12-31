@@ -16,6 +16,7 @@
 #include <tuple>
 #include <utility>
 
+#include "../detail/interruption.h"
 #include "../detail/thread_pool.h"
 #include "chunked_comparisons.h"
 #include "diversity_validation.h"
@@ -334,8 +335,10 @@ ThresholdNeighborGraph BuildThresholdNeighborGraph(distance::Comparison& compari
     const double threshold = options.threshold;
     // Checked on both passes: a NaN would read as "not a neighbor" and -inf
     // as a neighbor, silently, where the matrix path refuses both.
-    const auto within = [&caller, threshold](distance::Comparison& local, std::size_t i,
+    const auto within = [&caller, threshold](chem::detail::InterruptionPoint& interruption,
+                                             distance::Comparison& local, std::size_t i,
                                              std::size_t j) {
+        interruption.Check();
         const double distance = local.Compare(i, j);
         if (!std::isfinite(distance)) {
             throw detail::non_finite_distance_error(caller, i, j);
@@ -348,8 +351,9 @@ ThresholdNeighborGraph BuildThresholdNeighborGraph(distance::Comparison& compari
         counts[i].store(1, std::memory_order_relaxed);
     }
     work.Run(pairs, [&](distance::Comparison& local, std::size_t begin, std::size_t end) {
+        chem::detail::InterruptionPoint interruption;
         for_each_pair_from(begin, end, n, [&](std::size_t i, std::size_t j) {
-            if (within(local, i, j)) {
+            if (within(interruption, local, i, j)) {
                 counts[i].fetch_add(1, std::memory_order_relaxed);
                 counts[j].fetch_add(1, std::memory_order_relaxed);
             }
@@ -386,8 +390,9 @@ ThresholdNeighborGraph BuildThresholdNeighborGraph(distance::Comparison& compari
         return position;
     };
     work.Run(pairs, [&](distance::Comparison& local, std::size_t begin, std::size_t end) {
+        chem::detail::InterruptionPoint interruption;
         for_each_pair_from(begin, end, n, [&](std::size_t i, std::size_t j) {
-            if (within(local, i, j)) {
+            if (within(interruption, local, i, j)) {
                 const std::size_t i_pos = claim(i);
                 const std::size_t j_pos = claim(j);
                 indices[i_pos] = j;

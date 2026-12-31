@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <exception>
 #include <functional>
@@ -10,6 +11,9 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include "interruption.h"
+#include "vallis/chem/detail/checkpoint.h"
 
 namespace vallis::chem::detail {
 
@@ -21,6 +25,9 @@ public:
     void Cancel() noexcept { cancelled_.store(true, std::memory_order_release); }
 
     bool IsCancelled() const noexcept { return cancelled_.load(std::memory_order_acquire); }
+
+    /// \brief The flag itself, for a \c StopScope.
+    const std::atomic<bool>* Flag() const noexcept { return &cancelled_; }
 
 private:
     std::atomic<bool> cancelled_{false};
@@ -49,9 +56,12 @@ inline std::size_t resolve_worker_count(std::size_t requested, std::size_t chunk
 /// \param spawn Called once for each thread; returns the \c std::thread.
 /// \param on_failure Called when \p spawn throws, before the joins, so that it can tell the
 ///     started threads to stop. It must not throw.
+/// \param before_join Called once all of them run, before the joins, which is where the
+///     caller can do something while it waits. It must not throw.
 /// \throws Whatever \p spawn throws; for \c std::thread that is \c std::system_error.
-template <typename Spawn, typename OnFailure>
-void launch_threads(std::size_t num_threads, Spawn&& spawn, OnFailure&& on_failure) {
+template <typename Spawn, typename OnFailure, typename BeforeJoin>
+void launch_threads(std::size_t num_threads, Spawn&& spawn, OnFailure&& on_failure,
+                    BeforeJoin&& before_join) {
     std::vector<std::thread> threads;
     threads.reserve(num_threads);
 
@@ -67,9 +77,17 @@ void launch_threads(std::size_t num_threads, Spawn&& spawn, OnFailure&& on_failu
         throw;
     }
 
+    before_join();
     for (auto& thread : threads) {
         thread.join();
     }
+}
+
+/// \brief \c launch_threads with nothing to do while it waits.
+template <typename Spawn, typename OnFailure>
+void launch_threads(std::size_t num_threads, Spawn&& spawn, OnFailure&& on_failure) {
+    launch_threads(num_threads, std::forward<Spawn>(spawn), std::forward<OnFailure>(on_failure),
+                   []() {});
 }
 
 /// \brief \c launch_threads with at most one thread for each chunk.
@@ -81,11 +99,20 @@ void launch_threads(std::size_t num_threads, Spawn&& spawn, OnFailure&& on_failu
 /// \param total_chunks The number of chunks; 0 starts no thread.
 /// \param spawn As for \c launch_threads.
 /// \param on_failure As for \c launch_threads.
+/// \param before_join As for \c launch_threads.
+template <typename Spawn, typename OnFailure, typename BeforeJoin>
+void launch_workers(std::size_t num_threads, std::size_t total_chunks, Spawn&& spawn,
+                    OnFailure&& on_failure, BeforeJoin&& before_join) {
+    launch_threads(std::min(num_threads, total_chunks), std::forward<Spawn>(spawn),
+                   std::forward<OnFailure>(on_failure), std::forward<BeforeJoin>(before_join));
+}
+
+/// \brief \c launch_workers with nothing to do while it waits.
 template <typename Spawn, typename OnFailure>
 void launch_workers(std::size_t num_threads, std::size_t total_chunks, Spawn&& spawn,
                     OnFailure&& on_failure) {
-    launch_threads(std::min(num_threads, total_chunks), std::forward<Spawn>(spawn),
-                   std::forward<OnFailure>(on_failure));
+    launch_workers(num_threads, total_chunks, std::forward<Spawn>(spawn),
+                   std::forward<OnFailure>(on_failure), []() {});
 }
 
 /// \brief Call \p body for consecutive chunks of [begin, end), on several threads.
@@ -104,6 +131,12 @@ void launch_workers(std::size_t num_threads, std::size_t total_chunks, Spawn&& s
 /// the run in the same way. Either one also cancels \p cancellation, so later calls with the
 /// same token do nothing.
 ///
+/// When the calling thread has a \c CheckpointScope, its checkpoint is called while the run
+/// lasts: between chunks when the run has one worker, and by the waiting thread otherwise.
+/// What it throws stops the run as an exception of \p body does. A \p body whose chunks can
+/// take long makes an \c InterruptionPoint and checks it once an item, which stops it inside
+/// the chunk; without one it is stopped before the next.
+///
 /// \param begin First index.
 /// \param end One past the last index; nothing is called when it is not above \p begin.
 /// \param chunk_size Indices in a chunk; 0 means 1.
@@ -112,7 +145,9 @@ void launch_workers(std::size_t num_threads, std::size_t total_chunks, Spawn&& s
 /// \param body Called with the first index of a chunk and one past its last.
 /// \param cancellation When not null, workers look at it before each chunk and stop once it
 ///     is cancelled. The function then returns normally, so the caller asks the token
-///     whether the run is complete.
+///     whether the run is complete. An \c InterruptionPoint in \p body may end a chunk
+///     early then.
+/// \throws Whatever \p body or the checkpoint throws.
 /// \throws std::system_error When a thread cannot be started.
 inline void ParallelFor(std::size_t begin, std::size_t end, std::size_t chunk_size,
                         std::size_t num_threads,
@@ -140,7 +175,18 @@ inline void ParallelFor(std::size_t begin, std::size_t end, std::size_t chunk_si
     std::exception_ptr first_exception;
     std::mutex exception_mutex;
 
-    const auto worker = [&]() {
+    const auto stop_with_current_exception = [&]() {
+        {
+            const std::scoped_lock lock(exception_mutex);
+            if (!first_exception) {
+                first_exception = std::current_exception();
+            }
+        }
+        token.Cancel();
+    };
+
+    const auto run_chunks = [&]() {
+        InterruptionPoint interruption;
         while (!token.IsCancelled()) {
             const auto chunk = next_chunk.fetch_add(1, std::memory_order_relaxed);
             if (chunk >= chunk_count) {
@@ -150,29 +196,77 @@ inline void ParallelFor(std::size_t begin, std::size_t end, std::size_t chunk_si
             // Taking the smaller of the two before adding avoids the same wrap.
             const auto chunk_end = chunk_begin + std::min(actual_chunk_size, end - chunk_begin);
 
-            try {
-                body(chunk_begin, chunk_end);
-            } catch (...) {
-                {
-                    const std::scoped_lock lock(exception_mutex);
-                    if (!first_exception) {
-                        first_exception = std::current_exception();
-                    }
-                }
-                token.Cancel();
-                return;
-            }
+            interruption.Check();
+            body(chunk_begin, chunk_end);
         }
     };
 
     if (worker_count == 1) {
         // Not only cheaper: a caller that holds a lock while it waits, such as Python's GIL,
         // would deadlock with a worker thread whose body needs that lock.
-        worker();
+        try {
+            run_chunks();
+        } catch (...) {
+            // RunStopped too: it then belongs to an outer run, whose worker this thread is.
+            stop_with_current_exception();
+        }
     } else {
+        CheckpointScope* const checkpoint = CheckpointScope::Current();
+        std::size_t running = worker_count;
+        std::mutex running_mutex;
+        std::condition_variable all_done;
+
+        const auto worker = [&]() {
+            {
+                const StopScope stop(checkpoint != nullptr ? token.Flag() : nullptr);
+                try {
+                    run_chunks();
+                    // NOLINTNEXTLINE(bugprone-empty-catch)
+                } catch (const RunStopped&) {
+                    // The token is cancelled, and whoever cancelled it has the reason.
+                } catch (...) {
+                    stop_with_current_exception();
+                }
+            }
+            if (checkpoint != nullptr) {
+                bool last = false;
+                {
+                    const std::scoped_lock lock(running_mutex);
+                    last = --running == 0;
+                }
+                if (last) {
+                    all_done.notify_one();
+                }
+            }
+        };
+
+        // Woken by the last worker, so a run that ends normally ends at once. A cancelled
+        // run is over but for the items in progress, and polling it could only lose the
+        // exception of a second call.
+        const auto poll_while_running = [&]() {
+            if (checkpoint == nullptr) {
+                return;
+            }
+            std::unique_lock lock(running_mutex);
+            while (!all_done.wait_until(lock, checkpoint->NextCall(),
+                                        [&]() { return running == 0; })) {
+                lock.unlock();
+                if (token.IsCancelled()) {
+                    return;
+                }
+                try {
+                    checkpoint->Poll(CheckpointScope::Clock::now());
+                } catch (...) {
+                    stop_with_current_exception();
+                    return;
+                }
+                lock.lock();
+            }
+        };
+
         launch_workers(
             worker_count, chunk_count, [&worker]() { return std::thread(worker); },
-            [&token]() { token.Cancel(); });
+            [&token]() { token.Cancel(); }, poll_while_running);
     }
 
     // Read without the lock: every worker has been joined.

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "distance_access.h"
 #include "diversity_validation.h"
 #include "k_medoids_budget.h"
@@ -114,7 +115,9 @@ std::vector<std::size_t> build_initialize(Runner& distances, std::size_t k) {
     std::vector<double> gains(n, 0.0);
     while (medoids.size() < k) {
         distances.Run(n, [&](const auto& local, std::size_t begin, std::size_t end) {
+            chem::detail::InterruptionPoint interruption;
             for (std::size_t candidate = begin; candidate < end; ++candidate) {
+                interruption.Check();
                 double gain = 0.0;
                 for (std::size_t j = 0; j < n; ++j) {
                     const double distance = local(j, candidate);

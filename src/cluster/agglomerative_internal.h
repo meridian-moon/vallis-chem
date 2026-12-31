@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "vallis/chem/cluster/agglomerative.h"
 
 namespace vallis::chem::cluster::detail {
@@ -103,7 +104,10 @@ inline std::vector<Label> labels_from_cut(const std::vector<std::size_t>& childr
     std::vector<Label> labels(n_samples, NOISE_LABEL);
     std::vector<std::size_t> roots;
     roots.reserve(n_samples);
+    // Every item searches the roots found so far.
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t i = 0; i < n_samples; ++i) {
+        interruption.Check();
         const std::size_t root = union_find.Find(i);
         auto iter = std::find(roots.begin(), roots.end(), root);
         if (iter == roots.end()) {

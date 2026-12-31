@@ -16,6 +16,7 @@ add_executable(vallis_chem_cluster_tests
     test_distance_access.cpp
     test_exact_median.cpp
     test_hdbscan_clustering.cpp
+    test_interruption.cpp
     test_isim_kernels.cpp
     test_isim_report.cpp
     test_jarvis_patrick.cpp

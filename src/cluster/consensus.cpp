@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "../detail/thread_pool.h"
 #include "vallis/chem/distance/condensed_index.h"
 
@@ -185,7 +186,9 @@ ConsensusMatrixSummary coassociation_distances(std::size_t num_items,
             std::max<std::size_t>(1, std::min(options.chunk_size, spread));
         chem::detail::ParallelFor(
             0, rows, rows_per_chunk, workers, [&](std::size_t chunk_begin, std::size_t chunk_end) {
+                chem::detail::InterruptionPoint interruption;
                 for (std::size_t a = chunk_begin; a < chunk_end; ++a) {
+                    interruption.Check();
                     const std::size_t last = cluster_end[a];
                     const std::size_t i = grouped[a].second;
                     for (std::size_t b = a + 1; b < last; ++b) {
@@ -212,7 +215,9 @@ ConsensusMatrixSummary coassociation_distances(std::size_t num_items,
         0, num_items, items_per_chunk, finalize_workers,
         [&](std::size_t chunk_begin, std::size_t chunk_end) {
             std::size_t local_unobserved = 0;
+            chem::detail::InterruptionPoint interruption;
             for (std::size_t i = chunk_begin; i < chunk_end; ++i) {
+                interruption.Check();
                 const uint64_t* left = masks.data() + i * words;
                 for (std::size_t j = i + 1; j < num_items; ++j) {
                     const uint64_t* right = masks.data() + j * words;
@@ -275,7 +280,9 @@ std::vector<int> consensus_components(const distance::StorageBackend& matrix, do
     // whose support equals the threshold merges.
     const double cutoff = 1.0 - threshold;
     std::size_t index = 0;
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t i = 0; i < num_items; ++i) {
+        interruption.Check();
         for (std::size_t j = i + 1; j < num_items; ++j, ++index) {
             if (data[index] > cutoff) {
                 continue;
@@ -366,7 +373,9 @@ ConsensusStrength consensus_strength(const distance::StorageBackend& matrix,
     chem::detail::ParallelFor(
         0, num_items, items_per_chunk, workers,
         [&](std::size_t chunk_begin, std::size_t chunk_end) {
+            chem::detail::InterruptionPoint interruption;
             for (std::size_t i = chunk_begin; i < chunk_end; ++i) {
+                interruption.Check();
                 const std::size_t cluster = cluster_of_item[i];
                 if (cluster == std::numeric_limits<std::size_t>::max()) {
                     continue;

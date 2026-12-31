@@ -134,7 +134,8 @@ using RecordSource = std::function<bool(PipelineRecord&)>;
 /// Returns once every thread it started has been joined, on success and on every
 /// exception path. When OpenEye's memory pool is not thread-safe it starts none:
 /// \c options.threads and \c options.chunk_size then have no effect, and the checkpoint is
-/// called after each record.
+/// called after each record. When \p checkpoint is empty, that of the calling thread's
+/// \c CheckpointScope takes its place, if there is one.
 ///
 /// \throws BuildError: Under \c OnError::RAISE, for the failing record with the lowest
 ///     index, also when \p next or a worker throws for a later record.

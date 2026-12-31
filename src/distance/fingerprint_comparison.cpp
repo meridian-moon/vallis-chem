@@ -19,6 +19,7 @@
 
 #include "fingerprint_family.h"
 #include "index_range.h"
+#include "interruption.h"
 #include "kernel_options.h"
 #include "metric_table.h"
 #include "vallis/chem/distance/cdist.h"
@@ -271,7 +272,9 @@ std::vector<fingerprint::Fingerprint> make_openeye_fingerprints(
 
     std::vector<fingerprint::Fingerprint> fingerprints;
     fingerprints.reserve(mols.size());
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t i = 0; i < mols.size(); ++i) {
+        interruption.Check();
         try {
             fingerprints.push_back(generator->Fingerprint(*mols[i]));
         } catch (const std::exception& error) {
@@ -302,11 +305,13 @@ std::shared_ptr<const BatchHolder> make_holder(const std::vector<OEChem::OEMolBa
 
     const bool counted = storage == "count" || storage == "sparse_count";
     const std::unique_ptr<fingerprint::Generator> generator = make_generator(opts, family, counted);
+    chem::detail::InterruptionPoint interruption;
 
     if (storage == "binary") {
         std::vector<fingerprint::Fingerprint> fingerprints;
         fingerprints.reserve(mols.size());
         for (const OEChem::OEMolBase* mol : mols) {
+            interruption.Check();
             fingerprints.push_back(generator->Fingerprint(*mol));
         }
         return std::make_shared<TypedBatchHolder<fingerprint::Fingerprint, fingerprint::Batch>>(
@@ -317,6 +322,7 @@ std::shared_ptr<const BatchHolder> make_holder(const std::vector<OEChem::OEMolBa
         std::vector<fingerprint::SparseFingerprint> fingerprints;
         fingerprints.reserve(mols.size());
         for (const OEChem::OEMolBase* mol : mols) {
+            interruption.Check();
             fingerprints.push_back(generator->Sparse(*mol));
         }
         return std::make_shared<
@@ -330,6 +336,7 @@ std::shared_ptr<const BatchHolder> make_holder(const std::vector<OEChem::OEMolBa
     std::vector<fingerprint::CountFingerprint> fingerprints;
     fingerprints.reserve(mols.size());
     for (const OEChem::OEMolBase* mol : mols) {
+        interruption.Check();
         fingerprints.push_back(folded ? generator->Count(*mol) : generator->SparseCount(*mol));
     }
     return std::make_shared<

@@ -1,6 +1,6 @@
 // swig/distance_in.i
-// The exception mapping, memory-pool gate and progress callbacks shared by the
-// interfaces that run comparisons: distance.i, cluster.i and vallis-bio's.
+// The exception mapping, memory-pool gate, signal check and progress callbacks
+// shared by the interfaces that run comparisons: distance.i, cluster.i and vallis-bio's.
 //
 // Include openeye_typemaps.i first: this file uses its
 // VALLIS_TYPEMAP_ALLOCATION_CATCH. Include this file before the interface's
@@ -16,6 +16,7 @@
 // when they raise one, so every extension raises the same classes.
 
 %{
+#include "vallis/chem/detail/checkpoint.h"
 #include "vallis/chem/distance/detail/pool_mode.h"
 #include "vallis/chem/distance/error.h"
 
@@ -85,20 +86,21 @@ std::optional<unsigned int> vallis_caller_pool_mode() {
     return static_cast<unsigned int>(mode);
 }
 
-// A Python exception raised by a progress callback, carried through the C++
-// run as a C++ exception. The thread pool stops the other workers at the first
-// exception, joins them and rethrows it on the calling thread, where the
-// wrapper's handler raises the Python exception again. The references are
-// shared between copies of the exception and released with the GIL taken, on
-// whichever thread drops the last copy.
-class VallisPendingPythonError : public std::exception {
+// A Python exception raised by a progress callback or a signal handler, carried
+// through the C++ run as a C++ exception. The thread pool stops the other
+// workers at the first exception, joins them and rethrows it on the calling
+// thread, where the wrapper's handler raises the Python exception again. The
+// references are shared between copies of the exception and released with the
+// GIL taken, on whichever thread drops the last copy.
+//
+// It does not derive from std::exception, because some comparisons report any
+// std::exception they meet as a ComparisonError of their own.
+class VallisPendingPythonError {
 public:
     // Takes the exception set on this thread, which must hold the GIL.
     VallisPendingPythonError() : held_(std::make_shared<Held>()) {
         PyErr_Fetch(&held_->type, &held_->value, &held_->traceback);
     }
-
-    const char* what() const noexcept override { return "a progress callback raised"; }
 
     // Sets the held exception on this thread, which must hold the GIL. Only
     // the first restore of the shared exception sets anything.
@@ -149,6 +151,24 @@ struct VallisProgressCallback {
         PyGILState_Release(state);
     }
 };
+
+// Runs the handlers of the signals that have arrived, KeyboardInterrupt's for
+// Ctrl-C included, and stops the run when one raises. This is the checkpoint of
+// a wrapped call, which calls it about every 50 ms on the thread that made the
+// call. It takes the GIL, which that thread may or may not hold. Python runs
+// signal handlers only on its main thread, so a call made on another thread is
+// not interrupted.
+void vallis_check_signals() {
+    const PyGILState_STATE state = PyGILState_Ensure();
+    std::optional<VallisPendingPythonError> raised;
+    if (PyErr_CheckSignals() != 0) {
+        raised.emplace();
+    }
+    PyGILState_Release(state);
+    if (raised) {
+        throw *raised;
+    }
+}
 
 // Builds the std::function for a callable. The shared_ptr's deleter drops the
 // reference with the GIL taken.
@@ -239,6 +259,10 @@ void vallis_distance_set_error() {
 // application that sets such a mode must keep its own OpenEye work off other
 // threads meanwhile.
 //
+// For the call the thread has vallis_check_signals as its checkpoint, so Ctrl-C
+// stops a long computation with the GIL released or kept: the run joins its
+// workers and the wrapper raises what the signal handler raised.
+//
 // The braces keep the initialized locals out of the scope that SWIG's earlier
 // `goto fail` jumps cross. The GIL is taken back through the one guarded line
 // in each catch and after the try, before any Python object is touched; the
@@ -252,6 +276,7 @@ void vallis_distance_set_error() {
         vallis::chem::distance::detail::CallerPoolModeScope _vallis_pool_scope(
             _vallis_python_mode, _vallis_keep_gil);
         PyThreadState* _vallis_saved = _vallis_keep_gil ? nullptr : PyEval_SaveThread();
+        const vallis::chem::detail::CheckpointScope _vallis_checkpoint(&vallis_check_signals);
         try {
             $action
         } catch (...) {

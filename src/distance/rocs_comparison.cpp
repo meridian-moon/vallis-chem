@@ -21,6 +21,7 @@
 #include <oeshape.h>
 
 #include "index_range.h"
+#include "interruption.h"
 #include "rocs_score_combine.h"
 #include "vallis/chem/distance/error.h"
 #include "vallis/chem/distance/facts.h"
@@ -67,7 +68,9 @@ std::vector<std::shared_ptr<OEChem::OEMol>> to_oemol_snapshots(
     const std::vector<OEChem::OEMolBase*>& mols) {
     std::vector<std::shared_ptr<OEChem::OEMol>> out;
     out.reserve(mols.size());
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t i = 0; i < mols.size(); ++i) {
+        interruption.Check();
         if (!mols[i]) {
             throw ComparisonError("ROCSComparison received null molecule pointer at index " +
                                   std::to_string(i));
@@ -215,7 +218,9 @@ void ROCSComparison::InitOverlay(SharedData* prep_target) {
             prep.SetAssignColor(true);
             prep.SetUseHydrogens(true);
             prep.Initialize(color_opts);
+            chem::detail::InterruptionPoint interruption;
             for (const auto& mol : prep_target->mols) {
+                interruption.Check();
                 prep.Prep(*mol);
             }
         }
@@ -243,11 +248,14 @@ ROCSComparison::ROCSComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
     // class exists to fill.
     auto shared = std::make_shared<SharedData>();
     shared->mols.reserve(mols.size());
+    chem::detail::InterruptionPoint interruption;
     for (const auto& mol : mols) {
+        interruption.Check();
         shared->mols.push_back(std::make_shared<OEChem::OEMol>(*mol));
     }
 
     for (std::size_t i = 0; i < shared->mols.size(); ++i) {
+        interruption.Check();
         // GetDimension() on its own reports a metadata attribute that OEShape
         // never reads, and the two disagree in both directions: SetCoords leaves
         // the attribute stale, so a sound conformer can report 0, while an SDF of
@@ -425,7 +433,9 @@ void ROCSComparison::MeasureDiagonal(SharedData& target) {
     // above is what documents that the two are the same object; bounding on
     // ``target`` instead would turn a divergence from a wrong stamp into an
     // out-of-range read, and the assert is compiled out in a release build.
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t i = 0; i < shared_->mols.size(); ++i) {
+        interruption.Check();
         const double self_score = Compare(i, i);
         if (!std::isfinite(self_score)) {
             // Tested explicitly, and before the threshold, because

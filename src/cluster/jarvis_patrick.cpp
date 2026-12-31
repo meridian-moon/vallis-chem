@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "diversity_validation.h"
 #include "knn_graph_build.h"
 
@@ -99,7 +100,9 @@ JarvisPatrickResult jarvis_patrick(const KNNGraph& graph, std::size_t kmin) {
     }
 
     JarvisPatrickUnionFind sets(n);
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t i = 0; i < n; ++i) {
+        interruption.Check();
         const auto row_i = row(i);
         for (auto slot = row_i; slot != row_i + width; ++slot) {
             const std::size_t j = *slot;

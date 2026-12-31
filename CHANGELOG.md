@@ -33,6 +33,10 @@ the 4 ROCS cases within 1e-6. The comparison found no difference.
 - `fingerprint::Batch::Take` (`fingerprint.Batch.take`) returns the chosen rows of
   a batch with their titles and record indices, in the order given. An index may
   repeat; one out of range throws `std::out_of_range` (`IndexError`).
+- Ctrl-C stops `pdist`, `cdist`, the functions of `cluster` and the commands once
+  the comparisons in progress have finished. In oecluster a computation ran to
+  its end first. As everywhere in Python, only a call on the main thread is
+  interrupted.
 - `pdist` and `cdist` take an io reader as well as a list, and `cdist` a
   `Comparison` subclass as well as a name.
 

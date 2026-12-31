@@ -7,6 +7,8 @@
 
 #include <algorithm>
 
+#include "../detail/interruption.h"
+
 namespace vallis::chem::cluster::detail {
 
 double mean_distance(const std::vector<double>& distances) {
@@ -41,7 +43,9 @@ double median_distance(std::vector<double> distances) {
 
 double cluster_diameter(const Cluster& cluster, const distance::StorageBackend& storage) {
     double diameter = 0.0;
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t i = 0; i < cluster.size(); ++i) {
+        interruption.Check();
         for (std::size_t j = i + 1; j < cluster.size(); ++j) {
             diameter = std::max(diameter, storage.Get(cluster[i], cluster[j]));
         }

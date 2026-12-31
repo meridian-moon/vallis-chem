@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "interruption.h"
 #include "thread_pool.h"
 
 namespace vallis::chem::distance {
@@ -58,7 +59,9 @@ void gather_dense(const StorageBackend& source, const std::vector<std::size_t>& 
     const std::size_t rows_per_chunk = std::max<std::size_t>(1, std::min(chunk_size, spread));
     chem::detail::ParallelFor(0, m, rows_per_chunk, workers,
                               [&](std::size_t begin, std::size_t end) {
+                                  chem::detail::InterruptionPoint interruption;
                                   for (std::size_t a = begin; a < end; ++a) {
+                                      interruption.Check();
                                       const std::size_t source_a = indices[a];
                                       for (std::size_t b = a + 1; b < m; ++b) {
                                           // Distinct pairs land in distinct slots, which is how

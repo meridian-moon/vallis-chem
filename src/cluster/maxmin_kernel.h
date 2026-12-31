@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "distance_access.h"
 // For the distance source shape. k-medoids initialization reaches these
 // helpers through a runner, so they have to read the same way its kernels do.
@@ -199,7 +200,9 @@ MaxMinKernelResult maxmin_run(RowProvider& rows, std::size_t n,
         rows.FoldRow(request.initial[position], selected, nearest, position == 0);
     }
 
+    chem::detail::InterruptionPoint interruption;
     while (true) {
+        interruption.Check();
         // Ascending scan with a strict improvement is the tie rule: the
         // smallest index wins any tie because a later equal never displaces it.
         std::size_t best = n;
@@ -311,7 +314,9 @@ inline std::vector<double> medoid_row_sums(Runner& distances) {
     std::vector<double> sums(n, 0.0);
 
     distances.Run(n, [&](const auto& local, std::size_t begin, std::size_t end) {
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t candidate = begin; candidate < end; ++candidate) {
+            interruption.Check();
             double sum = 0.0;
             for (std::size_t j = 0; j < n; ++j) {
                 sum += local(candidate, j);

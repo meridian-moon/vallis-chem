@@ -17,6 +17,7 @@
 #include <oechem.h>
 
 #include "index_range.h"
+#include "interruption.h"
 #include "vallis/chem/distance/error.h"
 #include "vallis/chem/distance/facts.h"
 
@@ -103,7 +104,9 @@ RMSDComparison::RMSDComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
     // the single OERMSD call each pair already costs.
     auto shared = std::make_shared<SharedData>();
     shared->mols.reserve(mols.size());
+    chem::detail::InterruptionPoint interruption;
     for (const auto& mol : mols) {
+        interruption.Check();
         shared->mols.push_back(std::make_shared<const OEChem::OEMol>(*mol));
     }
     const std::vector<std::shared_ptr<const OEChem::OEMol>>& owned = shared->mols;
@@ -137,6 +140,7 @@ RMSDComparison::RMSDComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
     if (!owned.empty()) {
         const std::string reference = OEChem::OEMolToSmiles(*owned[0]);
         for (std::size_t i = 1; i < owned.size(); ++i) {
+            interruption.Check();
             const std::string candidate = OEChem::OEMolToSmiles(*owned[i]);
             if (candidate != reference) {
                 std::string message =
@@ -233,6 +237,7 @@ RMSDComparison::RMSDComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>
                 const std::vector<IndexedBond> reference_bonds =
                     indexed_bonds(*owned[0], opts.heavy_only);
                 for (std::size_t i = 1; i < owned.size(); ++i) {
+                    interruption.Check();
                     const std::vector<IndexedBond> candidate_bonds =
                         indexed_bonds(*owned[i], opts.heavy_only);
                     if (candidate_bonds.size() != reference_bonds.size()) {

@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "interruption.h"
 #include "thread_pool.h"
 #include "vallis/chem/distance/comparison.h"
 #include "vallis/chem/distance/detail/pool_mode.h"
@@ -80,7 +81,9 @@ void cdist(Comparison& comparison, std::size_t n_a, double* output, const CDistO
     const std::size_t participants = chem::detail::resolve_worker_count(requested, total_chunks);
     std::vector<std::unique_ptr<Comparison>> clones;
     clones.reserve(participants);
+    chem::detail::InterruptionPoint cloning;
     for (std::size_t t = 0; t < participants; ++t) {
+        cloning.Check();
         clones.push_back(comparison.Clone());
     }
 
@@ -101,7 +104,10 @@ void cdist(Comparison& comparison, std::size_t n_a, double* output, const CDistO
                                       local_comparison = clones[my_ordinal].get();
                                   }
 
+                                  // A pair can take a second, and a chunk of them minutes.
+                                  chem::detail::InterruptionPoint interruption;
                                   for (std::size_t k = chunk_begin; k < chunk_end; ++k) {
+                                      interruption.Check();
                                       std::size_t i = k / n_b;
                                       std::size_t j = n_a + (k % n_b);
                                       double distance = local_comparison->Compare(i, j);

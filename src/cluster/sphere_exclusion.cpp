@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "../distance/compare_unordered.h"
 #include "chunked_comparisons.h"
 #include "distance_access.h"
@@ -80,8 +81,11 @@ SphereEngineResult sphere_neighbors_first(const ThresholdNeighborGraph& graph, b
     Clusters clusters;
     clusters.reserve(graph.Size());
 
+    // Reordering sorts the live candidates after every cluster.
+    chem::detail::InterruptionPoint interruption;
     std::size_t cursor = 0;
     while (cursor < candidates.size() && candidates[cursor].first > 1) {
+        interruption.Check();
         const std::size_t idx = candidates[cursor].second;
         ++cursor;
         if (seen[idx]) {
@@ -145,7 +149,9 @@ public:
         const auto read = [this](std::size_t a, std::size_t b) {
             return detail::dense_distance(data_, n_, a, b);
         };
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t p = 0; p < items.size(); ++p) {
+            interruption.Check();
             detail::nearest_center(items[p], centers, read, best[p], best_distance[p]);
         }
     }
@@ -167,7 +173,9 @@ public:
         distances.resize(targets.size());
         work_.Run(targets.size(),
                   [&](distance::Comparison& local, std::size_t begin, std::size_t end) {
+                      chem::detail::InterruptionPoint interruption;
                       for (std::size_t p = begin; p < end; ++p) {
+                          interruption.Check();
                           const std::size_t item = targets[p];
                           distances[p] = distance::detail::compare_unordered(local, center, item);
                       }
@@ -180,7 +188,9 @@ public:
         best_distance.resize(items.size());
         work_.Run(
             items.size(), [&](distance::Comparison& local, std::size_t begin, std::size_t end) {
-                const auto read = [&local](std::size_t a, std::size_t b) {
+                chem::detail::InterruptionPoint interruption;
+                const auto read = [&local, &interruption](std::size_t a, std::size_t b) {
+                    interruption.Check();
                     return distance::detail::compare_unordered(local, a, b);
                 };
                 for (std::size_t p = begin; p < end; ++p) {
@@ -301,8 +311,10 @@ SphereExclusionResult sphere_exclusion(const distance::StorageBackend& storage,
         // The graph would read a NaN as "not a neighbor" and carry on, while
         // the ordered sources raise on the same matrix; scanning first makes
         // every order refuse it.
+        chem::detail::InterruptionPoint interruption;
         std::size_t k = 0;
         for (std::size_t i = 0; i < n; ++i) {
+            interruption.Check();
             for (std::size_t j = i + 1; j < n; ++j, ++k) {
                 if (!std::isfinite(data[k])) {
                     throw detail::non_finite_distance_error(SPHERE_NAME, i, j);

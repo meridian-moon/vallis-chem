@@ -5,6 +5,7 @@
 
 #include "vallis/chem/cluster/representative.h"
 
+#include "../detail/interruption.h"
 #include "cluster_metrics.h"
 #include "distance_access.h"
 
@@ -189,7 +190,9 @@ std::vector<Representative> rank_representatives(const Cluster& cluster,
 
     std::vector<Representative> ranked;
     ranked.reserve(cluster.size());
+    chem::detail::InterruptionPoint interruption;
     for (const std::size_t member : cluster) {
+        interruption.Check();
         Representative representative;
         representative.member = member;
         representative.metrics =
@@ -234,10 +237,12 @@ std::vector<Representative> select_representatives(const Cluster& cluster,
 
     // Iteratively selects the candidate farthest from all previously selected representatives
     // to maximize diversity.
+    chem::detail::InterruptionPoint interruption;
     while (selected.size() < limit) {
         std::size_t best_index = ranked.size();
         double best_nearest_selected_distance = -1.0;
         for (std::size_t candidate_index = 0; candidate_index < ranked.size(); ++candidate_index) {
+            interruption.Check();
             if (used[candidate_index]) {
                 continue;
             }

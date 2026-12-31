@@ -13,6 +13,7 @@
 #include <string>
 #include <utility>
 
+#include "../detail/interruption.h"
 #include "../detail/thread_pool.h"
 #include "chunked_comparisons.h"
 #include "distance_access.h"
@@ -172,6 +173,7 @@ public:
         }
         const std::size_t low = std::min(i, j);
         const std::size_t high = std::max(i, j);
+        interruption_.Check();
         const double distance = comparison_.Compare(low, high);
         if (!std::isfinite(distance)) {
             throw non_finite_distance_error(caller_, low, high);
@@ -182,6 +184,9 @@ public:
 private:
     distance::Comparison& comparison_;
     const std::string& caller_;
+    // Mutable: the kernels take every accessor by const reference, and only
+    // the thread that leased the clone uses this one.
+    mutable chem::detail::InterruptionPoint interruption_;
 };
 
 /**

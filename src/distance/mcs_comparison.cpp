@@ -17,6 +17,7 @@
 #include <oechem.h>
 
 #include "index_range.h"
+#include "interruption.h"
 #include "mcs_comparison_snapshot_access.h"
 #include "vallis/chem/distance/error.h"
 #include "vallis/chem/distance/facts.h"
@@ -143,7 +144,9 @@ std::vector<std::shared_ptr<OEChem::OEMol>> to_oemol_snapshots(
     const std::vector<OEChem::OEMolBase*>& mols) {
     std::vector<std::shared_ptr<OEChem::OEMol>> out;
     out.reserve(mols.size());
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t i = 0; i < mols.size(); ++i) {
+        interruption.Check();
         if (!mols[i]) {
             throw ComparisonError("MCSComparison received null molecule pointer at index " +
                                   std::to_string(i));
@@ -213,7 +216,9 @@ MCSComparison::MCSComparison(const std::vector<std::shared_ptr<OEChem::OEMol>>& 
     auto shared = std::make_shared<SharedData>();
     shared->mols.reserve(mols.size());
     shared->bonds.reserve(mols.size());
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t i = 0; i < mols.size(); ++i) {
+        interruption.Check();
         auto snapshot = std::make_shared<OEChem::OEMol>(*mols[i]);
         // All three retention flags explicit. The toolkit defaults
         // retainIsotope to true, which leaves a deuterium in place as an
@@ -299,7 +304,9 @@ std::unique_ptr<Comparison> MCSComparison::Clone() const {
     // are copied verbatim.
     auto copy = std::make_shared<SharedData>();
     copy->mols.reserve(shared_->mols.size());
+    chem::detail::InterruptionPoint interruption;
     for (const auto& mol : shared_->mols) {
+        interruption.Check();
         copy->mols.push_back(std::make_shared<const OEChem::OEMol>(*mol));
     }
     copy->bonds = shared_->bonds;

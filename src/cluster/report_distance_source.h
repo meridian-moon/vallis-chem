@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "../detail/thread_pool.h"
 #include "../distance/compare_unordered.h"
 #include "chunked_comparisons.h"
@@ -269,10 +270,13 @@ public:
     }
 
     /// Fills one row. Returns how many entries were written before Compare
-    /// threw; on a throw the exception is stored and the rest is skipped.
+    /// threw; on a throw the exception is stored and the rest is skipped. An
+    /// interruption is not stored: it ends the report, not the read of a pair.
     static std::size_t FillRow(distance::Comparison& comparison, const ReportRow& row, double* out,
                                std::exception_ptr& error) {
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t k = 0; k < row.count; ++k) {
+            interruption.Check();
             const std::size_t t = row.targets[k];
             try {
                 out[k] = row.anchor == t

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "compare_unordered.h"
+#include "interruption.h"
 #include "thread_pool.h"
 #include "vallis/chem/distance/comparison.h"
 #include "vallis/chem/distance/condensed_index.h"
@@ -89,7 +90,9 @@ void pdist(Comparison& comparison, StorageBackend& storage, const PDistOptions& 
     const std::size_t participants = chem::detail::resolve_worker_count(requested, total_chunks);
     std::vector<std::unique_ptr<Comparison>> clones;
     clones.reserve(participants);
+    chem::detail::InterruptionPoint cloning;
     for (std::size_t t = 0; t < participants; ++t) {
+        cloning.Check();
         clones.push_back(comparison.Clone());
     }
 
@@ -111,8 +114,11 @@ void pdist(Comparison& comparison, StorageBackend& storage, const PDistOptions& 
                 local_comparison = clones[my_ordinal].get();
             }
 
+            // A pair can take a second, and a chunk of them minutes.
+            chem::detail::InterruptionPoint interruption;
             std::size_t i, j;
             for (std::size_t k = chunk_begin; k < chunk_end; ++k) {
+                interruption.Check();
                 detail::condensed_to_pair_unchecked(k, n, i, j);
                 // The unordered seam, not Compare: only one triangle is stored
                 // and every reader presents it as symmetric, so a directional

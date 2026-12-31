@@ -14,6 +14,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../detail/interruption.h"
+
 namespace vallis::chem::cluster::detail {
 
 namespace {
@@ -96,10 +98,13 @@ std::vector<std::size_t> bfs_from_cluster_tree(const std::vector<CondensedNode>&
     std::vector<std::size_t> result;
     std::vector<std::size_t> process_queue{root};
 
+    // Every parent scans the whole cluster tree.
+    chem::detail::InterruptionPoint interruption;
     while (!process_queue.empty()) {
         result.insert(result.end(), process_queue.begin(), process_queue.end());
         std::vector<std::size_t> next_queue;
         for (const std::size_t parent : process_queue) {
+            interruption.Check();
             for (const CondensedNode& node : cluster_tree) {
                 if (node.parent == parent) {
                     next_queue.push_back(node.child);
@@ -171,7 +176,9 @@ std::vector<std::size_t> cluster_tree_leaves(const std::vector<CondensedNode>& c
 
     std::vector<std::size_t> leaves;
     std::vector<std::size_t> stack{root};
+    chem::detail::InterruptionPoint interruption;
     while (!stack.empty()) {
+        interruption.Check();
         const std::size_t current = stack.back();
         stack.pop_back();
 
@@ -236,7 +243,9 @@ std::unordered_set<std::size_t> epsilon_search(const std::vector<std::size_t>& l
     std::unordered_set<std::size_t> selected_clusters;
     std::unordered_set<std::size_t> processed;
 
+    chem::detail::InterruptionPoint interruption;
     for (const std::size_t leaf : leaves) {
+        interruption.Check();
         const double eps = parent_distance_for_child(cluster_tree, leaf);
         if (eps < cluster_selection_epsilon) {
             if (processed.find(leaf) == processed.end()) {
@@ -302,7 +311,9 @@ std::vector<Label> do_labelling(const std::vector<CondensedNode>& condensed_tree
         }
     }
 
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t point = 0; point < root_cluster; ++point) {
+        interruption.Check();
         const std::size_t cluster = union_find.Find(point);
         Label label = NOISE_LABEL;
         if (cluster != root_cluster) {
@@ -381,7 +392,9 @@ std::vector<CondensedNode> condense_tree(const std::vector<HDBSCANLinkageNode>& 
     std::vector<CondensedNode> condensed;
     condensed.reserve(n_samples);
 
+    chem::detail::InterruptionPoint interruption;
     for (const std::size_t node : node_list) {
+        interruption.Check();
         if (ignore[node] || node < n_samples) {
             continue;
         }
@@ -485,7 +498,9 @@ HDBSCANTreeSelection select_clusters(const std::vector<CondensedNode>& condensed
     // Excess-of-mass selects clusters where parent stability exceeds sum of child stabilities;
     // enforces max_cluster_size constraint.
     if (cluster_selection_method == HDBSCANClusterSelectionMethod::EOM) {
+        chem::detail::InterruptionPoint interruption;
         for (const std::size_t node : node_list) {
+            interruption.Check();
             double subtree_stability = 0.0;
             for (const CondensedNode& child : cluster_tree) {
                 if (child.parent == node) {

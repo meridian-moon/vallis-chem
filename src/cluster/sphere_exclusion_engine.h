@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "threshold_graph.h"
 #include "vallis/chem/cluster/types.h"
 
@@ -84,7 +85,9 @@ SphereEngineResult sphere_ordered_first(Source& source, std::size_t n,
     std::vector<std::size_t> remaining;
     std::vector<double> distances;
     Clusters clusters;
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t step = 0; step < n; ++step) {
+        interruption.Check();
         const std::size_t center = permutation == nullptr ? step : (*permutation)[step];
         if (claimed[center]) {
             continue;

@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "../detail/thread_pool.h"
 #include "../distance/compare_unordered.h"
 #include "chunked_comparisons.h"
@@ -96,7 +97,9 @@ KNNGraph matrix_graph(const double* data, std::size_t n, const KNNGraphOptions& 
         0, n, rows_per_unit(n, options.chunk_size), detail::capped_threads(options.num_threads, n),
         [&](std::size_t begin, std::size_t end) {
             RowSelector row(k);
+            chem::detail::InterruptionPoint interruption;
             for (std::size_t i = begin; i < end; ++i) {
+                interruption.Check();
                 for (std::size_t j = 0; j < n; ++j) {
                     if (j == i) {
                         continue;
@@ -151,7 +154,9 @@ KNNGraph sparse_graph(const distance::SparseStorage& storage, std::size_t n,
                               detail::capped_threads(options.num_threads, n),
                               [&](std::size_t begin, std::size_t end) {
                                   RowSelector row(k);
+                                  chem::detail::InterruptionPoint interruption;
                                   for (std::size_t i = begin; i < end; ++i) {
+                                      interruption.Check();
                                       for (const std::size_t j : neighbors[i]) {
                                           const double distance = storage.Get(i, j);
                                           if (!std::isfinite(distance)) {
@@ -257,11 +262,13 @@ KNNGraph build_knn_graph(distance::Comparison& comparison, const KNNGraphOptions
                             rows_per_unit(n, options.chunk_size));
     work.Run(n, [&](distance::Comparison& local, std::size_t begin, std::size_t end) {
         RowSelector row(k);
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t i = begin; i < end; ++i) {
             for (std::size_t j = 0; j < n; ++j) {
                 if (j == i) {
                     continue;
                 }
+                interruption.Check();
                 const double distance = distance::detail::compare_unordered(local, i, j);
                 if (!std::isfinite(distance)) {
                     throw knn_non_finite_error(caller, i, j);

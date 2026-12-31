@@ -147,19 +147,24 @@ def pdist(items, comparison, *, similarity=False, num_threads=0, chunk_size=256,
     ``vallis.chem.similarity.pdist`` computes fingerprint similarities into a
     plain array instead of a matrix.
 
+    Ctrl-C stops the run once the comparisons in progress have finished, and
+    raises ``KeyboardInterrupt``. Python delivers it only to its main thread, so
+    a call made on another thread runs to its end.
+
     With ``output``, the distances are written to a memory-mapped file of
     ``n * (n - 1) / 2`` doubles. An existing file, or the file a symbolic
     link at the path names, is resized and overwritten in place; when the
-    computation fails it is left as it is, holding the pairs scored so far;
-    every other entry is zero if the call extended the file, and otherwise
-    what the file held before, and ``MMapStorage`` opens it later without
-    complaint, so do not reuse such a file as a finished matrix.
+    computation fails or is interrupted it is left as it is, holding the
+    pairs scored so far; every other entry is zero if the call extended the
+    file, and otherwise what the file held before, and ``MMapStorage`` opens
+    it later without complaint, so do not reuse such a file as a finished
+    matrix.
 
     A new file is computed under a hidden temporary name,
     ``.pdist-<16 hex digits>.tmp``, in the destination's directory and takes
     the path only once the computation finishes. When the computation raises
-    or a progress callback interrupts it, the temporary file is removed and
-    nothing is left at the path. A process that is killed outright (SIGKILL,
+    or is interrupted, the temporary file is removed and nothing is left at
+    the path. A process that is killed outright (SIGKILL,
     a power loss) cannot remove it: a full-size hidden file of that pattern
     stays in the directory, where ``ls`` does not show it, and can be deleted
     by hand. A file that appears at the path in the meantime is never
@@ -361,8 +366,7 @@ def _mapped_pdist(comparison_obj, path, n, options):
     # and in the constructor: a process that deletes the hidden file and
     # creates its own under that name first loses it, an accepted limit that
     # macOS offers no portable way to close. BaseException, so a
-    # KeyboardInterrupt from a progress callback is cleaned up too; the
-    # mapping is released first.
+    # KeyboardInterrupt is cleaned up too; the mapping is released first.
     try:
         # Before any pair is scored, so a volume that cannot publish the file
         # costs no computation.
@@ -508,6 +512,8 @@ def cdist(items_a, items_b, comparison, *, similarity=False, num_threads=0,
     One comparison is built over the concatenation ``items_a + items_b``. For
     ``rocs`` and ``mcs`` each molecule in it is read by its own type, so
     neither set's contents change how the other is read.
+
+    Ctrl-C stops the run as it stops :func:`pdist`.
 
     :param items_a: Reference items (rows of the result), or an
         ``io.Reader``, which is read to its end first.

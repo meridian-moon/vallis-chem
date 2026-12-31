@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "../distance/compare_unordered.h"
 #include "chunked_comparisons.h"
 #include "distance_access.h"
@@ -141,8 +142,10 @@ std::size_t farthest_seed(RowProvider& rows, std::size_t n) {
 // order, so the sums are bitwise those medoid_row_sums would produce.
 std::size_t medoid_seed(const double* data, std::size_t n) {
     std::vector<double> sums(n, 0.0);
+    chem::detail::InterruptionPoint interruption;
     std::size_t k = 0;
     for (std::size_t i = 0; i < n; ++i) {
+        interruption.Check();
         for (std::size_t j = i + 1; j < n; ++j, ++k) {
             const double distance = data[k];
             if (!std::isfinite(distance)) {
@@ -216,10 +219,12 @@ public:
                  bool first) {
         work_.Run(selected.size(),
                   [&](distance::Comparison& local, std::size_t begin, std::size_t end) {
+                      chem::detail::InterruptionPoint interruption;
                       for (std::size_t j = begin; j < end; ++j) {
                           if (selected[j]) {
                               continue;
                           }
+                          interruption.Check();
                           const double distance = distance::detail::compare_unordered(local, p, j);
                           if (!std::isfinite(distance)) {
                               throw detail::non_finite_distance_error(p, j);
@@ -296,7 +301,9 @@ CirclesResult circles(const distance::StorageBackend& storage, double threshold,
 
     std::vector<std::size_t> members;
     std::vector<double> distances;
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t candidate = 0; candidate < n; ++candidate) {
+        interruption.Check();
         distances.resize(members.size());
         for (std::size_t position = 0; position < members.size(); ++position) {
             distances[position] = detail::dense_distance(data, n, members[position], candidate);
@@ -325,14 +332,18 @@ CirclesResult circles(distance::Comparison& comparison, double threshold,
 
     std::vector<std::size_t> members;
     std::vector<double> distances;
+    chem::detail::InterruptionPoint interruption;
     for (std::size_t candidate = 0; candidate < n; ++candidate) {
+        interruption.Check();
         distances.resize(members.size());
         // Read through the unordered seam, as the MaxMin provider above
         // does: the candidate's distance to a member is a symmetric distance
         // here, whichever index comes first.
         work.Run(
             members.size(), [&](distance::Comparison& local, std::size_t begin, std::size_t end) {
+                chem::detail::InterruptionPoint in_chunk;
                 for (std::size_t position = begin; position < end; ++position) {
+                    in_chunk.Check();
                     distances[position] =
                         distance::detail::compare_unordered(local, members[position], candidate);
                 }

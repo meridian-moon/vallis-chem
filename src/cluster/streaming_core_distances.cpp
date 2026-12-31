@@ -11,6 +11,7 @@
 #include <mutex>
 #include <stdexcept>
 
+#include "../detail/interruption.h"
 #include "../detail/thread_pool.h"
 #include "chunked_comparisons.h"
 #include "distance_access.h"
@@ -151,11 +152,13 @@ CoreDistances streaming_core_distances(distance::Comparison& comparison, std::si
         work.Run(tiles.size(),
                  [&](distance::Comparison& local, std::size_t begin, std::size_t end) {
                      double tile_max = 0.0;
+                     chem::detail::InterruptionPoint interruption;
                      for (std::size_t t = begin; t < end; ++t) {
                          const auto [a, b] = tiles[t];
                          for (std::size_t i = schedule.bounds[a]; i < schedule.bounds[a + 1]; ++i) {
                              const std::size_t first = (a == b) ? i + 1 : schedule.bounds[b];
                              for (std::size_t j = first; j < schedule.bounds[b + 1]; ++j) {
+                                 interruption.Check();
                                  const double distance =
                                      checked_core_distance(local.Compare(i, j), caller, i, j);
                                  tile_max = std::max(tile_max, distance);
@@ -198,7 +201,9 @@ CoreDistances matrix_core_distances(const distance::StorageBackend& storage,
     chem::detail::ParallelFor(0, n, unit, participants, [&](std::size_t begin, std::size_t end) {
         std::vector<double> row(n);
         double chunk_max = 0.0;
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t i = begin; i < end; ++i) {
+            interruption.Check();
             row[0] = 0.0;
             std::size_t write_index = 1;
             for (std::size_t j = 0; j < n; ++j) {

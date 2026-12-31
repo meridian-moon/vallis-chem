@@ -11,6 +11,7 @@
 #include <limits>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "distance_access.h"
 // Owns the parallel loop and the partition these kernels used to build for
 // themselves.
@@ -313,7 +314,9 @@ inline SwapCandidate best_predicted_swap(Runner& distances, const std::vector<st
         std::vector<double> correction(k, 0.0);
         SwapCandidate local;
 
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t h = begin; h < end; ++h) {
+            interruption.Check();
             if (slot_of[h] != n) {
                 continue;
             }
@@ -426,7 +429,9 @@ inline SwapCandidate verification_pass(Runner& distances, const std::vector<std:
     distances.Run(n, [&](const auto& distance_of, std::size_t begin, std::size_t end) {
         SwapCandidate local;
 
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t h = begin; h < end; ++h) {
+            interruption.Check();
             if (slot_of[h] != n) {
                 continue;
             }

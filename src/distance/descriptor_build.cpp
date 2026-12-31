@@ -14,6 +14,7 @@
 #include <string>
 
 #include "build_pipeline.h"
+#include "interruption.h"
 #include "vallis/chem/build.h"
 #include "vallis/chem/descriptor/source.h"
 #include "vallis/chem/distance/detail/pool_mode.h"
@@ -54,7 +55,9 @@ descriptor::Batch calculate_descriptor_batch(const descriptor::Calculator& calcu
         return calculator.CalculateBatch(inputs, options);
     }
     descriptor::Batch batch = descriptor::Batch::Empty(calculator.SchemaPtr());
+    chem::detail::InterruptionPoint interruption;
     for (const OEChem::OEMolBase* mol : inputs) {
+        interruption.Check();
         batch.Append(calculator.Compute(*mol));
     }
     return batch;

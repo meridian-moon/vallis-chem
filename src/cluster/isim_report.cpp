@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "../detail/thread_pool.h"
 #include "cluster_metrics.h"
 #include "isim_kernels.h"
@@ -158,11 +159,13 @@ ISimReport isim_report(const Result& result, const fingerprint::Batch& fingerpri
     chem::detail::ParallelFor(
         0, cluster_count, 1, num_threads, [&](const std::size_t begin, const std::size_t end) {
             detail::BitCounts counts(size_bits, 0u);
+            chem::detail::InterruptionPoint interruption;
             for (std::size_t k = begin; k < end; ++k) {
                 const Cluster& cluster = members[k];
                 ClusterCore& out = core[k];
                 std::fill(counts.begin(), counts.end(), 0u);
                 for (const std::size_t member : cluster) {
+                    interruption.Check();
                     detail::add_row_to_counts(counts, fingerprints.RowWords(member), size_bits);
                 }
                 out.size = cluster.size();
@@ -178,6 +181,7 @@ ISimReport isim_report(const Result& result, const fingerprint::Batch& fingerpri
                 detail::ISimScore best_score;
                 bool first = true;
                 for (const std::size_t member : cluster) {
+                    interruption.Check();
                     const uint64_t* row = fingerprints.RowWords(member);
                     const uint32_t popcount = fingerprints.PopCount(member);
                     const detail::ISimScore score =
@@ -205,6 +209,7 @@ ISimReport isim_report(const Result& result, const fingerprint::Batch& fingerpri
                 double scatter_total = 0.0;
                 double square_total = 0.0;
                 for (const std::size_t member : cluster) {
+                    interruption.Check();
                     const double distance = row_distance(fingerprints, out.medoid, member);
                     radius = std::max(radius, distance);
                     if (member != out.medoid) {
@@ -304,11 +309,13 @@ ISimReport isim_report(const Result& result, const fingerprint::Batch& fingerpri
                 [&](const std::size_t begin, const std::size_t end) {
                     std::vector<uint64_t> dots;
                     std::vector<detail::UInt128> cross(cluster_count);
+                    chem::detail::InterruptionPoint interruption;
                     for (std::size_t k = begin; k < end; ++k) {
                         const ClusterCore& own = core[k];
                         std::fill(cross.begin(), cross.end(), detail::UInt128{});
                         double silhouette_sum = 0.0;
                         for (const std::size_t member : members[k]) {
+                            interruption.Check();
                             const uint32_t popcount = fingerprints.PopCount(member);
                             detail::row_dot_columns(fingerprints.RowWords(member), size_bits,
                                                     columns, cluster_count, dots);
@@ -373,7 +380,9 @@ ISimReport isim_report(const Result& result, const fingerprint::Batch& fingerpri
             chem::detail::ParallelFor(
                 0, cluster_count, 1, num_threads,
                 [&](const std::size_t begin, const std::size_t end) {
+                    chem::detail::InterruptionPoint interruption;
                     for (std::size_t a = begin; a < end; ++a) {
+                        interruption.Check();
                         for (std::size_t b = 0; b < cluster_count; ++b) {
                             if (a == b) {
                                 continue;
@@ -414,7 +423,9 @@ ISimReport isim_report(const Result& result, const fingerprint::Batch& fingerpri
             chem::detail::ParallelFor(
                 0, report.num_samples, 256, num_threads,
                 [&](const std::size_t begin, const std::size_t end) {
+                    chem::detail::InterruptionPoint interruption;
                     for (std::size_t point = begin; point < end; ++point) {
+                        interruption.Check();
                         for (const ClusterCore& cluster : core) {
                             nearest[point] = std::min(
                                 nearest[point], row_distance(fingerprints, point, cluster.medoid));

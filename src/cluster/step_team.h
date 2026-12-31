@@ -19,6 +19,9 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
+#include "vallis/chem/detail/checkpoint.h"
+
 namespace vallis::chem::cluster::detail {
 
 /**
@@ -73,6 +76,12 @@ inline std::size_t work_unit(std::size_t range, std::size_t participants,
  * once; Run() releases them for one step and the calling thread takes part as
  * participant 0. Idle threads spin, then yield, then sleep, so a long run of
  * serial steps does not burn a core each.
+ *
+ * The CheckpointScope the constructing thread has, if any, covers every step:
+ * its checkpoint is called while that thread works, if the body checks an
+ * InterruptionPoint, and while it waits for the others. What it throws ends
+ * the step as an exception of the body does, and the InterruptionPoints of the
+ * other participants then leave their loops.
  */
 class StepTeam {
 public:
@@ -88,7 +97,8 @@ public:
      *     started, including any waiting for a step, are stopped and joined first.
      */
     StepTeam(std::size_t participants, const Spawn& spawn)
-        : participants_(std::max<std::size_t>(1, participants)) {
+        : participants_(std::max<std::size_t>(1, participants)),
+          checkpoint_(chem::detail::CheckpointScope::Current()) {
         threads_.reserve(participants_ - 1);
         try {
             for (std::size_t index = 1; index < participants_; ++index) {
@@ -122,6 +132,7 @@ public:
         std::size_t spins = 0;
         while (arrived_.load(std::memory_order_acquire) + 1 < participants_) {
             if (++spins > SPINS) {
+                PollCheckpoint();
                 std::this_thread::yield();
             }
         }
@@ -144,16 +155,41 @@ private:
     void Execute(std::size_t index) {
         try {
             (*body_)(index);
-        } catch (...) {
-            std::scoped_lock lock(error_mutex_);
-            if (!error_) {
-                error_ = std::current_exception();
+        } catch (const chem::detail::RunStopped&) {
+            // A worker leaves the step because another participant's exception
+            // ended it. The calling thread is told to only by an outer run.
+            if (index == 0) {
+                Fail();
             }
-            failed_.store(true, std::memory_order_relaxed);
+        } catch (...) {
+            Fail();
+        }
+    }
+
+    // Records the exception being handled, if it is the step's first.
+    void Fail() {
+        std::scoped_lock lock(error_mutex_);
+        if (!error_) {
+            error_ = std::current_exception();
+        }
+        failed_.store(true, std::memory_order_relaxed);
+    }
+
+    // After a failure the step only waits for its participants, and polling
+    // could only lose the exception of a second call.
+    void PollCheckpoint() {
+        if (checkpoint_ == nullptr || Failed()) {
+            return;
+        }
+        try {
+            checkpoint_->Poll(chem::detail::CheckpointScope::Clock::now());
+        } catch (...) {
+            Fail();
         }
     }
 
     void WorkerLoop(std::size_t index) {
+        const chem::detail::StopScope stop(checkpoint_ != nullptr ? &failed_ : nullptr);
         uint64_t seen = 0;
         while (true) {
             seen = WaitForGeneration(seen);
@@ -206,6 +242,7 @@ private:
     }
 
     const std::size_t participants_;
+    chem::detail::CheckpointScope* const checkpoint_;
     std::vector<std::thread> threads_;
     // Each on its own cache line: idle threads poll generation_, finishing
     // threads write arrived_, and every chunk claim reads failed_.

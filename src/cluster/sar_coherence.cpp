@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/interruption.h"
 #include "../detail/thread_pool.h"
 #include "../distance/compare_unordered.h"
 #include "activity_metrics.h"
@@ -231,7 +232,9 @@ public:
         const std::size_t workers = chem::detail::resolve_worker_count(num_threads_, 0);
         detail::ChunkedComparisons units(comparison_, n, workers, rows_per_unit);
         units.Run(n, [&](distance::Comparison& clone, std::size_t begin, std::size_t end) {
-            const auto read = [&clone](std::size_t a, std::size_t b) {
+            chem::detail::InterruptionPoint interruption;
+            const auto read = [&clone, &interruption](std::size_t a, std::size_t b) {
+                interruption.Check();
                 return distance::detail::compare_unordered(clone, a, b);
             };
             body(read, begin, end);
@@ -243,7 +246,9 @@ public:
     template <typename Body>
     void Serial(std::size_t n, Body&& body) const {
         const std::unique_ptr<distance::Comparison> clone = comparison_.Clone();
-        const auto read = [&clone](std::size_t a, std::size_t b) {
+        chem::detail::InterruptionPoint interruption;
+        const auto read = [&clone, &interruption](std::size_t a, std::size_t b) {
+            interruption.Check();
             return distance::detail::compare_unordered(*clone, a, b);
         };
         body(read, 0, n);
@@ -298,7 +303,9 @@ ActivityLandscape landscape_engine(const Sweep& sweep, const std::vector<double>
     sweep.Run(n, [&](const auto& read, std::size_t begin, std::size_t end) {
         std::vector<double> local_same(n, INFTY);
         std::vector<double> local_diff(n, INFTY);
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t p = begin; p < end; ++p) {
+            interruption.Check();
             for (std::size_t q = p + 1; q < n; ++q) {
                 const double distance = read(scored.indices[p], scored.indices[q]);
                 if (!std::isfinite(distance) || distance < 0.0) {
@@ -459,7 +466,9 @@ Modelability modelability_engine(const Sweep& sweep,
         // would otherwise read no distance at all, and it is serial, so its
         // diagnostic needs no canonicalisation.
         sweep.Serial(n, [&](const auto& read, std::size_t begin, std::size_t end) {
+            chem::detail::InterruptionPoint interruption;
             for (std::size_t p = begin; p < end; ++p) {
+                interruption.Check();
                 for (std::size_t q = p + 1; q < n; ++q) {
                     const double distance = read(indices[p], indices[q]);
                     if (!std::isfinite(distance) || distance < 0.0) {
@@ -483,7 +492,9 @@ Modelability modelability_engine(const Sweep& sweep,
     std::vector<char> concordant(n, 0);
 
     sweep.Run(n, [&](const auto& read, std::size_t begin, std::size_t end) {
+        chem::detail::InterruptionPoint interruption;
         for (std::size_t p = begin; p < end; ++p) {
+            interruption.Check();
             double best_distance = std::numeric_limits<double>::infinity();
             std::size_t best_q = no_neighbour;
             for (std::size_t q = 0; q < n; ++q) {

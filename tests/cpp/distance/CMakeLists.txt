@@ -1,5 +1,6 @@
 add_executable(vallis_chem_distance_tests
     test_cdist.cpp
+    test_checkpoint.cpp
     test_comparison_repeatability.cpp
     test_condensed_index.cpp
     test_descriptor_comparison.cpp
@@ -21,7 +22,7 @@ add_executable(vallis_chem_distance_tests
     test_worker_gate.cpp
 )
 
-# test_thread_pool.cpp tests src/detail/thread_pool.h, and test_storage.cpp,
+# test_thread_pool.cpp and test_checkpoint.cpp test headers of src/detail, and test_storage.cpp,
 # test_unordered_seam.cpp, test_metric_table.cpp, test_descriptor_statistics.cpp,
 # test_fingerprint_comparison.cpp, test_pool_mode.cpp, test_rocs_comparison.cpp and
 # test_mcs_comparison.cpp include headers of src/distance; none of them is part

@@ -1,5 +1,6 @@
 #include "build_pipeline.h"
 
+#include "vallis/chem/detail/checkpoint.h"
 #include "vallis/chem/detail/pool_mode.h"
 
 #include <oechem.h>
@@ -526,8 +527,12 @@ RecordSource molecule_list_source(const std::vector<const OEChem::OEMolBase*>& m
 
 void run_chunks(const RecordSource& next, ChunkProcessor& processor, const BuildOptions& options,
                 const Checkpoint& checkpoint, const char* module_name) {
-    run_chunks_in_pool_mode(OESystem::OEGetMemPoolMode(), next, processor, options, checkpoint,
-                            module_name);
+    // A build inside a longer run, such as a comparison that computes descriptors, is
+    // given no checkpoint of its own, and stops by the run's.
+    CheckpointScope* const scope = checkpoint ? nullptr : CheckpointScope::Current();
+    const Checkpoint outer = [scope] { scope->Poll(CheckpointScope::Clock::now()); };
+    run_chunks_in_pool_mode(OESystem::OEGetMemPoolMode(), next, processor, options,
+                            scope != nullptr ? outer : checkpoint, module_name);
 }
 
 void run_chunks_in_pool_mode(unsigned int pool_mode, const RecordSource& next,
