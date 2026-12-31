@@ -297,3 +297,21 @@ def test_an_oversized_graph_is_a_memory_error():
                            match=r"for 16 items and \d+ edges, above its "
                                  r"max_graph_bytes limit of 64 bytes"):
             function(mols, 0.9, comparison="fingerprint", max_graph_bytes=64)
+
+
+@pytest.mark.parametrize("name", ["superpose", "sitehopper"])
+def test_a_protein_comparison_name_is_answered_with_what_the_function_takes(name):
+    # The advice has to hold here too: a built comparison goes in place of the
+    # items, and comparison= takes names only.
+    mols = _mols(FP_SMILES)
+    for call in (lambda: cluster.butina(mols, 0.5, comparison=name),
+                 lambda: cluster.k_medoids(mols, n_clusters=2, comparison=name),
+                 lambda: cluster.maxmin_select(mols, count=2, comparison=name)):
+        with pytest.raises(ValueError,
+                           match=r"SuperposeComparison\(items, .*\) to a function of "
+                                 r"vallis\.chem\.cluster in place of the items"):
+            call()
+    built = distance.FingerprintComparison(mols)
+    assert cluster.butina(built, 0.5).labels.size == len(mols)
+    with pytest.raises(TypeError, match="requires comparison= to name a comparison"):
+        cluster.butina(mols, 0.5, comparison=built)

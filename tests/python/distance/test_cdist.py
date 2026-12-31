@@ -1,3 +1,5 @@
+import re
+
 import numpy as np
 import pytest
 
@@ -455,12 +457,22 @@ def test_cdist_refuses_an_object():
         distance.cdist(mols[:2], mols[2:], dict)
 
 
-@pytest.mark.parametrize("name", ["superpose", "sitehopper"])
-def test_cdist_sends_a_protein_comparison_to_vallis_bio(name):
+@pytest.mark.parametrize(("name", "advice"), [
+    ("superpose",
+     "pass SuperposeComparison(items, ...) to pdist as the comparison, the class "
+     "to cdist, or SuperposeComparison(items, ...) to a function of "
+     "vallis.chem.cluster in place of the items"),
+    ("sitehopper",
+     "pass SuperposeComparison(items, method='sitehopper') to pdist as the "
+     "comparison, the class and method='sitehopper' to cdist, or "
+     "SuperposeComparison(items, method='sitehopper') to a function of "
+     "vallis.chem.cluster in place of the items"),
+])
+def test_cdist_sends_a_protein_comparison_to_vallis_bio(name, advice):
     from vallis.chem import distance
     mols = _mols()
-    message = (f"comparison '{name}' is in vallis-bio: pass a "
-               "vallis.bio.compare.SuperposeComparison")
+    message = re.escape(f"comparison '{name}' is in vallis-bio, as "
+                        f"vallis.bio.compare.SuperposeComparison: {advice}")
     with pytest.raises(ValueError, match=message):
         distance.cdist(mols[:2], mols[2:], name)
     with pytest.raises(ValueError, match=message):

@@ -102,9 +102,16 @@ def _resolve_name(comparison):
     """
     name = comparison.lower()
     if name in _MOVED_TO_VALLIS_BIO:
+        # pdist, cdist and the clustering functions each take the class in
+        # another way, and the caller is not known here, so all three are named.
+        method = "method='sitehopper'" if name == "sitehopper" else ""
+        built = f"SuperposeComparison(items, {method or '...'})"
         raise ValueError(
-            f"comparison {name!r} is in vallis-bio: pass a "
-            f"vallis.bio.compare.SuperposeComparison")
+            f"comparison {name!r} is in vallis-bio, as "
+            f"vallis.bio.compare.SuperposeComparison: pass {built} to pdist as "
+            f"the comparison, the class{method and ' and ' + method} to cdist, "
+            f"or {built} to a function of vallis.chem.cluster in place of the "
+            f"items")
     if name not in _BUILDERS:
         valid = ", ".join(repr(known) for known in supported_comparisons())
         raise ValueError(
