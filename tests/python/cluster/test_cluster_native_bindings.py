@@ -556,7 +556,9 @@ def test_memory_exception_macro_raises_memory_error():
     assert shared.count(macro) == 1
     start = shared.index(macro)
     body = shared[start:shared.index("%enddef", start)]
-    handler = body[body.index("catch (...)"):]
+    # Before the release, the catch of the state reads has no GIL to take back.
+    released = body[body.index("PyEval_SaveThread()"):]
+    handler = released[released.index("catch (...)"):]
     assert handler.index("PyEval_RestoreThread") < handler.index(
         "vallis_distance_set_error()"), "the error is set before the GIL is taken back"
 

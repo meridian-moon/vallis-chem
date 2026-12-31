@@ -441,7 +441,9 @@ def test_both_gil_macros_open_the_one_pool_gate():
     resolved memory-pool mode is not thread-safe, and re-acquires through one
     guarded line. The macro may change the GIL only through these two, and
     must restore before it sets the Python error in every catch and once after
-    its try. oecluster's two GIL macros became this one, which every pool
+    its try. The reads before the gate still hold the GIL, so their own catch
+    restores nothing, and what a signal handler raised in them is set before
+    the native work starts. oecluster's two GIL macros became this one, which every pool
     registration in distance.i uses.
 
     test_gil_release.py scans the wrapper SWIG expanded from it, and
@@ -457,17 +459,30 @@ def test_both_gil_macros_open_the_one_pool_gate():
     def squeezed(code):
         return "".join(code.split())
 
+    reads = squeezed("""
+        std::optional<unsigned int> _vallis_python_mode;
+        bool _vallis_main_thread = false;
+        try {
+            _vallis_python_mode = vallis_caller_pool_mode();
+            _vallis_main_thread = vallis_on_main_thread();
+        } catch (...) {
+            vallis_distance_set_error();
+            SWIG_fail;
+        }
+    """)
     gate = squeezed("""
-        const std::optional<unsigned int> _vallis_python_mode = vallis_caller_pool_mode();
         const bool _vallis_keep_gil = !vallis::chem::distance::detail::pool_is_thread_safe(
             vallis::chem::distance::detail::resolve_pool_mode(_vallis_python_mode));
         vallis::chem::distance::detail::CallerPoolModeScope _vallis_pool_scope(
             _vallis_python_mode, _vallis_keep_gil);
+        const vallis::chem::detail::CheckpointScope _vallis_checkpoint(
+            _vallis_main_thread ? &vallis_check_signals : nullptr);
         PyThreadState* _vallis_saved = _vallis_keep_gil ? nullptr : PyEval_SaveThread();
     """)
     restore = squeezed("if (_vallis_saved) PyEval_RestoreThread(_vallis_saved);")
     compact = squeezed(body)
-    assert compact.count(gate) == 1
+    assert compact.count(reads + gate) == 1
+    compact = compact.replace(reads, "")
     assert compact.index(gate) < compact.index("try{")
     without = compact.replace(gate, "").replace(restore, "")
     change = _GIL_CHANGE.search(without)
