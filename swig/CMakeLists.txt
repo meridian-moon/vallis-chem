@@ -254,6 +254,8 @@ set_target_properties(_mmpa_python PROPERTIES
     OUTPUT_NAME _mmpa_ext
     INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )
+# The mmpa wrapper exceeds COFF's default section limit (MSVC error C1128).
+target_compile_options(_mmpa_python PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
 
 # openeye_add_swig_module writes _build_info.py at configure time but copies it
 # beside an extension only when that extension links, so a configure that changes
