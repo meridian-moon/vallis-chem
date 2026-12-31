@@ -49,9 +49,10 @@ _INPUT_HELP = (
     help="Cluster a distance matrix, or the molecules of a file.\n\n"
     f"{_INPUT_HELP}\n\n"
     "A molecule that is left out is reported on standard error, with --quiet too: one the "
-    "distance excludes, and an SDF record that could not be read. An excluded molecule keeps "
-    "its row in --output, with the label -1. An .oeb or .oez file with a damaged record is "
-    "refused.\n\n"
+    "distance excludes, and an SDF, .oeb or .oez record that could not be read, such as a "
+    "molecule without atoms. An excluded molecule keeps its row in --output, with the label -1. "
+    "An .oeb or .oez file is refused when molecules after a damaged record were or may have "
+    "been lost.\n\n"
     "Exit status 2 means a usage problem or molecules that cannot be used, and 1 a matrix "
     "file that cannot be used or a failure while computing or writing.",
 )

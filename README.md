@@ -2935,8 +2935,9 @@ The extension of `-o` picks the format: `.npz` keeps the titles, the parameters 
 what is known of the values, `.npy` and `.bin` hold the bare numbers with a `.json`
 file beside them, and `.csv` holds a labelled table. An existing file is replaced
 only when the new one is complete. A molecule that is left out is named on standard
-error; an `.oeb` or `.oez` file with a damaged record is refused, because the
-molecules after it would be missing.
+error, and so is a record of an SDF, `.oeb` or `.oez` file that could not be read, such
+as a molecule without atoms. An `.oeb` or `.oez` file is refused when molecules after a
+damaged record were lost, or may have been because its last record is damaged.
 
 The exit status is 0 when the matrix was written, 2 for a usage or input problem and
 1 for a failure while computing or writing.

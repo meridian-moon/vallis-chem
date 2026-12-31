@@ -3227,9 +3227,32 @@ def test_a_binary_file_cut_within_a_record_is_refused_by_every_command(
     result = _run(command, str(path), *FINGERPRINT, *quiet,
                   *WORKING[command], "--output", str(output))
     assert result.exit_code == 2, result.output
-    assert (f"{path} is damaged: 39 molecules were read of its 40 records"
+    assert (f"{path}: its last record, record 39, counting from 0 (untitled), is "
+            "damaged or has no atoms, so the file may be cut short"
             in result.stderr)
     assert _listing(tmp_path) == before
+
+
+def test_a_molecule_without_atoms_in_a_binary_file_is_reported(tmp_path):
+    path = tmp_path / "m.oeb"
+    stream = oechem.oemolostream(str(path))
+    for smiles, title in (("CCO", "a"), ("", "CMPD-2"), ("CCN", "b"), ("CCC", "c")):
+        mol = oechem.OEMol()
+        if smiles:
+            assert oechem.OESmilesToMol(mol, smiles)
+        else:
+            oechem.OESetSDData(mol, "IC50", "5")
+        mol.SetTitle(title)
+        oechem.OEWriteConstMolecule(stream, mol)
+    stream.close()
+    output = tmp_path / "out.csv"
+    result = _run("cluster", str(path), *FINGERPRINT, *TWO_MEDOIDS, "--quiet",
+                  "--output", str(output))
+    assert result.exit_code == 0, result.output
+    assert (f"mol_cluster: {path}: record 1, counting from 0 (CMPD-2), was "
+            "not read and is left out: it is damaged or has no atoms"
+            in result.stderr.splitlines())
+    assert [row[0] for row in _rows(output)[1:]] == ["a", "b", "c"]
 
 
 def test_a_sound_multi_conformer_file_is_clustered_whole(tmp_path):

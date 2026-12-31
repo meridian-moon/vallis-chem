@@ -29,33 +29,36 @@ def read_molecules(path: str, report: Callable[[str], None] = _to_stderr) -> lis
 
     A record OEChem cannot read is skipped and reading goes on. OEChem warns
     about most of them on standard error, but drops some SDF records without a
-    word, so for SDF every skipped record is also passed to ``report``, as
-    :func:`unread_records` describes it. For another text format, OEChem's
-    warnings are all there is.
+    word, so for SDF, OEB and OEZ every skipped record is also passed to
+    ``report``. A molecule without atoms is skipped like a damaged record. For
+    another text format, OEChem's warnings are all there is.
 
-    An OEB or OEZ file, gzipped or not, is refused when it holds more records
-    than molecules were read, or cannot be decompressed: reading can end at a
-    damaged record as at the end of the file, so an unknown number of molecules
-    would be missing. A pipe is not checked, because it cannot be read twice.
-    Nor is damage noticed that hides the lost records from the count too, such
-    as a file cut exactly between two records.
+    An OEB or OEZ file, gzipped or not, is refused when molecules after a
+    damaged record were lost or may have been: when fewer molecules were read
+    than it holds sound records, when its last record is damaged or has no atoms
+    (unless that is an empty molecule with no more than a title), or when it
+    cannot be decompressed. A pipe is not checked, because it cannot be read
+    twice. Nor is damage noticed that hides the lost records from the count too,
+    such as a file cut exactly between two records.
 
     Each molecule's title becomes its label: a title that is not valid UTF-8 is
     escaped, so that every output format can hold it, and an untitled molecule
-    is titled ``mol_<index>``, which keeps its place in the file as its label
-    when a comparison excludes a molecule before it.
+    is titled ``mol_<index>``. The index counts the molecules read, so skipped
+    records are not in it, and the label stays the same when a comparison
+    excludes a molecule before it.
 
     :param path: A molecule file of a format :mod:`vallis.chem.io` reads.
-    :param report: Called with one line for each skipped record of an SDF
-        file; prints it to standard error by default.
+    :param report: Called with one line for each skipped record of an SDF,
+        OEB or OEZ file; prints it to standard error by default.
     :returns: The molecules, in file order.
     :raises ValueError: If the file holds no readable molecule, or is an OEB or
-        OEZ file with a damaged record.
+        OEZ file from which molecules were or may have been lost.
     :raises vallis.chem.io.Error: If the file cannot be opened or its format
         is not known.
     """
     molecules = list(io.read(path))
-    _refuse_lost_molecules(path, len(molecules))
+    for message in _unread_binary_records(path, len(molecules)):
+        report(message)
     for message in unread_records(path, [mol.GetTitle() for mol in molecules]):
         report(message)
     if not molecules:
@@ -140,46 +143,66 @@ def _open_records(path: str, file_format: int) -> Any:
     return database
 
 
-def _refuse_lost_molecules(path: str, num_read: int) -> None:
-    """Refuse a binary molecule file from which molecules were lost.
+def _unread_binary_records(path: str, num_read: int) -> list[str]:
+    """Describe the records of an OEB or OEZ file that reading skipped, one line for each.
 
-    :param path: The file, already read to its end. One of another format, or
-        one that is not a regular file, is not checked.
+    OEChem parses a molecule without atoms no better than a damaged record, and
+    reading goes on after either, or ends at a damaged one as at the end of the
+    file. So each record is parsed on its own, and what was skipped is told from
+    what was lost by the number of those that parse.
+
+    :param path: The file, already read to its end.
     :param num_read: How many molecules were read from it.
-    :raises ValueError: If the file holds more records than that, or they
-        cannot be counted.
+    :returns: The lines, empty when every record was read, and for a file of
+        another format or not a regular file, where nothing is checked.
+    :raises ValueError: If the records cannot be counted, if fewer molecules
+        were read than there are records that parse, or if the last record does
+        not parse and may be where the file was cut.
     """
     file_format = oechem.OEGetFileType(oechem.OEGetFileExtension(path))
     if file_format not in (oechem.OEFormat_OEB, oechem.OEFormat_OEZ) or not os.path.isfile(path):
-        return
+        return []
     database = _open_records(path, file_format)
     count = database.NumMols()
-    if num_read >= count or num_read + _num_empty_molecules(database, file_format) >= count:
-        return
-    raise ValueError(
-        f"{path} is damaged: {num_read} molecules were read of its {count} records, because "
-        "reading stopped at a damaged record or left it out"
-    )
+    if num_read >= count:
+        return []
+    sound = _titles_that_parse(database, range(count))
+    if num_read < len(sound):
+        raise ValueError(
+            f"{path} is damaged: {num_read} molecules were read of its {count} records, because "
+            "reading stopped at a damaged record or left sound ones out"
+        )
+    last = count - 1
+    if last not in sound and not _is_empty_molecule(database, last, file_format):
+        raise ValueError(
+            f"{path}: its last record, {_name_of(database, last)}, is damaged or has no atoms, so "
+            "the file may be cut short"
+        )
+    return [
+        f"{path}: {_name_of(database, record)}, was not read and is left out: it is damaged or "
+        "has no atoms"
+        for record in range(count) if record not in sound
+    ]
 
 
-def _num_empty_molecules(database: Any, file_format: int) -> int:
-    """Count the records of molecules without atoms, which reading leaves out of a sound file.
+def _name_of(database: Any, record: int) -> str:
+    """Name a record by its index and its title."""
+    title = _encodable(database.GetTitle(record)) or "untitled"
+    return f"record {record}, counting from 0 ({title})"
 
-    OEChem parses such a record no better than a damaged one, so only the exact
-    bytes that OEChem writes for a molecule with that title and nothing else count.
+
+def _is_empty_molecule(database: Any, record: int, file_format: int) -> bool:
+    """Tell whether a record that does not parse is a whole one, of a molecule without atoms.
+
+    Only the exact bytes that OEChem writes for a molecule with that title and
+    nothing else show it.
     """
-    empty = 0
-    for record in range(database.NumMols()):
-        if database.GetMolecule(oechem.OEGraphMol(), record):
-            continue
-        title = database.GetTitle(record)
-        # A title that is not valid UTF-8 cannot be set again.
-        if _encodable(title) != title:
-            continue
-        written = (_record_of(mol_type, title, file_format)
-                   for mol_type in (oechem.OEGraphMol, oechem.OEMol))
-        empty += database.GetMoleculeString(record) in written
-    return empty
+    title = database.GetTitle(record)
+    # A title that is not valid UTF-8 cannot be set again.
+    if _encodable(title) != title:
+        return False
+    return database.GetMoleculeString(record) in (
+        _record_of(mol_type, title, file_format) for mol_type in (oechem.OEGraphMol, oechem.OEMol))
 
 
 def _record_of(mol_type: Callable[[], Any], title: str, file_format: int) -> bytes:
@@ -248,10 +271,7 @@ def unread_records(path: str, titles: Sequence[str]) -> list[str]:
 
     lines = []
     for record in sorted(lost):
-        title = _encodable(database.GetTitle(record)) or "untitled"
-        lines.append(
-            f"{path}: record {record}, counting from 0 ({title}), was not read and is left out"
-        )
+        lines.append(f"{path}: {_name_of(database, record)}, was not read and is left out")
     unknown = missing - len(lost)
     if unknown:
         more = " more" if lost else ""
@@ -264,7 +284,7 @@ def unread_records(path: str, titles: Sequence[str]) -> list[str]:
 
 
 def _titles_that_parse(database: Any, records: Sequence[int]) -> dict[int, str]:
-    """Parse each record on its own and return the titles of those that can be."""
+    """Parse each record on its own and return the titles of those that give a molecule."""
     parsed = {}
     mol = oechem.OEGraphMol()
     # OEChem has warned about these records already, when they were read.
@@ -272,7 +292,7 @@ def _titles_that_parse(database: Any, records: Sequence[int]) -> dict[int, str]:
     oechem.OEThrow.SetLevel(oechem.OEErrorLevel_Fatal)
     try:
         for record in records:
-            if database.GetMolecule(mol, record):
+            if database.GetMolecule(mol, record) and mol.NumAtoms():
                 parsed[record] = mol.GetTitle()
     finally:
         oechem.OEThrow.SetLevel(level)

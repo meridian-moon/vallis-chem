@@ -60,8 +60,9 @@ _COMMAND_HELP = (
     ".csv holds the labelled table, which for one INPUT has 0 on its diagonal, with "
     "--similarity too.\n\n"
     "A molecule that is left out is reported on standard error, with --quiet too: one "
-    "the distance excludes, and an SDF record that could not be read. Molecules and "
-    "records count from 0. An .oeb or .oez file with a damaged record is refused.\n\n"
+    "the distance excludes, and an SDF, .oeb or .oez record that could not be read, such as a "
+    "molecule without atoms. Molecules and records count from 0. An .oeb or .oez file is "
+    "refused when molecules after a damaged record were or may have been lost.\n\n"
     "Exit status 0 means the matrix was written, 2 a usage or input problem, and 1 a "
     "failure while computing or writing."
 )

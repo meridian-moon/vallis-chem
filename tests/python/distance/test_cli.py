@@ -21,7 +21,7 @@ import pytest
 from click.testing import CliRunner
 from openeye import oechem
 
-from vallis.chem import _distance, distance
+from vallis.chem import _distance, distance, io
 from vallis.chem.distance.cli import build_matrix, main, make_cli
 from vallis.chem.distance.cli.options import describe, parse
 from vallis.chem.distance.cli.reading import labels_of, read_molecules
@@ -516,6 +516,10 @@ LETTERS = "  x  y  0     0  0  0  0  0  0999 V2000"
 TOO_MANY = "  9  2  0     0  0  0  0  0  0999 V2000"
 
 
+# What is said of a skipped record of a binary file.
+LEFT_OUT = "was not read and is left out: it is damaged or has no atoms"
+
+
 def _unread_lines(result):
     return [line for line in result.stderr.splitlines() if "not read" in line]
 
@@ -679,9 +683,9 @@ def test_a_binary_file_cut_within_a_record_is_refused(tmp_path, extension, quiet
     result = run(path, "-o", tmp_path / "d.npy", "--distance", "fingerprint",
                  *(["--quiet"] if quiet else []))
     assert result.exit_code == 2, result.output
-    assert re.search(
-        rf"mol_distance: {re.escape(str(path))}: .* is damaged: 2 molecules were read of its 3 "
-        "records, because reading stopped at a damaged record", result.stderr)
+    assert ("its last record, record 2, counting from 0 (untitled), is damaged or has no atoms, so "
+            "the file may be cut short") in result.stderr
+    assert f"mol_distance: {path}: " in result.stderr
     assert listing(tmp_path) == [path.name]
 
 
@@ -690,18 +694,42 @@ def test_a_damaged_second_input_is_refused(three, tmp_path):
     _cut_in_the_third_record(path, _conformer_mols())
     result = run(three, path, "-o", tmp_path / "d.npz", "--distance", "fingerprint")
     assert result.exit_code == 2, result.output
-    assert f"{path} is damaged" in result.stderr
+    assert f"{path}: its last record, record 2" in result.stderr
     assert not (tmp_path / "d.npz").exists()
 
 
-def test_a_binary_file_overwritten_in_a_record_is_refused(tmp_path):
-    path = _write_binary(tmp_path / "hit.oeb", *_conformer_mols(8))
-    content = path.read_bytes()
-    middle = content.index(b"mol 3")
-    path.write_bytes(content[:middle] + b"\xff" * 64 + content[middle + 64:])
+def _overwrite_in_the_fourth_record(path, offset):
+    """Write eight molecules and overwrite 64 bytes, ``offset`` after the title of the fourth."""
+    content = _write_binary(path, *_conformer_mols(8)).read_bytes()
+    start = content.index(b"mol 3") + offset
+    path.write_bytes(content[:start] + b"\xff" * 64 + content[start + 64:])
+
+
+def test_a_binary_file_whose_reading_stops_at_a_damaged_record_is_refused(tmp_path):
+    path = tmp_path / "hit.oeb"
+    _overwrite_in_the_fourth_record(path, 40)
     result = run(path, "-o", tmp_path / "d.npz", "--distance", "fingerprint")
     assert result.exit_code == 2, result.output
-    assert f"{path} is damaged" in result.stderr
+    assert (f"{path} is damaged: 3 molecules were read of its 8 records, because reading stopped "
+            "at a damaged record") in result.stderr
+    assert not (tmp_path / "d.npz").exists()
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+def test_a_damaged_binary_record_that_reading_passes_over_is_reported(tmp_path, capfd, quiet):
+    path = tmp_path / "hit.oeb"
+    _overwrite_in_the_fourth_record(path, 0)
+    list(io.read(str(path)))
+    one_read = capfd.readouterr().err
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", "fingerprint",
+                 *(["--quiet"] if quiet else []))
+    assert result.exit_code == 0, result.output
+    assert distance.load(str(tmp_path / "d.npz")).labels == [
+        f"mol {number}" for number in (0, 1, 2, 4, 5, 6, 7)]
+    assert _unread_lines(result) == [
+        f"mol_distance: {path}: record 3, counting from 0 (untitled), {LEFT_OUT}"]
+    # Looking for the record does not repeat OEChem's own warnings.
+    assert capfd.readouterr().err == one_read
 
 
 @pytest.mark.parametrize("extension", [".oeb.gz", ".oez.gz"])
@@ -726,17 +754,72 @@ def test_a_sound_multi_conformer_file_is_read_whole(tmp_path, capfd, extension):
     assert (result.stderr, capfd.readouterr().err) == ("", "")
 
 
+def _without_atoms(kind, mol_type):
+    """A molecule without atoms: bare, titled, with SD data, or with its atoms deleted."""
+    mol = mol_type()
+    if kind == "atoms deleted":
+        assert oechem.OESmilesToMol(mol, "CCO")
+        mol.SetDimension(3)
+        for atom in list(mol.GetAtoms()):
+            mol.DeleteAtom(atom)
+    if kind != "bare":
+        mol.SetTitle("CMPD-2")
+    if kind == "data":
+        oechem.OESetSDData(mol, "IC50", "5")
+    assert mol.NumAtoms() == 0
+    return mol
+
+
+@pytest.mark.parametrize("places", [(0,), (1,), (1, 2)], ids=["first", "middle", "two in a row"])
+@pytest.mark.parametrize("kind", ["bare", "titled", "data", "atoms deleted"])
 @pytest.mark.parametrize("mol_type", [oechem.OEGraphMol, oechem.OEMol])
+@pytest.mark.parametrize("extension", [".oeb", ".oeb.gz", ".oez"])
+def test_molecules_without_atoms_are_left_out_of_a_binary_file_and_reported(
+        tmp_path, extension, mol_type, kind, places):
+    # All are of one type, because OEChem reads a file that mixes the two without end.
+    mols = [mol_type(mol) for mol in _conformer_mols(3)]
+    for place in places:
+        mols.insert(place, _without_atoms(kind, mol_type))
+    path = _write_binary(tmp_path / f"empties{extension}", *mols)
+    lines = []
+    molecules = read_molecules(str(path), lines.append)
+    assert [mol.GetTitle() for mol in molecules] == ["mol 0", "mol 1", "mol 2"]
+    title = "untitled" if kind == "bare" else "CMPD-2"
+    assert lines == [
+        f"{path}: record {place}, counting from 0 ({title}), {LEFT_OUT}" for place in places]
+
+
 @pytest.mark.parametrize("extension", [".oeb", ".oez"])
-def test_molecules_without_atoms_do_not_make_a_binary_file_damaged(tmp_path, extension,
-                                                                   mol_type):
-    # Reading leaves them out, as OEChem does. All are of one type, because
-    # OEChem reads a file that mixes the two without end.
-    titled = mol_type()
-    titled.SetTitle("no atoms")
-    first, second = map(mol_type, _conformer_mols(2))
-    path = _write_binary(tmp_path / f"empties{extension}", first, mol_type(), titled, second)
-    assert [mol.GetTitle() for mol in read_molecules(str(path))] == ["mol 0", "mol 1"]
+@pytest.mark.parametrize("kind", ["bare", "titled"])
+def test_a_last_molecule_with_no_more_than_a_title_is_left_out_and_reported(tmp_path, extension,
+                                                                           kind):
+    # Its bytes are those OEChem writes for it, so it is no damaged record.
+    path = _write_binary(tmp_path / f"last{extension}", *_conformer_mols(2),
+                         _without_atoms(kind, oechem.OEMol))
+    lines = []
+    assert len(read_molecules(str(path), lines.append)) == 2
+    title = "untitled" if kind == "bare" else "CMPD-2"
+    assert lines == [f"{path}: record 2, counting from 0 ({title}), {LEFT_OUT}"]
+
+
+@pytest.mark.parametrize("extension", [".oeb", ".oez"])
+@pytest.mark.parametrize("kind", ["data", "atoms deleted"])
+def test_a_last_molecule_without_atoms_that_may_be_a_cut_record_is_refused(tmp_path, extension,
+                                                                          kind):
+    path = _write_binary(tmp_path / f"last{extension}", *_conformer_mols(2),
+                         _without_atoms(kind, oechem.OEMol))
+    with pytest.raises(ValueError, match=re.escape(
+            f"{path}: its last record, record 2, counting from 0 (CMPD-2), is damaged or has no "
+            "atoms, so the file may be cut short")):
+        read_molecules(str(path))
+
+
+def test_a_binary_file_of_molecules_without_atoms_names_them_and_exits_2(tmp_path):
+    path = _write_binary(tmp_path / "empty.oeb", _without_atoms("titled", oechem.OEMol))
+    result = run(path, "-o", tmp_path / "d.npz", "--distance", "fingerprint")
+    assert result.exit_code == 2
+    assert f"record 0, counting from 0 (CMPD-2), {LEFT_OUT}" in result.stderr
+    assert "holds no molecule" in result.stderr
 
 
 @pytest.mark.parametrize("quiet", [False, True])
