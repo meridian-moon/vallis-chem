@@ -1,9 +1,54 @@
 """Packaging metadata covers every Python subpackage."""
 
+import re
 import tomllib
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
+
+# Headers that the store library and the _mmpa extension compile into DLLs of
+# their own, which link libvallis_chem.
+_DLL_BOUNDARY_HEADER_DIRS = ("include/vallis/chem/mmpa", "include/vallis/chem/mmpa_store")
+
+_COMMENT_OR_LITERAL = re.compile(
+    r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", re.DOTALL
+)
+_EXTERN = re.compile(r"\bextern\b\s*(\"C(?:\+\+)?\")?\s*([^;{]*)([;{])")
+# A function declarator: a name, then one parameter list at the end.
+_FUNCTION_DECLARATOR = re.compile(r"\b\w+\s*\([^()]*\)\s*(?:const\s*)?(?:noexcept\s*)?$")
+
+
+def _code_only(source: str) -> str:
+    """Drop comments and empty every literal but a linkage name (``"C"``)."""
+
+    def blank(match: re.Match[str]) -> str:
+        text = match[0]
+        if text.startswith("/"):
+            return " "
+        if text in ('"C"', '"C++"'):
+            return text
+        return text[0] * 2
+
+    return _COMMENT_OR_LITERAL.sub(blank, source)
+
+
+def _extern_variables(source: str) -> list[str]:
+    """Return the ``extern`` variable declarations of a C++ source text.
+
+    Linkage blocks (``extern "C" {``), extern templates and extern functions
+    are left out.
+    """
+    found = []
+    for match in _EXTERN.finditer(_code_only(source)):
+        declaration = " ".join(match[2].split())
+        if match[3] == "{" or declaration.startswith("template"):
+            continue
+        if _FUNCTION_DECLARATOR.search(declaration):
+            continue
+        found.append(declaration)
+    return found
 
 
 def test_setuptools_packages_list_every_subpackage():
@@ -36,3 +81,41 @@ def test_license_expression_includes_rdkit_bsd():
     rdkit = Path("LICENSES/RDKit-BSD-3-Clause.txt")
     assert (ROOT / rdkit).is_file()
     assert any(rdkit.match(pattern) for pattern in root["project"]["license-files"])
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("extern const char* const NAME;", ["const char* const NAME"]),
+        ("extern const double TABLE[7][86];", ["const double TABLE[7][86]"]),
+        ('extern "C" int counter;', ["int counter"]),
+        ("extern void (*callback)(int);", ["void (*callback)(int)"]),
+        ('extern "C" {\nvoid probe(int value);\n}', []),
+        ("extern int compute(int value) noexcept;", []),
+        ("extern template class std::vector<int>;", []),
+        ("// extern const char* const NAME;\n/* extern int x; */", []),
+        ('const char* text = "extern int x;";', []),
+        ('inline constexpr char NAME[] = "[*:1][H]";', []),
+    ],
+)
+def test_extern_variables_reads_declarations_not_comments_or_blocks(source, expected):
+    assert _extern_variables(source) == expected
+
+
+def test_mmpa_headers_declare_no_extern_variables():
+    """No header of the mmpa DLLs declares a variable it defines elsewhere.
+
+    The store library and the _mmpa extension are DLLs of their own that link
+    libvallis_chem. Windows imports data from a DLL only through
+    ``__declspec(dllimport)``, which WINDOWS_EXPORT_ALL_SYMBOLS does not
+    supply, so an ``extern`` variable defined in libvallis_chem leaves them
+    with an unresolved symbol on Windows only. A constant is defined in its
+    header instead (``inline constexpr``), giving each DLL its own copy.
+    """
+    offenders = []
+    for directory in _DLL_BOUNDARY_HEADER_DIRS:
+        for header in sorted((ROOT / directory).rglob("*.h")):
+            for declaration in _extern_variables(header.read_text()):
+                offenders.append(f"{header.relative_to(ROOT)}: extern {declaration}")
+    assert (ROOT / _DLL_BOUNDARY_HEADER_DIRS[0]).is_dir()
+    assert offenders == []

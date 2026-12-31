@@ -24,7 +24,7 @@ enum class SimilarityMeasure { SPEARMAN, CENTRED_RMSD };
 /// Validation failures are std::invalid_argument and start with this prefix;
 /// database failures are StorageError and never carry it. The Python helpers
 /// turn a RuntimeError with the prefix into ValueError and leave the rest.
-extern const char* const SERIES_QUERY_INVALID_PREFIX;
+inline constexpr char SERIES_QUERY_INVALID_PREFIX[] = "invalid series query: ";
 
 /// \brief Inputs of DuckDBStore::RankNextSubstituents (spec 7.3).
 ///

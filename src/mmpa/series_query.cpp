@@ -13,8 +13,6 @@
 
 namespace vallis::chem::mmpa {
 
-const char* const SERIES_QUERY_INVALID_PREFIX = "invalid series query: ";
-
 namespace {
 
 std::invalid_argument invalid_query(const std::string& message) {

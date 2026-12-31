@@ -28,8 +28,6 @@ unsigned int resolve_variable_heavy_atoms(const std::optional<unsigned int>& rec
 
 namespace detail {
 
-const char* const HYDROGEN_VARIABLE_SMILES = "[*:1][H]";
-
 std::optional<unsigned int> count_variable_heavy_atoms(const std::string& variable_smiles) {
     OEChem::OEGraphMol mol;
     if (!OEChem::OESmilesToMol(mol, variable_smiles)) {
