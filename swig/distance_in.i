@@ -175,9 +175,9 @@ void vallis_check_signals() {
 }
 
 // Whether this thread, which must hold the GIL, is Python's main thread, the
-// only one that runs signal handlers. A failed read answers no: without its
-// checkpoint a call on the main thread only answers Ctrl-C late, while with one
-// a call on another thread can crash the process when the interpreter exits.
+// only one that runs signal handlers. A failed read answers no, because with a
+// checkpoint a call on another thread can crash the process when the interpreter
+// exits. That loses a signal whose handler raises during the read itself.
 bool vallis_on_main_thread() {
     PyObject* threading = PyImport_ImportModule("threading");
     PyObject* main_thread =
