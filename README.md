@@ -3219,7 +3219,7 @@ or `to_dicts()`. There is no `import oemmpa` shim. The most used names:
 [`docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv`](docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv)
 gives the vallis-chem name, or the reason for the removal, of every public C++
 and Python name of oemmpa 6.0.0, and the [CHANGELOG](CHANGELOG.md) entry for
-0.11.0 lists what behaves differently.
+0.12.0 lists what behaves differently.
 
 ## Command line
 

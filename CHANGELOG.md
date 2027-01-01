@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.11.0
+## 0.12.0
 
-vallis-chem 0.11.0 adds the `mmpa` module, matched molecular pair analysis,
+vallis-chem 0.12.0 adds the `mmpa` module, matched molecular pair analysis,
 imported from oemmpa 6.0.0 (commit `9a6e2e1`) without its history, and the
 `mol_mmpa` command. The change is additive for vallis-chem's own callers: no
 existing name, header or behavior changes. oemmpa's users move to a new API;
@@ -157,8 +157,8 @@ Both:
   `scripts/check_exported_symbols.py` checks that the store library exports no
   DuckDB symbol; given a directory, it checks every vallis-chem library below
   it.
-- `tests/python/test_api_map.py` reads every `*-api-map.tsv` under
-  `docs/hyperpowers/specs/`, and `tests/migration/test_oemmpa_inventory.py`
+- `tests/python/test_api_map.py` checks the mmpa map beside the fingerprint and
+  cluster maps, and `tests/migration/test_oemmpa_inventory.py`
   fails when a public name of oemmpa 6.0.0 has no row in the mmpa map.
 - pandas, polars, pyarrow, RDKit, SciPy and the `duckdb` package are optional
   test dependencies of the mmpa tests, which skip what is not installed. The

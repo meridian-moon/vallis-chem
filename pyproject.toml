@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "vallis-chem"
-version = "0.11.0"
+version = "0.12.0"
 description = "Molecule I/O, health checks, atom selection, structure annotations, fingerprints, descriptors, similarity, distance matrices, clustering, density grids, desalting, residue tables and matched molecular pair analysis on the OpenEye Toolkits"
 readme = "README.md"
 license = "MIT AND BSD-3-Clause"
