@@ -35,6 +35,8 @@ SIDECAR_INPUT = DATA_DIR / "oepdist_sidecar.smi"
 SIDECAR = DATA_DIR / "oepdist_sidecar.json"
 
 THREE = "c1ccccc1 benzene\nc1ccc(O)cc1 phenol\nCCCCCCCC octane\n"
+# What a file reads back after chmod(0o640); Windows keeps only the read-only bit.
+MODE = 0o640 if os.name == "posix" else 0o666
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _PANEL = re.compile(r"[\u2500\u2502\u256d\u256e\u256f\u2570]")
@@ -60,7 +62,7 @@ def run(*args):
 @pytest.fixture
 def three(tmp_path):
     path = tmp_path / "mols.smi"
-    path.write_text(THREE)
+    path.write_text(THREE, newline="\n")
     return path
 
 
@@ -1133,7 +1135,7 @@ def test_an_existing_output_is_replaced_and_keeps_its_mode(three, tmp_path):
     result = run(three, "-o", output, "--distance", "fingerprint")
     assert result.exit_code == 0, result.output
     assert np.load(output).shape == (3,)
-    assert stat.S_IMODE(output.stat().st_mode) == 0o640
+    assert stat.S_IMODE(output.stat().st_mode) == MODE
     assert listing(tmp_path) == ["d.json", "d.npy", "mols.smi"]
 
 
@@ -1221,7 +1223,7 @@ def test_a_failed_replacement_puts_a_single_file_back(three, tmp_path, monkeypat
     assert calls
     assert result.exit_code == 1, result.output
     assert _contents(tmp_path) == before
-    assert all(stat.S_IMODE(path.stat().st_mode) == 0o640 for path in files)
+    assert all(stat.S_IMODE(path.stat().st_mode) == MODE for path in files)
 
 
 @pytest.mark.parametrize("failing", [{}, {2: OSError(errno.EIO, "injected")}],
