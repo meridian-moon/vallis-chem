@@ -703,3 +703,14 @@ oemmpa repository; publishing waits for vallis-chem 0.7.0 to be installable.
   mmpa's included. The fix is made on this branch, with its own test, so the
   wheels can pass on every platform. Rejected: fixing it on a separate branch
   off main, and recording it in BACKLOG with the Windows tests unverified.
+- **The port also makes main's cluster and distance tests pass in the wheel
+  test environment.** The user chose this on 2027-01-01, during Task 33, after
+  main's 0.11.0 was merged. 17 of main's cluster tests import scikit-learn,
+  which the wheel test environment does not install, and fail instead of
+  skipping; they get narrow `pytest.importorskip("sklearn")` skips, as the
+  mmpa tests got for RDKit. The 4 `test_golden[distance.rocs.*]` cases differ
+  from their golden values by up to 1.7e-3 on a build of main alone; the cause
+  is found and fixed on this branch, in the code or in the golden data and its
+  tolerance, whichever is wrong. Rejected: marking the ROCS cases xfail with a
+  BACKLOG entry, which leaves the discrepancy unexplained; leaving main's tests
+  alone, which keeps the wheel test step failing on every platform.
