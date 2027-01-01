@@ -1,4 +1,6 @@
-"""Packaging metadata covers every Python subpackage, and the mmpa headers link as DLLs."""
+"""Packaging metadata covers every Python subpackage, the wheel's library
+lists agree, and the mmpa headers link as DLLs.
+"""
 
 import re
 import tomllib

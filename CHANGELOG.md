@@ -4,9 +4,10 @@
 
 vallis-chem 0.12.0 adds the `mmpa` module, matched molecular pair analysis,
 imported from oemmpa 6.0.0 (commit `9a6e2e1`) without its history, and the
-`mol_mmpa` command. The change is additive for vallis-chem's own callers: no
-existing name, header or behavior changes. oemmpa's users move to a new API;
-what changes for them is listed under Changed for oemmpa users, and
+`mol_mmpa` command. For vallis-chem's own callers no existing name or header
+changes, and the memory-pool note under Added is the one behavior change.
+oemmpa's users move to a new API; what changes for them is listed under
+Changed for oemmpa users, and
 [`docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv`](docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv)
 gives the vallis-chem name, or the reason for the removal, of every public C++
 and Python name of oemmpa 6.0.0.
@@ -47,7 +48,9 @@ and Python name of oemmpa 6.0.0.
   `to_dicts`, `to_dataframe` and a notebook preview.
 - Analysis, saving, store reads, queries and statistics release the GIL.
   Analyzing with more than one thread switches OEChem's memory pool to its
-  thread-safe System mode for the rest of the process, as oemmpa did.
+  thread-safe System mode for the rest of the process, as oemmpa did. Until
+  BACKLOG's memory-pool item is settled, distances that OpenEye scores then
+  run on one thread in that process.
 - Analysis, saving and store reads are no slower than oemmpa 6.0.0's on the
   500-molecule SureChEMBL fixture, with one and with eight threads
   (`benchmarks/mmpa/compare_oemmpa.py`).
@@ -146,7 +149,6 @@ Both:
 
 ### Build and test
 
-- OEMedChem is now a required OpenEye library.
 - The first build in a new build directory downloads DuckDB 1.5.4 and builds
   it; `VALLIS_DUCKDB_PREFIX` names a directory with a build to reuse. The wheel
   workflow caches the build on Linux and macOS.
