@@ -68,16 +68,18 @@ def test_setuptools_packages_list_every_subpackage():
 
 
 def test_license_expression_includes_rdkit_bsd():
-    """Both ``pyproject.toml`` files declare RDKit's BSD-3-Clause beside MIT.
+    """The wheel's manifest declares RDKit's BSD-3-Clause beside MIT.
 
     ``src/mmpa/ring_perception.cpp`` is derived from RDKit and stays under
     BSD-3-Clause, so the wheel's license expression and license files have to
-    carry it.
+    carry it. The license is a root-only field
+    (``tests/python/distance/test_dependency_pins.py``), so the editable
+    install's ``python/pyproject.toml`` declares none.
     """
     root = tomllib.loads((ROOT / "pyproject.toml").read_text())
     python = tomllib.loads((ROOT / "python" / "pyproject.toml").read_text())
     assert root["project"]["license"] == "MIT AND BSD-3-Clause"
-    assert python["project"]["license"] == "MIT AND BSD-3-Clause"
+    assert "license" not in python["project"]
     rdkit = Path("LICENSES/RDKit-BSD-3-Clause.txt")
     assert (ROOT / rdkit).is_file()
     assert any(rdkit.match(pattern) for pattern in root["project"]["license-files"])
