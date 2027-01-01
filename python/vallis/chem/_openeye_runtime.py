@@ -582,11 +582,11 @@ def _preload_shared_libs(
     On macOS, @rpath references may not resolve without preloading.
 
     Only the libraries recorded in ``OPENEYE_EXPECTED_LIBS`` are loaded,
-    and they are loaded with ``RTLD_GLOBAL`` so that cross-module C++
-    symbol references resolve correctly. Loading the entire OpenEye
-    library directory (which can contain 70+ unrelated shared objects)
-    would pollute the global symbol namespace and cause segfaults in
-    unrelated C extensions such as ``_sqlite3``.
+    and without ``RTLD_GLOBAL``: the extensions name them as dependencies
+    and need no more. liboechem and liboegrid contain a gemmi of their own
+    and export its symbols. Loaded globally on Linux, those take the place
+    of the ones in the gemmi package, whose version differs, and reading a
+    structure with it aborts the process.
 
     :param build_info: The package's ``_build_info`` module, or ``None``.
     :param compat_preload_paths: Paths chosen by the compatibility step; when
@@ -619,7 +619,7 @@ def _preload_shared_libs(
     for path in paths:
         if os.path.exists(path) or os.path.islink(path):
             try:
-                ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+                ctypes.CDLL(path)
             except OSError:
                 pass
 
