@@ -240,7 +240,7 @@ def test_transform_statistics_keyword_constructor_sets_inherited_fields():
 # sys.modules before the package is imported is the only way to show that, and
 # it has to happen in a fresh interpreter because pytest has already imported
 # the package by the time any test body runs. The package directory is passed
-# in argv so the child resolves this worktree.
+# in argv so the child imports the same package tree as the parent.
 _SCIPY_FREE_P_VALUE_SCRIPT = """
 import json
 import sys
