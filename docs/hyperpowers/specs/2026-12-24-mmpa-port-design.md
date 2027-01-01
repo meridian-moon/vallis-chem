@@ -686,3 +686,20 @@ oemmpa repository; publishing waits for vallis-chem 0.7.0 to be installable.
   line about oemmpa's own Sphinx pages still holds: they are not ported, and
   the README section stays. Rejected: the README alone with a BACKLOG entry,
   which leaves mmpa the only module without a site page.
+- **The port releases as 0.12.0, after main's 0.11.0 is merged into the
+  branch.** The user chose this on 2027-01-01, during Task 33. While Task 33
+  ran, main merged the cluster port and released it as 0.11.0 (b8fa014), the
+  version decision 13 gave this port. Main is merged into the branch again
+  now, the branch moves to 0.12.0 with `vrzn`, its CHANGELOG entry goes above
+  main's 0.11.0 entry, and oemmpa 6.1.0's retirement notice names vallis-chem
+  0.12.0. Decision 13 otherwise stands. Rejected: merging main only at
+  finish, which leaves the final review and the wheel run on code that differs
+  from what lands on main.
+- **The port fixes main's Windows annotation crash.** The user chose this on
+  2027-01-01, during Task 33. The wheel test step on Windows dies with no
+  traceback at
+  `tests/python/annotation/test_attach_resolve.py::test_resolution_outlives_the_set_and_the_molecule`,
+  on main (b8fa014) as on this branch, and the crash stops every later test,
+  mmpa's included. The fix is made on this branch, with its own test, so the
+  wheels can pass on every platform. Rejected: fixing it on a separate branch
+  off main, and recording it in BACKLOG with the Windows tests unverified.
