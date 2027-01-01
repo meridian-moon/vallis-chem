@@ -7,7 +7,7 @@ Two subcommands, both stdlib only:
     Inspect the archive: required files present, nothing forbidden (OpenEye
     libraries, vendored ``.libs`` directories, the namespace ``__init__``), no
     file under ``vallis/chem/_sdk/`` beyond the required ones, and the
-    ``mol_doctor`` console script declared. A missing or unreadable wheel, or a
+    commands' console scripts declared. A missing or unreadable wheel, or a
     non-UTF-8 ``entry_points.txt``, is reported as a problem, not a traceback.
 
 ``linking <package>``
@@ -30,16 +30,24 @@ from pathlib import Path
 
 PACKAGE = "vallis.chem"
 DIST_NAME = "vallis_chem"
-ENTRY_POINT = "mol_doctor = vallis.chem.health.cli:main"
+ENTRY_POINTS = [
+    "mol_doctor = vallis.chem.health.cli:main",
+    "mol_distance = vallis.chem.distance.cli:main",
+    "mol_cluster = vallis.chem.cluster.cli:main",
+]
 
 _PKG_DIR = "vallis/chem"
 _MODULES = [
     "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
-    "desalt", "geometry", "hierarchy",
+    "desalt", "geometry", "hierarchy", "distance", "cluster",
 ]  # fmt: skip
 _NON_BINARY = [
     "__init__.py", "_openeye_runtime.py", "py.typed", "_build.py", "_build_info.py",
     "_fingerprint_options.py", "_presentation.py",
+    "distance/_comparisons.py", "distance/_facts.py", "distance/_matrix.py",
+    "cluster/_algorithms.py", "cluster/_input.py", "cluster/_report.py",
+    "cluster/_sar.py", "cluster/_diversity.py", "cluster/_parameter_selection.py",
+    "cluster/_stability.py", "cluster/_consensus.py",
     *(f"{module}/__init__.py" for module in _MODULES),
     "health/cli/__init__.py", "health/cli/__main__.py",
     *(f"_{module}.py" for module in _MODULES),
@@ -49,6 +57,7 @@ _NON_BINARY = [
     *(f"_sdk/swig/{module}.i" for module in _MODULES),
     "_sdk/swig/sequence_in.i", "_sdk/swig/storage_buffer.i",
     "_sdk/swig/arrow_in.i", "_sdk/swig/build_in.i", "_sdk/swig/common_in.i",
+    "_sdk/swig/distance_in.i",
     "_sdk/swig/std_optional.i",
     "io/maestro.py", "_sdk/swig/io_maestro.i",
 ]  # fmt: skip
@@ -151,13 +160,17 @@ def forbidden_paths(names: list[str]) -> list[str]:
     return problems
 
 
-def _declares_entry_point(text: str) -> bool:
-    """Return whether an ``entry_points.txt`` text declares :data:`ENTRY_POINT`."""
+def _undeclared_entry_points(text: str) -> list[str]:
+    """Return the :data:`ENTRY_POINTS` an ``entry_points.txt`` text does not declare."""
     parser = configparser.ConfigParser(delimiters=("=",))
     parser.optionxform = str  # type: ignore[assignment,method-assign]  # keep case
     parser.read_string(text)
-    key, value = (part.strip() for part in ENTRY_POINT.split("=", 1))
-    return parser.get("console_scripts", key, fallback=None) == value
+    undeclared = []
+    for entry_point in ENTRY_POINTS:
+        key, value = (part.strip() for part in entry_point.split("=", 1))
+        if parser.get("console_scripts", key, fallback=None) != value:
+            undeclared.append(entry_point)
+    return undeclared
 
 
 def check_manifest(wheel: Path, *, source_root: Path | None = None) -> list[str]:
@@ -214,13 +227,12 @@ def check_manifest(wheel: Path, *, source_root: Path | None = None) -> list[str]
         problems.append(f"entry-point: entry_points.txt is not UTF-8: {decode_error}")
         return problems
     try:
-        declared = _declares_entry_point(entry_points)
+        undeclared = _undeclared_entry_points(entry_points)
     except configparser.Error as error:
         message = " ".join(str(error).split())
         problems.append(f"entry-point: entry_points.txt is malformed: {message}")
     else:
-        if not declared:
-            problems.append(f"entry-point: {ENTRY_POINT} not declared")
+        problems += [f"entry-point: {entry_point} not declared" for entry_point in undeclared]
     return problems
 
 
@@ -395,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
         problems = check_manifest(Path(target))
         total = 0
         if not problems:
-            total = len(required_paths(_platform_tag(Path(target)))) + 2
+            total = len(required_paths(_platform_tag(Path(target)))) + 1 + len(ENTRY_POINTS)
     else:
         report = check_linking(target)
         problems, total, notes = report.problems, report.checks, report.notes

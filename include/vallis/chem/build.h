@@ -27,7 +27,10 @@ enum class OnError {
 
 /// \brief How a batch is built from a stream of molecules.
 struct BuildOptions {
-    /// Worker threads; 0 means \c max(1, std::thread::hardware_concurrency()).
+    /// Worker threads; 0 means \c max(1, std::thread::hardware_concurrency()). When the
+    /// application has given \c OESystem::OESetMemPoolMode a mode without the \c Mutexed or
+    /// the \c ThreadLocal bit, OpenEye's memory pool is not thread-safe, and every build does
+    /// all its work on the calling thread, whatever this says.
     std::size_t threads = 0;
     /// Records handed to a worker at a time. Must be positive.
     std::size_t chunk_size = 256;

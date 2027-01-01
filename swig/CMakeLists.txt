@@ -21,7 +21,8 @@ endif()
 # calls pass the same list (oeio's and oehealth's merged) and the file does
 # not depend on which extension was built last. The runtime reads OpenEye
 # dependencies from the extensions alone, so a library that only
-# libvallis_chem links (OEMolProp, found in the top-level CMakeLists.txt)
+# libvallis_chem links (OEMolProp, found in the top-level CMakeLists.txt, and
+# OEShape with the OEHermite, OEMedChem, OESheffield and OEZap it loads)
 # reaches the alias cache only through this list.
 set(VALLIS_CHEM_EXPECTED_LIB_VARS
     OECHEM_LIBRARY OESYSTEM_LIBRARY OEPLATFORM_LIBRARY
@@ -29,6 +30,8 @@ set(VALLIS_CHEM_EXPECTED_LIB_VARS
     OEQUACPAC_LIBRARY OESZYBKI_LIBRARY OEMMFF_LIBRARY OEFF_LIBRARY
     OESMIRNOFF_LIBRARY OEAMBER_LIBRARY OEAM1BCC_LIBRARY OEAM1_LIBRARY
     OEMOLPOTENTIAL_LIBRARY OEOPT_LIBRARY OEMOLPROP_LIBRARY
+    OESHAPE_LIBRARY OEHERMITE_LIBRARY OEMEDCHEM_LIBRARY OESHEFFIELD_LIBRARY
+    OEZAP_LIBRARY
 )
 
 # openeye_add_swig_module assumes the extension sits directly in
@@ -235,6 +238,36 @@ set_target_properties(_hierarchy_python PROPERTIES
     INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )
 
+openeye_add_swig_module(
+    NAME _distance
+    SWIG_FILE distance.i
+    LINK_LIBS vallis_chem
+    PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
+    STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_distance_ext"
+        "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
+)
+set_target_properties(_distance_python PROPERTIES
+    OUTPUT_NAME _distance_ext
+    INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
+)
+
+openeye_add_swig_module(
+    NAME _cluster
+    SWIG_FILE cluster.i
+    LINK_LIBS vallis_chem
+    PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
+    STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_cluster_ext"
+        "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
+)
+set_target_properties(_cluster_python PROPERTIES
+    OUTPUT_NAME _cluster_ext
+    INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
+)
+
 # openeye_add_swig_module writes _build_info.py at configure time but copies it
 # beside an extension only when that extension links, so a configure that changes
 # nothing else would leave the editable copy stale.
@@ -248,12 +281,12 @@ endif()
 # final names; the editable copies in python/vallis/chem are not used.
 install(TARGETS _io_python _health_python _select_python _annotation_python
     _fingerprint_python _descriptor_python _similarity_python _grid_python
-    _desalt_python _geometry_python _hierarchy_python
+    _desalt_python _geometry_python _hierarchy_python _distance_python _cluster_python
     LIBRARY DESTINATION vallis/chem COMPONENT python
     RUNTIME DESTINATION vallis/chem COMPONENT python
 )
 foreach(_module IN ITEMS io health select annotation fingerprint descriptor similarity grid desalt
-    geometry hierarchy)
+    geometry hierarchy distance cluster)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/__${_module}.py"
         DESTINATION vallis/chem
         RENAME "_${_module}.py"

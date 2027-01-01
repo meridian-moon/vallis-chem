@@ -95,8 +95,8 @@ EXCLUDE_SYMBOLS     += *::DescriptorColumnBlock
 PREDEFINED          += VALLIS_IO_HOT= VALLIS_IO_FLATTEN=
 # Gives the std::hash specializations a scope to belong to.
 BUILTIN_STL_SUPPORT  = YES
-# Every include of a header runs the filter again, one at a time by default.
-NUM_PROC_THREADS     = 0
+# Doxygen 1.18.0 crashes in about half of its runs with more than one thread.
+NUM_PROC_THREADS     = 1
 QUIET                = YES
 """,
     }
@@ -104,8 +104,8 @@ QUIET                = YES
 # -- Python API ----------------------------------------------------------------
 
 PYTHON_MODULES = [
-    "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
-    "desalt", "geometry", "hierarchy",
+    "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity",
+    "distance", "cluster", "grid", "desalt", "geometry", "hierarchy",
 ]  # fmt: skip
 
 # autodoc reads the built package, and without it every Python page would be empty.

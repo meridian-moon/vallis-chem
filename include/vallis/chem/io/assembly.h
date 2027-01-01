@@ -122,7 +122,7 @@ std::vector<AssemblyInfo> list_assemblies(const OEChem::OEMolBase& mol);
 /// \param id The id of the assembly, as list_assemblies gives it.
 /// \param names How the copies are named.
 /// \returns One entry for each chain of \p result, in its order.
-/// \throws std::invalid_argument, with \p result unchanged,
+/// \throws std::invalid_argument and leaves \p result unchanged
 ///
 ///     - if \p result is \p mol, or a conformer of it, or the molecule of which \p mol is one;
 ///     - if \p mol has no assemblies;

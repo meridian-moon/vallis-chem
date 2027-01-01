@@ -650,7 +650,7 @@ jobs:
             --no-cache-dir
           pip install dist/vallis_chem-*.whl
           python scripts/check_openeye_version.py installed "${{ vars.OPENEYE_VERSION }}"
-          python -c "import sys, vallis.chem, vallis.chem.io, vallis.chem.health, vallis.chem.annotation, vallis.chem.select, vallis.chem.fingerprint, vallis.chem.descriptor, vallis.chem.similarity, vallis.chem.grid, vallis.chem.desalt, vallis.chem.geometry, vallis.chem.hierarchy; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
+          python -c "import sys, vallis.chem, vallis.chem.io, vallis.chem.health, vallis.chem.annotation, vallis.chem.select, vallis.chem.fingerprint, vallis.chem.descriptor, vallis.chem.similarity, vallis.chem.grid, vallis.chem.desalt, vallis.chem.geometry, vallis.chem.hierarchy, vallis.chem.distance, vallis.chem.cluster; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
 
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v7

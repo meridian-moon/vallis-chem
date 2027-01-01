@@ -75,8 +75,8 @@ public:
     ///     index.
     /// \throws std::invalid_argument: When \c options.chunk_size is 0, or the generator's
     ///     options rule out the count form, before anything is read.
-    /// \throws std::logic_error: When \p form is \c CountForm::UNFOLDED and the generator
-    ///     has no 32-bit unfolded count form, before anything is read.
+    /// \throws std::logic_error: When the generator has no count form, or \p form is
+    ///     \c CountForm::UNFOLDED and it has no 32-bit unfolded one, before anything is read.
     ///     \c CountBatch64::FromReader builds the 64-bit one.
     static CountBatch FromReader(io::Reader&& reader, const Generator& generator,
                                  const BuildOptions& options = {},

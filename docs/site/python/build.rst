@@ -32,6 +32,10 @@ All of them take the same keywords:
 
 ``threads``
    Number of worker threads. 0, the default, uses one per hardware thread.
+   OpenEye's memory pool is thread-safe by default. After a call to
+   ``oechem.OESetMemPoolMode`` with a mode that has neither the ``ThreadLocal`` nor
+   the ``Mutexed`` bit it is not, and every build runs on the calling thread,
+   whatever ``threads`` is, and keeps the GIL.
 
 ``chunk_size``
    Number of records given to a worker at a time; 256 by default.

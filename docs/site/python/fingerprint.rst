@@ -2,7 +2,8 @@ fingerprint
 ===========
 
 ``vallis.chem.fingerprint`` generates RDKit-compatible Morgan, atom pair and
-topological torsion fingerprints, one molecule at a time or in batches.
+topological torsion fingerprints, and OpenEye's own, one molecule at a time or in
+batches.
 
 One molecule
 ------------
@@ -61,11 +62,26 @@ A generator holds the options for many molecules. A batch build takes one:
 :class:`~vallis.chem.fingerprint.CountBatch64` counts. :doc:`build` describes
 building them from files, and :doc:`tables` writing them to table files.
 
+``batch.take([2, 0])`` returns a new batch of the chosen rows, with their titles
+and record indices, in the order given.
+
 The numpy arrays of a batch, such as ``batch.words``, are read-only views. A
 view keeps the rows it was taken from when the batch grows.
 
 OpenEye fingerprints
 --------------------
+
+:class:`~vallis.chem.fingerprint.OpenEyeGenerator` makes OpenEye's circular, tree,
+path and MACCS fingerprints, with OpenEye's defaults for the options that are not
+given. They hold no counts, so only ``Batch`` and ``SparseBatch`` take it:
+
+.. code-block:: python
+
+   generator = fingerprint.OpenEyeGenerator("tree", num_bits=2048)
+   batch = fingerprint.Batch.from_molecules(mols, generator)
+   print(generator.options().atom_type)
+
+A fingerprint OEGraphSim made converts both ways:
 
 .. code-block:: python
 
@@ -86,6 +102,13 @@ Constants
              ValueType_COUNTED
 
    Whether a fingerprint holds bits or counts (``spec.value_type``).
+
+.. py:data:: OpenEyeType_CIRCULAR
+             OpenEyeType_TREE
+             OpenEyeType_PATH
+             OpenEyeType_MACCS
+
+   Which fingerprint an :class:`OpenEyeGenerator` makes (``options().type``).
 
 API reference
 -------------

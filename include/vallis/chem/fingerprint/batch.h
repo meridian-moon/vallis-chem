@@ -85,6 +85,16 @@ public:
     void Append(const fingerprint::Fingerprint& fp, std::string_view title,
                 std::uint64_t record_index);
 
+    /// \brief Return a batch of the chosen rows, with their titles and record indices.
+    ///
+    /// The rows come in the order of \p indices, which may repeat one or be empty. The
+    /// result has this batch's spec and storage of its own.
+    ///
+    /// \param indices Row positions, each smaller than \c Size().
+    /// \throws std::out_of_range: When an index is not smaller than \c Size(); the message
+    ///     names the first one.
+    Batch Take(const std::vector<std::size_t>& indices) const;
+
     /// \brief Return the shared fingerprint specification.
     const fingerprint::Spec& Spec() const;
 

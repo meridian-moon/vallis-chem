@@ -22,12 +22,18 @@ SPEC.loader.exec_module(check)
 
 MODULES = [
     "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
-    "desalt", "geometry", "hierarchy",
+    "desalt", "geometry", "hierarchy", "distance", "cluster",
 ]  # fmt: skip
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
     "vallis/chem/_build.py", "vallis/chem/_build_info.py",
     "vallis/chem/_fingerprint_options.py", "vallis/chem/_presentation.py",
+    "vallis/chem/distance/_comparisons.py", "vallis/chem/distance/_facts.py",
+    "vallis/chem/distance/_matrix.py",
+    "vallis/chem/cluster/_algorithms.py", "vallis/chem/cluster/_input.py",
+    "vallis/chem/cluster/_report.py", "vallis/chem/cluster/_sar.py",
+    "vallis/chem/cluster/_diversity.py", "vallis/chem/cluster/_parameter_selection.py",
+    "vallis/chem/cluster/_stability.py", "vallis/chem/cluster/_consensus.py",
     *(f"vallis/chem/{module}/__init__.py" for module in MODULES),
     "vallis/chem/health/cli/__init__.py", "vallis/chem/health/cli/__main__.py",
     *(f"vallis/chem/_{module}.py" for module in MODULES),
@@ -40,12 +46,18 @@ COMPLETE = [
     "vallis/chem/_sdk/swig/sequence_in.i", "vallis/chem/_sdk/swig/storage_buffer.i",
     "vallis/chem/_sdk/swig/arrow_in.i", "vallis/chem/_sdk/swig/build_in.i",
     "vallis/chem/_sdk/swig/common_in.i", "vallis/chem/_sdk/swig/std_optional.i",
+    "vallis/chem/_sdk/swig/distance_in.i",
     "vallis/chem/io/maestro.py", "vallis/chem/_sdk/swig/io_maestro.i",
     *(f"vallis/chem/{header}" for header in check.sdk_headers()),
 ]  # fmt: skip
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"
 WIN = "vallis_chem-0.1.0-cp311-abi3-win_amd64.whl"
-ENTRY_POINTS = "[console_scripts]\nmol_doctor = vallis.chem.health.cli:main\n"
+SCRIPTS = [
+    "mol_doctor = vallis.chem.health.cli:main",
+    "mol_distance = vallis.chem.distance.cli:main",
+    "mol_cluster = vallis.chem.cluster.cli:main",
+]
+ENTRY_POINTS = "\n".join(["[console_scripts]", *SCRIPTS]) + "\n"
 
 
 def make(tmp_path: Path, name: str, files: list[str], entry_points: str = ENTRY_POINTS) -> Path:
@@ -114,6 +126,38 @@ def test_manifest_requires_desalt_files(tmp_path, missing, pattern):
     files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
     assert len(files) == len(COMPLETE) - 1
     assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{pattern}"]
+
+
+@pytest.mark.parametrize(
+    ("missing", "pattern"),
+    [
+        ("distance/__init__.py", "distance/__init__.py"), ("_distance.py", "_distance.py"),
+        ("_distance_ext.abi3.so", "_distance_ext.*"),
+        ("distance/_comparisons.py", "distance/_comparisons.py"),
+        ("distance/_facts.py", "distance/_facts.py"),
+        ("distance/_matrix.py", "distance/_matrix.py"),
+        ("_sdk/swig/distance.i", "_sdk/swig/distance.i"),
+        ("_sdk/swig/distance_in.i", "_sdk/swig/distance_in.i"),
+        (
+            "_sdk/include/vallis/chem/distance/detail/pool_mode.h",
+            "_sdk/include/vallis/chem/distance/detail/pool_mode.h",
+        ),
+    ],
+)  # fmt: skip
+def test_manifest_requires_distance_files(tmp_path, missing, pattern):
+    files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{pattern}"]
+
+
+@pytest.mark.parametrize(
+    "missing", ["cluster/_algorithms.py", "cluster/_input.py", "cluster/_report.py",
+                "cluster/_sar.py", "cluster/_diversity.py", "cluster/_parameter_selection.py",
+                "cluster/_stability.py", "cluster/_consensus.py"])
+def test_manifest_requires_cluster_files(tmp_path, missing):
+    files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{missing}"]
 
 
 def test_sdk_headers_cover_the_include_tree():
@@ -200,7 +244,15 @@ def test_platform_tag():
 
 def test_missing_entry_point_is_reported(tmp_path):
     assert check.check_manifest(make(tmp_path, MAC, COMPLETE, entry_points="")) == [
-        "entry-point: mol_doctor = vallis.chem.health.cli:main not declared"
+        f"entry-point: {script} not declared" for script in SCRIPTS
+    ]
+
+
+@pytest.mark.parametrize("missing", SCRIPTS)
+def test_each_entry_point_is_required(tmp_path, missing):
+    text = ENTRY_POINTS.replace(f"{missing}\n", "")
+    assert check.check_manifest(make(tmp_path, MAC, COMPLETE, entry_points=text)) == [
+        f"entry-point: {missing} not declared"
     ]
 
 

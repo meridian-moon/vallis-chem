@@ -26,6 +26,11 @@
 /// count. The reader stays at most 3 * threads chunks ahead of the appends, which bounds
 /// memory whether chunks are queued, being computed or waiting for their turn, and leaves
 /// the other workers chunks to compute while one slow chunk holds up the appends.
+///
+/// Molecules are made, read and freed on all of these threads, which only a thread-safe
+/// OpenEye memory pool permits. Under any other pool mode the calling thread reads, computes
+/// and appends, one record at a time, and no thread is started. The batch and the errors are
+/// the same.
 
 namespace vallis::chem::detail {
 
@@ -105,7 +110,7 @@ public:
     ChunkProcessor& operator=(ChunkProcessor&&) = delete;
 
     /// \brief Compute every record of \p chunk; called on worker threads, concurrently
-    /// for distinct chunks.
+    /// for distinct chunks, or on the calling thread in a build without workers.
     ///
     /// A record whose compute throws is marked failed with the exception's message. Each
     /// record's molecule is released once it has been computed. Must not throw for a
@@ -127,7 +132,10 @@ using RecordSource = std::function<bool(PipelineRecord&)>;
 /// \brief Run the pipeline over \p next, the type-erased core of \c run_pipeline.
 ///
 /// Returns once every thread it started has been joined, on success and on every
-/// exception path.
+/// exception path. When OpenEye's memory pool is not thread-safe it starts none:
+/// \c options.threads and \c options.chunk_size then have no effect, and the checkpoint is
+/// called after each record. When \p checkpoint is empty, that of the calling thread's
+/// \c CheckpointScope takes its place, if there is one.
 ///
 /// \throws BuildError: Under \c OnError::RAISE, for the failing record with the lowest
 ///     index, also when \p next or a worker throws for a later record.
@@ -136,6 +144,16 @@ using RecordSource = std::function<bool(PipelineRecord&)>;
 ///     only when no record before the failure failed.
 void run_chunks(const RecordSource& next, ChunkProcessor& processor, const BuildOptions& options,
                 const Checkpoint& checkpoint, const char* module_name);
+
+/// \brief \c run_chunks as it runs under the memory-pool mode \p pool_mode.
+///
+/// \c run_chunks calls this with the mode in force. Only tests call it directly, because a
+/// process can set the mode once.
+///
+/// \param pool_mode An \c OESystem::OEMemPoolMode word.
+void run_chunks_in_pool_mode(unsigned int pool_mode, const RecordSource& next,
+                             ChunkProcessor& processor, const BuildOptions& options,
+                             const Checkpoint& checkpoint, const char* module_name);
 
 /// \brief Adapt a producer to a record source, checking that its indices increase.
 RecordSource producer_source(RecordProducer& producer);
@@ -199,7 +217,8 @@ private:
 
 /// \brief Build a batch from \p producer in parallel.
 ///
-/// \c compute runs on worker threads, concurrently on distinct molecules. \c append runs
+/// \c compute runs on worker threads, concurrently on distinct molecules, or on the calling
+/// thread when OpenEye's memory pool is not thread-safe (see \c run_chunks). \c append runs
 /// on the calling thread, once per chunk in input order, with the chunk's rows and the
 /// titles and record indices of those rows. An exception from \c append ends the build
 /// and is rethrown unchanged.
