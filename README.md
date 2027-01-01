@@ -1,14 +1,14 @@
 # vallis-chem
 
 Molecule I/O, molecule health checks, atom selection, structure annotations,
-fingerprints, descriptors, similarity, density grids, desalting, residue tables
-and matched molecular pair analysis on the
+fingerprints, descriptors, similarity, distance matrices, clustering, density
+grids, desalting, residue tables and matched molecular pair analysis on the
 [OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
 (`libvallis_chem`, with the matched pair store in a second,
 `libvallis_chem_mmpa_store`) with Python bindings built with SWIG. Molecules
 created with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides twelve modules in the `vallis.chem` package:
+vallis-chem provides fourteen modules in the `vallis.chem` package:
 
 - **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
@@ -37,6 +37,12 @@ vallis-chem provides twelve modules in the `vallis.chem` package:
   descriptors, alone or merged through one calculator.
 - **similarity** compares fingerprints and descriptor rows with scalar,
   query-to-batch (`cdist`) and SciPy-compatible condensed (`pdist`) kernels.
+- **distance** computes the distance matrix of a set of molecules, or between
+  two sets, from fingerprints, descriptors, shape overlays (ROCS), coordinates
+  (RMSD) or maximum common substructures, in memory, sparse or on disk.
+- **cluster** clusters molecules from a distance matrix, a comparison,
+  fingerprints or scaffolds with ten algorithms, and scores, tunes and
+  combines the results. Both are imported from oecluster 5.30.0.
 - **grid** reads and writes CCP4 and MRC density maps as `OESkewGrid`
   objects, keeps their origin and symmetry records, interpolates density
   (periodically for a map that tiles space) and combines maps. It is imported
@@ -61,16 +67,19 @@ without copying their numeric storage (descriptor validity, bool and string
 columns are packed on the first export and kept); io reads and writes them as
 Parquet and Arrow IPC files.
 
-The `mol_doctor` command runs the assessments on structure files, and
-`mol_mmpa` runs matched pair analyses of SMILES and property files. The package
-also ships a build SDK, so that other libraries (vallis-bio, which adds the
+The `mol_doctor` command runs the assessments on structure files, `mol_distance`
+writes distance matrices, `mol_cluster` clusters them, and `mol_mmpa` runs
+matched pair analyses of SMILES and property files. The package also ships
+a build SDK, so that other libraries (vallis-bio, which adds the
 protein checks) compile against vallis-chem and share its single copy of the
 library.
 
 vallis-chem is built from oeio 0.7.6, the chemistry half of oehealth
-0.4.0, oeselect 1.4.1, oefp 0.3.0, maptitude 0.6.5, oedesalt 0.1.3 and oemmpa
-6.0.0. oefp's names map to vallis-chem's in
+0.4.0, oeselect 1.4.1, oefp 0.3.0, maptitude 0.6.5, oedesalt 0.1.3,
+oecluster 5.30.0 and oemmpa 6.0.0. oefp's names map to vallis-chem's in
 [`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`](docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv),
+oecluster's in
+[`docs/hyperpowers/specs/2026-12-27-cluster-port-api-map.tsv`](docs/hyperpowers/specs/2026-12-27-cluster-port-api-map.tsv),
 and oemmpa's in
 [`docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv`](docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv).
 See [CHANGELOG.md](CHANGELOG.md).
@@ -171,9 +180,9 @@ cmake --build --preset local
 
 The build writes the extensions (`_io_ext`, `_health_ext`, `_select_ext`,
 `_annotation_ext`, `_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`,
-`_grid_ext`, `_desalt_ext`, `_geometry_ext`, `_hierarchy_ext`, `_mmpa_ext`),
-their SWIG proxies, `libvallis_chem` and `libvallis_chem_mmpa_store` into
-`python/vallis/chem/`, and stages the SDK in
+`_distance_ext`, `_cluster_ext`, `_grid_ext`, `_desalt_ext`, `_geometry_ext`,
+`_hierarchy_ext`, `_mmpa_ext`), their SWIG proxies, `libvallis_chem` and
+`libvallis_chem_mmpa_store` into `python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
 Install the Python package for development. The editable install puts
@@ -923,8 +932,21 @@ descriptors from files"), `titles()` and `record_indices()`, and read-only
 numpy views of its storage (`Batch.words`, `SparseBatch.indices`,
 `CountBatch.indices` and `counts`). A view is a snapshot: appending to the batch
 afterwards copies the storage once and leaves the view as it was. The generators
-are `MorganGenerator`, `AtomPairGenerator` and `TopologicalTorsionGenerator`; in
-C++ they derive from `fingerprint::Generator`, which batch builds take.
+are `MorganGenerator`, `AtomPairGenerator`, `TopologicalTorsionGenerator` and
+`OpenEyeGenerator`; in C++ they derive from `fingerprint::Generator`, which batch
+builds take. `Batch.take(indices)` returns the chosen rows of a dense batch, with
+their titles and record indices.
+
+`OpenEyeGenerator` makes OpenEye's own `"circular"`, `"tree"`, `"path"` and
+`"maccs"` fingerprints. An option that is not given takes OpenEye's default, and a
+value OEGraphSim would replace with one of its own is an error. These
+fingerprints hold no counts, so a count batch refuses the generator:
+
+```python
+trees = fingerprint.OpenEyeGenerator("tree", num_bits=2048)
+batch = fingerprint.Batch.from_molecules(mols, trees)
+print(batch.take([2, 0]).record_indices())  # [2, 0]
+```
 
 A `CountBatch` built from molecules or a reader holds folded counts, or with
 `unfolded=True` the counts of `morgan_sparse_count` or `atom_pair_sparse_count`.
@@ -1234,6 +1256,369 @@ fingerprint or descriptor batch, whichever extension built it. Both batches of
 a `cdist` must be of the same type, so a `CountBatch64` does not compare with a
 `CountBatch`; `compare` takes a `CountFingerprint64` with a `CountBatch64`.
 
+To compare molecules without building a batch, and to cluster the result, see
+[distance](#distance).
+
+## distance
+
+`pdist` compares every pair of a set and returns a `Matrix`; `cdist` compares
+every item of one set with every item of another and returns a `CrossMatrix`.
+Both take molecules, or an io reader, and the name of a comparison:
+
+```python
+from vallis.chem import distance, io
+
+mols = list(io.read("tests/data/cluster/molecules.smi"))
+
+dm = distance.pdist(mols, "fingerprint", metric="tanimoto")
+print(dm)                     # Matrix(comparison='fingerprint', num_samples=500, num_pairs=124750)
+print(dm.condensed[:4])       # SciPy's condensed form, without copying
+print(dm.squareform().shape)  # (500, 500)
+print(dm.labels[:2])          # ['CHEMBL81485', 'CHEMBL83658']
+
+cross = distance.cdist(mols[:3], mols, "fingerprint", metric="tanimoto")
+print(cross.matrix.shape)     # (3, 500)
+```
+
+| Comparison | Compares | Options (defaults) |
+|------------|----------|--------------------|
+| `"fingerprint"` | fingerprints of the [fingerprint](#fingerprint) module | `metric` (`"tanimoto"`), `fp_type` (`"morgan"`), `storage` (`"binary"`), `num_bits`, `radius`, `min_distance`, `max_distance`, `torsion_atom_count`, `use_chirality`, `atom_type`, `bond_type`, `p`, `tversky_alpha`, `tversky_beta` |
+| `"descriptor"` | descriptors of the [descriptor](#descriptor) module | `metric` (`"standardized_euclidean"`), `sources` (`["openeye"]`), `columns`, `groups`, `variances`, `inverse_covariance`, `missing` (`"complete_case"`), `p` |
+| `"rocs"` | overlaid shape and colour, for molecules with 3D coordinates | `score_type` (`"combo_norm"`), `color_ff_type` |
+| `"rmsd"` | coordinates of one molecule's poses or conformers | `overlay` (`False`), `automorph` (`True`), `heavy_only` (`True`), `expand_conformers` (`True`) |
+| `"mcs"` | the bonds of the maximum common substructure, as a Tanimoto | `search_mode` (`"approximate"`), `match_level` (`"default"`), `max_matches` (1024) |
+
+`fp_type` is `"morgan"`, `"atom_pair"`, `"topological_torsion"`, or OpenEye's
+`"circular"`, `"tree"`, `"path"` or `"maccs"`. An option that does not apply to
+the chosen family is an error. `similarity=True` returns similarities; a metric
+that has only one of the two forms refuses the other. `search_mode="exhaustive"`
+finds a larger common substructure for some pairs, but not for all, and is often ten
+to a thousand times slower.
+
+The names are short for `FingerprintComparison`, `DescriptorComparison`,
+`ROCSComparison`, `RMSDComparison` and `MCSComparison`. A comparison built
+beforehand can be passed instead of its name, and scores single pairs:
+
+```python
+comparison = distance.FingerprintComparison(mols, fp_type="tree", num_bits=1024)
+print(comparison.compare(0, 1))
+dm = distance.pdist(mols, comparison)
+```
+
+`cdist` builds its comparison over both sets, so it takes a name or a class, not
+a built object. Proteins are compared by vallis-bio's
+`vallis.bio.compare.SuperposeComparison`, which `pdist` takes built and `cdist` as
+a class.
+
+Descriptors are standardized by the variances of the molecules given. To compare
+several sets on one scale, compute the variances once and pass them on:
+
+```python
+stats = distance.descriptor_statistics(mols, sources=["rdkit"], columns=["MolLogP", "TPSA"])
+dm = distance.pdist(
+    mols[:50],
+    "descriptor",
+    sources=["rdkit"],
+    columns=stats["columns"],
+    variances=stats["variance"],
+)
+```
+
+By default a molecule with a missing descriptor is left out of the matrix, and
+`dm.params["excluded_items"]` lists it. `missing="propagate"` keeps it with NaN
+distances. `missing="ignore"` compares the descriptors both molecules have, and
+needs a metric that is not fitted to the set, such as `"euclidean"`.
+
+A matrix also holds what is known of its values (`dm.facts`): whether they are
+distances and satisfy the triangle inequality, and whether they are complete. The
+[cluster](#cluster) module reads these before it clusters.
+
+A matrix in memory holds n(n-1)/2 doubles, about 10 GB for 50,000 molecules. Large
+sets have two other storages. `cutoff=` keeps only the distances up to a
+value, in memory, and `output=` writes all of them to a memory-mapped file:
+
+```python
+near = distance.pdist(mols, "fingerprint", cutoff=0.4)
+mapped = distance.pdist(mols, "fingerprint", output="distances.bin")
+```
+
+`to_file` saves a matrix with its labels, parameters and facts, and
+`distance.load` reads it, also from a file that oecluster 5.30.0 wrote:
+
+```python
+dm.to_file("distances.npz")
+same = distance.load("distances.npz")
+```
+
+The difference to [similarity](#similarity): `similarity.pdist` takes a batch
+you have built and returns a plain array; `distance.pdist` takes molecules and
+returns a matrix with its labels and facts, ready to cluster.
+
+In C++:
+
+```cpp
+#include <vallis/chem/distance.h>
+
+#include <oechem.h>
+#include <deque>
+#include <iostream>
+#include <vector>
+
+using namespace vallis::chem;
+
+int main() {
+    std::deque<OEChem::OEGraphMol> owned;
+    std::vector<OEChem::OEMolBase*> mols;
+    for (const char* smiles : {"c1ccccc1", "c1ccc(O)cc1", "CC(=O)O"}) {
+        OEChem::OEMolBase& mol = owned.emplace_back();
+        OEChem::OESmilesToMol(mol, smiles);
+        mols.push_back(&mol);
+    }
+
+    distance::FingerprintOptions options;
+    options.num_bits = 1024;
+    distance::FingerprintComparison comparison(mols, options);
+    distance::DenseStorage storage(mols.size());
+    distance::pdist(comparison, storage);
+    std::cout << storage.Get(0, 1) << "\n";
+    return 0;
+}
+```
+
+The rows of a `cdist` are the reference and its columns the fit set, which matters
+for `"rocs"`: each reference searches the conformers of each fit molecule. `pdist`
+scores both directions and keeps the better one.
+
+## cluster
+
+Ten clustering algorithms and the tools around them: quality reports,
+representatives, activity scores, diverse subsets, parameter selection, stability
+and consensus. This is `examples/cluster/quickstart.py`:
+
+```python
+from openeye import oechem
+
+from vallis.chem import cluster, distance
+
+MOLECULES = (
+    ("benzene", "c1ccccc1"),
+    ("toluene", "Cc1ccccc1"),
+    ("phenol", "Oc1ccccc1"),
+    ("ethanol", "CCO"),
+    ("propanol", "CCCO"),
+    ("acetic_acid", "CC(=O)O"),
+)
+
+
+def molecules_from_smiles(records):
+    """Build titled OpenEye molecules from ``(title, smiles)`` records."""
+    molecules = []
+    for title, smiles in records:
+        mol = oechem.OEGraphMol()
+        if not oechem.OESmilesToMol(mol, smiles):
+            raise ValueError(f"Could not parse SMILES for {title}: {smiles}")
+        mol.SetTitle(title)
+        molecules.append(mol)
+    return molecules
+
+
+def main():
+    """Run a minimal clustering workflow."""
+    molecules = molecules_from_smiles(MOLECULES)
+    titles = [mol.GetTitle() for mol in molecules]
+
+    dm = distance.pdist(
+        molecules,
+        "fingerprint",
+        fp_type="morgan",
+        metric="tanimoto",
+        num_threads=1,
+    )
+    result = cluster.butina(dm, threshold=0.55)
+
+    print(f"clusters: {len(result.clusters)}")
+    print("representatives:")
+    for cluster_id, members in enumerate(result.clusters):
+        ranked = cluster.rank_representatives(members, dm, method="medoid")
+        representative = ranked[0]
+        member_titles = ", ".join(titles[index] for index in members)
+        print(
+            f"  cluster {cluster_id}: "
+            f"size={len(members)} "
+            f"medoid={titles[representative.member]} "
+            f"radius={representative.metrics.cluster_radius:.3f} "
+            f"members=[{member_titles}]"
+        )
+
+
+if __name__ == "__main__":
+    main()
+```
+
+It prints:
+
+```
+clusters: 5
+representatives:
+  cluster 0: size=2 medoid=propanol radius=0.444 members=[propanol, ethanol]
+  cluster 1: size=1 medoid=acetic_acid radius=0.000 members=[acetic_acid]
+  cluster 2: size=1 medoid=phenol radius=0.000 members=[phenol]
+  cluster 3: size=1 medoid=toluene radius=0.000 members=[toluene]
+  cluster 4: size=1 medoid=benzene radius=0.000 members=[benzene]
+```
+
+The examples below use the 500 molecules and activities of the test data:
+
+```python
+import csv
+
+from vallis.chem import cluster, distance, fingerprint, io
+
+mols = list(io.read("tests/data/cluster/molecules.smi"))
+with open("tests/data/cluster/activities.csv") as rows:
+    activity = [float(row["pIC50"]) for row in csv.DictReader(rows)]
+dm = distance.pdist(mols, "fingerprint")
+```
+
+### Algorithms
+
+| Function | Clusters by | Main options | Works from |
+|----------|-------------|--------------|------------|
+| `butina` | neighbours within a threshold, largest group first | `threshold`, `reordering` | matrix or comparison |
+| `dbscan` | density at a fixed radius | `eps`, `min_samples` | matrix or comparison |
+| `hdbscan` | density over all radii | `min_cluster_size`, `min_samples`, `cluster_selection_method` | matrix or comparison |
+| `agglomerative` | merging the closest groups | `n_clusters` or `distance_threshold`, `linkage` | matrix; with single linkage also a comparison |
+| `k_medoids` | a fixed number of central members | `n_clusters`, `init` | matrix or comparison |
+| `sphere_exclusion` | centres taken in a given order | `threshold`, `order`, `assignment` | matrix or comparison |
+| `jarvis_patrick` | shared nearest neighbours | `k`, `kmin` | matrix, comparison or `KNNGraph` |
+| `leiden` | communities of the shared-neighbour graph | `k`, `resolution`, `objective` | matrix, comparison or `KNNGraph` |
+| `murcko` | identical Bemis-Murcko scaffolds | `scaffold` | molecules |
+| `bitbirch`, `bitbirch_recluster`, `bitbirch_refine` | a BitBIRCH tree of fingerprints | `threshold` (a similarity), `branching_factor`, `merge_criterion` | `fingerprint.Batch` |
+
+Each returns a `Result` with `labels` (one per item, -1 for noise), `clusters`
+(the members of each) and `num_clusters`; the algorithms add what they know, such
+as `probabilities` or `medoids`.
+
+The distances come in three forms: a `distance.Matrix`, a built comparison, or the
+items with the name of a comparison. The last two hold no matrix, which saves
+memory on large sets and costs repeated comparisons:
+
+```python
+result = cluster.butina(dm, threshold=0.4)
+same = cluster.butina(mols, threshold=0.4, comparison="fingerprint")
+print(result.num_clusters, same.num_clusters)
+
+noisy = cluster.hdbscan(dm, min_cluster_size=5)
+print(noisy.num_clusters, sum(label == -1 for label in noisy.labels))
+
+graph = cluster.knn_graph(dm, k=10)  # one graph for several runs
+communities = cluster.leiden(graph, resolution=1.0)
+shared = cluster.jarvis_patrick(graph, kmin=4)
+
+batch = fingerprint.Batch.from_molecules(mols, fingerprint.MorganGenerator())
+tree = cluster.bitbirch(batch, threshold=0.65)
+scaffolds = cluster.murcko(mols)
+```
+
+ROCS needs a matrix in most algorithms: compute it with `pdist` first.
+
+The functions that take distances refuse similarities. `butina`, `dbscan`,
+`hdbscan`, `agglomerative` and `report` also refuse distances known to break the
+triangle inequality, such as Dice; `allow_nonmetric=True` runs them anyway. A
+matrix with a `cutoff` works with `butina`, `dbscan` and the neighbour graphs up to
+that cutoff; the others need every pair.
+
+### Reports and representatives
+
+```python
+report = cluster.report(result, dm, compute_per_cluster_records=True)
+print(report)
+print(report.records[0])
+
+best = cluster.rank_representatives(result.clusters[0], dm, method="medoid")[0]
+print(mols[best.member].GetTitle())
+
+agreement = cluster.partition_agreement(result, noisy)
+print(agreement.adjusted_rand_index)
+```
+
+`isim_report` scores a clustering from its fingerprints, in time linear in their
+number. `compare_reports` sets reports side by side, and `scaffold_agreement`
+compares a clustering with scaffold labels.
+
+### Activities and diversity
+
+`sar_coherence` tells how much of the variance of an activity a clustering
+explains, `activity_landscape` measures activity cliffs, and `modelability` how
+well the distances separate activity classes. `maxmin_select` picks a diverse
+subset; `circles`, `vendi_score` and `logdet_diversity` score a set's diversity.
+
+```python
+print(cluster.sar_coherence(result, activity).omega_squared)
+print(cluster.activity_landscape(dm, activity).cliff_density)
+
+picks = cluster.maxmin_select(mols, count=20, comparison="fingerprint")
+print(picks.indices)
+print(cluster.vendi_score(dm).score)
+```
+
+### Choosing parameters, stability and consensus
+
+A `Spec` is an algorithm with its options, to run on several inputs.
+`select_parameter` runs one over a range of values and picks one by a quality
+index, `stability` reruns one on random subsets, and `consensus` combines several
+partitions into one:
+
+```python
+selection = cluster.select_parameter("butina", dm, "threshold", [0.3, 0.4, 0.5, 0.6])
+print(selection.winner.value)  # 0.6
+
+spec = cluster.Spec("butina", threshold=selection.winner.value)
+stable = cluster.stability(spec, dm, resamples=20)
+combined = cluster.consensus(stable, threshold=0.5)
+print(combined.num_clusters)
+```
+
+### C++
+
+```cpp
+#include <vallis/chem/cluster.h>
+#include <vallis/chem/distance.h>
+
+#include <oechem.h>
+#include <deque>
+#include <iostream>
+#include <vector>
+
+using namespace vallis::chem;
+
+int main() {
+    std::deque<OEChem::OEGraphMol> owned;
+    std::vector<OEChem::OEMolBase*> mols;
+    for (const char* smiles : {"c1ccccc1", "Cc1ccccc1", "CCO", "CCCO"}) {
+        OEChem::OEMolBase& mol = owned.emplace_back();
+        OEChem::OESmilesToMol(mol, smiles);
+        mols.push_back(&mol);
+    }
+
+    distance::FingerprintComparison comparison(mols, distance::FingerprintOptions{});
+    distance::DenseStorage storage(mols.size());
+    distance::pdist(comparison, storage);
+
+    cluster::ButinaOptions options;
+    options.distance_threshold = 0.55;
+    const cluster::ButinaResult result = cluster::butina(storage, options);
+    for (const cluster::Label label : result.Labels()) {
+        std::cout << label << "\n";
+    }
+    return 0;
+}
+```
+
+The functions that take distances have a form for a storage and most also one for a
+comparison. `murcko` takes molecules, and the BitBIRCH functions a
+`fingerprint::Batch`.
+
 ## Fingerprints and descriptors from files
 
 `fingerprint.Batch.from_reader` and `descriptor.Calculator.calculate_batch`
@@ -1258,7 +1643,11 @@ table = calc.calculate_batch(io.read("tests/data/STI_ideal.sdf"))
 ```
 
 Both take `threads` (0 uses one per hardware thread), `chunk_size` and
-`on_error`. With `on_error="skip"` (the default) a record that fails is left
+`on_error`. If the application gives `OESetMemPoolMode` a mode with neither the
+`ThreadLocal` nor the `Mutexed` bit, OpenEye's memory pool is not thread-safe, and
+a build runs on the calling thread and keeps the GIL whatever `threads` is.
+
+With `on_error="skip"` (the default) a record that fails is left
 out and one OpenEye warning lists the skipped records, so a batch can have
 fewer rows than the input. `record_indices()` gives each row's source
 position, which realigns the rows with the input:
@@ -1387,8 +1776,9 @@ descriptor::Batch again = descriptor::Batch::FromArrow(io::read_table("descripto
 `ligand around 5` into predicate trees and evaluates them against OpenEye
 molecules. A selection can be used as an OpenEye atom predicate, anywhere OEChem
 accepts one, or turned into atom indices, residue selectors and atom-bond sets.
-It was ported from oeselect 1.4.1; the language is unchanged, except that a chain
-is named by its whole id (see [Chain ids](#chain-ids)).
+It was ported from oeselect 1.4.1; the language is unchanged, except that `xor`
+combines its operands, where oeselect kept only the last one, and that a chain is
+named by its whole id (see [Chain ids](#chain-ids)).
 
 ### Python
 
@@ -2833,12 +3223,16 @@ and Python name of oemmpa 6.0.0, and the [CHANGELOG](CHANGELOG.md) entry for
 
 ## Command line
 
-Installing the package installs the `mol_doctor` command, which runs the
-assessments on structure files without writing Python. `python -m
+Installing the package installs four commands: `mol_doctor`, `mol_distance`,
+`mol_cluster` and `mol_mmpa`.
+
+### mol_doctor
+
+`mol_doctor` runs the assessments on structure files without writing Python. `python -m
 vallis.chem.health.cli` runs the same command. `mol_doctor list` names the
 suites and assessments it can run; `mol_doctor check` assesses every molecule of
-every file it is given, in any format OEChem reads. The package also installs
-`mol_mmpa`, described under [mmpa](#mol_mmpa).
+every file it is given, in any format OEChem reads. `mol_mmpa` is described
+under [mmpa](#mol_mmpa).
 
 ```bash
 mol_doctor list
@@ -2888,6 +3282,68 @@ input problem, which takes precedence: an unknown name, an input that cannot
 be read, a molecule without 3D coordinates (reported on standard error and
 skipped), an output path that names an input, or a failed write.
 
+### mol_distance
+
+`mol_distance` writes the distance matrix of the molecules in a file, or between
+two files:
+
+```bash
+mol_distance tests/data/cluster/molecules.smi -o distances.npz --distance fingerprint
+mol_distance tests/data/cluster/molecules.smi -o distances.csv --distance fingerprint \
+    --distance-option fp_type=circular --distance-option num_bits=1024
+mol_distance --describe rocs   # a distance's options, with types and defaults
+```
+
+`--distance` is `fingerprint`, `descriptor`, `rocs`, `rmsd` or `mcs`, and
+`--metric` and `--distance-option KEY=VALUE` set the options of the
+[distance](#distance) module. `--similarity` writes similarities and `--cutoff`
+sets distances above a value to zero. A matrix written with `--cutoff` must be `.npz`
+to be clustered: `mol_cluster` refuses the other formats.
+
+The extension of `-o` picks the format: `.npz` keeps the titles, the parameters and
+what is known of the values, `.npy` and `.bin` hold the bare numbers with a `.json`
+file beside them, and `.csv` holds a labelled table. An existing file is replaced
+only when the new one is complete. A molecule that is left out is named on standard
+error, and so is a record of an SDF, `.oeb` or `.oez` file that could not be read, such
+as a molecule without atoms. An `.oeb` or `.oez` file is refused when molecules after a
+damaged record were lost, or may have been because its last record is damaged.
+
+The exit status is 0 when the matrix was written, 2 for a usage or input problem and
+1 for a failure while computing or writing.
+
+For protein structures vallis-bio has the command `structure_distance`, with the
+same options and formats.
+
+### mol_cluster
+
+`mol_cluster` clusters a `.npz`, `.npy` or `.bin` matrix that `mol_distance` or
+vallis-bio's `structure_distance` wrote, or with `--distance` the molecules of a file:
+
+```bash
+mol_cluster algorithms           # the algorithms and which of them the command runs
+mol_cluster algorithms butina    # one algorithm's options
+mol_cluster cluster distances.npz --algorithm butina --set threshold=0.4 --output clusters.csv
+mol_cluster cluster tests/data/cluster/molecules.smi --distance fingerprint \
+    --algorithm hdbscan --set min_cluster_size=5 --output clusters.json
+mol_cluster select-parameter distances.npz --algorithm butina \
+    --parameter threshold --values 0.3,0.4,0.5
+mol_cluster stability distances.npz --algorithm butina --set threshold=0.4 --resamples 20
+mol_cluster consensus distances.npz --member 'butina;threshold=0.4' --member 'dbscan;eps=0.4'
+```
+
+`--set KEY=VALUE` sets an option of the algorithm. `--output` writes a `.csv` or
+`.json` file; without it the command prints a table only. A molecule that the
+distance leaves out keeps its row there, with the label -1. `bitbirch` and `murcko`
+work from fingerprints or molecules rather than distances, so they run from Python
+only.
+
+The matrix is held in memory. For a set too large for that, use the Python functions
+that cluster from a comparison or from fingerprints.
+
+The exit status is 2 for a usage problem or molecules that cannot be used, and 1 for
+a matrix file that cannot be used or a failure while computing or writing. `--traceback`
+or `VALLIS_CLUSTER_CLI_TRACEBACK=1` shows the Python traceback of a failure.
+
 ## SDK for downstream libraries
 
 Every build fills `python/vallis/chem/_sdk/` with vallis-chem's public headers,
@@ -2898,7 +3354,7 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"`, `%import "grid.i"`, `%import "desalt.i"`, `%import "geometry.i"`, `%import "hierarchy.i"` or `%import "mmpa.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"`, `%import "grid.i"`, `%import "desalt.i"`, `%import "geometry.i"`, `%import "hierarchy.i"`, `%import "distance.i"`, `%import "cluster.i"` or `%import "mmpa.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
 | `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` and `libvallis_chem_mmpa_store` |
 
@@ -2916,8 +3372,9 @@ consumer needs in order to compile:
 
 | `detail/` headers in the SDK | Why |
 |------------------------------|-----|
-| `detail/{identity,lazy_cache,record_producer}.h`, `descriptor/detail/{batch_columns,build,mordred_intermediates}.h`, `fingerprint/detail/{build,count_rows}.h`, `io/detail/{arrow_abi,parse_util}.h`, `select/detail/{context,parser}.h` | a public header or an `.i` file in the SDK includes them, directly or through another header |
+| `detail/{identity,lazy_cache,pool_mode,record_producer}.h`, `descriptor/detail/{batch_columns,build,mordred_intermediates}.h`, `distance/detail/pool_mode.h`, `fingerprint/detail/{build,count_rows}.h`, `io/detail/{arrow_abi,parse_util}.h`, `select/detail/{context,parser}.h` | a public header or an `.i` file in the SDK includes them, directly or through another header |
 | `health/detail/{common,measure,row_span}.h` | vallis-bio's health assessments and tests include them |
+| `geometry/detail/svd3.h` | vallis-bio's health assessments include it |
 | `detail/sequence/{align,differences,fasta,identity,matrices,residue_codes}.h` | vallis-bio's sequence module publishes them |
 
 The build leaves the other `detail/` headers out.
@@ -2930,8 +3387,8 @@ anything the SDK holds.
 ```
 include/vallis/chem/<module>.h   Umbrella header of each module
 include/vallis/chem/<module>/    Public headers of io, health, select, annotation, fingerprint,
-                                 descriptor, similarity, grid, desalt, geometry, hierarchy,
-                                 mmpa
+                                 descriptor, similarity, distance, cluster, grid, desalt,
+                                 geometry, hierarchy, mmpa
                                  (io/version.h holds the version macros);
                                  detail/ directories hold internal headers
 include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
@@ -2946,7 +3403,8 @@ python/vallis/chem/              The Python package and its build outputs
 tests/cpp/, tests/python/        GoogleTest and pytest suites, one directory per module
 benchmarks/                      Benchmarks per module; results/ holds recorded runs
 docs/site/                       The Sphinx documentation site
-examples/                        Notebooks (examples/fingerprint/getting_started.ipynb)
+examples/                        A notebook (examples/fingerprint/getting_started.ipynb) and
+                                 clustering scripts (examples/cluster/)
 ```
 
 `src/detail/sequence/` and `include/vallis/chem/detail/sequence/` hold a
@@ -2977,12 +3435,12 @@ needs a network.
 ## Adding a module
 
 A module (`io`, `health`, `select`, `annotation`, `fingerprint`, `descriptor`,
-`similarity`, `grid`, `desalt`, `geometry`, `hierarchy`, `mmpa`) is a C++
-namespace `vallis::chem::<module>` built into `libvallis_chem`, one SWIG
-extension and one Python subpackage. mmpa also has its store library,
+`similarity`, `distance`, `cluster`, `grid`, `desalt`, `geometry`, `hierarchy`,
+`mmpa`) is a C++ namespace `vallis::chem::<module>` built into `libvallis_chem`,
+one SWIG extension and one Python subpackage. mmpa also has its store library,
 `vallis_chem_mmpa_store`, which `CMakeLists.txt`, the SDK's CMake package and
-the wheel checks name beside `vallis_chem`. A module's name appears
-in each of these places, all of which a new module must be added to:
+the wheel checks name beside `vallis_chem`. A module's name appears in each of
+these places, all of which a new module must be added to:
 
 - `CMakeLists.txt`: the `VALLIS_CHEM_MODULES` list, a
   `VALLIS_CHEM_<module>_SOURCES` list beside the others, the `.i` file in the
@@ -3009,6 +3467,8 @@ in each of these places, all of which a new module must be added to:
 - Tests: `add_subdirectory(<module>)` in `tests/cpp/CMakeLists.txt` with a
   `tests/cpp/<module>/CMakeLists.txt`, `tests/python/<module>/`, and the module
   list in `tests/python/health/test_extension_layout.py`.
+- The lists `MODULES` and `COMPLETE` in `tests/python/test_check_wheel.py`, and
+  `EXPECTED_BINARY_STEMS` in `tests/python/test_runtime_alias_cache.py`.
 - The wheel checks: the module list in `scripts/check_wheel.py` and the import
   line in `.github/workflows/build-wheels.yml`.
 - The documentation site: `PYTHON_MODULES` in `docs/site/conf.py`, a page

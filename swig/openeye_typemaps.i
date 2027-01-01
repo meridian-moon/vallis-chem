@@ -840,3 +840,325 @@ OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OEUnaryPredicate<OEChem::OEAtomBase>, oe
 
 // ---- Docking (OEDocking) ----
 OE_CROSS_RUNTIME_REF_TYPEMAPS(OEDocking::OEReceptor, oereceptor, "Expected OEReceptor object.")
+
+// ============================================================================
+// Molecule lists
+// ============================================================================
+// A vector of OEMolBase pointers borrows the Python-owned molecules for the
+// call; a vector of shared_ptr<OEMol> copies each one, because the C++ side
+// does not own the Python objects. Each conversion takes a Python list, reads
+// it through a tuple copy (an item's checks can run Python code that resizes
+// the list), and holds that tuple until the wrapper's freearg, so for the whole
+// call emptying the caller's list cannot free a molecule. A wrapper that
+// releases the GIL lets another thread do exactly that mid-call. Nothing here
+// protects a pointer kept after the call returns.
+//
+// An item is accepted only when it is an instance of the expected OpenEye class
+// and the SWIG type of its 'this' is in that class's allowlist (see
+// _vallis_check_swig_this). The 'this' each pointer was read from is held as
+// long as the pointer is used: a 'this' produced anew on each read owns its C++
+// object, and nothing but that reference keeps the object alive.
+//
+// The typechecks test list-ness only. A wrapped constructor with a defaulted
+// options argument has a dispatcher in front of its two forms, and a typecheck
+// that refused a bad element there would replace the conversion's positional
+// message with the dispatcher's generic one.
+
+%{
+#include <exception>
+#include <memory>
+#include <new>
+#include <stdexcept>
+#include <vector>
+
+/// Releases a reference when it goes out of scope, which a typemap's jump to
+/// fail: does too. Holds the GIL's precondition of the code around it.
+struct _VallisHeldRef {
+    PyObject* ref;
+    explicit _VallisHeldRef(PyObject* held) : ref(held) {}
+    ~_VallisHeldRef() { Py_XDECREF(ref); }
+    _VallisHeldRef(const _VallisHeldRef&) = delete;
+    _VallisHeldRef& operator=(const _VallisHeldRef&) = delete;
+};
+
+/// The name of an item's type for an error message, as a new reference, or
+/// NULL with the error set when reading it raised something other than an
+/// Exception (a KeyboardInterrupt, say), which must propagate.
+inline PyObject* _vallis_item_type_name(PyObject* item) {
+    PyObject* name = PyObject_GetAttrString((PyObject*)Py_TYPE(item), "__name__");
+    if (!name && !PyErr_ExceptionMatches(PyExc_Exception)) {
+        return NULL;
+    }
+    if (!name || !PyUnicode_Check(name)) {
+        PyErr_Clear();
+        Py_XDECREF(name);
+        name = PyUnicode_FromString("<unnamed type>");
+    }
+    return name;
+}
+
+/// Raise TypeError("<noun> list item <index> is a <type><tail>"), marked with
+/// the attribute _vallis_item_index, so that a caller that concatenated two
+/// lists can name the item's position in the list it came from.
+inline void _vallis_list_item_error(const char* noun, Py_ssize_t index, PyObject* item,
+                                    const char* tail) {
+    PyObject* name = _vallis_item_type_name(item);
+    if (!name) {
+        return;
+    }
+    PyObject* message = PyUnicode_FromFormat("%s list item %zd is a %U%s", noun, index, name,
+                                             tail);
+    Py_DECREF(name);
+    if (!message) {
+        return;
+    }
+    PyObject* error = PyObject_CallFunctionObjArgs(PyExc_TypeError, message, NULL);
+    Py_DECREF(message);
+    if (!error) {
+        return;
+    }
+    PyObject* mark = PyLong_FromSsize_t(index);
+    if (!mark || PyObject_SetAttrString(error, "_vallis_item_index", mark) < 0) {
+        // The failure to mark is what surfaces, not an unmarked TypeError, which
+        // a caller would read as an index into the wrong list.
+        Py_XDECREF(mark);
+        Py_DECREF(error);
+        return;
+    }
+    Py_DECREF(mark);
+    PyErr_SetObject(PyExc_TypeError, error);
+    Py_DECREF(error);
+}
+
+/// Read the C++ pointer of one molecule list item. Returns the pointer with a
+/// new reference to the 'this' it came from in *this_ref; or NULL with a Python
+/// error set, which names the item when it is the item that is refused.
+inline void* _vallis_molecule_item(PyObject* item, Py_ssize_t index, bool (*is_instance)(PyObject*),
+                                   const char* const* swig_names, const char* class_name,
+                                   PyObject** this_ref) {
+    *this_ref = NULL;
+    const bool instance = is_instance(item);
+    // A check that raised has not answered, so its exception is the report.
+    if (PyErr_Occurred()) {
+        return NULL;
+    }
+    PyObject* tail = PyUnicode_FromFormat(", not an %s", class_name);
+    if (!tail) {
+        return NULL;
+    }
+    const char* tail_text = PyUnicode_AsUTF8AndSize(tail, NULL);
+    if (!instance) {
+        if (tail_text) {
+            _vallis_list_item_error("molecule", index, item, tail_text);
+        }
+        Py_DECREF(tail);
+        return NULL;
+    }
+    PyObject* this_attr = PyObject_GetAttrString(item, "this");
+    if (!this_attr) {
+        // An instance made by __new__ without __init__ has no 'this'. Anything
+        // but an AttributeError raised while reading it propagates.
+        if (PyErr_ExceptionMatches(PyExc_AttributeError)) {
+            PyErr_Clear();
+            _vallis_list_item_error("molecule", index, item, " that wraps no molecule");
+        }
+        Py_DECREF(tail);
+        return NULL;
+    }
+    if (!_vallis_check_swig_this(this_attr, swig_names, class_name, false)) {
+        PyErr_Clear();
+        if (tail_text) {
+            _vallis_list_item_error("molecule", index, item, tail_text);
+        }
+        Py_DECREF(tail);
+        Py_DECREF(this_attr);
+        return NULL;
+    }
+    Py_DECREF(tail);
+    void* ptr = ((_SwigPyObjectCompat*)this_attr)->ptr;
+    if (!ptr) {
+        _vallis_list_item_error("molecule", index, item, " that wraps no molecule");
+        Py_DECREF(this_attr);
+        return NULL;
+    }
+    *this_ref = this_attr;
+    return ptr;
+}
+%}
+
+// The catch clauses for an allocation inside a typemap body. A typemap runs
+// outside every %exception handler, which wraps only $action, so a
+// std::bad_alloc escaping one would leave the wrapper as a C++ exception and
+// terminate the interpreter. Follow a ``try`` with this. SWIG_exception_fail
+// reaches ``fail:``, so the wrapper's freearg typemaps still run. WHAT
+// completes "out of memory ...".
+%define VALLIS_TYPEMAP_ALLOCATION_CATCH(WHAT)
+catch (const std::bad_alloc&) {
+    SWIG_exception_fail(SWIG_MemoryError, "out of memory " WHAT);
+} catch (const std::length_error& e) {
+    SWIG_exception_fail(SWIG_MemoryError, e.what());
+} catch (const std::exception& e) {
+    SWIG_exception_fail(SWIG_RuntimeError, e.what());
+} catch (...) {
+    SWIG_exception_fail(SWIG_RuntimeError, "Unknown C++ exception " WHAT);
+}
+%enddef
+
+// ---- const std::vector<OEChem::OEMolBase*>& ----
+// Every item borrowed, as an OEMolBase of whatever kind.
+%typemap(in) const std::vector<OEChem::OEMolBase*>&
+        (std::vector<OEChem::OEMolBase*> temp, PyObject* held = 0, PyObject* this_refs = 0) {
+    if (!PyList_Check($input)) {
+        SWIG_exception_fail(SWIG_TypeError, "Expected a list of OEMolBase objects");
+    }
+    held = PyList_AsTuple($input);
+    if (!held) {
+        SWIG_fail;
+    }
+    {
+        const Py_ssize_t size = PyTuple_Size(held);
+        this_refs = PyTuple_New(size);
+        if (!this_refs) {
+            SWIG_fail;
+        }
+        try {
+            temp.reserve(static_cast<std::size_t>(size));
+        } VALLIS_TYPEMAP_ALLOCATION_CATCH("converting a molecule list")
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            PyObject* this_ref = NULL;
+            void* ptr = _vallis_molecule_item(PyTuple_GetItem(held, i), i, _vallis_is_oemolbase,
+                                              _vallis_oe_oemolbase_swig_names, "OEMolBase",
+                                              &this_ref);
+            if (!ptr) {
+                SWIG_fail;
+            }
+            // PyTuple_SetItem steals the reference, even when it fails.
+            if (PyTuple_SetItem(this_refs, i, this_ref) < 0) {
+                SWIG_fail;
+            }
+            try {
+                temp.push_back(static_cast<OEChem::OEMolBase*>(ptr));
+            } VALLIS_TYPEMAP_ALLOCATION_CATCH("converting a molecule list")
+        }
+    }
+    $1 = &temp;
+}
+
+// Py_XDECREF needs the GIL: every %exception handler takes it back before the
+// wrapper reaches freearg, on the fail: path as well as on success.
+%typemap(freearg) const std::vector<OEChem::OEMolBase*>& {
+    Py_XDECREF(held$argnum);
+    Py_XDECREF(this_refs$argnum);
+}
+
+%typemap(typecheck, precedence=SWIG_TYPECHECK_POINTER) const std::vector<OEChem::OEMolBase*>& {
+    $1 = PyList_Check($input) ? 1 : 0;
+}
+
+// ---- const std::vector<std::shared_ptr<OEChem::OEMol>>& ----
+// Strict: every item must be an OEMol, copied through
+// OEMol(const OEMCMolBase&), which keeps every conformer. The cast target is
+// OEMCMolBase, not OEMol: OpenEye's proxies hold an OEMolWrapper*, which
+// derives from OEMCMolBase but is not an OEChem::OEMol.
+%typemap(in) const std::vector<std::shared_ptr<OEChem::OEMol>>&
+        (std::vector<std::shared_ptr<OEChem::OEMol>> temp, PyObject* held = 0) {
+    if (!PyList_Check($input)) {
+        SWIG_exception_fail(SWIG_TypeError, "Expected a list of OEMol objects");
+    }
+    held = PyList_AsTuple($input);
+    if (!held) {
+        SWIG_fail;
+    }
+    {
+        const Py_ssize_t size = PyTuple_Size(held);
+        try {
+            temp.reserve(static_cast<std::size_t>(size));
+        } VALLIS_TYPEMAP_ALLOCATION_CATCH("converting a molecule list")
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            PyObject* this_ref = NULL;
+            void* ptr = _vallis_molecule_item(PyTuple_GetItem(held, i), i, _vallis_is_oemol,
+                                              _vallis_oe_oemcmolbase_swig_names, "OEMol",
+                                              &this_ref);
+            if (!ptr) {
+                SWIG_fail;
+            }
+            // The 'this' is held until the copy is made.
+            const _VallisHeldRef verified{this_ref};
+            try {
+                temp.push_back(
+                    std::make_shared<OEChem::OEMol>(*static_cast<OEChem::OEMCMolBase*>(ptr)));
+            } VALLIS_TYPEMAP_ALLOCATION_CATCH("converting a molecule list")
+        }
+    }
+    $1 = &temp;
+}
+
+%typemap(freearg) const std::vector<std::shared_ptr<OEChem::OEMol>>& {
+    Py_XDECREF(held$argnum);
+}
+
+%typemap(typecheck, precedence=SWIG_TYPECHECK_POINTER) const std::vector<std::shared_ptr<OEChem::OEMol>>& {
+    $1 = PyList_Check($input) ? 1 : 0;
+}
+
+// ---- const std::vector<std::shared_ptr<OEChem::OEMol>>& ANY_MOLECULE_LIST ----
+// Any OEMolBase, each copied by its own type: an OEMCMolBase (an OEMol)
+// through OEMol(const OEMCMolBase&), keeping every conformer, anything else
+// through OEMol(const OEMolBase&), as the one conformer it has. No item's type
+// decides how another is read. %apply it to a parameter to use it.
+%typemap(in) const std::vector<std::shared_ptr<OEChem::OEMol>>& ANY_MOLECULE_LIST
+        (std::vector<std::shared_ptr<OEChem::OEMol>> temp, PyObject* held = 0) {
+    if (!PyList_Check($input)) {
+        SWIG_exception_fail(SWIG_TypeError, "Expected a list of OEMolBase objects");
+    }
+    held = PyList_AsTuple($input);
+    if (!held) {
+        SWIG_fail;
+    }
+    {
+        const Py_ssize_t size = PyTuple_Size(held);
+        try {
+            temp.reserve(static_cast<std::size_t>(size));
+        } VALLIS_TYPEMAP_ALLOCATION_CATCH("converting a molecule list")
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            PyObject* item = PyTuple_GetItem(held, i);
+            PyObject* this_ref = NULL;
+            void* ptr = _vallis_molecule_item(item, i, _vallis_is_oemolbase,
+                                              _vallis_oe_oemolbase_swig_names, "OEMolBase",
+                                              &this_ref);
+            if (!ptr) {
+                SWIG_fail;
+            }
+            // The SWIG type of the verified 'this', not an isinstance check that
+            // an overridden __class__ can answer, chooses the copy.
+            const _SwigPyObjectCompat* swig_this = (const _SwigPyObjectCompat*)this_ref;
+            bool multi = false;
+            for (const char* const* name = _vallis_oe_oemcmolbase_swig_names;
+                 swig_this->ty && *name; ++name) {
+                if (strcmp(swig_this->ty->name, *name) == 0) {
+                    multi = true;
+                    break;
+                }
+            }
+            const _VallisHeldRef verified{this_ref};
+            try {
+                if (multi) {
+                    temp.push_back(std::make_shared<OEChem::OEMol>(
+                        *static_cast<OEChem::OEMCMolBase*>(ptr)));
+                } else {
+                    temp.push_back(
+                        std::make_shared<OEChem::OEMol>(*static_cast<OEChem::OEMolBase*>(ptr)));
+                }
+            } VALLIS_TYPEMAP_ALLOCATION_CATCH("converting a molecule list")
+        }
+    }
+    $1 = &temp;
+}
+
+%typemap(freearg) const std::vector<std::shared_ptr<OEChem::OEMol>>& ANY_MOLECULE_LIST {
+    Py_XDECREF(held$argnum);
+}
+
+%typemap(typecheck, precedence=SWIG_TYPECHECK_POINTER) const std::vector<std::shared_ptr<OEChem::OEMol>>& ANY_MOLECULE_LIST {
+    $1 = PyList_Check($input) ? 1 : 0;
+}

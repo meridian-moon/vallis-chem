@@ -25,6 +25,7 @@ with warnings.catch_warnings():
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
+
 @pytest.fixture
 def crambin():
     """Read PDB entry 1CRN (crambin, 46 residues, no hydrogens)."""

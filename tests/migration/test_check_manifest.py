@@ -644,6 +644,8 @@ FINGERPRINT_BASELINES = (
     REPO_ROOT / "docs/migration/baseline-vallis-chem-0.1.tsv",
 )
 FINGERPRINT_DISPOSITION = REPO_ROOT / "docs/migration/disposition-fingerprint.tsv"
+CLUSTER_BASELINES = (REPO_ROOT / "docs/migration/baseline-oecluster.tsv",)
+CLUSTER_DISPOSITION = REPO_ROOT / "docs/migration/disposition-cluster.tsv"
 
 
 def synthesized_results(tmp_path: Path, disposition: Path, baselines: tuple[Path, ...]) -> Path:
@@ -923,3 +925,23 @@ def test_fingerprint_disposition_drops_the_descriptors_suffix_of_renamed_functio
         and pattern.search(new_id.split("::", 1)[1].split("[", 1)[0])
     ]
     assert leftovers == []
+
+
+def test_cluster_disposition_covers_the_baseline(tmp_path: Path) -> None:
+    result = run_check(
+        [
+            "--baseline",
+            "docs/migration/baseline-oecluster.tsv",
+            "--disposition",
+            "docs/migration/disposition-cluster.tsv",
+            "--repo",
+            "chem",
+            "--through-stage",
+            "7",
+            "--results",
+            str(synthesized_results(tmp_path, CLUSTER_DISPOSITION, CLUSTER_BASELINES)),
+        ]
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    for prefix in ("undisposed", "duplicate", "invalid", "unknown"):
+        assert prefix not in result.stdout

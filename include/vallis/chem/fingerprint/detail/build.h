@@ -37,8 +37,8 @@ SparseBatch sparse_batch_from_producer(chem::detail::RecordProducer& producer,
 ///
 /// The spec is taken from the generator before \p producer is asked for a record.
 ///
-/// \throws std::logic_error: When \p form is \c CountForm::UNFOLDED and the generator has
-///     no 32-bit unfolded count form.
+/// \throws std::logic_error: When the generator has no count form, or \p form is
+///     \c CountForm::UNFOLDED and it has no 32-bit unfolded one.
 /// \throws As \c dense_batch_from_producer.
 CountBatch count_batch_from_producer(chem::detail::RecordProducer& producer,
                                      const Generator& generator, const BuildOptions& options,

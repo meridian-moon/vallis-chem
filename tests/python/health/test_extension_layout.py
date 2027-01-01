@@ -39,6 +39,8 @@ def test_one_library_copy():
         "desalt",
         "geometry",
         "hierarchy",
+        "distance",
+        "cluster",
         "mmpa",
     ):
         assert list((package_dir / subpackage).glob(LIBRARY_GLOB)) == []

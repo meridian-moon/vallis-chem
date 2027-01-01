@@ -18,6 +18,11 @@ set of headers declares, so a symbol the expressions missed still shows up.
     :func:`ast.literal_eval`; nothing is imported. Their fourth column is the
     ``--package`` label (``oefp`` by default).
 
+``signatures``
+    The parameters of every function and class constructor in a module's
+    ``__all__``, as JSON. Unlike the other two commands this imports the module,
+    so it runs under an interpreter that has it installed.
+
 Rows are printed as TSV with the columns ``language kind name header``.
 ``cpp --signatures`` adds a fifth column, ``signature``, and one row per
 overload: a function, method or operator's return and parameter types as the
@@ -30,6 +35,8 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib
+import inspect
 import json
 import re
 import subprocess
@@ -563,6 +570,65 @@ def python_rows(source: Path, package: str = "oefp") -> list[Row]:
     raise InventoryError(f"{source} has no literal __all__")
 
 
+Signature = list[list[str | None]]
+
+
+def default_label(value: Any, module: Any) -> str:
+    """Write a default value so that it reads the same on every run.
+
+    :param value: The default.
+    :param module: Module searched for the name of a sentinel object.
+    :returns: ``repr(value)``, or ``<NAME>`` for a bare ``object()`` sentinel.
+    :raises InventoryError: When a sentinel has no name in the module.
+    """
+    if type(value) is not object:
+        return repr(value)
+    for name, candidate in vars(module).items():
+        if candidate is value:
+            return f"<{name}>"
+    raise InventoryError(f"{module.__name__} does not name the sentinel {value!r}")
+
+
+def signatures(module_name: str) -> dict[str, Signature | None]:
+    """Read the parameters of every callable in a module's ``__all__``.
+
+    :param module_name: Module to import.
+    :returns: ``{module.name: [[parameter, kind, default], ...]}``, where the
+        default is ``None`` for a parameter without one, and the value is
+        ``None`` for a callable that has no readable signature.
+    :raises InventoryError: When a sentinel default cannot be named.
+    """
+    module = importlib.import_module(module_name)
+    found: dict[str, Signature | None] = {}
+    for name in module.__all__:
+        value = getattr(module, name)
+        if not callable(value):
+            continue
+        try:
+            parameters = inspect.signature(value).parameters.values()
+        except (TypeError, ValueError):
+            found[f"{module_name}.{name}"] = None
+            continue
+        found[f"{module_name}.{name}"] = [
+            [
+                p.name,
+                p.kind.name,
+                None if p.default is p.empty else default_label(p.default, module),
+            ]
+            for p in parameters
+        ]
+    return found
+
+
+def write_signatures(found: dict[str, Signature | None]) -> None:
+    """Print signatures as JSON with one name per line, so that diffs stay readable.
+
+    :param found: The result of :func:`signatures`.
+    """
+    lines = [f"  {json.dumps(name)}: {json.dumps(value)}" for name, value in found.items()]
+    print("{\n" + ",\n".join(lines) + "\n}")
+
+
 def write_rows(rows: list[Row], columns: tuple[str, ...] = COLUMNS) -> None:
     """Print rows as TSV with a header line.
 
@@ -601,6 +667,8 @@ def build_parser() -> argparse.ArgumentParser:
     py = sub.add_parser("python", help="inventory a Python package's __all__")
     py.add_argument("--source", type=Path, required=True)
     py.add_argument("--package", default="oefp", help="package named in the header column")
+    sig = sub.add_parser("signatures", help="record the signatures of an installed module")
+    sig.add_argument("--module", required=True)
     return parser
 
 
@@ -613,6 +681,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     columns: tuple[str, ...] = COLUMNS
     try:
+        if args.command == "signatures":
+            write_signatures(signatures(args.module))
+            return 0
         if args.command == "cpp":
             rows = cpp_rows(
                 args.include_root,

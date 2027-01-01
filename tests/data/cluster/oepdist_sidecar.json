@@ -1,0 +1,9 @@
+{
+  "mode": "pdist",
+  "comparison": "fingerprint",
+  "params": {"fp_type":"morgan","storage":"binary","numbits":2048,"radius":2,"min_distance":1,"max_distance":30,"torsion_atom_count":4,"use_chirality":false,"atom_type":"","bond_type":"","metric":"tanimoto","similarity":false},
+  "n_rows": 6,
+  "n_cols": 6,
+  "row_labels": ["benzene", "mol_1", "octane, \"n-octane\"", "ethanol", "ethanol", "acetic\\acid"],
+  "col_labels": ["benzene", "mol_1", "octane, \"n-octane\"", "ethanol", "ethanol", "acetic\\acid"]
+}

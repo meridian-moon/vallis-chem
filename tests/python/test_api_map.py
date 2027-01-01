@@ -1,13 +1,20 @@
-"""Acceptance test: the built API matches the API maps of the ported libraries.
+"""Acceptance test: the built API matches the API maps.
 
-Each map (``docs/hyperpowers/specs/*-api-map.tsv``) records where each name of
-a ported library went. These tests check the destinations against the built
-Python modules and against an independent Clang inventory of the C++ headers,
-so a rename that was planned but never made fails here.
+Each map records where the names of one retired library went: oefp's
+(``docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv``),
+oecluster's (``docs/hyperpowers/specs/2026-12-27-cluster-port-api-map.tsv``)
+and oemmpa's (``docs/hyperpowers/specs/2026-12-24-mmpa-port-api-map.tsv``).
+These tests check the destinations against the built Python modules and
+against an independent Clang inventory of the C++ headers, so a rename that was
+planned but never made fails here. oecluster's public Python functions and
+constructors are also compared, parameter by parameter, with the signatures
+recorded from oecluster 5.30.0.
 """
 
 import csv
 import importlib
+import inspect
+import json
 import os
 import re
 import shutil
@@ -15,10 +22,11 @@ import subprocess
 import sys
 from collections.abc import Iterable, Iterator, Mapping
 from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
 from functools import cache
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import NamedTuple, NoReturn
+from typing import Any, NamedTuple, NoReturn
 
 import pytest
 from _openeye_headers import openeye_include_dir
@@ -27,13 +35,49 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SPECS = REPO_ROOT / "docs" / "hyperpowers" / "specs"
 INVENTORY_SCRIPT = REPO_ROOT / "scripts" / "migration" / "api_inventory.py"
 INCLUDE_ROOT = REPO_ROOT / "include" / "vallis" / "chem"
-FINGERPRINT_MAP = "2026-12-17-fingerprint-integration-api-map.tsv"
-MMPA_MAP = "2026-12-24-mmpa-port-api-map.tsv"
-# Each map with the vallis.chem modules its public Python names went to.
-API_MAPS = {
-    FINGERPRINT_MAP: ("fingerprint", "descriptor", "similarity"),
-    MMPA_MAP: ("mmpa",),
-}
+MIGRATION = REPO_ROOT / "docs" / "migration"
+SIGNATURES = MIGRATION / "oecluster-signatures.json"
+
+
+@dataclass(frozen=True)
+class ApiMap:
+    """One API map and the vallis-chem modules its names went to.
+
+    :ivar name: Short name, for messages.
+    :ivar path: The TSV file.
+    :ivar modules: Modules of ``vallis.chem`` in which no removed or internal
+        name of the map may be public.
+    :ivar source_inventory: The committed inventory of the retired library's
+        public API, which says what kind of declaration each C++ ``old`` name was.
+    """
+
+    name: str
+    path: Path
+    modules: tuple[str, ...]
+    source_inventory: Path
+
+
+MAPS = (
+    ApiMap(
+        "oefp",
+        SPECS / "2026-12-17-fingerprint-integration-api-map.tsv",
+        ("fingerprint", "descriptor", "similarity"),
+        MIGRATION / "oefp-inventory.tsv",
+    ),
+    ApiMap(
+        "oecluster",
+        SPECS / "2026-12-27-cluster-port-api-map.tsv",
+        ("distance", "cluster"),
+        MIGRATION / "oecluster-inventory.tsv",
+    ),
+    ApiMap(
+        "oemmpa",
+        SPECS / "2026-12-24-mmpa-port-api-map.tsv",
+        ("mmpa",),
+        MIGRATION / "oemmpa-inventory.tsv",
+    ),
+)
+OEFP_MAP, CLUSTER_MAP, MMPA_MAP = MAPS
 CONSOLE_SCRIPT = " (console script)"
 # Internal names declared in private headers, which the inventory of the public
 # headers cannot see, keyed by their namespace relative to vallis::chem.
@@ -47,12 +91,6 @@ PRIVATE_HEADERS = {
 STORE_HEADER = "vallis/chem/mmpa/duckdb_store.h"
 STORE_SOURCE_HEADER = "oemmpa/DuckDBStore.h"
 STORE_SCOPE = "mmpa::DuckDBStore"
-# The committed inventory of each ported library's public API, which says
-# what kind of declaration each map row's old name was.
-SOURCE_INVENTORIES = {
-    FINGERPRINT_MAP: REPO_ROOT / "docs" / "migration" / "oefp-inventory.tsv",
-    MMPA_MAP: REPO_ROOT / "docs" / "migration" / "oemmpa-inventory.tsv",
-}
 # The fingerprint map writes oefp's detail names in OEFP and its kallisto names
 # outside it, as tests/migration/test_oefp_inventory.py's normalize does.
 SOURCE_FOLDS = {"OEFP::kallisto::": "kallisto::", "OEFP::detail::": "OEFP::"}
@@ -61,10 +99,13 @@ SOURCE_FOLDS = {"OEFP::kallisto::": "kallisto::", "OEFP::detail::": "OEFP::"}
 # member a constant where vallis's calls it a field.
 KIND_CATEGORIES = {"struct": "class", "union": "class", "constant": "field"}
 # A replaced name keeps only its role: oefp's free FromArrow functions became
-# static methods.
+# static methods. A function may also be replaced by a class that declares a
+# constructor, which does the function's work: oecluster's
+# resolve_openeye_fingerprint_options became fingerprint::OpenEyeGenerator.
 KIND_ROLES = {
     "function": "callable",
     "method": "callable",
+    "constructor": "callable",
     "operator": "callable",
     "class": "type",
     "enum": "type",
@@ -73,27 +114,27 @@ KIND_ROLES = {
 }
 TYPE_KINDS = frozenset({"class", "struct", "union", "enum", "alias", "nested_type"})
 
-by_map = pytest.mark.parametrize("map_name", API_MAPS, ids=lambda name: name[11:-12])
-
 
 @cache
-def read_map(map_name: str) -> tuple[dict[str, str], ...]:
+def read_map(api_map: ApiMap) -> tuple[dict[str, str], ...]:
     """Read an API map.
 
-    :param map_name: File name under ``docs/hyperpowers/specs``.
+    :param api_map: The map to read.
     :returns: One dict per row, with its line number in the file as ``line``.
     """
-    with (SPECS / map_name).open(newline="") as handle:
+    with api_map.path.open(newline="") as handle:
         reader = csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE)
         return tuple({**row, "line": str(reader.line_num)} for row in reader)
 
 
 def api_rows(
-    map_name: str, language: str | None = None, dispositions: Iterable[str] | None = None
+    api_map: ApiMap = OEFP_MAP,
+    language: str | None = None,
+    dispositions: Iterable[str] | None = None,
 ) -> list[dict[str, str]]:
     """Read an API map, optionally filtered.
 
-    :param map_name: File name under ``docs/hyperpowers/specs``.
+    :param api_map: The map to read.
     :param language: ``"C++"`` or ``"Python"``; ``None`` keeps both.
     :param dispositions: Dispositions to keep; ``None`` keeps all.
     :returns: One dict per map row.
@@ -101,10 +142,49 @@ def api_rows(
     wanted = None if dispositions is None else set(dispositions)
     return [
         row
-        for row in read_map(map_name)
+        for row in read_map(api_map)
         if (language is None or row["language"] == language)
         and (wanted is None or row["disposition"] in wanted)
     ]
+
+
+def python_destination(new: str) -> str:
+    """Return the fully qualified Python name a map's ``new`` column gives.
+
+    oecluster's map writes names below ``vallis.chem`` without that prefix:
+    ``cluster.butina`` is ``vallis.chem.cluster.butina``.
+
+    :param new: The ``new`` value of a Python row.
+    :returns: The name with its package.
+    """
+    return new if new.startswith("vallis.") else f"vallis.chem.{new}"
+
+
+def resolve(qualified: str) -> Any:
+    """Import the longest module prefix of a dotted name and read the rest as attributes.
+
+    :param qualified: For example ``vallis.chem.distance.Matrix.take``.
+    :returns: The object the name gives.
+    :raises AttributeError: When an attribute is missing.
+    :raises ModuleNotFoundError: When not even the first component imports, or
+        when a module fails to import one of its own dependencies.
+    """
+    parts = qualified.split(".")
+    for end in range(len(parts), 0, -1):
+        module_name = ".".join(parts[:end])
+        try:
+            found: Any = importlib.import_module(module_name)
+        except ModuleNotFoundError as err:
+            # Only "this prefix, or its parent, is not a module" moves on to a
+            # shorter one; a module that fails to import its own dependencies
+            # is an error.
+            if end == 1 or err.name is None or not f"{module_name}.".startswith(f"{err.name}."):
+                raise
+            continue
+        break
+    for part in parts[end:]:
+        found = getattr(found, part)
+    return found
 
 
 def short_name(qualified: str) -> str:
@@ -114,45 +194,6 @@ def short_name(qualified: str) -> str:
     :returns: ``Foo`` or ``bar``.
     """
     return re.split(r"::|\.", qualified)[-1]
-
-
-def resolve_python(dotted: str) -> object:
-    """Import the longest module prefix of a dotted name and follow the rest as attributes.
-
-    :param dotted: For example ``vallis.chem.mmpa.Analyzer.get_pairs``.
-    :returns: The object the name refers to.
-    :raises AttributeError: When an attribute after the module is missing.
-    :raises ModuleNotFoundError: When no prefix is a module.
-    """
-    parts = dotted.split(".")
-    for end in range(len(parts), 0, -1):
-        module_name = ".".join(parts[:end])
-        try:
-            target = importlib.import_module(module_name)
-        except ModuleNotFoundError as err:
-            # Only "this prefix, or its parent, is not a module" moves on to a
-            # shorter one; a module that fails to import its own dependencies
-            # is an error.
-            if err.name is None or not f"{module_name}.".startswith(f"{err.name}."):
-                raise
-            continue
-        for attribute in parts[end:]:
-            target = getattr(target, attribute)
-        return target
-    raise ModuleNotFoundError(dotted)
-
-
-def python_destination_exists(dotted: str) -> bool:
-    """Return whether a dotted Python destination resolves.
-
-    :param dotted: A map ``new`` value.
-    :returns: ``True`` when :func:`resolve_python` finds it.
-    """
-    try:
-        resolve_python(dotted)
-    except (AttributeError, ModuleNotFoundError):
-        return False
-    return True
 
 
 # A module global, looked up at call time, so tests can replace the lookup.
@@ -245,14 +286,14 @@ def cpp_inventory() -> Declared:
 
 
 @cache
-def source_kinds(map_name: str) -> Mapping[str, frozenset[str]]:
+def source_kinds(api_map: ApiMap) -> Mapping[str, frozenset[str]]:
     """Read what kind of declaration each old C++ name of a map was.
 
-    :param map_name: A key of :data:`SOURCE_INVENTORIES`.
+    :param api_map: The map, whose :attr:`ApiMap.source_inventory` is read.
     :returns: Each old name, as the map writes it, with its kinds.
     """
     kinds: dict[str, set[str]] = {}
-    with SOURCE_INVENTORIES[map_name].open(newline="") as handle:
+    with api_map.source_inventory.open(newline="") as handle:
         for row in csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE):
             if row["language"] != "C++":
                 continue
@@ -726,37 +767,72 @@ def resolve_destination(
     return Resolution(name, found)
 
 
-def cpp_rows(map_name: str) -> list[dict[str, str]]:
+def cpp_rows(api_map: ApiMap) -> list[dict[str, str]]:
     """Return a map's C++ rows whose destination must exist.
 
-    :param map_name: File name under ``docs/hyperpowers/specs``.
+    :param api_map: The map to read.
     :returns: The ``renamed``, ``internal`` and ``replaced`` C++ rows.
     """
-    return api_rows(map_name, language="C++", dispositions={"renamed", "internal", "replaced"})
+    return api_rows(api_map, language="C++", dispositions={"renamed", "internal", "replaced"})
+
+
+_MACRO = re.compile(r"[A-Z][A-Z0-9_]*")
+
+
+def macro_is_defined(name: str) -> bool:
+    """Tell whether a public header defines the macro ``name``.
+
+    :param name: For example ``VALLIS_CHEM_VERSION_MAJOR``.
+    :returns: True when a header under ``include/vallis/chem`` has ``#define name``.
+    """
+    pattern = re.compile(rf"^\s*#\s*define\s+{re.escape(name)}\b", re.MULTILINE)
+    return any(pattern.search(h.read_text(encoding="utf-8")) for h in INCLUDE_ROOT.rglob("*.h"))
 
 
 def _where(row: dict[str, str]) -> str:
     return f"row {row['line']}: {row['old']} -> {row['new']}"
 
 
+def _declares_constructor(name: str, declared: Declared) -> bool:
+    """Return whether the inventory declares a constructor of the class ``name``.
+
+    :param name: A qualified name, such as ``fingerprint::OpenEyeGenerator``.
+    :param declared: The inventory.
+    :returns: ``True`` when ``name::<last part of name>`` is a declared method.
+    """
+    constructor = f"{name}::{name.rpartition('::')[2]}"
+    return any(declaration.kind == "method" for declaration in declared.get(constructor, ()))
+
+
 def cpp_destination_problems(
-    map_name: str, rows: Iterable[dict[str, str]], declared: Declared
+    api_map: ApiMap, rows: Iterable[dict[str, str]], declared: Declared
 ) -> list[str]:
     """Check that each C++ destination is declared, as the kind its row says.
 
     A ``renamed`` or ``internal`` name keeps the kind of the old declaration
     (:data:`KIND_CATEGORIES`); a ``replaced`` one keeps its role
-    (:data:`KIND_ROLES`).
+    (:data:`KIND_ROLES`). A destination that is a private source file must
+    exist, and a macro must be defined in a public header.
 
-    :param map_name: The map the rows are from, for its source inventory.
+    :param api_map: The map the rows are from, for its source inventory.
     :param rows: C++ map rows.
     :param declared: The inventory.
     :returns: One message per wrong row; empty when every row is right.
     """
     types = type_names(declared)
-    sources = source_kinds(map_name)
+    sources = source_kinds(api_map)
     problems = []
     for row in rows:
+        if "/" in row["new"]:
+            # An internal destination that is a private source file.
+            if not (REPO_ROOT / row["new"]).is_file():
+                problems.append(f"{_where(row)}: no such file")
+            continue
+        if _MACRO.fullmatch(row["new"]):
+            # A version macro replaced by vallis-chem's.
+            if not macro_is_defined(row["new"]):
+                problems.append(f"{_where(row)}: no public header defines {row['new']}")
+            continue
         try:
             resolution = resolve_destination(row, declared, types)
         except DestinationError as err:
@@ -764,12 +840,12 @@ def cpp_destination_problems(
             continue
         expected = sources.get(row["old"])
         if not expected:
-            problems.append(
-                f"{_where(row)}: {SOURCE_INVENTORIES[map_name].name} lacks the old name"
-            )
+            problems.append(f"{_where(row)}: {api_map.source_inventory.name} lacks the old name")
             continue
         disposition = row["disposition"]
         found = {declaration.kind for declaration in resolution.found}
+        if disposition == "replaced" and _declares_constructor(resolution.name, declared):
+            found.add("constructor")
         wanted = {kind_class(kind, disposition) for kind in expected}
         if not wanted & {kind_class(kind, disposition) for kind in found}:
             problems.append(
@@ -813,73 +889,102 @@ def store_problems(rows: Iterable[dict[str, str]], declared: Declared) -> list[s
     return problems
 
 
-@by_map
-def test_python_destinations_exist(map_name: str):
-    rows = api_rows(map_name, language="Python", dispositions={"renamed", "replaced", "internal"})
-    destinations = [row["new"] for row in rows if not row["new"].endswith(CONSOLE_SCRIPT)]
-    assert destinations
-    assert [name for name in destinations if not python_destination_exists(name)] == []
+# The tests below keep one name each and check every map in turn, so that their
+# IDs stay those of the baseline the migration checks compare against.
 
 
-@by_map
-def test_console_script_destinations_exist(map_name: str):
+def test_python_destinations_exist():
+    for api_map in MAPS:
+        rows = api_rows(api_map, "Python", {"renamed", "replaced", "internal"})
+        assert rows, api_map.name
+        for row in rows:
+            # test_console_script_destinations_exist checks the commands.
+            if row["new"].endswith(CONSOLE_SCRIPT):
+                continue
+            qualified = python_destination(row["new"])
+            # vallis-bio checks the names that moved there.
+            if qualified.startswith("vallis.bio."):
+                continue
+            try:
+                resolve(qualified)
+            except (AttributeError, ImportError):
+                pytest.fail(f"{api_map.name}: {row['old']} -> {qualified} does not exist")
+
+
+def test_console_script_destinations_exist():
     scripts = {script.name: script for script in entry_points(group="console_scripts")}
-    rows = api_rows(map_name, language="Python", dispositions={"renamed", "replaced"})
-    names = [row["new"].removesuffix(CONSOLE_SCRIPT) for row in rows]
-    wanted = [name for row, name in zip(rows, names, strict=True) if row["new"] != name]
-    assert [name for name in wanted if name not in scripts] == []
-    assert all(callable(scripts[name].load()) for name in wanted)
+    for api_map in MAPS:
+        rows = api_rows(api_map, "Python", {"renamed", "replaced"})
+        wanted = [
+            row["new"].removesuffix(CONSOLE_SCRIPT)
+            for row in rows
+            if row["new"].endswith(CONSOLE_SCRIPT)
+        ]
+        assert [name for name in wanted if name not in scripts] == [], api_map.name
+        assert all(callable(scripts[name].load()) for name in wanted), api_map.name
 
 
-@by_map
-def test_removed_and_internal_names_are_not_public(map_name: str):
-    public = {
-        name
-        for module in API_MAPS[map_name]
-        for name in dir(importlib.import_module(f"vallis.chem.{module}"))
-    }
-    removed = api_rows(map_name, dispositions={"removed"})
-    internal = api_rows(map_name, dispositions={"internal"})
-    assert removed
-    assert internal
-    assert [row["old"] for row in removed if short_name(row["old"]) in public] == []
-    assert [row["new"] for row in internal if short_name(row["new"]) in public] == []
+def _internal_short_name(row: dict[str, str]) -> str:
+    # A destination that is a file ("src/detail/thread_pool.h") keeps the old
+    # name's last component as the name that must stay private.
+    return short_name(row["old"] if "/" in row["new"] else row["new"])
+
+
+def test_removed_and_internal_names_are_not_public():
+    for api_map in MAPS:
+        public = {
+            n for m in api_map.modules for n in dir(importlib.import_module(f"vallis.chem.{m}"))
+        }
+        removed = api_rows(api_map, dispositions={"removed"})
+        internal = api_rows(api_map, dispositions={"internal"})
+        assert removed, api_map.name
+        assert internal, api_map.name
+        for row in removed:
+            assert short_name(row["old"]) not in public, (api_map.name, row["old"])
+        for row in internal:
+            assert _internal_short_name(row) not in public, (api_map.name, row["new"])
 
 
 @pytest.mark.slow
-@by_map
-def test_cpp_destinations_exist(map_name: str):
-    rows = cpp_rows(map_name)
-    assert rows
-    assert cpp_destination_problems(map_name, rows, cpp_inventory()) == []
+def test_cpp_destinations_exist():
+    declared = cpp_inventory()
+    problems = []
+    for api_map in MAPS:
+        rows = cpp_rows(api_map)
+        assert rows, api_map.name
+        problems += [
+            f"{api_map.name} {problem}"
+            for problem in cpp_destination_problems(api_map, rows, declared)
+        ]
+    assert problems == []
 
 
-@by_map
-def test_store_destinations_are_in_the_store_header(map_name: str):
-    rows = [row for row in cpp_rows(map_name) if is_store_row(row)]
-    if map_name == MMPA_MAP:
-        assert {row["disposition"] for row in rows} == {"renamed", "internal", "replaced"}
-    assert store_problems(rows, cpp_inventory()) == []
+def test_store_destinations_are_in_the_store_header():
+    for api_map in MAPS:
+        rows = [row for row in cpp_rows(api_map) if is_store_row(row)]
+        if api_map is MMPA_MAP:
+            assert {row["disposition"] for row in rows} == {"renamed", "internal", "replaced"}
+        assert store_problems(rows, cpp_inventory()) == [], api_map.name
 
 
 def test_source_kinds_write_old_names_as_the_map_does():
-    kinds = source_kinds(FINGERPRINT_MAP)
-    old_names = {row["old"] for row in cpp_rows(FINGERPRINT_MAP)}
+    kinds = source_kinds(OEFP_MAP)
+    old_names = {row["old"] for row in cpp_rows(OEFP_MAP)}
     assert kinds["kallisto::BOHR_RADIUS_ANGSTROM"] == {"constant"}
     assert "OEFP::BOHR_RADIUS_ANGSTROM" not in kinds
     assert kinds["OEFP::AtomStereoLabel"]
     assert [name for name in sorted(old_names) if name not in kinds] == []
 
 
-def with_destination(map_name: str, old: str, new: str) -> list[dict[str, str]]:
+def with_destination(api_map: ApiMap, old: str, new: str) -> list[dict[str, str]]:
     """Return a map's checked C++ rows with one row's destination changed.
 
-    :param map_name: File name under ``docs/hyperpowers/specs``.
+    :param api_map: The map to read.
     :param old: The row's old name.
     :param new: Its wrong destination.
     :returns: The rows.
     """
-    rows = cpp_rows(map_name)
+    rows = cpp_rows(api_map)
     assert [row["old"] for row in rows].count(old) == 1
     return [{**row, "new": new} if row["old"] == old else row for row in rows]
 
@@ -919,21 +1024,21 @@ WRONG_DESTINATIONS = {
         "no overload takes",
     ),
     "missing-argument": (
-        FINGERPRINT_MAP,
+        OEFP_MAP,
         "OEFP::WriteDescriptorIpc",
         "io::write_table(path)",
         "no overload takes io::write_table(path)",
     ),
     # write_table returns void, which FromArrow does not take.
     "wrong-nested-return-type": (
-        FINGERPRINT_MAP,
+        OEFP_MAP,
         "OEFP::ReadDescriptorIpc",
         "descriptor::Batch::FromArrow(io::write_table(path, batch.ToArrow()))",
         "no overload takes descriptor::Batch::FromArrow(",
     ),
     # Each namespace has an operator== of its own Spec, but none takes both.
     "mixed-operator-operands": (
-        FINGERPRINT_MAP,
+        OEFP_MAP,
         "OEFP::operator==(DescriptorSpec, DescriptorSpec)",
         "operator==(descriptor::Spec, fingerprint::Spec)",
         "is not declared",
@@ -942,13 +1047,13 @@ WRONG_DESTINATIONS = {
 
 
 @pytest.mark.parametrize(
-    ("map_name", "old", "new", "message"), WRONG_DESTINATIONS.values(), ids=WRONG_DESTINATIONS
+    ("api_map", "old", "new", "message"), WRONG_DESTINATIONS.values(), ids=WRONG_DESTINATIONS
 )
 def test_cpp_destination_check_rejects_a_wrong_destination(
-    map_name: str, old: str, new: str, message: str
+    api_map: ApiMap, old: str, new: str, message: str
 ):
-    rows = with_destination(map_name, old, new)
-    problems = cpp_destination_problems(map_name, rows, cpp_inventory())
+    rows = with_destination(api_map, old, new)
+    problems = cpp_destination_problems(api_map, rows, cpp_inventory())
     assert len(problems) == 1, problems
     assert problems[0].startswith("row ")
     assert f"{old} -> {new}: " in problems[0]
@@ -971,6 +1076,24 @@ def test_cpp_destination_check_rejects_a_declaration_of_another_kind():
         "OEMMPA::Analyzer::Clear -> mmpa::Analyzer::Clear: expected a method, found a field",
         "OEMMPA::SeriesNetworkRequest::top -> mmpa::SeriesNetworkRequest::top: "
         "expected a field, found a method",
+    ]
+
+
+def test_a_function_replaced_by_a_class_needs_its_constructor():
+    # oecluster's resolve_openeye_fingerprint_options became the class
+    # fingerprint::OpenEyeGenerator, whose constructor resolves the options.
+    declared = dict(cpp_inventory())
+    rows = [
+        row
+        for row in cpp_rows(CLUSTER_MAP)
+        if row["old"] == "OECluster::resolve_openeye_fingerprint_options"
+    ]
+    assert cpp_destination_problems(CLUSTER_MAP, rows, declared) == []
+    del declared["fingerprint::OpenEyeGenerator::OpenEyeGenerator"]
+    problems = cpp_destination_problems(CLUSTER_MAP, rows, declared)
+    assert [problem.partition(": ")[2] for problem in problems] == [
+        "OECluster::resolve_openeye_fingerprint_options -> fingerprint::OpenEyeGenerator: "
+        "expected a function, found a class"
     ]
 
 
@@ -1011,6 +1134,124 @@ def test_private_headers_resolve_members_operators_and_free_names():
         "operator<(mmpa::detail::mcs::Boundary, mmpa::detail::mcs::Boundary)"
     )
     assert not private_declarations("detail::mcs::for_each_index")
+
+
+# --- oecluster's signatures ---------------------------------------------------
+
+# The parameter renames and default changes the spec's member table lists.
+RENAMED_PARAMETERS = {"numbits": "num_bits"}
+RENAMED_DEFAULTS = {"'topological_torsions'": "'topological_torsion'"}
+
+# Parameters that are not oecluster's, and the default each changes, by old name.
+# The spec makes the SWIG classes the public classes, so a comparison's
+# constructor is also the native one, which took an options object after the
+# molecules; a keyword that the options object also carries defaults to None,
+# so that giving both forms is refused. Each addition is in CHANGELOG.md.
+_OPTIONS = ("options", "POSITIONAL_OR_KEYWORD", "None")
+_SIMILARITY = {"similarity": "None"}
+# SWIG writes the enumerator as an int; the test reads its value from the module.
+_MMAP_MODE = ("mode", "POSITIONAL_OR_KEYWORD", "_distance.MMapOpenMode_CREATE_OR_OPEN")
+ADDED_PARAMETERS: dict[str, tuple[tuple[int, tuple[str, str, str | None]], ...]] = {
+    "oecluster.FingerprintComparison": ((1, _OPTIONS),),
+    "oecluster.DescriptorComparison": ((1, _OPTIONS),),
+    "oecluster.ROCSComparison": (
+        (1, _OPTIONS),
+        # pdist took these for "rocs"; the constructor now takes them too.
+        (2, ("score_type", "KEYWORD_ONLY", "None")),
+        (3, ("color_ff_type", "KEYWORD_ONLY", "None")),
+    ),
+    "oecluster.RMSDComparison": ((1, _OPTIONS),),
+    "oecluster.MCSComparison": ((1, _OPTIONS),),
+    # The open mode that pdist uses to write a new output file safely.
+    "oecluster.MMapStorage": ((2, _MMAP_MODE),),
+}
+CHANGED_DEFAULTS: dict[str, dict[str, str]] = {
+    "oecluster.FingerprintComparison": _SIMILARITY,
+    "oecluster.ROCSComparison": _SIMILARITY,
+    "oecluster.MCSComparison": _SIMILARITY,
+}
+
+# A bare object() default only says "not given"; its name is private to each library.
+_SENTINEL = "<sentinel>"
+_SENTINEL_LABEL = re.compile(r"<\w+>")
+
+
+@cache
+def recorded_signatures() -> dict[str, list[list[str | None]]]:
+    """Read ``oecluster-signatures.json``: parameters by old public name."""
+    return json.loads(SIGNATURES.read_text(encoding="utf-8"))
+
+
+def _cluster_python_rows() -> dict[str, dict[str, str]]:
+    return {row["old"]: row for row in api_rows(CLUSTER_MAP, "Python")}
+
+
+def _signature_names() -> list[str]:
+    """Return the recorded names that vallis-chem must keep: neither removed nor moved."""
+    rows = _cluster_python_rows()
+    return [
+        name
+        for name in recorded_signatures()
+        if rows[name]["disposition"] not in ("removed", "moved")
+    ]
+
+
+def _default_label(value: Any) -> str | None:
+    if value is inspect.Parameter.empty:
+        return None
+    if type(value) is object:
+        return _SENTINEL
+    # SWIG writes an enumerator default as the value of a module constant.
+    return repr(value)
+
+
+def _read_signature(target: Any) -> list[list[str | None]]:
+    return [
+        [p.name, p.kind.name, _default_label(p.default)]
+        for p in inspect.signature(target).parameters.values()
+    ]
+
+
+def expected_signature(old: str) -> list[list[str | None]]:
+    """Return oecluster's parameters as vallis-chem must have them.
+
+    :param old: The old public name, for example ``oecluster.butina``.
+    """
+    changed = CHANGED_DEFAULTS.get(old, {})
+    expected: list[list[str | None]] = []
+    for recorded_name, kind, default in recorded_signatures()[old]:
+        name = str(recorded_name)
+        name = RENAMED_PARAMETERS.get(name, name)
+        if default is not None:
+            if _SENTINEL_LABEL.fullmatch(default):
+                default = _SENTINEL
+            default = RENAMED_DEFAULTS.get(default, default)
+        expected.append([name, kind, changed.get(name, default)])
+    for position, (name, kind, default) in ADDED_PARAMETERS.get(old, ()):
+        if default is not None and default.startswith("_distance."):
+            from vallis.chem import _distance
+
+            default = repr(getattr(_distance, default.removeprefix("_distance.")))
+        expected.insert(position, [name, kind, default])
+    return expected
+
+
+def test_every_noted_difference_belongs_to_a_checked_signature():
+    assert set(ADDED_PARAMETERS) | set(CHANGED_DEFAULTS) <= set(_signature_names())
+
+
+@pytest.mark.parametrize("old", _signature_names())
+def test_signature(old: str):
+    row = _cluster_python_rows()[old]
+    target = resolve(python_destination(row["new"]))
+    actual = _read_signature(target)
+    expected = expected_signature(old)
+    if row["disposition"] == "replaced":
+        # take(items, indices) became items.take(indices): the first argument
+        # is the object the method is called on.
+        assert actual[0][0] == "self", (old, actual)
+        actual, expected = actual[1:], expected[1:]
+    assert actual == expected
 
 
 def test_arrow_headers_are_gone():

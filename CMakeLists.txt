@@ -268,11 +268,21 @@ if(NOT TARGET OpenEye::OEMolProp)
     )
 endif()
 
-# The mmpa module's OEMedChem analysis method is always built, so OEMedChem is
-# required (oemmpa treated it as optional).
+# The distance module's ROCS comparison overlays shapes with OEShape.
+# FindOpenEye defines the target only when it finds the library and the ones
+# it depends on (OEBio, OEGrid, OEOpt, OEMolPotential, OEHermite).
+if(NOT TARGET OpenEye::OEShape)
+    message(FATAL_ERROR
+        "OpenEye OEShape library is required for the distance module's ROCS comparison.")
+endif()
+
+# The cluster module's Murcko scaffolds come from OEMedChem's Bemis-Murcko
+# regions, and the mmpa module's OEMedChem analysis method is always built
+# (oemmpa treated OEMedChem as optional).
 if(NOT TARGET OpenEye::OEMedChem)
     message(FATAL_ERROR
-        "OpenEye OEMedChem library is required for the mmpa module's oemedchem method.")
+        "OpenEye OEMedChem library is required for the cluster module's Murcko scaffolds "
+        "and the mmpa module's oemedchem method.")
 endif()
 
 # Private static Arrow for table I/O (io) and the descriptor module's Arrow code.
@@ -310,8 +320,8 @@ endif()
 # VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # io format registry in particular).
-set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity grid desalt
-    geometry hierarchy mmpa)
+set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity distance
+    cluster grid desalt geometry hierarchy mmpa)
 
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
@@ -404,16 +414,19 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     src/fingerprint/fingerprint.cpp
     src/fingerprint/morgan.cpp
     src/fingerprint/openeye.cpp
+    src/fingerprint/openeye_generator.cpp
     src/fingerprint/sparse.cpp
     src/fingerprint/sparse_batch.cpp
     src/fingerprint/topological_torsion.cpp
     # Row identity, the build pipeline and the Arrow C data interface export serve
-    # every batch type, fingerprint and descriptor alike, and are listed here, with
-    # their first user. The export includes no Arrow headers, so it builds here and
-    # not in vallis_chem_arrow_objects.
+    # every batch type, fingerprint and descriptor alike, and the checkpoint serves
+    # every module that uses the thread pool; they are listed here, with their first
+    # user. The export includes no Arrow headers, so it builds here and not in
+    # vallis_chem_arrow_objects.
     src/detail/arrow_export.cpp
     src/detail/build_pipeline.cpp
     src/detail/chain_names.cpp
+    src/detail/checkpoint.cpp
     src/detail/identity.cpp
     src/detail/record_producer.cpp
     # The thread pool's memory-pool switch stays out of mmpa's list, its only caller
@@ -463,6 +476,63 @@ set(VALLIS_CHEM_similarity_SOURCES
     src/similarity/compare.cpp
     src/similarity/descriptor_compare.cpp
     src/similarity/metric.cpp
+)
+
+set(VALLIS_CHEM_distance_SOURCES
+    src/distance/cdist.cpp
+    src/distance/compare_unordered.cpp
+    src/distance/cross_matrix.cpp
+    src/distance/descriptor_build.cpp
+    src/distance/descriptor_comparison.cpp
+    src/distance/descriptor_statistics.cpp
+    src/distance/fingerprint_comparison.cpp
+    src/distance/matrix.cpp
+    src/distance/mcs_comparison.cpp
+    src/distance/metric_table.cpp
+    src/distance/pdist.cpp
+    src/distance/pool_mode.cpp
+    src/distance/rmsd_comparison.cpp
+    src/distance/rocs_comparison.cpp
+    src/distance/storage.cpp
+    src/distance/subset.cpp
+)
+
+set(VALLIS_CHEM_cluster_SOURCES
+    src/cluster/agglomerative.cpp
+    src/cluster/agglomerative_row_cache.cpp
+    src/cluster/bitbirch.cpp
+    src/cluster/bitbirch_kernels.cpp
+    src/cluster/bitbirch_tree.cpp
+    src/cluster/butina.cpp
+    src/cluster/cluster_metrics.cpp
+    src/cluster/cluster_report.cpp
+    src/cluster/consensus.cpp
+    src/cluster/dbscan.cpp
+    src/cluster/diversity_selection.cpp
+    src/cluster/hdbscan.cpp
+    src/cluster/hdbscan_linkage.cpp
+    src/cluster/hdbscan_tree.cpp
+    src/cluster/isim_kernels.cpp
+    src/cluster/isim_report.cpp
+    src/cluster/jarvis_patrick.cpp
+    src/cluster/k_medoids.cpp
+    src/cluster/knn_graph.cpp
+    src/cluster/leiden.cpp
+    src/cluster/leiden_engine.cpp
+    src/cluster/murcko_scaffold.cpp
+    src/cluster/partition_agreement.cpp
+    src/cluster/positions.cpp
+    src/cluster/prim_mst.cpp
+    src/cluster/report_common.cpp
+    src/cluster/representative.cpp
+    src/cluster/sar_coherence.cpp
+    src/cluster/set_diversity.cpp
+    src/cluster/snn_weights.cpp
+    src/cluster/sphere_exclusion.cpp
+    src/cluster/streaming_core_distances.cpp
+    src/cluster/symmetric_eigen.cpp
+    src/cluster/threshold_graph.cpp
+    src/cluster/types.cpp
 )
 
 set(VALLIS_CHEM_select_SOURCES
@@ -691,12 +761,14 @@ set_property(SOURCE ${VALLIS_CHEM_health_SOURCES} APPEND PROPERTY
 
 # oefp's private headers (thread_pool.h, linear_algebra.h) live in src/detail
 # and are included by bare name, as they were in oefp's src/. The same scoping
-# applies: only the modules imported from oefp, and mmpa, whose ThreadSupport.h
-# merged into thread_pool.h, see that directory.
+# applies: only the modules imported from oefp, distance, which shares the
+# thread pool, and mmpa, whose ThreadSupport.h merged into thread_pool.h, see
+# that directory.
 set_property(SOURCE
     ${VALLIS_CHEM_fingerprint_SOURCES}
     ${VALLIS_CHEM_descriptor_SOURCES}
     ${VALLIS_CHEM_similarity_SOURCES}
+    ${VALLIS_CHEM_distance_SOURCES}
     ${VALLIS_CHEM_mmpa_SOURCES}
     APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/detail")
 
@@ -729,8 +801,6 @@ target_link_libraries(vallis_chem
     PRIVATE
         # The descriptor module's Mordred-compatible properties.
         OpenEye::OEMolProp
-        # The mmpa module's oemedchem analysis method.
-        OpenEye::OEMedChem
         # The mmCIF reader verifies gzip input with zlib (see the ZLIB::ZLIB
         # block above). BUILD_INTERFACE keeps install(EXPORT) working on
         # Windows, where ZLIB::ZLIB aliases the unexported FetchContent target
@@ -739,6 +809,12 @@ target_link_libraries(vallis_chem
         # The health module's ligand working copy uses QuacPac's hypervalent
         # normalization.
         OpenEye::OEQuacpac
+        # The distance module's ROCS comparison; no public header includes
+        # oeshape.h.
+        OpenEye::OEShape
+        # The cluster module's Murcko scaffolds and the mmpa module's oemedchem
+        # analysis method; no public header includes oemedchem.h.
+        OpenEye::OEMedChem
         # The BUILD_INTERFACE wrapper keeps the header-only json target out of
         # the installed export set.
         $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>
@@ -903,6 +979,9 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/desalt.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/geometry.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/hierarchy.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/distance.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/distance_in.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/cluster.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/mmpa.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/sequence_in.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/std_optional.i"
@@ -923,7 +1002,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # is only usable once that copy exists.
     add_dependencies(vallis_chem_sdk _io_python _health_python _select_python
         _annotation_python _fingerprint_python _descriptor_python _similarity_python
-        _grid_python _desalt_python _geometry_python _hierarchy_python _mmpa_python)
+        _grid_python _desalt_python _geometry_python _hierarchy_python _distance_python
+        _cluster_python _mmpa_python)
 endif()
 
 # Tests
@@ -990,6 +1070,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         PATTERN "_desalt.py" EXCLUDE
         PATTERN "_geometry.py" EXCLUDE
         PATTERN "_hierarchy.py" EXCLUDE
+        PATTERN "_distance.py" EXCLUDE
+        PATTERN "_cluster.py" EXCLUDE
         PATTERN "_mmpa.py" EXCLUDE
         PATTERN "_build_info.py" EXCLUDE
         PATTERN "*.py"

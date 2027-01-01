@@ -29,8 +29,10 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 EXPECTED_BINARY_STEMS = sorted(
     [
         "_annotation_ext",
+        "_cluster_ext",
         "_desalt_ext",
         "_descriptor_ext",
+        "_distance_ext",
         "_fingerprint_ext",
         "_geometry_ext",
         "_grid_ext",

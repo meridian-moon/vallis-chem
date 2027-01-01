@@ -17,6 +17,8 @@ tables with other libraries.
    fingerprint
    descriptor
    similarity
+   distance
+   cluster
    grid
    desalt
    geometry

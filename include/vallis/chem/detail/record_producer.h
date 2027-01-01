@@ -4,13 +4,14 @@
 #include <oechem.h>
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 
+#include "vallis/chem/detail/checkpoint.h"
+
 /// \file
-/// The input side of a batch build: where records come from, and the hook a caller
-/// uses to stop a build.
+/// The input side of a batch build: where records come from. The hook a caller uses to
+/// stop a build is the Checkpoint of checkpoint.h.
 ///
 /// This header is not a stable API. It exists so that the Python layer can feed a build
 /// from a Python iterable and cancel it on KeyboardInterrupt.
@@ -78,12 +79,6 @@ public:
 private:
     io::Reader* reader_;
 };
-
-/// \brief Called by a build after each chunk and at least every 100 ms while it waits.
-///
-/// An exception it throws stops the build and is rethrown unchanged. An empty function
-/// is never called.
-using Checkpoint = std::function<void()>;
 
 } // namespace vallis::chem::detail
 

@@ -5,7 +5,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "vallis-chem"
 version = "0.11.0"
-description = "Molecule I/O, health checks, atom selection, structure annotations, fingerprints, descriptors, similarity, density grids, desalting, residue tables and matched molecular pair analysis on the OpenEye Toolkits"
+description = "Molecule I/O, health checks, atom selection, structure annotations, fingerprints, descriptors, similarity, distance matrices, clustering, density grids, desalting, residue tables and matched molecular pair analysis on the OpenEye Toolkits"
 readme = "README.md"
 license = "MIT AND BSD-3-Clause"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt", "LICENSES/*.txt"]
@@ -35,6 +35,8 @@ dev = ["pytest>=7.0", "vrzn>=0.1.0", "mypy>=1.0", "gemmi>=0.7.5"]
 
 [project.scripts]
 mol_doctor = "vallis.chem.health.cli:main"
+mol_distance = "vallis.chem.distance.cli:main"
+mol_cluster = "vallis.chem.cluster.cli:main"
 mol_mmpa = "vallis.chem.mmpa.cli:main"
 
 [tool.pytest.ini_options]
@@ -62,6 +64,8 @@ build.targets = [
     "_desalt_python",
     "_geometry_python",
     "_hierarchy_python",
+    "_distance_python",
+    "_cluster_python",
     "_mmpa_python",
     "vallis_chem_sdk",
 ]
@@ -100,6 +104,8 @@ expected-missing-libs = [
     "liboeszybki", "liboemmff", "liboeff",
     "liboesmirnoff", "liboeamber", "liboeam1bcc",
     "liboeam1", "liboemolpotential", "liboeopt",
+    "liboeshape", "liboehermite", "liboemedchem",
+    "liboesheffield", "liboezap",
 ]
 
 # Additional CMake defines passed during wheel build (beyond the standard ones)
@@ -130,6 +136,8 @@ exclude = [
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# src/ holds C++, so src/cluster must not be taken for a Python package named cluster.
+src = ["."]
 include = [
     "python/vallis/**/*.py",
     "scripts/**/*.py",
@@ -147,6 +155,8 @@ extend-exclude = [
     "python/vallis/chem/_desalt.py",
     "python/vallis/chem/_geometry.py",
     "python/vallis/chem/_hierarchy.py",
+    "python/vallis/chem/_distance.py",
+    "python/vallis/chem/_cluster.py",
     "python/vallis/chem/_mmpa.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
@@ -187,6 +197,8 @@ exclude = [
     '^python/vallis/chem/_desalt\.py$',
     '^python/vallis/chem/_geometry\.py$',
     '^python/vallis/chem/_hierarchy\.py$',
+    '^python/vallis/chem/_distance\.py$',
+    '^python/vallis/chem/_cluster\.py$',
     '^python/vallis/chem/_mmpa\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
@@ -207,6 +219,8 @@ module = [
     "vallis.chem._grid",
     "vallis.chem._geometry",
     "vallis.chem._hierarchy",
+    "vallis.chem._distance",
+    "vallis.chem._cluster",
     "vallis.chem._grid_ext",
     "vallis.chem._desalt",
     "vallis.chem._desalt_ext",

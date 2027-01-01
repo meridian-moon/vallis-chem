@@ -9,8 +9,9 @@
 
 namespace vallis::chem::fingerprint {
 
-/// \brief A fingerprint method with its options fixed, able to produce every folded form
-/// and, where the method has one, an unfolded count form with 32-bit or 64-bit indices.
+/// \brief A fingerprint method with its options fixed, able to produce the binary forms
+/// and, where the method has them, a folded count form and an unfolded one with 32-bit or
+/// 64-bit indices.
 ///
 /// Batch builds (\c Batch::FromReader and the others) call one compute method on many
 /// molecules at once from several threads, so an implementation's compute methods must
@@ -31,6 +32,9 @@ public:
     virtual SparseFingerprint Sparse(const OEChem::OEMolBase& mol) const = 0;
 
     /// \brief Generate the folded count fingerprint.
+    ///
+    /// \throws std::logic_error: When the method has no counts, as \c OpenEyeGenerator.
+    ///     The message is "NAME has no count form", with NAME as for \c SparseCount.
     virtual CountFingerprint Count(const OEChem::OEMolBase& mol) const = 0;
 
     /// \brief Return the spec every \c Fingerprint result carries.
@@ -40,6 +44,11 @@ public:
     virtual fingerprint::Spec SparseSpec() const = 0;
 
     /// \brief Return the spec every \c Count result carries.
+    ///
+    /// An override must accept or reject the generator's options as \c Count does, for the
+    /// reason \c SparseCountSpec gives.
+    ///
+    /// \throws std::logic_error: As \c Count, when the method has no counts.
     virtual fingerprint::Spec CountSpec() const = 0;
 
     /// \brief Generate the unfolded count fingerprint, whose indices are the method's own

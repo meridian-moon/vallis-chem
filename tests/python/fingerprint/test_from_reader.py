@@ -457,7 +457,7 @@ def test_iterable_molecules_are_copied_when_taken(benzene):
 
 
 def test_generator_must_be_a_generator_object():
-    with pytest.raises(TypeError, match="MorganGenerator, AtomPairGenerator or TopologicalTorsion"):
+    with pytest.raises(TypeError, match="TopologicalTorsionGenerator or OpenEyeGenerator"):
         fingerprint.SparseBatch.from_reader([_mol("CCO")], object())
 
 

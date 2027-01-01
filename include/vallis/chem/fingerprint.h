@@ -15,6 +15,7 @@
 #include "vallis/chem/fingerprint/generator.h"
 #include "vallis/chem/fingerprint/morgan.h"
 #include "vallis/chem/fingerprint/openeye.h"
+#include "vallis/chem/fingerprint/openeye_generator.h"
 #include "vallis/chem/fingerprint/sparse.h"
 #include "vallis/chem/fingerprint/sparse_batch.h"
 #include "vallis/chem/fingerprint/topological_torsion.h"

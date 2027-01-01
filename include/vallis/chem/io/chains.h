@@ -62,7 +62,7 @@ enum class AttachedAnnotations {
 ///     and header included. A design unit is not accepted.
 /// \param names New ids by old ones.
 /// \param attached What to do with an attached annotation set.
-/// \throws std::invalid_argument
+/// \throws std::invalid_argument for each of these:
 ///
 ///     - if the molecule has no chain with one of the old ids, also one that maps to itself;
 ///     - if a new id is empty or has a comma, a colon, a semicolon, a quotation mark, white space
