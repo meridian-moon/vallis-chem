@@ -18,6 +18,15 @@ if str(BENCHMARKS) not in sys.path:
 import corpus  # type: ignore[import-not-found]  # noqa: E402
 import series_queries  # type: ignore[import-not-found]  # noqa: E402
 
+# The MCS workload times mol_mmpa builds in child processes with the checkout's
+# python/ first on PYTHONPATH, so they need the extensions a development build
+# puts there; the wheel test step has a source-only checkout and the installed
+# wheel.
+requires_checkout_build = pytest.mark.skipif(
+    not any((BENCHMARKS.parents[1] / "python" / "vallis" / "chem").glob("_mmpa_ext.*")),
+    reason="the checkout's python/ has no built mmpa extension",
+)
+
 CORES = ["C", "CC", "OC", "N", "C#N", "OCC", "C(F)(F)F", "C(C)C", "CCC", "OCCC", "CCl", "C(=O)C"]
 
 
@@ -417,6 +426,7 @@ def test_a_run_that_fails_still_removes_its_store(tiny_smiles, tmp_path, monkeyp
     assert not store.exists()
 
 
+@requires_checkout_build
 def test_the_mcs_workload_removes_both_derived_stores(mcs_smiles, tmp_path):
     out = tmp_path / "mcs.json"
     series_queries.run_mcs_series_workload(size=5, smiles_path=mcs_smiles, out_path=out, pairs=1)
@@ -427,6 +437,7 @@ def test_the_mcs_workload_removes_both_derived_stores(mcs_smiles, tmp_path):
     assert out.exists()
 
 
+@requires_checkout_build
 def test_the_mcs_workload_keeps_its_stores_when_asked(mcs_smiles, tmp_path):
     out = tmp_path / "mcs.json"
     series_queries.run_mcs_series_workload(
@@ -741,6 +752,7 @@ def mcs_smiles(tmp_path):
     return path
 
 
+@requires_checkout_build
 def test_the_mcs_workload_times_both_modes_in_child_processes(mcs_smiles, tmp_path):
     out = tmp_path / "mcs.json"
     # keep_store, so the per-build store assertions below still have files to

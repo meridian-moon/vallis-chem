@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO_ROOT))
 
@@ -116,6 +118,7 @@ def test_head_to_head_mmpdb_non_executable_path(tmp_path):
 
 
 def test_head_to_head_rdkit_wall_is_subprocess(tmp_path):
+    pytest.importorskip("rdkit")
     from benchmarks.mmpa.head_to_head import head_to_head_rows
     rows = head_to_head_rows(FIXTURE, sizes=[20], repeats=1, mmpdb_exe="mmpdb-does-not-exist")
     row = rows[0]

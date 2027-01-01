@@ -260,6 +260,7 @@ def test_opportunity_to_dict_and_summary():
 
 
 def test_analysis_opportunities_supports_pandas_molecule_object_columns():
+    pytest.importorskip("pandas")
     analysis = mmpa.analyze_dataframe(
         _potency_molecule_frame(), smiles="mol", id="id", properties=["pIC50"]
     )

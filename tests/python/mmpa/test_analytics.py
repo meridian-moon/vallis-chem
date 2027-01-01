@@ -270,7 +270,9 @@ def test_p_value_does_not_require_scipy():
     module-level ``import scipy`` anywhere on the p-value path fails the test
     instead of riding on an interpreter that already imported SciPy.
     """
-    package_root = str(REPO_ROOT / "python")
+    # The directory the imported package came from: the checkout's python/
+    # for a development install, site-packages for the wheel test step.
+    package_root = str(Path(mmpa.__file__).parents[3])
     result = subprocess.run(
         [sys.executable, "-c", _SCIPY_FREE_P_VALUE_SCRIPT, package_root],
         cwd=REPO_ROOT,

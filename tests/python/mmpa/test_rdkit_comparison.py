@@ -1,6 +1,7 @@
 """Tests for the focused RDKit comparison benchmark."""
 
 import itertools
+import os
 import re
 import subprocess
 import sys
@@ -174,7 +175,10 @@ def test_run_oemmpa_uses_worktree_package_when_stale_package_is_imported(monkeyp
     assert result["pair_count"] > 0
     package_file = sys.modules["vallis.chem.mmpa"].__file__
     assert package_file is not None
-    assert package_file.startswith(str(REPO_ROOT))
+    # The wheel test step imports the installed wheel, which lives outside the
+    # tree by design; only a development install must resolve to this tree.
+    if os.environ.get("VALLIS_CHEM_CHECK_INSTALLED") != "1":
+        assert package_file.startswith(str(REPO_ROOT))
 
 
 def test_run_rdkit_reports_unavailable_when_rdkit_import_fails(monkeypatch):

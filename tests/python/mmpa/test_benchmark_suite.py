@@ -12,6 +12,14 @@ sys.path.insert(0, str(REPO_ROOT))
 
 DATA_DIR = REPO_ROOT / "tests" / "data" / "mmpa"
 
+# The CLI workflow benchmarks run mol_mmpa with the checkout's python/ first on
+# PYTHONPATH, so they need the extensions a development build puts there; the
+# wheel test step has a source-only checkout and the installed wheel.
+requires_checkout_build = pytest.mark.skipif(
+    not any((REPO_ROOT / "python" / "vallis" / "chem").glob("_mmpa_ext.*")),
+    reason="the checkout's python/ has no built mmpa extension",
+)
+
 
 @pytest.fixture(autouse=True)
 def _benchmark_cache_home(monkeypatch, tmp_path):
@@ -185,6 +193,7 @@ def test_storage_benchmark_reports_duckdb_availability():
     assert row["property_rejected_count"] == 0
 
 
+@requires_checkout_build
 def test_cli_workflow_benchmark_runs_phase5_commands():
     from benchmarks.mmpa.benchmark_suite import cli_workflow_rows
 
@@ -207,6 +216,7 @@ def test_cli_workflow_benchmark_runs_phase5_commands():
     assert [row["output_rows"] for row in rows] == [6, 1, 2]
 
 
+@requires_checkout_build
 def test_persisted_cli_workflow_rows_report_phase14_commands_and_counts():
     from benchmarks.mmpa.benchmark_suite import persisted_cli_workflow_rows
 
@@ -280,6 +290,7 @@ def test_benchmark_cli_accepts_subcommand_options(tmp_path):
     assert rows[0]["property_rows"] == "6"
 
 
+@requires_checkout_build
 def test_benchmark_cli_accepts_persisted_cli_workflow_options(tmp_path):
     from benchmarks.mmpa.benchmark_suite import main
 

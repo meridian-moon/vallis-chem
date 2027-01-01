@@ -14,6 +14,8 @@ import importlib
 import sys
 from pathlib import Path
 
+import pytest
+
 from vallis.chem import mmpa
 
 WORKTREE_ROOT = Path(__file__).resolve().parents[3]
@@ -88,6 +90,7 @@ def test_an_oemmpa_refusal_to_perceive_rings_is_its_own_class():
     the refusal is a divergence and has to count against the run, not be quietly
     skipped.
     """
+    pytest.importorskip("rdkit")
     from benchmarks.mmpa.measure_stereo_cleanup_parity import (
         ALWAYS_FAILING_CLASSES,
         CLASSES,
@@ -121,6 +124,7 @@ def test_an_oemmpa_error_other_than_a_refusal_is_not_called_one():
     for a defect that is not there, so it gets a label of its own and still
     fails the run.
     """
+    pytest.importorskip("rdkit")
     from benchmarks.mmpa.measure_stereo_cleanup_parity import (
         ALWAYS_FAILING_CLASSES,
         CLASSES,
@@ -142,6 +146,7 @@ def test_an_oemmpa_error_other_than_a_refusal_is_not_called_one():
 
 def test_the_ring_tool_keeps_a_refusal_apart_from_other_errors():
     """The ring tool draws the same line with the same helper."""
+    pytest.importorskip("rdkit")
     from benchmarks.mmpa.measure_ring_perception_parity import CLASSES, classify
 
     message = "some other failure inside the bindings"
@@ -164,6 +169,7 @@ def test_the_ring_tool_keeps_a_refusal_apart_from_other_errors():
 
 def test_the_ring_tool_reports_an_oemmpa_refusal_rather_than_dying():
     """The ring tool calls two bindings that can refuse, and has to survive it."""
+    pytest.importorskip("rdkit")
     from benchmarks.mmpa.measure_ring_perception_parity import CLASSES, classify
 
     message = "ring perception exceeded RDKit's search bound (MAX_BFSQ_SIZE)"
@@ -214,6 +220,7 @@ def test_the_right_atoms_in_the_wrong_order_are_a_different_ring():
     closes 0-2, 2-1 and 1-3, three bonds benzene does not have. Comparing the
     atoms a ring spans cannot see that.
     """
+    pytest.importorskip("rdkit")
     from benchmarks.mmpa.measure_ring_perception_parity import classify
 
     class ScrambledBindings:
@@ -233,6 +240,7 @@ def test_the_right_atoms_in_the_wrong_order_are_a_different_ring():
 
 def test_the_same_ring_in_traversal_order_agrees():
     """The positive control: benzene's own traversal is not a disagreement."""
+    pytest.importorskip("rdkit")
     from benchmarks.mmpa.measure_ring_perception_parity import classify
 
     class MatchingBindings:
@@ -255,6 +263,7 @@ def test_the_built_bindings_agree_with_rdkit_on_fused_and_bridged_rings():
     invisible on a single ring but not on naphthalene, where two rings share a
     bond, or on bicyclo[2.2.2]octane, where three share two bridgeheads.
     """
+    pytest.importorskip("rdkit")
     from benchmarks.mmpa.measure_ring_perception_parity import classify
 
     bindings = importlib.import_module("vallis.chem._mmpa")
@@ -275,6 +284,7 @@ def test_a_ring_counted_twice_is_not_the_same_perception():
     reason the ring set matters at all -- sees every bond shared with a second
     ring.
     """
+    pytest.importorskip("rdkit")
     from benchmarks.mmpa.measure_ring_perception_parity import classify
 
     benzene_ring = [0, 1, 2, 3, 4, 5]

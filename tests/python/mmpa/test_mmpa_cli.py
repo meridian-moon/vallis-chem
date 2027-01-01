@@ -353,6 +353,7 @@ def test_cli_build_accepts_no_property_workflow(tmp_path):
 
 
 def test_cli_build_accepts_cut_rgroup_option(tmp_path):
+    pytest.importorskip("rdkit")
     smiles, properties = _write_rgroup_cli_inputs(tmp_path)
     database = tmp_path / "analysis.mmpa.duckdb"
 
@@ -374,6 +375,7 @@ def test_cli_build_accepts_cut_rgroup_option(tmp_path):
 
 
 def test_cli_build_accepts_repeated_cut_rgroup_options(tmp_path):
+    pytest.importorskip("rdkit")
     smiles, properties = _write_rgroup_cli_inputs(tmp_path)
     database = tmp_path / "analysis.mmpa.duckdb"
 
@@ -397,6 +399,7 @@ def test_cli_build_accepts_repeated_cut_rgroup_options(tmp_path):
 
 
 def test_cli_build_accepts_cut_rgroup_file(tmp_path):
+    pytest.importorskip("rdkit")
     smiles, properties = _write_rgroup_cli_inputs(tmp_path)
     rgroup_file = tmp_path / "rgroups.txt"
     rgroup_file.write_text("Oc1ccccc1*\n", encoding="utf-8")
@@ -761,6 +764,7 @@ def test_cli_build_reports_missing_cut_rgroup_file(tmp_path):
 
 
 def test_cli_rgroup2smarts_writes_recursive_smarts_for_arguments():
+    pytest.importorskip("rdkit")
     result = _run_cli("rgroup2smarts", "*c1ccccc1O", "*F")
 
     assert result.stdout == (
@@ -770,6 +774,7 @@ def test_cli_rgroup2smarts_writes_recursive_smarts_for_arguments():
 
 
 def test_cli_rgroup2smarts_reads_file_and_writes_output(tmp_path):
+    pytest.importorskip("rdkit")
     input_path = tmp_path / "rgroups.txt"
     output_path = tmp_path / "cut_smarts.txt"
     input_path.write_text(
@@ -790,6 +795,7 @@ def test_cli_rgroup2smarts_reads_file_and_writes_output(tmp_path):
 
 
 def test_cli_rgroup2smarts_output_dash_writes_stdout():
+    pytest.importorskip("rdkit")
     dash_path = Path("-")
     dash_path.unlink(missing_ok=True)
 
@@ -804,6 +810,7 @@ def test_cli_rgroup2smarts_output_dash_writes_stdout():
 
 
 def test_cli_rgroup2smarts_reads_stdin():
+    pytest.importorskip("rdkit")
     result = _run_cli(
         "rgroup2smarts",
         "--input",
@@ -1823,6 +1830,7 @@ def test_cli_predict_outputs_property_delta_prediction():
 
 
 def test_cli_predict_accepts_cut_rgroup_option(tmp_path):
+    pytest.importorskip("rdkit")
     smiles, properties = _write_rgroup_cli_inputs(tmp_path)
 
     result = _run_cli(
@@ -1876,6 +1884,7 @@ def test_cli_generate_outputs_statistics_annotated_products():
 
 
 def test_cli_generate_accepts_cut_rgroup_file(tmp_path):
+    pytest.importorskip("rdkit")
     smiles, properties = _write_rgroup_cli_inputs(tmp_path)
     rgroup_file = tmp_path / "rgroups.txt"
     rgroup_file.write_text("Oc1ccccc1*\n", encoding="utf-8")
@@ -2095,6 +2104,7 @@ def test_cli_refresh_stats_writes_gzip_output(tmp_path):
 
 
 def test_cli_refresh_stats_accepts_cut_rgroup_option(tmp_path):
+    pytest.importorskip("rdkit")
     smiles, properties = _write_rgroup_cli_inputs(tmp_path)
 
     result = _run_cli(
@@ -2833,22 +2843,6 @@ def test_fragmentation_flags_rejected_in_non_fragmentation_method(tmp_path):
     assert result.returncode == 2
     assert "--max-rotatable-bonds requires --method fragmentation" in result.stderr
 
-    # --method fragmentation with --cut-rgroup should succeed
-    database_frag1 = tmp_path / "test_frag1.mmpa.duckdb"
-    result = _run_cli(
-        "build",
-        "--smiles",
-        str(smiles),
-        "--output",
-        str(database_frag1),
-        "--method",
-        "fragmentation",
-        "--cut-rgroup",
-        "*F",
-    )
-    assert result.returncode == 0
-    assert database_frag1.exists()
-
     # --method fragmentation with --max-heavies should succeed (no regression)
     database_frag2 = tmp_path / "test_frag2.mmpa.duckdb"
     result = _run_cli(
@@ -2864,6 +2858,29 @@ def test_fragmentation_flags_rejected_in_non_fragmentation_method(tmp_path):
     )
     assert result.returncode == 0
     assert database_frag2.exists()
+
+
+def test_fragmentation_method_accepts_cut_rgroup(tmp_path):
+    # Split from the rejection test above: converting the R-group needs RDKit,
+    # and the rejections should still run where RDKit is absent.
+    pytest.importorskip("rdkit")
+    smiles = tmp_path / "molecules.smi"
+    smiles.write_text("Cc1ccccc1 tol\nOc1ccccc1 phenol\n", encoding="utf-8")
+
+    database_frag1 = tmp_path / "test_frag1.mmpa.duckdb"
+    result = _run_cli(
+        "build",
+        "--smiles",
+        str(smiles),
+        "--output",
+        str(database_frag1),
+        "--method",
+        "fragmentation",
+        "--cut-rgroup",
+        "*F",
+    )
+    assert result.returncode == 0
+    assert database_frag1.exists()
 
 
 def test_stateless_mcs_rejection_does_not_suggest_series():

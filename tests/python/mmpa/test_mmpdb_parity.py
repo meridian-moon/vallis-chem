@@ -204,6 +204,7 @@ def mmpdb_test_database(tmp_path_factory):
     and the mmpdb package does not ship it. The installed mmpdb indexes the
     same ``test_data.smi`` into a database with the same rules.
     """
+    pytest.importorskip("mmpdblib")
     directory = tmp_path_factory.mktemp("mmpdb")
     fragments = directory / "test_data.fragdb"
     database = directory / "test_data.mmpdb"
@@ -470,6 +471,7 @@ def test_phase13_6_mmpdb_generate_confirms_one_cut_hydrogen_control(mmpdb_test_d
 
 
 def test_phase13_6_mmpdb_lower_level_weld_cases_match_decision_table():
+    pytest.importorskip("mmpdblib")
     weld_rows = [
         row
         for row in _read_phase13_6_cases()
