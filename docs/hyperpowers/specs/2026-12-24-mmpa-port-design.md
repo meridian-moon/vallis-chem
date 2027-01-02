@@ -714,3 +714,18 @@ oemmpa repository; publishing waits for vallis-chem 0.7.0 to be installable.
   tolerance, whichever is wrong. Rejected: marking the ROCS cases xfail with a
   BACKLOG entry, which leaves the discrepancy unexplained; leaving main's tests
   alone, which keeps the wheel test step failing on every platform.
+- **Main's release fixes replace decision 18 and most of decision 19.** On
+  2027-01-01, during Task 33, main merged `release-fixes` (d7b0294), which
+  skips its scikit-learn comparisons, compares golden results away from macOS
+  on arm64 with a tolerance (1e-2 for ROCS), fixes its Windows tests and stops
+  loading OpenEye globally. Its wheel run (53234845400, d8e2dfd) passed on
+  every platform, with
+  `test_resolution_outlives_the_set_and_the_molecule` passing on Windows.
+  Main is merged into the branch again, and main's version wins wherever it
+  and round 7 fix the same test. The branch keeps what main lacks: the header
+  constants as `inline constexpr const char*`, and the ROCS tolerance of 5e-3
+  on macOS on arm64, where the Python 3.13 wheel of openeye-toolkits 2026.1.0
+  ships another OEShape build that moves up to 6 of 780 values by up to
+  1.7e-3. No crash fix is made on this branch; if the next wheel run crashes
+  on Windows at that test, decision 18 applies again. Rejected: keeping round
+  7's scikit-learn skips beside main's, which duplicates them.
