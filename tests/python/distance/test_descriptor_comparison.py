@@ -806,18 +806,12 @@ def test_a_dense_correlated_ill_conditioned_inverse_is_silent():
     cov = np.cov(x, rowvar=False)
     a = np.linalg.inv(cov)
     assert np.linalg.cond(cov) > 1e10
-    assert not np.array_equal(a, a.T)
-    # Bracket the fixture rather than pinning a magnitude. It has to be
-    # asymmetric by far more than pure round-off, or the silence proves
-    # nothing, and below the band, or the test is asserting the wrong
-    # outcome. The exact value is not ours to fix: it depends on the
-    # platform's LAPACK, and an earlier `> 1e-8` passed on macOS at 4.8e-8
-    # while failing on Linux at 8.1e-9 and on Windows -- the same inverse,
-    # a different library.
-    scale = np.sqrt(np.abs(np.outer(np.diag(a), np.diag(a))))
-    skew = np.abs(a - a.T) / np.where(scale > 0, scale, 1.0)
-    np.fill_diagonal(skew, 0.0)
-    assert 1e-12 < skew.max() < 1e-6
+    # How asymmetric the inverse comes out depends on the platform's LAPACK: 4.8e-8 and
+    # 6.5e-14 on two releases of macOS, 8.1e-9 on Linux. So it is made symmetric and
+    # then given the worst asymmetry measured at this condition number.
+    a = (a + a.T) / 2
+    scale = np.sqrt(np.outer(np.diag(a), np.diag(a)))
+    a += np.triu(2.7e-7 * scale, 1)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         distance.DescriptorComparison(

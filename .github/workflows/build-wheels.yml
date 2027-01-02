@@ -208,6 +208,7 @@ jobs:
           python scripts/check_wheel.py manifest dist/vallis_chem-*.whl
 
       - name: Test wheel
+        timeout-minutes: 40
         run: |
           # A fresh venv, so the tests see only the installed wheel.
           ${{ matrix.python }} -m venv /opt/testenv
@@ -229,7 +230,7 @@ jobs:
             echo "::error::test_runtime_alias_cache.py did not pass; see the output above"
             exit 1
           fi
-          VALLIS_CHEM_CHECK_INSTALLED=1 /opt/testenv/bin/python -m pytest tests/python/ -v
+          VALLIS_CHEM_CHECK_INSTALLED=1 /opt/testenv/bin/python -m pytest tests/python/ -v -o faulthandler_timeout=600
 
       # No job runs the C++ tests, so this is where the hiding of Arrow's
       # symbols on Linux is checked, on the library that users install.
@@ -417,6 +418,7 @@ jobs:
           python scripts/check_wheel.py manifest dist/vallis_chem-*.whl
 
       - name: Test wheel
+        timeout-minutes: 40
         run: |
           # A fresh venv, so the tests see only the installed wheel.
           python -m venv "$RUNNER_TEMP/testenv"
@@ -439,7 +441,7 @@ jobs:
             echo "::error::test_runtime_alias_cache.py did not pass; see the output above"
             exit 1
           fi
-          VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/bin/python" -m pytest tests/python/ -v
+          VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/bin/python" -m pytest tests/python/ -v -o faulthandler_timeout=600
 
       - name: List built artifacts
         run: |
@@ -659,6 +661,7 @@ jobs:
           echo "OK: every extension links python3.dll only"
 
       - name: Test wheel
+        timeout-minutes: 40
         run: |
           # A fresh venv, so the tests see only the installed wheel.
           python -m venv "$RUNNER_TEMP/testenv"
@@ -670,7 +673,7 @@ jobs:
           "$RUNNER_TEMP/testenv/Scripts/pip" install pytest "gemmi>=0.7.5" duckdb dist/vallis_chem-*.whl
           "$RUNNER_TEMP/testenv/Scripts/python" scripts/check_openeye_version.py installed "${{ vars.OPENEYE_VERSION }}"
           "$RUNNER_TEMP/testenv/Scripts/python" scripts/check_wheel.py linking vallis.chem
-          VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/Scripts/python" -m pytest tests/python/ -v
+          VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/Scripts/python" -m pytest tests/python/ -v -o faulthandler_timeout=600
 
       - name: List built artifacts
         run: |

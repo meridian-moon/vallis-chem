@@ -28,6 +28,7 @@ def _cluster_members(labels):
 
 
 def _sklearn_agglomerative(square, *, linkage, n_clusters=2, distance_threshold=None):
+    pytest.importorskip("sklearn")
     from sklearn.cluster import AgglomerativeClustering  # type: ignore[import-untyped]
 
     kwargs = {
@@ -49,7 +50,6 @@ def _sklearn_agglomerative(square, *, linkage, n_clusters=2, distance_threshold=
 
 @pytest.mark.parametrize("linkage", ["single", "complete", "average"])
 def test_agglomerative_matches_sklearn_precomputed_linkages(linkage):
-    pytest.importorskip("sklearn")
     from vallis.chem import cluster
 
     x = np.array([0.0, 0.1, 0.2, 5.0, 5.2, 5.4], dtype=np.float64)
@@ -70,7 +70,6 @@ def test_agglomerative_matches_sklearn_precomputed_linkages(linkage):
 
 
 def test_agglomerative_distance_threshold_matches_sklearn():
-    pytest.importorskip("sklearn")
     from vallis.chem import cluster
 
     square = np.array(

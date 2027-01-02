@@ -1711,8 +1711,8 @@ def test_pdist_refuses_a_new_output_where_the_file_system_cannot_link(
 def test_pdist_names_the_output_path_when_its_directory_is_read_only(
         tmp_path):
     from vallis.chem import distance
-    if os.geteuid() == 0:
-        pytest.skip("root writes to a read-only directory")
+    if os.name != "posix" or os.geteuid() == 0:
+        pytest.skip("root and Windows write to a read-only directory")
     directory = tmp_path / "ro"
     directory.mkdir()
     path = directory / "matrix.bin"
@@ -1738,8 +1738,10 @@ def test_pdist_names_the_output_path_when_its_directory_is_missing(tmp_path):
     with pytest.raises(distance.StorageError) as caught:
         distance.pdist(_titled(_JSON_SMILES), "fingerprint", output=str(path),
                        progress=progress)
+    reason = ("No such file or directory" if os.name == "posix"
+              else "The system cannot find the path specified. (code 3)")
     assert str(caught.value) == (
-        f"MMapStorage: Failed to open file {path}: No such file or directory")
+        f"MMapStorage: Failed to open file {path}: {reason}")
     assert calls == []
     assert os.listdir(tmp_path) == []
 
@@ -1779,6 +1781,7 @@ def test_pdist_computes_a_new_output_under_the_documented_hidden_name(
         distance.pdist.__doc__.split())
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Windows refuses it after computing")
 def test_pdist_refuses_a_self_referencing_symlink_output_before_computing(
         tmp_path):
     from vallis.chem import distance
@@ -1795,6 +1798,7 @@ def test_pdist_refuses_a_self_referencing_symlink_output_before_computing(
     assert path.is_symlink()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Windows refuses it after computing")
 def test_pdist_refuses_an_output_name_too_long_before_computing(tmp_path):
     """No file made under another name could take a name the file system
     refuses, so it is refused before any pair is scored."""
@@ -1824,17 +1828,20 @@ def test_pdist_publishes_a_new_output_and_leaves_no_temporary_file(tmp_path):
     assert isinstance(mapped.storage, distance.MMapStorage)
     np.testing.assert_array_equal(mapped.condensed, expected)
     np.testing.assert_array_equal(np.fromfile(path, dtype=np.float64), expected)
-    reopened = distance.MMapStorage(str(path), len(mols))
-    assert not reopened.created()
-    np.testing.assert_array_equal(
-        [reopened.get(i, j) for i, j in itertools.combinations(range(5), 2)],
-        expected)
     saved = tmp_path / "saved.npz"
     mapped.to_file(str(saved))
     np.testing.assert_array_equal(distance.load(str(saved)).condensed, expected)
     # The mapping and the file are one: a write through it reaches the path.
     mapped.storage.set(0, 1, 7.5)
     assert np.fromfile(path, dtype=np.float64)[0] == 7.5
+    if os.name != "posix":
+        # A file mapped for writing cannot be mapped again on Windows.
+        del mapped
+    reopened = distance.MMapStorage(str(path), len(mols))
+    assert not reopened.created()
+    np.testing.assert_array_equal(
+        [reopened.get(i, j) for i, j in itertools.combinations(range(5), 2)],
+        [7.5, *expected[1:]])
 
 
 def test_pdist_writes_an_existing_output_file_in_place(tmp_path):

@@ -62,7 +62,7 @@ def unsampled_position() -> int:
 )
 def test_unchanged_data_passes(tmp_path: Path, name: str, array: np.ndarray) -> None:
     golden = stored(tmp_path, name, array)
-    golden_cases.compare(name, array.copy(), golden)
+    golden_cases.compare(name, array.copy(), golden, recorded_here=True)
 
 
 def test_one_bit_fails_an_exact_case(tmp_path: Path) -> None:
@@ -70,7 +70,7 @@ def test_one_bit_fails_an_exact_case(tmp_path: Path) -> None:
     golden = stored(tmp_path, EXACT_FLOATS, array)
     assert isinstance(golden, np.ndarray)
     with pytest.raises(AssertionError, match=r"1 of 200 values differ; the worst is at \(7,\)"):
-        golden_cases.compare(EXACT_FLOATS, flip_last_bit(array, 7), golden)
+        golden_cases.compare(EXACT_FLOATS, flip_last_bit(array, 7), golden, recorded_here=True)
 
 
 def test_one_count_fails_an_exact_case(tmp_path: Path) -> None:
@@ -79,7 +79,7 @@ def test_one_count_fails_an_exact_case(tmp_path: Path) -> None:
     changed = array.copy()
     changed[7] += 1
     with pytest.raises(AssertionError, match=r"1 of 200 values differ; the worst is at \(7,\)"):
-        golden_cases.compare(EXACT_COUNTS, changed, golden)
+        golden_cases.compare(EXACT_COUNTS, changed, golden, recorded_here=True)
 
 
 def test_unsampled_value_fails_a_digest_case(tmp_path: Path) -> None:
@@ -88,7 +88,7 @@ def test_unsampled_value_fails_a_digest_case(tmp_path: Path) -> None:
     assert isinstance(golden, golden_cases.Digest)
     changed = flip_last_bit(array, unsampled_position())
     with pytest.raises(AssertionError, match="none of the 1000 sampled values does"):
-        golden_cases.compare(EXACT_FLOATS, changed, golden)
+        golden_cases.compare(EXACT_FLOATS, changed, golden, recorded_here=True)
 
 
 @pytest.mark.parametrize(
@@ -105,11 +105,11 @@ def test_tolerance(tmp_path: Path, name: str, accepted: float, refused: float) -
 
     changed = array.copy()
     changed[7] += accepted * scale
-    golden_cases.compare(name, changed, golden)
+    golden_cases.compare(name, changed, golden, recorded_here=True)
 
     changed[7] = array[7] + refused * scale
     with pytest.raises(AssertionError, match=r"1 of 200 values differ by more than"):
-        golden_cases.compare(name, changed, golden)
+        golden_cases.compare(name, changed, golden, recorded_here=True)
 
 
 @pytest.mark.parametrize(
@@ -123,7 +123,7 @@ def test_nan_in_place_of_a_number_fails(tmp_path: Path, name: str, size: int) ->
     changed = array.copy()
     changed[0] = np.nan
     with pytest.raises(AssertionError, match="got nan"):
-        golden_cases.compare(name, changed, golden)
+        golden_cases.compare(name, changed, golden, recorded_here=True)
 
 
 def test_number_in_place_of_nan_fails(tmp_path: Path) -> None:
@@ -131,7 +131,7 @@ def test_number_in_place_of_nan_fails(tmp_path: Path) -> None:
     array[7] = np.nan
     golden = stored(tmp_path, RELATIVE, array)
     with pytest.raises(AssertionError, match="expected nan"):
-        golden_cases.compare(RELATIVE, values(200), golden)
+        golden_cases.compare(RELATIVE, values(200), golden, recorded_here=True)
 
 
 @pytest.mark.parametrize(
@@ -143,7 +143,45 @@ def test_wrong_shape_fails(tmp_path: Path, name: str, size: int) -> None:
     array = values(size)
     golden = stored(tmp_path, name, array)
     with pytest.raises(AssertionError, match="got shape"):
-        golden_cases.compare(name, array[:-1], golden)
+        golden_cases.compare(name, array[:-1], golden, recorded_here=True)
     # The same values in another shape have the same digest.
     with pytest.raises(AssertionError, match="got shape"):
-        golden_cases.compare(name, array.reshape(-1, 10), golden)
+        golden_cases.compare(name, array.reshape(-1, 10), golden, recorded_here=True)
+
+
+@pytest.mark.parametrize("size", [200, LONG], ids=["array", "digest"])
+def test_another_platform_may_round_an_exact_float(tmp_path: Path, size: int) -> None:
+    array = values(size)
+    golden = stored(tmp_path, EXACT_FLOATS, array)
+    changed = array * (1 + 5e-13)
+    golden_cases.compare(EXACT_FLOATS, changed, golden, recorded_here=False)
+    changed[0] = array[0] * (1 + 1e-9)
+    with pytest.raises(AssertionError, match="differ by more than 1e-12 relative"):
+        golden_cases.compare(EXACT_FLOATS, changed, golden, recorded_here=False)
+
+
+def test_another_platform_may_miss_zero_by_rounding(tmp_path: Path) -> None:
+    golden = stored(tmp_path, RELATIVE, np.array([0.0, 4e-15, 0.5]))
+    golden_cases.compare(RELATIVE, np.array([3e-15, 9e-15, 0.5]), golden, recorded_here=False)
+    with pytest.raises(AssertionError, match="1 of 3 values"):
+        golden_cases.compare(RELATIVE, np.array([1e-9, 4e-15, 0.5]), golden, recorded_here=False)
+
+
+def test_another_platform_needs_the_same_counts(tmp_path: Path) -> None:
+    array = np.arange(200)
+    golden = stored(tmp_path, EXACT_COUNTS, array)
+    changed = array.copy()
+    changed[7] += 1
+    with pytest.raises(AssertionError, match="1 of 200 values differ"):
+        golden_cases.compare(EXACT_COUNTS, changed, golden, recorded_here=False)
+
+
+def test_another_platform_may_end_an_overlay_elsewhere(tmp_path: Path) -> None:
+    array = values(200)
+    golden = stored(tmp_path, ABSOLUTE, array)
+    changed = array.copy()
+    changed[7] += 6e-3
+    golden_cases.compare(ABSOLUTE, changed, golden, recorded_here=False)
+    changed[7] += 6e-3
+    with pytest.raises(AssertionError, match=r"differ by more than 0\.01 absolute"):
+        golden_cases.compare(ABSOLUTE, changed, golden, recorded_here=False)

@@ -454,6 +454,10 @@ The other public names, and the methods in Python, are unchanged. In addition:
   because its workers used OpenEye at the same time. Such a build now runs on the
   calling thread. Reading a Maestro file still starts two threads of its own under
   such a mode; `set_num_threads(1)` of `io.maestro.ReaderConfig` avoids them.
+- On Linux, `gemmi.read_structure` aborted the process once `vallis.chem` was imported.
+  OpenEye's libraries contain another version of gemmi, and importing `vallis.chem`
+  loaded them so that their symbols took the place of the gemmi package's own. They
+  are no longer loaded globally.
 
 ## 0.10.0
 

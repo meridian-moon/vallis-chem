@@ -295,7 +295,8 @@ def test_a_save_replaces_the_file_and_keeps_its_name_and_mode(tmp_path, name):
     stale.chmod(0o640)
     source.to_file(str(tmp_path / "saved"))
     assert sorted(tmp_path.iterdir()) == [stale]
-    assert stale.stat().st_mode & 0o777 == 0o640
+    # Windows keeps only the read-only bit.
+    assert stale.stat().st_mode & 0o777 == (0o640 if os.name == "posix" else 0o666)
     with np.load(str(stale)) as ours, np.load(str(DATA / name)) as theirs:
         assert ours.files == theirs.files
 
