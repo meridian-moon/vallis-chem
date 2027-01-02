@@ -93,7 +93,7 @@ def test_unsampled_value_fails_a_digest_case(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("name", "accepted", "refused"),
-    [(RELATIVE, 5e-13, 1e-9), (ABSOLUTE, 4e-3, 1e-2)],
+    [(RELATIVE, 5e-13, 1e-9), (ABSOLUTE, 4e-3, 7e-3)],
     ids=["relative", "absolute"],
 )
 def test_tolerance(tmp_path: Path, name: str, accepted: float, refused: float) -> None:
