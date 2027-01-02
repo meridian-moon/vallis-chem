@@ -28,7 +28,14 @@ THREADS = 1
 
 RELATIVE_TOLERANCE = 1e-12
 # Overlay scores are single precision on a scale of 0 to 2, so this one is an absolute difference.
-ROCS_TOLERANCE = 1e-6
+# It covers the OEShape build, not the port: vallis-chem and oecluster give bit-identical ROCS
+# distances on the same OpenEye libraries, but the builds inside one openeye-toolkits release
+# differ. In 2026.1.0 on macOS arm64 the cp311, cp312 and cp314 wheels reproduce golden.npz
+# exactly, while the cp313 wheel's liboeshape moves 2 to 6 of the 780 values per score type, by
+# at most 1.7e-3 (combo). Each run is deterministic: no change across runs or thread counts. A
+# port defect moves hundreds of values by more than this tolerance (hydrogens left out of the
+# prep, another color force field, one overlay orientation instead of the better of two).
+ROCS_TOLERANCE = 5e-3
 
 # An exact float array longer than this is stored as a digest and this many of its values.
 SAMPLE_SIZE = 1000

@@ -1201,7 +1201,7 @@
   },
   "distance.rocs.combo_norm": {
    "rule": "absolute",
-   "tolerance": 1e-06,
+   "tolerance": 0.005,
    "threads": 8,
    "settings": {
     "comparison": "rocs",
@@ -1237,7 +1237,7 @@
   },
   "distance.rocs.combo": {
    "rule": "absolute",
-   "tolerance": 1e-06,
+   "tolerance": 0.005,
    "threads": 8,
    "settings": {
     "comparison": "rocs",
@@ -1273,7 +1273,7 @@
   },
   "distance.rocs.shape": {
    "rule": "absolute",
-   "tolerance": 1e-06,
+   "tolerance": 0.005,
    "threads": 8,
    "settings": {
     "comparison": "rocs",
@@ -1309,7 +1309,7 @@
   },
   "distance.rocs.color": {
    "rule": "absolute",
-   "tolerance": 1e-06,
+   "tolerance": 0.005,
    "threads": 8,
    "settings": {
     "comparison": "rocs",
