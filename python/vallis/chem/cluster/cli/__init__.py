@@ -8,8 +8,9 @@ import cluster`` never imports this package.
 """
 import functools
 import os
+import secrets
+import shutil
 import stat
-import tempfile
 
 import rich_click as click
 
@@ -348,13 +349,18 @@ def _one_name(first, second):
     except OSError:
         # A directory that is missing is refused by a check of its own.
         return False
+    # Not tempfile, which on Windows takes a refusal for a name already in use
+    # and tries about two billion others.
+    probe = os.path.join(
+        directory, f".{cli_input.PROG_NAME}-{secrets.token_hex(8)}")
     try:
-        with tempfile.TemporaryDirectory(
-                prefix=f".{cli_input.PROG_NAME}-", dir=directory,
-                ignore_cleanup_errors=True) as probe:
+        os.mkdir(probe, 0o700)
+        try:
             with open(os.path.join(probe, name), "xb"):
                 pass
             return os.path.lexists(os.path.join(probe, other_name))
+        finally:
+            shutil.rmtree(probe, ignore_errors=True)
     except OSError:
         # It cannot be asked, so names that some filesystem folds into one
         # are taken to be one: a refusal costs less than a lost file.

@@ -47,6 +47,7 @@ NOISE_B = [0, 0, 1, 1, 1, -1, 2, 2, 2, 3, 3, -1]
 
 
 def test_live_sklearn_parity_on_non_degenerate_fixtures():
+    pytest.importorskip("sklearn")
     from sklearn.metrics import (  # type: ignore[import-untyped]
         adjusted_mutual_info_score,
         adjusted_rand_score,
@@ -80,6 +81,7 @@ def test_live_sklearn_parity_on_non_degenerate_fixtures():
 
 
 def test_rule_one_diverges_from_sklearn_on_a_single_sample():
+    pytest.importorskip("sklearn")
     from sklearn.metrics import (
         adjusted_mutual_info_score,
         adjusted_rand_score,
@@ -109,6 +111,7 @@ def test_rule_one_diverges_from_sklearn_on_a_single_sample():
 
 
 def test_single_cluster_side_a_diverges_on_homogeneity():
+    pytest.importorskip("sklearn")
     from sklearn.metrics import homogeneity_completeness_v_measure
 
     a, b = [0, 0, 0, 0], [0, 0, 1, 1]
@@ -129,6 +132,7 @@ def test_single_cluster_side_a_diverges_on_homogeneity():
 
 
 def test_single_cluster_side_b_diverges_on_completeness():
+    pytest.importorskip("sklearn")
     from sklearn.metrics import homogeneity_completeness_v_measure
 
     a, b = [0, 0, 1, 1], [0, 0, 0, 0]
@@ -145,6 +149,7 @@ def test_single_cluster_side_b_diverges_on_completeness():
 
 
 def test_all_singletons_one_side_diverges_on_fowlkes_mallows():
+    pytest.importorskip("sklearn")
     from sklearn.metrics import fowlkes_mallows_score
 
     a, b = [0, 1, 2, 3], [0, 0, 1, 1]
@@ -155,6 +160,7 @@ def test_all_singletons_one_side_diverges_on_fowlkes_mallows():
 
 
 def test_both_sides_all_singletons_are_identical_not_zero():
+    pytest.importorskip("sklearn")
     from sklearn.metrics import fowlkes_mallows_score
 
     a, b = [0, 1, 2, 3], [3, 2, 1, 0]
@@ -165,6 +171,7 @@ def test_both_sides_all_singletons_are_identical_not_zero():
 
 
 def test_independent_partitions_agree_with_sklearn_everywhere():
+    pytest.importorskip("sklearn")
     from sklearn.metrics import (
         adjusted_mutual_info_score,
         adjusted_rand_score,
@@ -382,6 +389,7 @@ def test_scaffold_agreement_treats_empty_strings_as_missing():
 
 
 def test_scaffold_agreement_matches_sklearn_on_interned_strings():
+    pytest.importorskip("sklearn")
     from sklearn.metrics import (
         adjusted_mutual_info_score,
         adjusted_rand_score,
@@ -457,6 +465,7 @@ def test_unasked_ami_renders_as_none_and_asked_undefined_as_nan():
 
 
 def test_to_table_covers_every_reported_field_in_struct_order():
+    pytest.importorskip("sklearn")
     from sklearn.metrics import (
         adjusted_mutual_info_score,
         adjusted_rand_score,

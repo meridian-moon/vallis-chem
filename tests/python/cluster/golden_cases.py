@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import functools
 import hashlib
+import platform
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from operator import attrgetter
@@ -29,6 +30,15 @@ THREADS = 1
 RELATIVE_TOLERANCE = 1e-12
 # Overlay scores are single precision on a scale of 0 to 2, so this one is an absolute difference.
 ROCS_TOLERANCE = 1e-6
+
+# golden.npz was recorded on macOS on arm64. Other compilers, math libraries and processors round
+# floats differently, so an exact float case gets RELATIVE_TOLERANCE there, and a value that is
+# zero but for rounding gets an absolute one.
+RECORDED_HERE = (platform.system(), platform.machine()) == ("Darwin", "arm64")
+NOISE_ELSEWHERE = 1e-12
+# OpenEye's overlay optimizer ends at another score for about one pair in a hundred; the largest
+# difference seen on Linux was 0.0053.
+ROCS_TOLERANCE_ELSEWHERE = 1e-2
 
 # An exact float array longer than this is stored as a digest and this many of its values.
 SAMPLE_SIZE = 1000
@@ -1314,16 +1324,26 @@ def load_golden(path: Path = DATA / "golden.npz") -> dict[str, np.ndarray | Dige
     return golden
 
 
-def compare(name: str, actual: np.ndarray, golden: np.ndarray | Digest) -> None:
+def compare(
+    name: str,
+    actual: np.ndarray,
+    golden: np.ndarray | Digest,
+    *,
+    recorded_here: bool = RECORDED_HERE,
+) -> None:
     """Check a result against the stored one by the case's rule.
 
     An exact case needs the same bits everywhere. Another case accepts a difference up to its
     tolerance, relative to the stored value unless the case is marked absolute; a stored zero
     then needs a zero. NaN matches only NaN.
 
+    Away from the platform of the recording, integers still need to be equal, but every float has
+    a tolerance, and of a :class:`Digest` only the sample is compared.
+
     :param name: Name of the case, a key of :data:`CASES`.
     :param actual: The array the case returned.
     :param golden: The stored result, from :func:`load_golden`.
+    :param recorded_here: Whether this is the platform that ``golden`` was recorded on.
     :raises AssertionError: When they differ, naming the worst difference.
     """
     case = _CASES[name]
@@ -1332,6 +1352,13 @@ def compare(name: str, actual: np.ndarray, golden: np.ndarray | Digest) -> None:
         raise AssertionError(f"{name}: got {actual.dtype} values, expected kind {kind!r}")
     if actual.shape != golden.shape:
         raise AssertionError(f"{name}: got shape {actual.shape}, expected {golden.shape}")
+
+    tolerance, noise = case.tolerance, 0.0
+    if kind == "f" and not recorded_here:
+        if case.absolute:
+            tolerance = ROCS_TOLERANCE_ELSEWHERE
+        else:
+            tolerance, noise = case.tolerance or RELATIVE_TOLERANCE, NOISE_ELSEWHERE
 
     positions = np.arange(actual.size)
     if isinstance(golden, Digest):
@@ -1345,6 +1372,8 @@ def compare(name: str, actual: np.ndarray, golden: np.ndarray | Digest) -> None:
 
     with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
         difference = np.abs(values - expected)
+        if noise:
+            difference = np.where(difference <= noise, 0.0, difference)
         if not case.absolute:
             # A zero stored value makes any difference infinite, and 0/0 is no difference.
             difference = np.where(difference == 0, 0.0, difference / np.abs(expected))
@@ -1354,15 +1383,15 @@ def compare(name: str, actual: np.ndarray, golden: np.ndarray | Digest) -> None:
         missing = np.isnan(values), np.isnan(expected)
         difference = np.where(missing[0] | missing[1], np.inf, difference)
         difference = np.where(missing[0] & missing[1], 0.0, difference)
-    if case.tolerance is not None:
-        wrong = difference > case.tolerance
+    if tolerance is not None:
+        wrong = difference > tolerance
     elif kind == "f":
         wrong = values.view(np.int64) != expected.view(np.int64)
     else:
         wrong = values != expected
 
     if not wrong.any():
-        if isinstance(golden, Digest):
+        if isinstance(golden, Digest) and recorded_here:
             raise AssertionError(
                 f"{name}: the digest of the {actual.size} values differs, but none of the "
                 f"{positions.size} sampled values does"
@@ -1372,11 +1401,11 @@ def compare(name: str, actual: np.ndarray, golden: np.ndarray | Digest) -> None:
     where = tuple(int(index) for index in np.unravel_index(int(positions[worst]), actual.shape))
     column = f" ({case.fields[where[-1]]})" if case.fields else ""
     scope = "sampled values" if isinstance(golden, Digest) else "values"
-    if case.tolerance is None:
+    if tolerance is None:
         rule = "differ"
     else:
         scale = "absolute" if case.absolute else "relative"
-        rule = f"differ by more than {case.tolerance:g} {scale}"
+        rule = f"differ by more than {tolerance:g} {scale}"
     raise AssertionError(
         f"{name}: {int(wrong.sum())} of {positions.size} {scope} {rule}; the worst is at "
         f"{where}{column}: got {values[worst].item()!r}, expected {expected[worst].item()!r}, "

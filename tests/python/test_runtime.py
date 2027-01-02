@@ -1,5 +1,6 @@
 """Tests for the shared OpenEye runtime layer in ``vallis.chem``."""
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -176,3 +177,48 @@ def test_vallis_proxies_raise_no_swigpy_deprecation():
     )
     assert completed.returncode == 0, completed.stderr
     assert "has no __module__ attribute" not in completed.stderr
+
+
+_READ_WITH_GEMMI = """
+import sys
+import vallis.chem
+import gemmi
+
+for path in sys.argv[1:]:
+    structure = gemmi.read_structure(path)
+    assert structure.cell.a > 1.0
+    assert structure.find_spacegroup() is not None
+"""
+
+
+def test_gemmi_reads_structures_after_vallis_chem_is_imported():
+    """The gemmi inside OpenEye's libraries does not replace the package's own."""
+    pytest.importorskip("gemmi")
+    data = Path(__file__).parents[1] / "data"
+    # A process of its own: an abort would take the test run with it.
+    finished = subprocess.run(
+        [sys.executable, "-c", _READ_WITH_GEMMI, str(data / "1A6M.pdb"), str(data / "1CBN.pdb")],
+        capture_output=True, text=True, timeout=120, check=False)
+    assert finished.returncode == 0, finished.stderr
+
+
+def test_openeye_libraries_are_not_loaded_globally(monkeypatch, tmp_path):
+    """Their symbols must not be found by the other extensions of the process."""
+    import ctypes
+
+    from vallis.chem import _openeye_runtime
+
+    library = tmp_path / "liboechem.so"
+    library.touch()
+    modes = []
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(ctypes, "CDLL",
+                        lambda path, mode=ctypes.DEFAULT_MODE: modes.append(mode))
+    monkeypatch.setattr(_openeye_runtime, "_is_shared", lambda build_info: True)
+    monkeypatch.setattr(_openeye_runtime, "_build_expected_libs", lambda build_info: [library.name])
+    monkeypatch.setattr(_openeye_runtime, "_find_openeye_runtime_lib_dir",
+                        lambda expected: str(tmp_path))
+
+    _openeye_runtime._preload_shared_libs(None, [])
+
+    assert modes == [ctypes.RTLD_LOCAL]

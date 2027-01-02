@@ -28,6 +28,7 @@ def _cluster_members(labels):
 
 
 def _sklearn_agglomerative(square, *, linkage, n_clusters=2, distance_threshold=None):
+    pytest.importorskip("sklearn")
     from sklearn.cluster import AgglomerativeClustering  # type: ignore[import-untyped]
 
     kwargs = {

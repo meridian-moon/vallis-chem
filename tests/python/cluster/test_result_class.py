@@ -298,12 +298,14 @@ def test_the_native_side_reads_an_unpickled_result(matrix):
 
 
 def test_a_label_beyond_int_is_an_overflow_error():
-    # oecluster's IntVector refused it with OverflowError.
-    with pytest.raises(OverflowError, match="label does not fit a C int"):
+    # oecluster's IntVector refused it with OverflowError. Where a C long is no
+    # wider than an int, as on Windows, Python refuses it first in its own words.
+    refused = "label does not fit a C int|too large to convert to C long"
+    with pytest.raises(OverflowError, match=refused):
         _native(cluster.Result([2**40], [[0]]))
     result = cluster.butina(distance.pdist(_mols(FP_SMILES), "fingerprint"), 0.3)
     result.labels[0] = -(2**40)
-    with pytest.raises(OverflowError, match="label does not fit a C int"):
+    with pytest.raises(OverflowError, match=refused):
         _native(result)
 
 

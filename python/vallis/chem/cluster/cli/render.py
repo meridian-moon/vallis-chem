@@ -5,10 +5,12 @@ and markup by itself, so redirected output and the test runner both see clean
 text without a flag.
 """
 import csv
+import errno
 import io
 import json
 import math
 import os
+import sys
 
 from rich.console import Console
 from rich.panel import Panel
@@ -24,9 +26,28 @@ SCHEMA_VERSION = 1
 OUTPUT_SUFFIXES = (".csv", ".json")
 
 
+_WINDOWS = sys.platform == "win32"
+
+
+class _Console(Console):
+    """A console that knows a closed pipe on Windows.
+
+    The C runtime reports a write to one as EINVAL there, where rich looks for
+    EPIPE only.
+    """
+
+    def print(self, *args, **kwargs):
+        try:
+            super().print(*args, **kwargs)
+        except OSError as error:
+            if _WINDOWS and error.errno == errno.EINVAL:
+                self.on_broken_pipe()
+            raise
+
+
 def console():
     """:returns: The console every command prints through."""
-    return Console()
+    return _Console()
 
 
 def table(columns, rows, *, title=None):

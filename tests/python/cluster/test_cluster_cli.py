@@ -6,6 +6,7 @@ mol_cluster adds: molecule files as input, and a safer --output.
 """
 import csv
 import errno
+import io
 import json
 import os
 import shutil
@@ -3707,7 +3708,8 @@ def test_a_consensus_that_fails_at_a_rename_keeps_both_files(
         _assert_unchanged(tmp_path, before, case)
         if isinstance(error, OSError) and str(calls[call - 1][1]).endswith(
                 "c.bin"):
-            assert f"injected: '{tmp_path / 'c.bin'}'" in result.stderr
+            # An OSError prints its path with repr, which doubles a backslash.
+            assert f"injected: {str(tmp_path / 'c.bin')!r}" in result.stderr
             assert ".tmp" not in result.stderr
     # There is no other rename that could fail.
     counting, calls = _raising(replace, error, done, call=0)
@@ -3843,6 +3845,26 @@ def test_a_closed_pipe_keeps_both_files(tmp_path, case):
         os.close(writer)
     assert finished.returncode == 1, finished.stderr
     _assert_unchanged(tmp_path, before, case)
+
+
+@pytest.mark.parametrize("windows, number, closed", [
+    (True, errno.EINVAL, True), (True, errno.ENOSPC, False),
+    (False, errno.EINVAL, False)])
+def test_windows_reports_a_closed_pipe_as_an_invalid_argument(
+        monkeypatch, windows, number, closed):
+    class Stream(io.StringIO):
+        def write(self, text):
+            raise OSError(number, "injected")
+
+    def on_broken_pipe(self):
+        raise SystemExit(1)
+
+    monkeypatch.setattr(cli_render, "_WINDOWS", windows)
+    monkeypatch.setattr(sys, "stdout", Stream())
+    console = cli_render.console()
+    monkeypatch.setattr(type(console), "on_broken_pipe", on_broken_pipe)
+    with pytest.raises(SystemExit if closed else OSError):
+        console.print("text")
 
 
 @pytest.mark.parametrize("existing", [True, False], ids=["existing", "new"])

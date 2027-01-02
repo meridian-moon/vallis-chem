@@ -17,6 +17,7 @@ def _dense_distance_matrix(square):
 
 
 def test_hdbscan_matches_sklearn_precomputed_toy():
+    pytest.importorskip("sklearn")
     from sklearn.cluster import HDBSCAN as SklearnHDBSCAN  # type: ignore[import-untyped]
 
     from vallis.chem import cluster
@@ -49,6 +50,7 @@ def test_hdbscan_matches_sklearn_precomputed_toy():
 
 
 def test_hdbscan_matches_sklearn_with_noise_and_eom():
+    pytest.importorskip("sklearn")
     from sklearn.cluster import HDBSCAN as SklearnHDBSCAN
 
     from vallis.chem import cluster
@@ -79,6 +81,7 @@ def test_hdbscan_matches_sklearn_with_noise_and_eom():
 
 
 def test_hdbscan_matches_sklearn_labels_for_tied_mst_edges():
+    pytest.importorskip("sklearn")
     from sklearn.cluster import HDBSCAN as SklearnHDBSCAN
 
     from vallis.chem import cluster

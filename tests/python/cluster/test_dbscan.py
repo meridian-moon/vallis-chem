@@ -17,6 +17,7 @@ def _dense_distance_matrix(square):
 
 
 def test_dbscan_matches_sklearn_precomputed_toy():
+    pytest.importorskip("sklearn")
     from sklearn.cluster import dbscan as sklearn_dbscan  # type: ignore[import-untyped]
 
     from vallis.chem import cluster
