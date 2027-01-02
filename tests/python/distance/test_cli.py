@@ -1476,7 +1476,8 @@ def test_a_rollback_puts_a_swapped_link_back_as_a_link(three, tmp_path, monkeypa
     result = run(three, "-o", output, "--distance", "fingerprint")
     assert result.exit_code == 1, result.output
     assert three.read_bytes() == THREE.encode()
-    assert os.readlink(link) == str(three)
+    # Windows reports an absolute target with the extended-length prefix.
+    assert os.readlink(link).removeprefix("\\\\?\\") == str(three)
     assert all(path.read_bytes() == old for path, old in files.items() if path != link)
     assert listing(tmp_path) == ["d.json", "d.npy", "mols.smi"]
 
