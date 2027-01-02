@@ -19,7 +19,7 @@ namespace detail {
 /// DuckDB store and the MCS filter) so the three cannot drift apart: the
 /// exemption is defined by this exact string, never by a fragment's heavy-atom
 /// count.
-inline constexpr char HYDROGEN_VARIABLE_SMILES[] = "[*:1][H]";
+inline constexpr const char* HYDROGEN_VARIABLE_SMILES = "[*:1][H]";
 
 /// \brief Count the heavy atoms of a variable fragment SMILES.
 ///

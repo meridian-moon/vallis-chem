@@ -3986,9 +3986,6 @@ std::vector<MatchedPair> DuckDBStore::GetPairsForRuleEnvironment(
 
 namespace {
 
-// The variable SMILES oemmpa stored for an implicit hydrogen.
-constexpr std::string_view HYDROGEN_VARIABLE_SMILES = "[*:1][H]";
-
 std::size_t combine_hashes(std::size_t seed, std::size_t value) { return seed * 1000003u ^ value; }
 
 /// oemmpa's _environment_key: an environment's identity, apart from its variable.
@@ -4043,7 +4040,7 @@ using RowIndex =
 
 /// oemmpa's _implicit_hydrogen_environment.
 QueryEnvironment implicit_hydrogen_environment(const RuleEnvironmentStatistics& row) {
-    return QueryEnvironment("", std::string(HYDROGEN_VARIABLE_SMILES), 1, row.GetRadius(),
+    return QueryEnvironment("", std::string(detail::HYDROGEN_VARIABLE_SMILES), 1, row.GetRadius(),
                             row.GetSmarts(), row.GetPseudoSmiles(), row.GetParentSmarts());
 }
 
@@ -4208,7 +4205,7 @@ RuleEnvironmentPrediction DuckDBStore::PredictQueryPropertyDelta(
             continue;
         }
         for (const RuleEnvironmentStatistics* row : rows->second) {
-            if (row->GetFromSmiles() != HYDROGEN_VARIABLE_SMILES ||
+            if (row->GetFromSmiles() != detail::HYDROGEN_VARIABLE_SMILES ||
                 !maps_reference_to_query(row->GetTransformSmiles())) {
                 continue;
             }
@@ -4224,7 +4221,7 @@ RuleEnvironmentPrediction DuckDBStore::PredictQueryPropertyDelta(
             continue;
         }
         for (const RuleEnvironmentStatistics* row : rows->second) {
-            if (row->GetToSmiles() != HYDROGEN_VARIABLE_SMILES ||
+            if (row->GetToSmiles() != detail::HYDROGEN_VARIABLE_SMILES ||
                 !maps_reference_to_query(row->GetTransformSmiles())) {
                 continue;
             }
@@ -4296,7 +4293,7 @@ std::vector<QueryEnvironmentMatch> DuckDBStore::FindQueryEnvironments(
         std::unordered_map<std::string_view, std::optional<std::vector<TransformProduct>>>
             products_by_transform;
         for (const RuleEnvironmentStatistics* row : index.rows) {
-            if (row->GetFromSmiles() != HYDROGEN_VARIABLE_SMILES) {
+            if (row->GetFromSmiles() != detail::HYDROGEN_VARIABLE_SMILES) {
                 continue;
             }
             auto products = products_by_transform.find(row->GetTransformSmiles());
